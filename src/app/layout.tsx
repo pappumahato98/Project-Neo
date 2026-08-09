@@ -1,39 +1,20 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import { ThemeProvider } from "next-themes";
-import { Toaster } from "@/components/ui/sonner";
+import { Inter } from "next/font/google";
+import { Toaster } from "sonner";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
 });
 
 export const metadata: Metadata = {
-  title: "Meridian Hotel — Property Management System",
-  description:
-    "Comprehensive Property Management System for Meridian Hotel",
+  title: "Fixoria — Hotel Management System",
+  description: "Cloud-native, multi-tenant SaaS ERP for hotel operations management",
   icons: {
-    icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
-  },
-  openGraph: {
-    title: "Meridian Hotel — Property Management System",
-    description:
-      "Comprehensive Property Management System for Meridian Hotel",
-    siteName: "Meridian Hotel",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Meridian Hotel — Property Management System",
-    description:
-      "Comprehensive Property Management System for Meridian Hotel",
+    icon: "/logo.svg",
   },
 };
 
@@ -44,26 +25,31 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Inline script to apply dark mode BEFORE React hydration to prevent flash.
+            This runs synchronously before any paint, reading from localStorage. */}
+        <script dangerouslySetInnerHTML={{ __html: `
+          try {
+            var theme = localStorage.getItem('fixoria-theme');
+            if (theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+              document.documentElement.classList.add('dark');
+            }
+          } catch (e) {}
+        ` }} />
+      </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
+        className={`${inter.variable} antialiased bg-background text-foreground`}
+        style={{ fontFamily: "'Inter', sans-serif" }}
       >
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="light"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <Providers>{children}</Providers>
-        </ThemeProvider>
+        <Providers>{children}</Providers>
         <Toaster />
-        {/* ChunkLoadError auto-recovery: only reloads on actual webpack chunk loading failures */}
+        {/* ChunkLoadError auto-recovery */}
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
                 var reloadCount = parseInt(sessionStorage.getItem('_chunkReload') || '0', 10);
                 var lastReloadTime = parseInt(sessionStorage.getItem('_chunkReloadTime') || '0', 10);
-                // Prevent reloads more than once every 10 seconds
                 var now = Date.now();
                 if (lastReloadTime && (now - lastReloadTime) < 10000) return;
 
@@ -78,8 +64,7 @@ export default function RootLayout({
                     sessionStorage.removeItem('_chunkReloadTime');
                   }
                 }
-                // Only catch SCRIPT tag errors — these are actual chunk loading failures.
-                // Do NOT catch generic "Failed to fetch" from XHR/socket.io/network errors.
+
                 window.addEventListener('error', function(e) {
                   if (e.target && e.target.tagName === 'SCRIPT' && e.message && (
                     e.message.includes('Loading chunk') ||
@@ -90,8 +75,7 @@ export default function RootLayout({
                     safeReload();
                   }
                 }, true);
-                // Only catch unhandled rejections that are ACTUALLY webpack chunk errors.
-                // Exclude socket.io, fetch, and generic network errors.
+
                 window.addEventListener('unhandledrejection', function(e) {
                   var msg = e.reason && (e.reason.message || String(e.reason));
                   if (msg && (
@@ -103,7 +87,7 @@ export default function RootLayout({
                     safeReload();
                   }
                 });
-                // Reset counter on successful load
+
                 window.addEventListener('load', function() {
                   sessionStorage.removeItem('_chunkReload');
                 });
