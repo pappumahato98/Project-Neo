@@ -1485,6 +1485,212 @@ model CostAllocation {
   @@index([sourceType])
 }
 
+// ─── OVERTIME ─────────────────────────────────────────────
+model OvertimeEntry {
+  id              String   @id @default(cuid())
+  employeeId      String
+  date            String   // ISO date YYYY-MM-DD
+  startTime       String   // HH:mm
+  endTime         String   // HH:mm
+  regularHours    Float    @default(0)
+  overtimeHours   Float    @default(0)
+  otType          String   @default("regular") // regular (1.5x), double (2x), holiday (2.5x)
+  otMultiplier    Float    @default(1.5)
+  hourlyRate      Float    @default(0)
+  otAmount        Float    @default(0)
+  reason          String?
+  status          String   @default("pending") // pending, approved, rejected
+  approvedBy      String?
+  approvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([date])
+  @@index([status])
+}
+
+// ─── COMPENSATION & BENEFITS ────────────────────────────────
+model SalaryStructure {
+  id              String   @id @default(cuid())
+  employeeId      String   @unique
+  baseSalary      Float    @default(0)
+  hra             Float    @default(0)  // House Rent Allowance
+  da              Float    @default(0)  // Dearness Allowance
+  transport       Float    @default(0)
+  medical         Float    @default(0)
+  specialAllow    Float    @default(0)
+  payFrequency    String   @default("monthly") // monthly, bi-weekly
+  effectiveDate   String   // ISO date
+  endDate         String?  // ISO date
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([employeeId])
+}
+
+model BenefitPlan {
+  id                String   @id @default(cuid())
+  name              String
+  category          String   // statutory, voluntary
+  type              String   // pf, gratuity, health_insurance, life_insurance, accident_insurance, leave_encashment, meal, transport
+  employeeContribPct Float   @default(0)
+  employerContribPct Float   @default(0)
+  maxAmount         Float?
+  enrolledCount     Int      @default(0)
+  status            String   @default("active") // active, inactive
+  description       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([type])
+  @@index([status])
+}
+
+model DeductionType {
+  id              String   @id @default(cuid())
+  name            String
+  type            String   // statutory, voluntary, recovery
+  ratePct         Float    @default(0)  // percentage rate
+  fixedAmount     Float    @default(0)  // fixed amount per period
+  applicability   String   @default("all") // all, above_threshold, specific_department
+  threshold       Float?   // salary threshold for applicability
+  monthlyCollection Float  @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([type])
+  @@index([active])
+}
+
+// ─── FIXED ASSETS ──────────────────────────────────────────
+model FixedAsset {
+  id                  String   @id @default(cuid())
+  name                String
+  category            String   // furniture, fixtures, equipment, vehicles, it_equipment, land, building
+  location            String?
+  purchaseDate        String   // ISO date
+  purchaseCost        Float    @default(0)
+  salvageValue        Float    @default(0)
+  usefulLifeYears     Int      @default(5)
+  depreciationMethod  String   @default("straight_line") // straight_line, declining_balance, units_of_production
+  accumulatedDepreciation Float @default(0)
+  bookValue           Float    @default(0)
+  depreciationRate    Float    @default(0)  // for declining balance
+  glAccountId         String?
+  status              String   @default("active") // active, disposed, under_review
+  disposedAt          DateTime?
+  disposalValue       Float?
+  notes               String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([category])
+  @@index([status])
+  @@index([location])
+}
+
+model AssetDisposal {
+  id              String   @id @default(cuid())
+  assetId         String
+  disposalDate    String   // ISO date
+  disposalValue   Float    @default(0)  // sale proceeds
+  bookValueAtDisposal Float @default(0)
+  gainLoss        Float    @default(0)  // disposalValue - bookValueAtDisposal
+  reason          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([assetId])
+  @@index([disposalDate])
+}
+
+// ─── BANK ACCOUNTS ─────────────────────────────────────────
+model BankAccount {
+  id                String   @id @default(cuid())
+  bankName          String
+  accountNumber     String
+  accountType       String   @default("checking") // checking, savings, fixed
+  currency          String   @default("NPR") // NPR, USD, EUR
+  currentBalance    Float    @default(0)
+  availableBalance  Float    @default(0)
+  openingBalance    Float    @default(0)
+  branch            String?
+  ifscSwiftCode     String?
+  glAccountId       String?
+  lastTransactionDate String?
+  status            String   @default("active") // active, frozen, closed
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  transactions      BankTransaction[]
+
+  @@index([status])
+  @@index([bankName])
+}
+
+model BankTransaction {
+  id              String   @id @default(cuid())
+  bankAccountId   String
+  date            String   // ISO date
+  description     String
+  reference       String?
+  debit           Float    @default(0)
+  credit          Float    @default(0)
+  balance         Float    @default(0)  // running balance
+  type            String   @default("deposit") // deposit, withdrawal, transfer, fee
+  status          String   @default("posted") // posted, pending
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  bankAccount     BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+
+  @@index([bankAccountId])
+  @@index([date])
+  @@index([type])
+  @@index([status])
+}
+
+model BankTransfer {
+  id              String   @id @default(cuid())
+  fromAccountId   String
+  toAccountId     String
+  amount          Float    @default(0)
+  date            String   // ISO date
+  reference       String?
+  notes           String?
+  status          String   @default("completed") // pending, completed, failed
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([fromAccountId])
+  @@index([toAccountId])
+  @@index([date])
+}
+
+// ─── PROFIT CENTERS ────────────────────────────────────────
+model ProfitCenter {
+  id              String   @id @default(cuid())
+  name            String   // Rooms, Food & Beverage, Spa & Wellness, etc.
+  code            String   @unique
+  revenue         Float    @default(0)
+  directCosts     Float    @default(0)
+  laborCosts      Float    @default(0)
+  materialCosts   Float    @default(0)
+  overheadCosts   Float    @default(0)
+  grossProfit     Float    @default(0)
+  marginPct       Float    @default(0)
+  active          Boolean  @default(true)
+  period          String   @default("2025-01") // YYYY-MM
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([code])
+  @@index([period])
+  @@index([active])
+}
+
 // ─── SYSTEM SETTINGS ────────────────────────────────────────
 model SystemSetting {
   id          String   @id @default(cuid())
