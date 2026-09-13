@@ -57,3 +57,81 @@ Stage Summary:
 - UI verified: login page renders with all elements
 - Memory constraint: dev server works but can't coexist with Chrome on 4GB system
 - Lint: 0 errors, 113 warnings
+
+---
+Task ID: 3
+Agent: main
+Task: Redesign JournalView to match uploaded wireframes
+
+Work Log:
+- Read existing JournalView.tsx (865 lines) to understand all patterns, types, state, mutations, and UI structure
+- Read lib/utils.ts, lib/format.ts, and verified Textarea component exists in ui/
+- Completely rewrote JournalView.tsx matching uploaded wireframe design specifications
+- Updated Account interface with parentId field for sub-account filtering
+- Updated JournalLine interface with subAccount, ledgerFolio, remarks fields
+- Updated JournalEntry interface with fiscalYear, voucherType, voucherNo, narration, attachments fields
+- Updated EntryFormLine interface with subAccountId, ledgerFolio, remarks fields
+- Added VOUCHER_TYPES constant (Journal/Payment/Receipt/Contra/Sales/Purchase)
+- Added FISCAL_YEARS constant (2082/83, 2081/82 in Nepal format)
+- Added generateVoucherNo() function (JV- + timestamp)
+- Added form state: formFiscalYear, formVoucherType, formVoucherNo, formNarration, formAttachments
+- Replaced Dialog with full-screen Sheet (side=right, max-w-4xl) for create/edit form
+- Implemented form layout: Header with title/subtitle/close X button
+- Row 1: Fiscal Year dropdown, Date picker, Voucher Type dropdown, Voucher No. (auto-generated, read-only)
+- Row 2: Entry Lines table with SN, Account Head, Sub Account (filtered by parent), LF, Debit, Credit, Remarks columns
+- Added row count badge ("N Rows") on Entry Lines section header
+- Added 3 empty rows by default (was 2)
+- Implemented handleAccountChange to clear subAccountId when account head changes
+- Implemented getSubAccounts helper filtering accounts by parentId
+- Totals section shows "Total Debit: Rs X,XXX.XX", "Total Credit: Rs X,XXX.XX", "Balance: Rs X,XXX.XX" with Rs prefix
+- Balance shows green badge at Rs 0.00, red badge when non-zero
+- Row 4: Narration textarea with placeholder "Write about entries (its compulsory)"
+- Row 5: Attachments section with file chips and "Add Files" button
+- Footer: Draft+ (saves as draft), Save & New (saves and resets), Save (primary)
+- Updated list table columns: Date, Voucher No., Description, Total Debit, Total Credit, Status, Actions
+- Updated expanded row to show SN, Account Head, Sub Account, LF, Debit, Credit, Remarks
+- Updated View Detail Sheet with new fields (fiscal year, voucher type, narration, attachments, sub-accounts, LF, remarks)
+- All totals use "Rs" prefix with en-IN locale formatting and 2 decimal places
+- Lint: 0 errors, 114 warnings
+
+Stage Summary:
+- JournalView.tsx completely rewritten from 865 lines to new wireframe-matching implementation
+- Create/edit form now uses full-screen Sheet with comprehensive entry line table
+- All new fields functional: fiscal year, voucher type/number, narration, attachments, sub-accounts, LF, remarks
+- Three save modes: Save, Save & New, Draft+
+- Sub-account dropdown correctly filters by selected account head
+- Balance indicator with Rs currency formatting
+- List view updated with improved columns (Voucher No., Total Debit, Total Credit)
+- View detail sheet updated with all new fields
+- Lint passes with 0 errors
+
+---
+Task ID: 3
+Agent: main
+Task: Redesign JournalView to match uploaded wireframes for journal entries
+
+Work Log:
+- Analyzed two uploaded WhatsApp images showing journal entries design wireframes
+- Image 1: Table with 6 columns (Account Head, Sub Account, R.F., Debit, Credit, Remarks) + row count badge
+- Image 2: Full page design with metadata row, entry lines table, totals, narration, attachments, action buttons
+- Added new fields to Prisma schema: fiscalYear, voucherType, voucherNo, narration, attachments on JournalEntry; subAccountId, ledgerFolio, remarks on JournalEntryLine; parentId on LedgerAccount for sub-account hierarchy
+- Pushed schema to SQLite database successfully
+- Completely rewrote JournalView.tsx (1164 lines) to match wireframe design:
+  - Changed create/edit from Dialog to full-screen Sheet (max-w-4xl)
+  - Added Row 1: Fiscal Year, Date, Voucher Type, Voucher No. fields
+  - Added Row 2: Entry Lines table with SN, Account Head, Sub Account, LF, Debit, Credit, Remarks columns
+  - Added Totals section: Total Debit (Rs), Total Credit (Rs), Balance
+  - Added Row 4: Narration textarea (compulsory)
+  - Added Row 5: Attachments section with file chips
+  - Added Footer buttons: Save, Save & New, Draft+
+  - Sub Account dropdown filters by selected Account Head
+  - Voucher No auto-generates as JV-{timestamp}
+- Updated API route /api/accounting to support new fields (GET and POST)
+- Updated API route /api/accounting/[id] to support new fields (GET, PATCH, POST, DELETE)
+- Lint: 0 errors, 114 warnings
+
+Stage Summary:
+- JournalView completely redesigned matching uploaded wireframes (1164 lines)
+- Prisma schema extended with 8 new fields across 3 models
+- API routes updated for full CRUD of new fields
+- All row functions implemented: add/remove lines, account selection, sub-account filtering, balance calculation, narration, attachments

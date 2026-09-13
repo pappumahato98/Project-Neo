@@ -38,7 +38,8 @@ export async function GET(
       include: {
         lines: {
           include: {
-            account: { select: { id: true, code: true, name: true, type: true } },
+            account: { select: { id: true, code: true, name: true, type: true, parentId: true } },
+            subAccount: { select: { id: true, code: true, name: true, type: true } },
           },
         },
       },
@@ -103,15 +104,23 @@ export async function PATCH(
     if (body.reference !== undefined) data.reference = body.reference
     if (body.sourceModule !== undefined) data.sourceModule = body.sourceModule
     if (body.sourceId !== undefined) data.sourceId = body.sourceId
+    if (body.fiscalYear !== undefined) data.fiscalYear = body.fiscalYear
+    if (body.voucherType !== undefined) data.voucherType = body.voucherType
+    if (body.voucherNo !== undefined) data.voucherNo = body.voucherNo
+    if (body.narration !== undefined) data.narration = body.narration
+    if (body.attachments !== undefined) data.attachments = body.attachments
 
     // Handle line replacements/additions/removals
     if (body.lines !== undefined) {
       const lines = body.lines as Array<{
         id?: string
         accountId: string
+        subAccountId?: string
+        ledgerFolio?: string
         debit: number
         credit: number
         narration?: string
+        remarks?: string
       }>
 
       if (!Array.isArray(lines) || lines.length === 0) {
@@ -160,9 +169,12 @@ export async function PATCH(
             where: { id: line.id },
             data: {
               accountId: line.accountId,
+              subAccountId: line.subAccountId || null,
+              ledgerFolio: line.ledgerFolio || null,
               debit: line.debit || 0,
               credit: line.credit || 0,
               narration: line.narration || null,
+              remarks: line.remarks || null,
             },
           })
         } else {
@@ -170,9 +182,12 @@ export async function PATCH(
             data: {
               entryId: id,
               accountId: line.accountId,
+              subAccountId: line.subAccountId || null,
+              ledgerFolio: line.ledgerFolio || null,
               debit: line.debit || 0,
               credit: line.credit || 0,
               narration: line.narration || null,
+              remarks: line.remarks || null,
             },
           })
         }
@@ -185,7 +200,8 @@ export async function PATCH(
       include: {
         lines: {
           include: {
-            account: { select: { id: true, code: true, name: true, type: true } },
+            account: { select: { id: true, code: true, name: true, type: true, parentId: true } },
+            subAccount: { select: { id: true, code: true, name: true, type: true } },
           },
         },
       },

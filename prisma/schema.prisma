@@ -633,11 +633,15 @@ model LedgerAccount {
   subtype       String?  // current, non_current, bank, cash, receivable, payable, equity_account, revenue_account, expense_account
   description   String?
   department    String?  // cost center / department for departmental accounting
+  parentId      String?  // parent account for sub-account hierarchy
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
 
   journalLines JournalEntryLine[]
   costAllocations CostAllocation[]
+  subAccounts   LedgerAccount[]  @relation("SubAccounts")
+  parentAccount LedgerAccount?   @relation("SubAccounts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subAccountLines JournalEntryLine[] @relation("SubAccountRef")
 }
 
 model JournalEntry {
@@ -645,6 +649,11 @@ model JournalEntry {
   date          DateTime
   description   String
   reference     String?
+  fiscalYear    String?   // e.g. "2025/26"
+  voucherType   String?   // Journal, Payment, Receipt, Contra, Sales, Purchase
+  voucherNo     String?   // auto-generated or manual voucher number
+  narration     String?   // entry-level narration/description
+  attachments   String?   // JSON array of attached document filenames
   status        String   @default("draft") // draft, posted, voided
   sourceModule  String?  // front_desk, pos, payroll, inventory, events, manual, night_audit, accounts_payable, accounts_receivable
   sourceId      String?  // foreign key to source record (e.g. FolioTransaction.id, PosOrder.id)
@@ -660,12 +669,16 @@ model JournalEntryLine {
   id            String   @id @default(cuid())
   entryId       String
   accountId     String
+  subAccountId  String?  // sub-account for detailed posting
+  ledgerFolio   String?  // LF: ledger folio/reference number
   debit         Float    @default(0)
   credit        Float    @default(0)
-  narration     String?
+  narration     String?  // line-level narration/remarks
+  remarks       String?  // additional remarks visible in entry table
 
-  entry         JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  entry         JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
   account       LedgerAccount @relation(fields: [accountId], references: [id])
+  subAccount    LedgerAccount? @relation("SubAccountRef", fields: [subAccountId], references: [id])
 }
 
 // ─── ACCOUNTING PERIODS (Month-end / Year-end close) ─────
