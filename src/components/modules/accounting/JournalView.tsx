@@ -11,7 +11,7 @@ import {
   CheckCircle2, XCircle, Eye, Pencil, Upload, Ban,
   Building2, UtensilsCrossed, Users, Package, PartyPopper,
   Moon, Receipt, ArrowRightLeft, Filter, FileText,
-  ChevronDown, ChevronUp, Loader2,
+  ChevronDown, ChevronUp, Loader2, Paperclip, File, Rows3,
 } from 'lucide-react'
 
 import { AccountingError } from './AccountingErrorBoundary'
@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -30,10 +31,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
-  DialogFooter, DialogDescription,
-} from '@/components/ui/dialog'
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from '@/components/ui/sheet'
@@ -46,15 +43,18 @@ import {
 
 // ── Types ────────────────────────────────────────────────────────
 interface Account {
-  id: string; code: string; name: string; type: string;
+  id: string; code: string; name: string; type: string; parentId?: string | null;
 }
 
 interface JournalLine {
   id: string
   account: Account
+  subAccount?: Account | null
+  ledgerFolio?: string | null
   debit: number
   credit: number
   narration?: string | null
+  remarks?: string | null
 }
 
 interface JournalEntry {
@@ -62,6 +62,11 @@ interface JournalEntry {
   date: string
   description: string
   reference?: string | null
+  fiscalYear?: string | null
+  voucherType?: string | null
+  voucherNo?: string | null
+  narration?: string | null
+  attachments?: string | null
   status: string
   sourceModule?: string | null
   createdBy?: string | null
@@ -81,9 +86,11 @@ interface EntryFormLine {
   tempId: string
   lineId?: string
   accountId: string
+  subAccountId: string
+  ledgerFolio: string
   debit: string
   credit: string
-  narration: string
+  remarks: string
 }
 
 // ── Constants ────────────────────────────────────────────────────
@@ -115,11 +122,37 @@ const AUTO_POST_MODULES = [
   { key: 'night_audit', label: 'Night Audit', icon: Moon, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
 ] as const
 
+const VOUCHER_TYPES = [
+  { value: 'Journal', label: 'Journal' },
+  { value: 'Payment', label: 'Payment' },
+  { value: 'Receipt', label: 'Receipt' },
+  { value: 'Contra', label: 'Contra' },
+  { value: 'Sales', label: 'Sales' },
+  { value: 'Purchase', label: 'Purchase' },
+] as const
+
+const FISCAL_YEARS = [
+  { value: '2082/83', label: '2082/83' },
+  { value: '2081/82', label: '2081/82' },
+] as const
+
 function createEmptyLine(): EntryFormLine {
-  return { tempId: crypto.randomUUID(), accountId: '', debit: '', credit: '', narration: '' }
+  return {
+    tempId: crypto.randomUUID(),
+    accountId: '',
+    subAccountId: '',
+    ledgerFolio: '',
+    debit: '',
+    credit: '',
+    remarks: '',
+  }
 }
 
-// ── Status Badge ─────────────────────────────────────────────────
+function generateVoucherNo(): string {
+  return `JV-${Date.now()}`
+}
+
+// ── StatusBadge ─────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
   const config: Record<string, string> = {
     draft: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-300',
@@ -169,7 +202,16 @@ export function JournalView() {
   const [formRef, setFormRef] = useState('')
   const [formSource, setFormSource] = useState('manual')
   const [formStatus, setFormStatus] = useState<'draft' | 'posted'>('draft')
-  const [formLines, setFormLines] = useState<EntryFormLine[]>([createEmptyLine(), createEmptyLine()])
+  const [formFiscalYear, setFormFiscalYear] = useState('2082/83')
+  const [formVoucherType, setFormVoucherType] = useState('Journal')
+  const [formVoucherNo, setFormVoucherNo] = useState('')
+  const [formNarration, setFormNarration] = useState('')
+  const [formAttachments, setFormAttachments] = useState<string[]>([])
+  const [formLines, setFormLines] = useState<EntryFormLine[]>([
+    createEmptyLine(), createEmptyLine(), createEmptyLine(),
+  ])
+
+  const isFormOpen = showCreate || !!editingEntry
 
   // ── Queries ─────────────────────────────────────────────────
   const queryParams = useMemo(() => {
@@ -199,7 +241,7 @@ export function JournalView() {
   const entries = data?.entries ?? []
   const pagination = data?.pagination
 
-  // Auto-posting summary: count entries per module from current data
+  // Auto-posting summary
   const autoPostSummary = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const e of entries) {
@@ -225,13 +267,28 @@ export function JournalView() {
     setFormLines(prev => prev.map(l => l.tempId === tempId ? { ...l, [field]: value } : l))
   }, [])
 
+  // When account head changes, clear sub-account
+  const handleAccountChange = useCallback((tempId: string, accountId: string) => {
+    setFormLines(prev => prev.map(l => l.tempId === tempId ? { ...l, accountId, subAccountId: '' } : l))
+  }, [])
+
+  // ── Sub-accounts filtered by selected account head ────────
+  const getSubAccounts = useCallback((parentId: string) => {
+    return accounts.filter(a => a.parentId === parentId)
+  }, [accounts])
+
   const resetForm = useCallback(() => {
     setFormDate(getTodayString())
     setFormDesc('')
     setFormRef('')
     setFormSource('manual')
     setFormStatus('draft')
-    setFormLines([createEmptyLine(), createEmptyLine()])
+    setFormFiscalYear('2082/83')
+    setFormVoucherType('Journal')
+    setFormVoucherNo('')
+    setFormNarration('')
+    setFormAttachments([])
+    setFormLines([createEmptyLine(), createEmptyLine(), createEmptyLine()])
   }, [])
 
   const populateFormFromEntry = useCallback((entry: JournalEntry) => {
@@ -240,13 +297,24 @@ export function JournalView() {
     setFormRef(entry.reference || '')
     setFormSource(entry.sourceModule || 'manual')
     setFormStatus('draft')
+    setFormFiscalYear(entry.fiscalYear || '2082/83')
+    setFormVoucherType(entry.voucherType || 'Journal')
+    setFormVoucherNo(entry.voucherNo || '')
+    setFormNarration(entry.narration || '')
+    try {
+      setFormAttachments(entry.attachments ? JSON.parse(entry.attachments) : [])
+    } catch {
+      setFormAttachments([])
+    }
     setFormLines(entry.lines.map(l => ({
       tempId: l.id,
       lineId: l.id,
       accountId: l.account.id,
+      subAccountId: l.subAccount?.id || '',
+      ledgerFolio: l.ledgerFolio || '',
       debit: l.debit > 0 ? String(l.debit) : '',
       credit: l.credit > 0 ? String(l.credit) : '',
-      narration: l.narration || '',
+      remarks: l.remarks || '',
     })))
   }, [])
 
@@ -255,8 +323,6 @@ export function JournalView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch<{id: string}>('/api/accounting', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (newEntry) => {
       toast.success('Journal entry created')
-      setShowCreate(false)
-      resetForm()
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
       if (formStatus === 'posted' && newEntry?.id) {
         return apiFetch(`/api/accounting/${newEntry.id}`, { method: 'POST' })
@@ -272,8 +338,6 @@ export function JournalView() {
       apiFetch(`/api/accounting/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Journal entry updated')
-      setEditingEntry(null)
-      resetForm()
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to update entry'),
@@ -299,29 +363,73 @@ export function JournalView() {
     onError: (err: Error) => toast.error(err.message || 'Failed to void entry'),
   })
 
-  // ── Handlers ──────────────────────────────────────────────
-  const handleSave = useCallback(() => {
-    if (!formDesc.trim()) { toast.error('Description is required'); return }
+  // ── Build body for save ───────────────────────────────────
+  const buildBody = useCallback((forceDraft = false) => {
     const validLines = formLines.filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0))
-    if (validLines.length < 2) { toast.error('At least 2 lines with account and amount required'); return }
-    if (!isBalanced) { toast.error(`Entry unbalanced (off by ${formatNPR(balanceDiff)})`); return }
+    if (validLines.length < 2) { toast.error('At least 2 lines with account and amount required'); return null }
+    if (!isBalanced) { toast.error(`Entry unbalanced (off by Rs ${balanceDiff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`); return null }
 
     const lines = validLines.map(l => ({
       ...(l.lineId ? { id: l.lineId } : {}),
       accountId: l.accountId,
+      subAccountId: l.subAccountId || null,
+      ledgerFolio: l.ledgerFolio || null,
       debit: parseFloat(l.debit) || 0,
       credit: parseFloat(l.credit) || 0,
-      narration: l.narration || null,
+      remarks: l.remarks || null,
     }))
 
-    const body = { date: formDate, description: formDesc, reference: formRef || null, sourceModule: formSource, lines }
+    return {
+      date: formDate,
+      description: formDesc,
+      reference: formRef || null,
+      sourceModule: formSource,
+      fiscalYear: formFiscalYear,
+      voucherType: formVoucherType,
+      voucherNo: formVoucherNo,
+      narration: formNarration || null,
+      attachments: formAttachments.length > 0 ? JSON.stringify(formAttachments) : null,
+      status: forceDraft ? 'draft' : formStatus,
+      lines,
+    }
+  }, [formDesc, formLines, formDate, formRef, formSource, formFiscalYear, formVoucherType, formVoucherNo, formNarration, formAttachments, formStatus, isBalanced, balanceDiff])
+
+  // ── Handlers ──────────────────────────────────────────────
+  const handleSave = useCallback(() => {
+    if (!formDesc.trim()) { toast.error('Description is required'); return }
+    const body = buildBody()
+    if (!body) return
 
     if (editingEntry) {
-      updateMutation.mutate({ id: editingEntry.id, body })
+      updateMutation.mutate({ id: editingEntry.id, body }, { onSuccess: () => { setEditingEntry(null); resetForm() } })
     } else {
-      createMutation.mutate(body)
+      createMutation.mutate(body, { onSuccess: () => { setShowCreate(false); resetForm() } })
     }
-  }, [formDesc, formLines, formDate, formRef, formSource, isBalanced, balanceDiff, editingEntry, createMutation, updateMutation])
+  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
+
+  const handleSaveAndNew = useCallback(() => {
+    if (!formDesc.trim()) { toast.error('Description is required'); return }
+    const body = buildBody()
+    if (!body) return
+
+    if (editingEntry) {
+      updateMutation.mutate({ id: editingEntry.id, body }, { onSuccess: () => { setEditingEntry(null); resetForm(); setShowCreate(true); setFormVoucherNo(generateVoucherNo()) } })
+    } else {
+      createMutation.mutate(body, { onSuccess: () => { resetForm(); setFormVoucherNo(generateVoucherNo()) } })
+    }
+  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
+
+  const handleDraft = useCallback(() => {
+    if (!formDesc.trim()) { toast.error('Description is required'); return }
+    const body = buildBody(true)
+    if (!body) return
+
+    if (editingEntry) {
+      updateMutation.mutate({ id: editingEntry.id, body }, { onSuccess: () => { setEditingEntry(null); resetForm() } })
+    } else {
+      createMutation.mutate(body, { onSuccess: () => { setShowCreate(false); resetForm() } })
+    }
+  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
 
   const handleEdit = useCallback((entry: JournalEntry) => {
     setEditingEntry(entry)
@@ -339,6 +447,36 @@ export function JournalView() {
 
   const hasActiveFilters = statusFilter !== 'all' || startDate || endDate || sourceModule !== 'all' || !!search
 
+  // ── Attachment helpers ─────────────────────────────────────
+  const handleFileSelect = useCallback(() => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.multiple = true
+    input.onchange = () => {
+      if (input.files) {
+        const names = Array.from(input.files).map(f => f.name)
+        setFormAttachments(prev => [...prev, ...names])
+      }
+    }
+    input.click()
+  }, [])
+
+  const removeAttachment = useCallback((idx: number) => {
+    setFormAttachments(prev => prev.filter((_, i) => i !== idx))
+  }, [])
+
+  const openCreate = useCallback(() => {
+    resetForm()
+    setFormVoucherNo(generateVoucherNo())
+    setShowCreate(true)
+  }, [resetForm])
+
+  const closeForm = useCallback(() => {
+    setShowCreate(false)
+    setEditingEntry(null)
+    resetForm()
+  }, [resetForm])
+
   // ── Render ────────────────────────────────────────────────
   const isSaving = createMutation.isPending || updateMutation.isPending
 
@@ -351,7 +489,7 @@ export function JournalView() {
           <h1 className="text-base font-semibold tracking-tight">Journal Entries</h1>
           <p className="text-xs text-muted-foreground">Double-entry bookkeeping journal</p>
         </div>
-        <Button size="sm" className="h-8 text-xs gap-1.5" onClick={() => { resetForm(); setShowCreate(true) }}>
+        <Button size="sm" className="h-8 text-xs gap-1.5" onClick={openCreate}>
           <Plus className="h-3.5 w-3.5" /> New Journal Entry
         </Button>
       </div>
@@ -402,7 +540,7 @@ export function JournalView() {
             <div className="relative flex-1 min-w-[180px] max-w-xs">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search description / reference..."
+                placeholder="Search description / voucher no..."
                 value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}
                 className={cn('pl-8 h-8 text-xs', search && 'pr-6')}
               />
@@ -469,12 +607,11 @@ export function JournalView() {
                 <TableRow>
                   <TableHead className="w-8" />
                   <TableHead className="text-xs">Date</TableHead>
-                  <TableHead className="text-xs">Reference</TableHead>
+                  <TableHead className="text-xs">Voucher No.</TableHead>
                   <TableHead className="text-xs">Description</TableHead>
-                  <TableHead className="text-xs hidden lg:table-cell">Source</TableHead>
+                  <TableHead className="text-xs text-right">Total Debit</TableHead>
+                  <TableHead className="text-xs text-right">Total Credit</TableHead>
                   <TableHead className="text-xs">Status</TableHead>
-                  <TableHead className="text-xs text-right">Amount</TableHead>
-                  <TableHead className="text-xs hidden md:table-cell">Created By</TableHead>
                   <TableHead className="text-xs w-[80px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -482,20 +619,20 @@ export function JournalView() {
                 {isLoading ? (
                   Array.from({ length: 8 }).map((_, i) => (
                     <TableRow key={i}>
-                      {Array.from({ length: 9 }).map((_, j) => (
+                      {Array.from({ length: 8 }).map((_, j) => (
                         <TableCell key={j}><Skeleton className="h-4 w-[70px]" /></TableCell>
                       ))}
                     </TableRow>
                   ))
                 ) : isError ? (
                   <TableRow>
-                    <TableCell colSpan={9}>
+                    <TableCell colSpan={8}>
                       <AccountingError error={error} onRetry={() => queryClient.invalidateQueries({ queryKey: ['journal-entries'] })} title="Failed to load journal entries" />
                     </TableCell>
                   </TableRow>
                 ) : entries.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center">
+                    <TableCell colSpan={8} className="h-32 text-center">
                       <FileText className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" />
                       <p className="text-sm text-muted-foreground">No journal entries found</p>
                       {hasActiveFilters && (
@@ -506,7 +643,8 @@ export function JournalView() {
                 ) : (
                   entries.map(entry => {
                     const isExpanded = expandedId === entry.id
-                    const totalAmt = entry.totalDebit ?? entry.lines.reduce((s, l) => s + l.debit, 0)
+                    const tDebit = entry.totalDebit ?? entry.lines.reduce((s, l) => s + l.debit, 0)
+                    const tCredit = entry.totalCredit ?? entry.lines.reduce((s, l) => s + l.credit, 0)
                     return (
                       <Fragment key={entry.id}>
                         <TableRow className={cn('cursor-pointer hover:bg-muted/50', isExpanded && 'bg-muted/30')}>
@@ -517,21 +655,18 @@ export function JournalView() {
                             {formatDateShort(entry.date)}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground font-mono" onClick={() => setViewingEntry(entry)}>
-                            {entry.reference || '—'}
+                            {entry.voucherNo || entry.reference || '—'}
                           </TableCell>
                           <TableCell className="font-medium text-xs max-w-[200px] truncate" onClick={() => setViewingEntry(entry)}>
                             {entry.description}
                           </TableCell>
-                          <TableCell className="hidden lg:table-cell" onClick={() => setViewingEntry(entry)}>
-                            <SourceBadge module={entry.sourceModule} />
+                          <TableCell className="text-right font-mono text-xs whitespace-nowrap" onClick={() => setViewingEntry(entry)}>
+                            Rs {tDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs whitespace-nowrap" onClick={() => setViewingEntry(entry)}>
+                            Rs {tCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </TableCell>
                           <TableCell onClick={() => setViewingEntry(entry)}><StatusBadge status={entry.status} /></TableCell>
-                          <TableCell className="text-right font-mono text-xs whitespace-nowrap" onClick={() => setViewingEntry(entry)}>
-                            {formatNPR(totalAmt)}
-                          </TableCell>
-                          <TableCell className="hidden md:table-cell text-xs text-muted-foreground" onClick={() => setViewingEntry(entry)}>
-                            {entry.createdBy || '—'}
-                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-0.5">
                               <Tooltip><TooltipTrigger asChild>
@@ -549,31 +684,41 @@ export function JournalView() {
                         {/* Expanded row: inline lines preview */}
                         {isExpanded && (
                           <TableRow className="bg-muted/20">
-                            <TableCell colSpan={9} className="px-6 py-3">
+                            <TableCell colSpan={8} className="px-6 py-3">
                               <div className="rounded-lg border bg-background">
                                 <Table>
                                   <TableHeader>
                                     <TableRow>
-                                      <TableHead className="text-[11px]">Account</TableHead>
-                                      <TableHead className="text-[11px] hidden sm:table-cell">Narration</TableHead>
+                                      <TableHead className="text-[11px]">SN</TableHead>
+                                      <TableHead className="text-[11px]">Account Head</TableHead>
+                                      <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
+                                      <TableHead className="text-[11px] hidden md:table-cell">LF</TableHead>
                                       <TableHead className="text-[11px] text-right">Debit</TableHead>
                                       <TableHead className="text-[11px] text-right">Credit</TableHead>
+                                      <TableHead className="text-[11px] hidden lg:table-cell">Remarks</TableHead>
                                     </TableRow>
                                   </TableHeader>
                                   <TableBody>
-                                    {entry.lines.map(line => (
+                                    {entry.lines.map((line, idx) => (
                                       <TableRow key={line.id}>
+                                        <TableCell className="text-[11px] text-center">{idx + 1}</TableCell>
                                         <TableCell className="font-mono text-[11px]">
                                           {line.account.code} — {line.account.name}
                                         </TableCell>
                                         <TableCell className="text-[11px] text-muted-foreground hidden sm:table-cell">
-                                          {line.narration || '—'}
+                                          {line.subAccount ? `${line.subAccount.code} — ${line.subAccount.name}` : '—'}
+                                        </TableCell>
+                                        <TableCell className="text-[11px] text-muted-foreground hidden md:table-cell">
+                                          {line.ledgerFolio || '—'}
                                         </TableCell>
                                         <TableCell className="text-right font-mono text-[11px]">
-                                          {line.debit > 0 ? formatNPR(line.debit) : '—'}
+                                          {line.debit > 0 ? `Rs ${line.debit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
                                         </TableCell>
                                         <TableCell className="text-right font-mono text-[11px]">
-                                          {line.credit > 0 ? formatNPR(line.credit) : '—'}
+                                          {line.credit > 0 ? `Rs ${line.credit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
+                                        </TableCell>
+                                        <TableCell className="text-[11px] text-muted-foreground hidden lg:table-cell">
+                                          {line.remarks || '—'}
                                         </TableCell>
                                       </TableRow>
                                     ))}
@@ -611,136 +756,239 @@ export function JournalView() {
           </CardContent>
         </Card>
 
-      {/* ── Create / Edit Dialog ──────────────────────────── */}
-      <Dialog open={showCreate || !!editingEntry} onOpenChange={open => { if (!open) { setShowCreate(false); setEditingEntry(null); resetForm() } }}>
-        <DialogContent className="sm:max-w-3xl max-h-[88vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editingEntry ? 'Edit Journal Entry' : 'New Journal Entry'}</DialogTitle>
-            <DialogDescription>{editingEntry ? 'Modify the journal entry lines and details' : 'Create a new double-entry journal entry'}</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {/* Header fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Date *</Label>
-                <Input type="date" className="h-8 text-xs" value={formDate} onChange={e => setFormDate(e.target.value)} />
-              </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label className="text-xs">Description *</Label>
-                <Input placeholder="Enter description" className="h-8 text-xs" value={formDesc} onChange={e => setFormDesc(e.target.value)} />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Reference</Label>
-                <Input placeholder="e.g. INV-001" className="h-8 text-xs" value={formRef} onChange={e => setFormRef(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Source Module</Label>
-                <Select value={formSource} onValueChange={setFormSource}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {SOURCE_MODULES.filter(m => m.value !== 'all').map(m => (
-                      <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Save As</Label>
-                <Select value={formStatus} onValueChange={v => setFormStatus(v as 'draft' | 'posted')}>
-                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="draft">Draft</SelectItem>
-                    <SelectItem value="posted">Post Immediately</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Lines table */}
-            <div className="rounded-md border">
-              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
-                <p className="text-xs font-semibold">Entry Lines</p>
-                <Button size="sm" variant="ghost" className="h-6 text-[11px] gap-1" onClick={addLine}>
-                  <Plus className="h-3 w-3" /> Add Line
-                </Button>
-              </div>
-              <ScrollArea className="max-h-[280px]">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="text-[11px] w-[40%]">Account</TableHead>
-                      <TableHead className="text-[11px] text-right w-[15%]">Debit</TableHead>
-                      <TableHead className="text-[11px] text-right w-[15%]">Credit</TableHead>
-                      <TableHead className="text-[11px] hidden sm:table-cell">Narration</TableHead>
-                      <TableHead className="w-8" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {formLines.map((line, idx) => (
-                      <TableRow key={line.tempId}>
-                        <TableCell className="p-1.5">
-                          <Select value={line.accountId} onValueChange={v => updateLine(line.tempId, 'accountId', v)}>
-                            <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder="Select account" /></SelectTrigger>
-                            <SelectContent>
-                              {accounts.map(acc => (
-                                <SelectItem key={acc.id} value={acc.id}>
-                                  {acc.code} — {acc.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.debit} onChange={e => updateLine(line.tempId, 'debit', e.target.value)} />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.credit} onChange={e => updateLine(line.tempId, 'credit', e.target.value)} />
-                        </TableCell>
-                        <TableCell className="p-1.5 hidden sm:table-cell">
-                          <Input placeholder="Narration" className="h-7 text-[11px]" value={line.narration} onChange={e => updateLine(line.tempId, 'narration', e.target.value)} />
-                        </TableCell>
-                        <TableCell className="p-1.5">
-                          <Button variant="ghost" size="icon" className="size-6 text-red-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-30" onClick={() => removeLine(line.tempId)} disabled={formLines.length <= 2}>
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
-
-              {/* Balance indicator */}
-              <div className="flex items-center justify-between px-3 py-2.5 border-t">
-                <div className="flex items-center gap-4 text-[11px]">
-                  <span>Total Debit: <strong className="font-mono">{formatNPR(totalDebit)}</strong></span>
-                  <span>Total Credit: <strong className="font-mono">{formatNPR(totalCredit)}</strong></span>
+      {/* ── Create / Edit Sheet (Full Screen) ──────────────── */}
+      <Sheet open={isFormOpen} onOpenChange={open => { if (!open) closeForm() }}>
+        <SheetContent side="right" className="sm:max-w-4xl w-full overflow-y-auto p-0">
+          {isFormOpen && (
+            <>
+              {/* Sheet Header */}
+              <SheetHeader className="p-4 pb-0">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <SheetTitle className="text-base font-semibold">
+                      {editingEntry ? 'Edit Journal Entries' : 'New Journal Entries'}
+                    </SheetTitle>
+                    <SheetDescription className="text-xs mt-0.5">
+                      {editingEntry ? 'modify the journal entry details and lines' : 'create a new double-entry journal entry'}
+                    </SheetDescription>
+                  </div>
+                  <Button variant="ghost" size="icon" className="size-8" onClick={closeForm}>
+                    <X className="h-4 w-4" />
+                  </Button>
                 </div>
-                {isBalanced ? (
-                  <Badge variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950">
-                    <CheckCircle2 className="h-3 w-3" /> Balanced
-                  </Badge>
-                ) : (
-                  <Badge variant="destructive" className="text-[11px] gap-1">
-                    <XCircle className="h-3 w-3" /> Off by {formatNPR(balanceDiff)}
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </div>
+              </SheetHeader>
 
-          <DialogFooter>
-            <Button variant="outline" className="h-8 text-xs" onClick={() => { setShowCreate(false); setEditingEntry(null); resetForm() }}>Cancel</Button>
-            <Button className="h-8 text-xs" onClick={handleSave} disabled={isSaving || !isBalanced}>
-              {isSaving && <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />}
-              {editingEntry ? 'Update Entry' : formStatus === 'posted' ? 'Save & Post' : 'Save as Draft'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <div className="p-4 space-y-4">
+                {/* Row 1: Metadata Fields */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Fiscal Year</Label>
+                    <Select value={formFiscalYear} onValueChange={setFormFiscalYear}>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select fiscal year" /></SelectTrigger>
+                      <SelectContent>
+                        {FISCAL_YEARS.map(fy => (
+                          <SelectItem key={fy.value} value={fy.value}>{fy.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Date *</Label>
+                    <Input type="date" className="h-8 text-xs" value={formDate} onChange={e => setFormDate(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Voucher Type</Label>
+                    <Select value={formVoucherType} onValueChange={setFormVoucherType}>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select type" /></SelectTrigger>
+                      <SelectContent>
+                        {VOUCHER_TYPES.map(vt => (
+                          <SelectItem key={vt.value} value={vt.value}>{vt.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Voucher No.</Label>
+                    <Input className="h-8 text-xs font-mono bg-muted/50" value={formVoucherNo} readOnly />
+                  </div>
+                </div>
+
+                {/* Description + Reference */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label className="text-xs">Description *</Label>
+                    <Input placeholder="Enter description" className="h-8 text-xs" value={formDesc} onChange={e => setFormDesc(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Reference</Label>
+                    <Input placeholder="e.g. INV-001" className="h-8 text-xs" value={formRef} onChange={e => setFormRef(e.target.value)} />
+                  </div>
+                </div>
+
+                {/* Row 2: Entry Lines Table */}
+                <div className="rounded-md border">
+                  <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-semibold">Entry Lines</p>
+                      <Badge variant="secondary" className="h-5 text-[10px] px-1.5 gap-1">
+                        <Rows3 className="h-3 w-3" />
+                        {formLines.length} Rows
+                      </Badge>
+                    </div>
+                    <Button size="sm" variant="ghost" className="h-6 text-[11px] gap-1" onClick={addLine}>
+                      <Plus className="h-3 w-3" /> Add Row
+                    </Button>
+                  </div>
+                  <ScrollArea className="max-h-[340px]">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="text-[11px] w-[40px] text-center">SN</TableHead>
+                          <TableHead className="text-[11px]">Account Head</TableHead>
+                          <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
+                          <TableHead className="text-[11px] hidden md:table-cell w-[70px]">LF</TableHead>
+                          <TableHead className="text-[11px] text-right w-[100px]">Debit</TableHead>
+                          <TableHead className="text-[11px] text-right w-[100px]">Credit</TableHead>
+                          <TableHead className="text-[11px] hidden lg:table-cell">Remarks</TableHead>
+                          <TableHead className="w-8" />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {formLines.map((line, idx) => {
+                          const subAccounts = line.accountId ? getSubAccounts(line.accountId) : []
+                          return (
+                            <TableRow key={line.tempId}>
+                              <TableCell className="p-1.5 text-center text-[11px] text-muted-foreground">
+                                {idx + 1}
+                              </TableCell>
+                              <TableCell className="p-1.5">
+                                <Select value={line.accountId} onValueChange={v => handleAccountChange(line.tempId, v)}>
+                                  <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder="Select account" /></SelectTrigger>
+                                  <SelectContent>
+                                    {accounts.map(acc => (
+                                      <SelectItem key={acc.id} value={acc.id}>
+                                        {acc.code} — {acc.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </TableCell>
+                              <TableCell className="p-1.5 hidden sm:table-cell">
+                                <Select value={line.subAccountId} onValueChange={v => updateLine(line.tempId, 'subAccountId', v)} disabled={!line.accountId || subAccounts.length === 0}>
+                                  <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder={subAccounts.length === 0 ? 'No sub-accounts' : 'Select sub'} /></SelectTrigger>
+                                  <SelectContent>
+                                    {subAccounts.map(acc => (
+                                      <SelectItem key={acc.id} value={acc.id}>
+                                        {acc.code} — {acc.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </TableCell>
+                              <TableCell className="p-1.5 hidden md:table-cell">
+                                <Input placeholder="LF" className="h-7 text-[11px] w-[60px]" value={line.ledgerFolio} onChange={e => updateLine(line.tempId, 'ledgerFolio', e.target.value)} />
+                              </TableCell>
+                              <TableCell className="p-1.5">
+                                <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.debit} onChange={e => updateLine(line.tempId, 'debit', e.target.value)} />
+                              </TableCell>
+                              <TableCell className="p-1.5">
+                                <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.credit} onChange={e => updateLine(line.tempId, 'credit', e.target.value)} />
+                              </TableCell>
+                              <TableCell className="p-1.5 hidden lg:table-cell">
+                                <Input placeholder="Remarks" className="h-7 text-[11px]" value={line.remarks} onChange={e => updateLine(line.tempId, 'remarks', e.target.value)} />
+                              </TableCell>
+                              <TableCell className="p-1.5">
+                                <Button variant="ghost" size="icon" className="size-6 text-red-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-30" onClick={() => removeLine(line.tempId)} disabled={formLines.length <= 2}>
+                                  <Trash2 className="h-3 w-3" />
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  </ScrollArea>
+
+                  {/* Totals Section */}
+                  <div className="flex items-center justify-between px-3 py-2.5 border-t">
+                    <div className="flex items-center gap-4 text-[11px]">
+                      <span>Total Debit: <strong className="font-mono">Rs {totalDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                      <span>Total Credit: <strong className="font-mono">Rs {totalCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span>Balance: </span>
+                      {isBalanced ? (
+                        <Badge variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950">
+                          <CheckCircle2 className="h-3 w-3" /> Rs 0.00
+                        </Badge>
+                      ) : (
+                        <Badge variant="destructive" className="text-[11px] gap-1">
+                          <XCircle className="h-3 w-3" /> Rs {balanceDiff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 4: Narration */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Narration:</Label>
+                  <Textarea
+                    placeholder="Write about entries (its compulsory)"
+                    className="min-h-[80px] text-xs"
+                    value={formNarration}
+                    onChange={e => setFormNarration(e.target.value)}
+                  />
+                </div>
+
+                {/* Row 5: Attachments */}
+                <div className="space-y-2">
+                  <Label className="text-xs">Attached documents:</Label>
+                  <div className="rounded-md border border-dashed p-4">
+                    {formAttachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-3">
+                        {formAttachments.map((name, idx) => (
+                          <span key={idx} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium">
+                            <File className="h-3 w-3 text-muted-foreground" />
+                            {name}
+                            <button
+                              type="button"
+                              className="ml-0.5 inline-flex items-center justify-center rounded-full size-4 hover:bg-red-100 dark:hover:bg-red-950 text-muted-foreground hover:text-red-600 transition-colors"
+                              onClick={() => removeAttachment(idx)}
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1.5" onClick={handleFileSelect}>
+                      <Paperclip className="h-3 w-3" /> Add Files
+                    </Button>
+                  </div>
+                </div>
+
+                <Separator />
+
+                {/* Footer Buttons */}
+                <div className="flex items-center justify-end gap-2">
+                  <Button variant="outline" className="h-8 text-xs gap-1" onClick={handleDraft} disabled={isSaving}>
+                    {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
+                    Draft+
+                  </Button>
+                  <Button variant="outline" className="h-8 text-xs" onClick={handleSaveAndNew} disabled={isSaving || !isBalanced}>
+                    Save & New
+                  </Button>
+                  <Button className="h-8 text-xs" onClick={handleSave} disabled={isSaving || !isBalanced}>
+                    {isSaving && <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />}
+                    Save
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
 
       {/* ── View Detail Sheet ─────────────────────────────── */}
       <Sheet open={!!viewingEntry} onOpenChange={open => { if (!open) setViewingEntry(null) }}>
@@ -754,18 +1002,38 @@ export function JournalView() {
                 </div>
                 <SheetDescription className="text-xs">
                   {formatDateShort(viewingEntry.date)}
+                  {viewingEntry.voucherNo && <span className="ml-2 font-mono">Voucher: {viewingEntry.voucherNo}</span>}
                   {viewingEntry.reference && <span className="ml-2 font-mono">Ref: {viewingEntry.reference}</span>}
                 </SheetDescription>
               </SheetHeader>
 
               <div className="p-4 space-y-4">
+                {/* Description & metadata */}
                 <div>
                   <p className="text-sm font-medium">{viewingEntry.description}</p>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    {viewingEntry.fiscalYear && (
+                      <Badge variant="outline" className="text-[10px] gap-1">
+                        FY: {viewingEntry.fiscalYear}
+                      </Badge>
+                    )}
+                    {viewingEntry.voucherType && (
+                      <Badge variant="outline" className="text-[10px] gap-1">
+                        {viewingEntry.voucherType}
+                      </Badge>
+                    )}
                     <SourceBadge module={viewingEntry.sourceModule} />
                     <span className="text-[11px] text-muted-foreground">by {viewingEntry.createdBy || 'Unknown'}</span>
                   </div>
                 </div>
+
+                {/* Narration */}
+                {viewingEntry.narration && (
+                  <div className="rounded-md border bg-muted/20 px-3 py-2">
+                    <p className="text-[10px] font-medium text-muted-foreground mb-0.5">Narration</p>
+                    <p className="text-xs">{viewingEntry.narration}</p>
+                  </div>
+                )}
 
                 <Separator />
 
@@ -774,24 +1042,34 @@ export function JournalView() {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="text-[11px] w-[30px] text-center">SN</TableHead>
                         <TableHead className="text-[11px]">Account</TableHead>
+                        <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
+                        <TableHead className="text-[11px] hidden md:table-cell">LF</TableHead>
                         <TableHead className="text-[11px] text-right">Debit</TableHead>
                         <TableHead className="text-[11px] text-right">Credit</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {viewingEntry.lines.map(line => (
+                      {viewingEntry.lines.map((line, idx) => (
                         <TableRow key={line.id}>
+                          <TableCell className="text-[11px] text-center text-muted-foreground">{idx + 1}</TableCell>
                           <TableCell>
                             <div className="text-[11px] font-mono">{line.account.code}</div>
                             <div className="text-[11px]">{line.account.name}</div>
-                            {line.narration && <div className="text-[10px] text-muted-foreground mt-0.5">{line.narration}</div>}
+                            {line.remarks && <div className="text-[10px] text-muted-foreground mt-0.5 italic">{line.remarks}</div>}
+                          </TableCell>
+                          <TableCell className="text-[11px] hidden sm:table-cell">
+                            {line.subAccount ? `${line.subAccount.code} — ${line.subAccount.name}` : '—'}
+                          </TableCell>
+                          <TableCell className="text-[11px] hidden md:table-cell">
+                            {line.ledgerFolio || '—'}
                           </TableCell>
                           <TableCell className="text-right font-mono text-[11px]">
-                            {line.debit > 0 ? formatNPR(line.debit) : '—'}
+                            {line.debit > 0 ? `Rs ${line.debit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
                           </TableCell>
                           <TableCell className="text-right font-mono text-[11px]">
-                            {line.credit > 0 ? formatNPR(line.credit) : '—'}
+                            {line.credit > 0 ? `Rs ${line.credit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -802,8 +1080,8 @@ export function JournalView() {
                 {/* Totals */}
                 <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
                   <div className="space-y-0.5">
-                    <p className="text-[11px]">Total Debit: <strong className="font-mono">{formatNPR(viewingEntry.totalDebit ?? 0)}</strong></p>
-                    <p className="text-[11px]">Total Credit: <strong className="font-mono">{formatNPR(viewingEntry.totalCredit ?? 0)}</strong></p>
+                    <p className="text-[11px]">Total Debit: <strong className="font-mono">Rs {(viewingEntry.totalDebit ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
+                    <p className="text-[11px]">Total Credit: <strong className="font-mono">Rs {(viewingEntry.totalCredit ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
                   </div>
                   {(viewingEntry.totalDebit ?? 0) === (viewingEntry.totalCredit ?? 0) ? (
                     <Badge variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950">
@@ -815,6 +1093,27 @@ export function JournalView() {
                     </Badge>
                   )}
                 </div>
+
+                {/* Attachments */}
+                {viewingEntry.attachments && (() => {
+                  try {
+                    const files: string[] = JSON.parse(viewingEntry.attachments)
+                    if (files.length === 0) return null
+                    return (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-medium text-muted-foreground">Attachments</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {files.map((name, idx) => (
+                            <span key={idx} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                              <Paperclip className="h-3 w-3" />
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  } catch { return null }
+                })()}
 
                 {/* Posting audit info */}
                 {viewingEntry.postedBy && (

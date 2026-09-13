@@ -61,7 +61,8 @@ export async function GET(req: NextRequest) {
         include: {
           lines: {
             include: {
-              account: { select: { id: true, code: true, name: true, type: true } },
+              account: { select: { id: true, code: true, name: true, type: true, parentId: true } },
+              subAccount: { select: { id: true, code: true, name: true, type: true } },
             },
           },
         },
@@ -137,7 +138,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const { date, description, reference, lines, sourceModule, sourceId } = body
+    const { date, description, reference, fiscalYear, voucherType, voucherNo, narration, attachments, lines, sourceModule, sourceId } = body
 
     if (!lines || !Array.isArray(lines) || lines.length === 0) {
       return cachedError('Journal entry must have at least one line', 400)
@@ -178,23 +179,32 @@ export async function POST(request: NextRequest) {
         date: date ? new Date(date) : new Date(),
         description: description || '',
         reference: reference || null,
+        fiscalYear: fiscalYear || null,
+        voucherType: voucherType || null,
+        voucherNo: voucherNo || null,
+        narration: narration || null,
+        attachments: attachments || null,
         createdBy: `${auth.user.firstName} ${auth.user.lastName}`,
         status: 'draft',
         sourceModule: sourceModule || null,
         sourceId: sourceId || null,
         lines: {
-          create: lines.map((line: { accountId: string; debit: number; credit: number; narration?: string }) => ({
+          create: lines.map((line: { accountId: string; subAccountId?: string; ledgerFolio?: string; debit: number; credit: number; narration?: string; remarks?: string }) => ({
             accountId: line.accountId,
+            subAccountId: line.subAccountId || null,
+            ledgerFolio: line.ledgerFolio || null,
             debit: line.debit || 0,
             credit: line.credit || 0,
             narration: line.narration || null,
+            remarks: line.remarks || null,
           })),
         },
       },
       include: {
         lines: {
           include: {
-            account: { select: { id: true, code: true, name: true, type: true } },
+            account: { select: { id: true, code: true, name: true, type: true, parentId: true } },
+            subAccount: { select: { id: true, code: true, name: true, type: true } },
           },
         },
       },
