@@ -1,10 +1,14 @@
 'use client'
 
 import { useNavigationStore } from '@/lib/store'
+import { HrDashboardView } from './HrDashboardView'
 import { EmployeesView } from './EmployeesView'
 import { DepartmentsView } from './DepartmentsView'
+import { OnboardingWizard } from './OnboardingWizard'
 import { AttendanceView } from './AttendanceView'
+import { OvertimeView } from './OvertimeView'
 import { PayrollView } from './PayrollView'
+import { CompensationView } from './CompensationView'
 import { SchedulesView } from './SchedulesView'
 import { PerformanceView } from './PerformanceView'
 import { LeaveManagementView } from './LeaveManagementView'
@@ -18,14 +22,22 @@ export default function HrModule() {
   const { activeSubModule } = useNavigationStore()
 
   switch (activeSubModule) {
+    case 'hr-dashboard':
+      return <HrDashboardView />
     case 'employees':
       return <EmployeesView />
     case 'departments':
       return <DepartmentsView />
+    case 'onboarding':
+      return <OnboardingWizard />
     case 'attendance':
       return <AttendanceView />
+    case 'overtime':
+      return <OvertimeView />
     case 'payroll':
       return <PayrollView />
+    case 'compensation':
+      return <CompensationView />
     case 'schedules':
       return <SchedulesView />
     case 'performance':
@@ -43,6 +55,6 @@ export default function HrModule() {
     case 'grievances':
       return <GrievancesView />
     default:
-      return <EmployeesView />
+      return <HrDashboardView />
   }
 }
