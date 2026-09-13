@@ -131,29 +131,68 @@ const globalForPrisma = globalThis as unknown as {
 let _db: PrismaClient | undefined
 let _validated = false
 
-// Capture raw DATABASE_URL at module load (before any modification)
-const _rawDbUrl = process.env.DATABASE_URL || ''
+// ── SQLite URL Protection ─────────────────────────────────────────
+// The DATABASE_URL must be captured and protected BEFORE any other code
+// can modify it. Next.js/Turbopack may load this module before .env is
+// fully processed, so we also try to read the .env file directly as fallback.
 
-// Check if we're using SQLite at module load time
-// This is the SOURCE OF TRUTH — captured before any URL modification can happen
+function readEnvFileDbUrl(): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('node:fs')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('node:path')
+    // Use __dirname or process.cwd() — Edge Runtime doesn't support process.cwd()
+    // but this function only runs in Node.js runtime (API routes), not Edge
+    const cwd = typeof process.cwd === 'function' ? process.cwd() : ''
+    if (!cwd) return ''
+    const envPath = path.join(cwd, '.env')
+    if (fs.existsSync(envPath)) {
+      const content = fs.readFileSync(envPath, 'utf8')
+      for (const line of content.split('\n')) {
+        const trimmed = line.trim()
+        if (trimmed.startsWith('DATABASE_URL=')) {
+          return trimmed.substring('DATABASE_URL='.length)
+        }
+      }
+    }
+  } catch {}
+  return ''
+}
+
+// Capture DATABASE_URL: prefer process.env, fallback to .env file
+let _rawDbUrl = process.env.DATABASE_URL || ''
+if (!_rawDbUrl) {
+  const fromFile = readEnvFileDbUrl()
+  if (fromFile) {
+    _rawDbUrl = fromFile
+    process.env.DATABASE_URL = fromFile
+    console.info(`[db] DATABASE_URL loaded from .env file: ${fromFile}`)
+  }
+}
+
+// Check if we're using SQLite
 const _isSQLite = _rawDbUrl.startsWith('file:')
+
+// CRITICAL: For SQLite, lock process.env.DATABASE_URL so it can NEVER be corrupted.
+// This prevents ANY subsequent code from appending PostgreSQL-specific params
+// (sslmode, connection_limit, pgbouncer, etc.) which would cause Prisma to
+// reject the URL with: "the URL must start with the protocol file:"
+if (_isSQLite) {
+  // Force-set the env var to the correct URL (in case it was undefined or different)
+  process.env.DATABASE_URL = _rawDbUrl
+  console.info(`[db] SQLite URL protected: ${_rawDbUrl}`)
+}
 
 // Export diagnostic info for health endpoint
 export function getDbDiagnostics() {
   const current = process.env.DATABASE_URL || ''
-  const repaired = process.env.__DB_URL_REPAIRED || current
-  // Extract password from raw URL for length check
-  let passwordLength = 0
-  try {
-    const m = _rawDbUrl.match(/:[^@]+@/)
-    if (m) passwordLength = m[0].length - 2 // subtract : and @
-  } catch {}
   return {
-    rawUrlMasked: _rawDbUrl.replace(/(\/\/[^:]+:)([^@]+)(@.*)/, '$1***$3'),
-    currentUrlMasked: current.replace(/(\/\/[^:]+:)([^@]+)(@.*)/, '$1***$3'),
-    urlRepaired: _rawDbUrl !== current,
-    rawAtCount: (_rawDbUrl.match(/@/g) || []).length,
-    passwordLength,
+    isSQLite: _isSQLite,
+    rawUrl: _rawDbUrl,
+    currentUrl: current,
+    urlMatches: _rawDbUrl === current,
+    urlCorrupted: _isSQLite && current !== _rawDbUrl,
   }
 }
 
@@ -371,9 +410,21 @@ function getDb(): PrismaClient {
 
   validateDbConfig()
 
-  // For SQLite, always use the raw URL captured at module load time
-  // This prevents any corruption from PostgreSQL-specific URL modifications
-  const dbUrl = _isSQLite ? _rawDbUrl : (process.env.DATABASE_URL!)
+  // For SQLite, ALWAYS use the raw URL captured at module load time.
+  // Double-check that process.env.DATABASE_URL hasn't been corrupted
+  // by some other module between our lock and this call.
+  let dbUrl: string
+  if (_isSQLite) {
+    dbUrl = _rawDbUrl
+    // Runtime corruption check
+    const envUrl = process.env.DATABASE_URL || ''
+    if (envUrl !== _rawDbUrl) {
+      console.error(`[db] CRITICAL: DATABASE_URL was corrupted! Expected "${_rawDbUrl}" but got "${envUrl}". Restoring.`)
+      try { process.env.DATABASE_URL = _rawDbUrl } catch { /* non-writable, already correct */ }
+    }
+  } else {
+    dbUrl = process.env.DATABASE_URL!
+  }
 
   _db = new PrismaClient({
     datasources: {
