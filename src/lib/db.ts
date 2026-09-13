@@ -134,6 +134,10 @@ let _validated = false
 // Capture raw DATABASE_URL at module load (before any modification)
 const _rawDbUrl = process.env.DATABASE_URL || ''
 
+// Check if we're using SQLite at module load time
+// This is the SOURCE OF TRUTH — captured before any URL modification can happen
+const _isSQLite = _rawDbUrl.startsWith('file:')
+
 // Export diagnostic info for health endpoint
 export function getDbDiagnostics() {
   const current = process.env.DATABASE_URL || ''
@@ -237,10 +241,23 @@ function validateDbConfig() {
   if (_validated) return true
   _validated = true
 
+  // ── SQLite: early return, NO URL modification ──────────────────
+  // SQLite file: URLs must NEVER be modified with PostgreSQL params
+  // (sslmode, connection_limit, pgbouncer, etc.) or Prisma will reject them.
+  if (_isSQLite) {
+    // Ensure process.env.DATABASE_URL is the raw file: URL (in case something corrupted it)
+    if (!process.env.DATABASE_URL?.startsWith('file:')) {
+      console.warn('[db] DATABASE_URL was corrupted after module load. Restoring original SQLite URL.')
+      process.env.DATABASE_URL = _rawDbUrl
+    }
+    console.info('[db] Using SQLite database (file: URL detected).')
+    return true
+  }
+
   if (!hasPostgresConfigured()) {
     if (hasDatabaseConfigured()) {
-      // SQLite is configured — fine for local dev and standalone deployments
-      console.info('[db] Using SQLite database (file: URL detected).')
+      // Non-PostgreSQL, non-SQLite database configured
+      console.info('[db] Using non-PostgreSQL database.')
       return true
     }
     const dbUrl = process.env.DATABASE_URL || ''
@@ -344,21 +361,32 @@ function validateDbConfig() {
 
 function getDb(): PrismaClient {
   if (_db) return _db
-  if (globalForPrisma.prisma) {
+  // For SQLite, don't trust the global cache — it might have been created
+  // with a corrupted URL from a previous hot-reload cycle.
+  // Always create fresh for SQLite to ensure the raw file: URL is used.
+  if (!_isSQLite && globalForPrisma.prisma) {
     _db = globalForPrisma.prisma
     return _db
   }
 
   validateDbConfig()
 
+  // For SQLite, always use the raw URL captured at module load time
+  // This prevents any corruption from PostgreSQL-specific URL modifications
+  const dbUrl = _isSQLite ? _rawDbUrl : (process.env.DATABASE_URL!)
+
   _db = new PrismaClient({
     datasources: {
       db: {
-        url: process.env.DATABASE_URL!,
+        url: dbUrl,
       },
     },
     log: ['error'] as const,
   })
+
+  if (_isSQLite) {
+    console.info(`[db] SQLite PrismaClient created with URL: ${_rawDbUrl}`)
+  }
   if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = _db
   return _db
 }
@@ -520,6 +548,13 @@ let _schemaSyncPromise: Promise<void> | null = null
  * on the main client free for API queries. Disconnected after sync.
  */
 function createSyncClient(): PrismaClient {
+  // For SQLite, schema sync is not needed — return a client with the raw URL
+  if (_isSQLite) {
+    return new PrismaClient({
+      datasources: { db: { url: _rawDbUrl } },
+      log: ['error'] as const,
+    })
+  }
   const syncUrl = (process.env.DATABASE_URL || '').replace(/connection_limit=\d+/, 'connection_limit=1')
   return new PrismaClient({
     datasources: { db: { url: syncUrl } },
