@@ -1,17 +1,19 @@
 'use client'
 
-import { useState, useMemo, useCallback, Fragment } from 'react'
+import { useState, useMemo, useCallback, Fragment, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
 import { formatNPR, cn } from '@/lib/utils'
 import { getTodayString, formatDateShort, formatDateTime } from '@/lib/format'
+import { format } from 'date-fns'
 import {
   Plus, Search, X, Trash2, ChevronRight, ChevronLeft,
   CheckCircle2, XCircle, Eye, Pencil, Upload, Ban,
   Building2, UtensilsCrossed, Users, Package, PartyPopper,
   Moon, Receipt, ArrowRightLeft, Filter, FileText,
   ChevronDown, ChevronUp, Loader2, Paperclip, File, Rows3,
+  GripVertical, Printer, Calendar as CalendarIcon,
 } from 'lucide-react'
 
 import { AccountingError } from './AccountingErrorBoundary'
@@ -40,6 +42,14 @@ import {
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import {
+  AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogFooter,
+  AlertDialogTitle, AlertDialogDescription, AlertDialogAction, AlertDialogCancel,
+} from '@/components/ui/alert-dialog'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog'
+import { Calendar } from '@/components/ui/calendar'
 
 // ── Types ────────────────────────────────────────────────────────
 interface Account {
@@ -136,6 +146,33 @@ const FISCAL_YEARS = [
   { value: '2081/82', label: '2081/82' },
 ] as const
 
+// Voucher prefix mapping: Journal→JV, Payment→PV, Receipt→RV, Sales→SV, Contra→CV, Purchase→PV
+const VOUCHER_PREFIX_MAP: Record<string, string> = {
+  Journal: 'JV',
+  Payment: 'PV',
+  Receipt: 'RV',
+  Sales: 'SV',
+  Contra: 'CV',
+  Purchase: 'PV',
+}
+
+// Fiscal year start dates (Baisakh 1 of that FY in AD)
+const FY_START_DATES: Record<string, string> = {
+  '2082/83': '2025-04-14', // Baisakh 1, 2082 BS ≈ April 14, 2025
+  '2081/82': '2024-04-13', // Baisakh 1, 2081 BS ≈ April 13, 2024
+}
+
+// Fiscal year end dates (Chaitra end of that FY in AD)
+const FY_END_DATES: Record<string, string> = {
+  '2082/83': '2026-04-13',
+  '2081/82': '2025-04-13',
+}
+
+// Attachment constraints
+const MAX_ATTACHMENT_SIZE = 1 * 1024 * 1024 // 1MB
+const ACCEPTED_FILE_TYPES = '.pdf,.jpeg,.jpg,.png,.xlsx,.xls,.doc,.docx,.txt'
+const ACCEPTED_EXTENSIONS = ['pdf', 'jpeg', 'jpg', 'png', 'xlsx', 'xls', 'doc', 'docx', 'txt']
+
 function createEmptyLine(): EntryFormLine {
   return {
     tempId: crypto.randomUUID(),
@@ -146,10 +183,6 @@ function createEmptyLine(): EntryFormLine {
     credit: '',
     remarks: '',
   }
-}
-
-function generateVoucherNo(): string {
-  return `JV-${Date.now()}`
 }
 
 // ── StatusBadge ─────────────────────────────────────────────────
@@ -196,10 +229,8 @@ export function JournalView() {
   const [viewingEntry, setViewingEntry] = useState<JournalEntry | null>(null)
   const [autoPostOpen, setAutoPostOpen] = useState(false)
 
-  // Form state
+  // Form state (correction 2: no formDesc, no formRef)
   const [formDate, setFormDate] = useState(getTodayString())
-  const [formDesc, setFormDesc] = useState('')
-  const [formRef, setFormRef] = useState('')
   const [formSource, setFormSource] = useState('manual')
   const [formStatus, setFormStatus] = useState<'draft' | 'posted'>('draft')
   const [formFiscalYear, setFormFiscalYear] = useState('2082/83')
@@ -208,8 +239,31 @@ export function JournalView() {
   const [formNarration, setFormNarration] = useState('')
   const [formAttachments, setFormAttachments] = useState<string[]>([])
   const [formLines, setFormLines] = useState<EntryFormLine[]>([
-    createEmptyLine(), createEmptyLine(), createEmptyLine(),
+    createEmptyLine(), createEmptyLine(),
   ])
+
+  // Correction 4: Print dialog state
+  const [showPrintDialog, setShowPrintDialog] = useState(false)
+  const [savedEntry, setSavedEntry] = useState<JournalEntry | null>(null)
+
+  // Correction 6: Delete confirmation state
+  const [deleteLineId, setDeleteLineId] = useState<string | null>(null)
+
+  // Correction 6: Drag-and-drop state
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+
+  // Correction 10: RF Popover state
+  const [rfPopoverLineId, setRfPopoverLineId] = useState<string | null>(null)
+
+  // Correction 11: Date popover open state
+  const [datePopoverOpen, setDatePopoverOpen] = useState(false)
+
+  // Refs for focus management (correction 3)
+  const narrationRef = useRef<HTMLTextAreaElement>(null)
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
+  const prevFormFiscalYear = useRef(formFiscalYear)
+  const prevFormVoucherType = useRef(formVoucherType)
 
   const isFormOpen = showCreate || !!editingEntry
 
@@ -261,26 +315,25 @@ export function JournalView() {
   // ── Line helpers ──────────────────────────────────────────
   const addLine = useCallback(() => setFormLines(prev => [...prev, createEmptyLine()]), [])
   const removeLine = useCallback((tempId: string) => {
+    // Correction 3: prevent going below 2 lines
     setFormLines(prev => prev.length <= 2 ? prev : prev.filter(l => l.tempId !== tempId))
   }, [])
   const updateLine = useCallback((tempId: string, field: keyof EntryFormLine, value: string) => {
     setFormLines(prev => prev.map(l => l.tempId === tempId ? { ...l, [field]: value } : l))
   }, [])
 
-  // When account head changes, clear sub-account
+  // When ledger account changes, clear sub-ledger
   const handleAccountChange = useCallback((tempId: string, accountId: string) => {
     setFormLines(prev => prev.map(l => l.tempId === tempId ? { ...l, accountId, subAccountId: '' } : l))
   }, [])
 
-  // ── Sub-accounts filtered by selected account head ────────
+  // ── Sub-accounts filtered by selected ledger account ────────
   const getSubAccounts = useCallback((parentId: string) => {
     return accounts.filter(a => a.parentId === parentId)
   }, [accounts])
 
   const resetForm = useCallback(() => {
     setFormDate(getTodayString())
-    setFormDesc('')
-    setFormRef('')
     setFormSource('manual')
     setFormStatus('draft')
     setFormFiscalYear('2082/83')
@@ -288,13 +341,11 @@ export function JournalView() {
     setFormVoucherNo('')
     setFormNarration('')
     setFormAttachments([])
-    setFormLines([createEmptyLine(), createEmptyLine(), createEmptyLine()])
+    setFormLines([createEmptyLine(), createEmptyLine()])
   }, [])
 
   const populateFormFromEntry = useCallback((entry: JournalEntry) => {
     setFormDate(entry.date ? entry.date.split('T')[0] : getTodayString())
-    setFormDesc(entry.description)
-    setFormRef(entry.reference || '')
     setFormSource(entry.sourceModule || 'manual')
     setFormStatus('draft')
     setFormFiscalYear(entry.fiscalYear || '2082/83')
@@ -318,9 +369,73 @@ export function JournalView() {
     })))
   }, [])
 
+  // ── Correction 7: Fiscal year & date sync ───────────────────
+  const handleFiscalYearChange = useCallback((fy: string) => {
+    setFormFiscalYear(fy)
+    // Auto-fix date to start of the fiscal year
+    const startDateForFY = FY_START_DATES[fy]
+    if (startDateForFY) {
+      setFormDate(startDateForFY)
+    }
+  }, [])
+
+  const handleDateChange = useCallback((date: string) => {
+    setFormDate(date)
+    // Check if date matches fiscal year range and auto-update FY
+    if (date) {
+      const dateObj = new Date(date)
+      for (const [fy, startStr] of Object.entries(FY_START_DATES)) {
+        const endStr = FY_END_DATES[fy]
+        if (endStr) {
+          const start = new Date(startStr)
+          const end = new Date(endStr)
+          if (dateObj >= start && dateObj <= end) {
+            setFormFiscalYear(fy)
+            break
+          }
+        }
+      }
+    }
+  }, [])
+
+  // ── Correction 8: Voucher & voucher no sync ──────────────────
+  useEffect(() => {
+    const fyChanged = prevFormFiscalYear.current !== formFiscalYear
+    const vtChanged = prevFormVoucherType.current !== formVoucherType
+
+    if (fyChanged || vtChanged) {
+      prevFormFiscalYear.current = formFiscalYear
+      prevFormVoucherType.current = formVoucherType
+
+      // Fetch new voucher number from API
+      const fetchVoucherNo = async () => {
+        try {
+          const prefix = VOUCHER_PREFIX_MAP[formVoucherType] || 'JV'
+          const fyShort = formFiscalYear.replace('/', '')
+          const res = await apiFetch<{ voucherNo: string }>(
+            `/api/accounting/voucher-no?voucherType=${formVoucherType}&fiscalYear=${formFiscalYear}`
+          )
+          if (res?.voucherNo) {
+            setFormVoucherNo(res.voucherNo)
+          } else {
+            // Fallback format: "RV-82/83-01"
+            const fyParts = formFiscalYear.split('/')
+            setFormVoucherNo(`${prefix}-${fyParts[0].slice(-2)}/${fyParts[1]}-01`)
+          }
+        } catch {
+          // Fallback format on error
+          const prefix = VOUCHER_PREFIX_MAP[formVoucherType] || 'JV'
+          const fyParts = formFiscalYear.split('/')
+          setFormVoucherNo(`${prefix}-${fyParts[0].slice(-2)}/${fyParts[1]}-01`)
+        }
+      }
+      fetchVoucherNo()
+    }
+  }, [formFiscalYear, formVoucherType])
+
   // ── Mutations ─────────────────────────────────────────────
   const createMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => apiFetch<{id: string}>('/api/accounting', { method: 'POST', body: JSON.stringify(body) }),
+    mutationFn: (body: Record<string, unknown>) => apiFetch<JournalEntry>('/api/accounting', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (newEntry) => {
       toast.success('Journal entry created')
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
@@ -329,16 +444,22 @@ export function JournalView() {
           .then(() => { toast.success('Entry posted') })
           .catch(() => toast.error('Entry created but posting failed'))
       }
+      // Correction 4: Show print dialog after save
+      setSavedEntry(newEntry)
+      setShowPrintDialog(true)
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to create entry'),
   })
 
   const updateMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Record<string, unknown> }) =>
-      apiFetch(`/api/accounting/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-    onSuccess: () => {
+      apiFetch<JournalEntry>(`/api/accounting/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: (updatedEntry) => {
       toast.success('Journal entry updated')
       queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
+      // Correction 4: Show print dialog after save
+      setSavedEntry(updatedEntry)
+      setShowPrintDialog(true)
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to update entry'),
   })
@@ -363,11 +484,14 @@ export function JournalView() {
     onError: (err: Error) => toast.error(err.message || 'Failed to void entry'),
   })
 
-  // ── Build body for save ───────────────────────────────────
+  // ── Build body for save (correction 2: no formDesc, no formRef) ──
   const buildBody = useCallback((forceDraft = false) => {
     const validLines = formLines.filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0))
     if (validLines.length < 2) { toast.error('At least 2 lines with account and amount required'); return null }
     if (!isBalanced) { toast.error(`Entry unbalanced (off by Rs ${balanceDiff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`); return null }
+
+    // Correction 11: Narration is compulsory
+    if (!formNarration.trim()) { toast.error('Narration is required'); return null }
 
     const lines = validLines.map(l => ({
       ...(l.lineId ? { id: l.lineId } : {}),
@@ -381,8 +505,8 @@ export function JournalView() {
 
     return {
       date: formDate,
-      description: formDesc,
-      reference: formRef || null,
+      description: formNarration, // Use narration as description since we removed Description field
+      reference: null,
       sourceModule: formSource,
       fiscalYear: formFiscalYear,
       voucherType: formVoucherType,
@@ -392,11 +516,10 @@ export function JournalView() {
       status: forceDraft ? 'draft' : formStatus,
       lines,
     }
-  }, [formDesc, formLines, formDate, formRef, formSource, formFiscalYear, formVoucherType, formVoucherNo, formNarration, formAttachments, formStatus, isBalanced, balanceDiff])
+  }, [formLines, formDate, formSource, formFiscalYear, formVoucherType, formVoucherNo, formNarration, formAttachments, formStatus, isBalanced, balanceDiff])
 
   // ── Handlers ──────────────────────────────────────────────
   const handleSave = useCallback(() => {
-    if (!formDesc.trim()) { toast.error('Description is required'); return }
     const body = buildBody()
     if (!body) return
 
@@ -405,22 +528,20 @@ export function JournalView() {
     } else {
       createMutation.mutate(body, { onSuccess: () => { setShowCreate(false); resetForm() } })
     }
-  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
+  }, [editingEntry, buildBody, createMutation, updateMutation, resetForm])
 
   const handleSaveAndNew = useCallback(() => {
-    if (!formDesc.trim()) { toast.error('Description is required'); return }
     const body = buildBody()
     if (!body) return
 
     if (editingEntry) {
-      updateMutation.mutate({ id: editingEntry.id, body }, { onSuccess: () => { setEditingEntry(null); resetForm(); setShowCreate(true); setFormVoucherNo(generateVoucherNo()) } })
+      updateMutation.mutate({ id: editingEntry.id, body }, { onSuccess: () => { setEditingEntry(null); resetForm(); setShowCreate(true) } })
     } else {
-      createMutation.mutate(body, { onSuccess: () => { resetForm(); setFormVoucherNo(generateVoucherNo()) } })
+      createMutation.mutate(body, { onSuccess: () => { resetForm(); setShowCreate(true) } })
     }
-  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
+  }, [editingEntry, buildBody, createMutation, updateMutation, resetForm])
 
   const handleDraft = useCallback(() => {
-    if (!formDesc.trim()) { toast.error('Description is required'); return }
     const body = buildBody(true)
     if (!body) return
 
@@ -429,7 +550,7 @@ export function JournalView() {
     } else {
       createMutation.mutate(body, { onSuccess: () => { setShowCreate(false); resetForm() } })
     }
-  }, [formDesc, editingEntry, buildBody, createMutation, updateMutation, resetForm])
+  }, [editingEntry, buildBody, createMutation, updateMutation, resetForm])
 
   const handleEdit = useCallback((entry: JournalEntry) => {
     setEditingEntry(entry)
@@ -447,15 +568,32 @@ export function JournalView() {
 
   const hasActiveFilters = statusFilter !== 'all' || startDate || endDate || sourceModule !== 'all' || !!search
 
-  // ── Attachment helpers ─────────────────────────────────────
+  // ── Attachment helpers (correction 5: validate size & type) ────
   const handleFileSelect = useCallback(() => {
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
+    input.accept = ACCEPTED_FILE_TYPES
     input.onchange = () => {
       if (input.files) {
-        const names = Array.from(input.files).map(f => f.name)
-        setFormAttachments(prev => [...prev, ...names])
+        const validNames: string[] = []
+        for (const f of Array.from(input.files)) {
+          // Validate size
+          if (f.size > MAX_ATTACHMENT_SIZE) {
+            toast.error(`${f.name} exceeds 1MB limit`)
+            continue
+          }
+          // Validate extension
+          const ext = f.name.split('.').pop()?.toLowerCase()
+          if (!ext || !ACCEPTED_EXTENSIONS.includes(ext)) {
+            toast.error(`${f.name}: Unsupported file type`)
+            continue
+          }
+          validNames.push(f.name)
+        }
+        if (validNames.length > 0) {
+          setFormAttachments(prev => [...prev, ...validNames])
+        }
       }
     }
     input.click()
@@ -467,7 +605,24 @@ export function JournalView() {
 
   const openCreate = useCallback(() => {
     resetForm()
-    setFormVoucherNo(generateVoucherNo())
+    // Trigger voucher number fetch
+    const fetchInitialVoucherNo = async () => {
+      try {
+        const res = await apiFetch<{ voucherNo: string }>(
+          `/api/accounting/voucher-no?voucherType=Journal&fiscalYear=2082/83`
+        )
+        if (res?.voucherNo) {
+          setFormVoucherNo(res.voucherNo)
+        } else {
+          setFormVoucherNo('JV-82/83-01')
+        }
+      } catch {
+        setFormVoucherNo('JV-82/83-01')
+      }
+    }
+    fetchInitialVoucherNo()
+    // Set date to start of default FY
+    setFormDate(FY_START_DATES['2082/83'] || getTodayString())
     setShowCreate(true)
   }, [resetForm])
 
@@ -476,6 +631,90 @@ export function JournalView() {
     setEditingEntry(null)
     resetForm()
   }, [resetForm])
+
+  // ── Correction 3: Keyboard handler for debit/credit inputs ────
+  const handleLineKeyDown = useCallback((e: React.KeyboardEvent, line: EntryFormLine, idx: number) => {
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      const hasAccount = !!line.accountId
+      const hasAmount = (parseFloat(line.debit) > 0) || (parseFloat(line.credit) > 0)
+
+      if (hasAccount && hasAmount) {
+        // Check if minimum 2 lines have data — if yes, add new line
+        const linesWithData = formLines.filter(l => l.accountId && (parseFloat(l.debit) > 0 || parseFloat(l.credit) > 0))
+        if (linesWithData.length >= 2) {
+          // Only auto-add if this is the last line
+          if (idx === formLines.length - 1) {
+            e.preventDefault()
+            addLine()
+          }
+        }
+      } else {
+        // No input — jump focus to narration textarea
+        e.preventDefault()
+        if (narrationRef.current) {
+          narrationRef.current.focus()
+        }
+      }
+    }
+  }, [formLines, addLine])
+
+  // ── Correction 3: Narration keydown — Tab to Save button ──────
+  const handleNarrationKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      if (saveButtonRef.current) {
+        saveButtonRef.current.focus()
+      }
+    }
+  }, [])
+
+  // ── Correction 6: Drag-and-drop handlers ──────────────────────
+  const handleDragStart = useCallback((idx: number) => {
+    setDragIndex(idx)
+  }, [])
+
+  const handleDragOver = useCallback((e: React.DragEvent, idx: number) => {
+    e.preventDefault()
+    setDragOverIndex(idx)
+  }, [])
+
+  const handleDrop = useCallback((e: React.DragEvent, dropIdx: number) => {
+    e.preventDefault()
+    if (dragIndex !== null && dragIndex !== dropIdx) {
+      setFormLines(prev => {
+        const newLines = [...prev]
+        const [moved] = newLines.splice(dragIndex, 1)
+        newLines.splice(dropIdx, 0, moved)
+        return newLines
+      })
+    }
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }, [dragIndex])
+
+  const handleDragEnd = useCallback(() => {
+    setDragIndex(null)
+    setDragOverIndex(null)
+  }, [])
+
+  // ── Correction 6: Delete line with confirmation ──────────────
+  const confirmDeleteLine = useCallback(() => {
+    if (deleteLineId) {
+      removeLine(deleteLineId)
+      setDeleteLineId(null)
+    }
+  }, [deleteLineId, removeLine])
+
+  // ── Correction 10: RF Popover data query ──────────────────────
+  const { data: rfStatementData } = useQuery<{ entries: Array<{ date: string; description: string; debit: number; credit: number }> }>({
+    queryKey: ['account-statement', rfPopoverLineId],
+    queryFn: () => {
+      const line = formLines.find(l => l.tempId === rfPopoverLineId)
+      if (!line?.accountId) return Promise.resolve({ entries: [] })
+      return apiFetch(`/api/accounting/statement?accountId=${line.accountId}`)
+    },
+    enabled: !!rfPopoverLineId && !!formLines.find(l => l.tempId === rfPopoverLineId)?.accountId,
+  })
 
   // ── Render ────────────────────────────────────────────────
   const isSaving = createMutation.isPending || updateMutation.isPending
@@ -540,7 +779,7 @@ export function JournalView() {
             <div className="relative flex-1 min-w-[180px] max-w-xs">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search description / voucher no..."
+                placeholder="Search voucher no / narration..."
                 value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}
                 className={cn('pl-8 h-8 text-xs', search && 'pr-6')}
               />
@@ -608,7 +847,7 @@ export function JournalView() {
                   <TableHead className="w-8" />
                   <TableHead className="text-xs">Date</TableHead>
                   <TableHead className="text-xs">Voucher No.</TableHead>
-                  <TableHead className="text-xs">Description</TableHead>
+                  <TableHead className="text-xs">Narration</TableHead>
                   <TableHead className="text-xs text-right">Total Debit</TableHead>
                   <TableHead className="text-xs text-right">Total Credit</TableHead>
                   <TableHead className="text-xs">Status</TableHead>
@@ -655,10 +894,10 @@ export function JournalView() {
                             {formatDateShort(entry.date)}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground font-mono" onClick={() => setViewingEntry(entry)}>
-                            {entry.voucherNo || entry.reference || '—'}
+                            {entry.voucherNo || '—'}
                           </TableCell>
                           <TableCell className="font-medium text-xs max-w-[200px] truncate" onClick={() => setViewingEntry(entry)}>
-                            {entry.description}
+                            {entry.narration || entry.description}
                           </TableCell>
                           <TableCell className="text-right font-mono text-xs whitespace-nowrap" onClick={() => setViewingEntry(entry)}>
                             Rs {tDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -681,7 +920,7 @@ export function JournalView() {
                           </TableCell>
                         </TableRow>
 
-                        {/* Expanded row: inline lines preview */}
+                        {/* Expanded row: inline lines preview (correction 10: renamed labels) */}
                         {isExpanded && (
                           <TableRow className="bg-muted/20">
                             <TableCell colSpan={8} className="px-6 py-3">
@@ -690,9 +929,9 @@ export function JournalView() {
                                   <TableHeader>
                                     <TableRow>
                                       <TableHead className="text-[11px]">SN</TableHead>
-                                      <TableHead className="text-[11px]">Account Head</TableHead>
-                                      <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
-                                      <TableHead className="text-[11px] hidden md:table-cell">LF</TableHead>
+                                      <TableHead className="text-[11px]">Ledger Account</TableHead>
+                                      <TableHead className="text-[11px] hidden sm:table-cell">Sub Ledger</TableHead>
+                                      <TableHead className="text-[11px] hidden md:table-cell">RF</TableHead>
                                       <TableHead className="text-[11px] text-right">Debit</TableHead>
                                       <TableHead className="text-[11px] text-right">Credit</TableHead>
                                       <TableHead className="text-[11px] hidden lg:table-cell">Remarks</TableHead>
@@ -756,241 +995,467 @@ export function JournalView() {
           </CardContent>
         </Card>
 
-      {/* ── Create / Edit Sheet (Full Screen) ──────────────── */}
-      <Sheet open={isFormOpen} onOpenChange={open => { if (!open) closeForm() }}>
-        <SheetContent side="right" className="sm:max-w-4xl w-full overflow-y-auto p-0">
-          {isFormOpen && (
-            <>
-              {/* Sheet Header */}
-              <SheetHeader className="p-4 pb-0">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <SheetTitle className="text-base font-semibold">
-                      {editingEntry ? 'Edit Journal Entries' : 'New Journal Entries'}
-                    </SheetTitle>
-                    <SheetDescription className="text-xs mt-0.5">
-                      {editingEntry ? 'modify the journal entry details and lines' : 'create a new double-entry journal entry'}
-                    </SheetDescription>
-                  </div>
-                  <Button variant="ghost" size="icon" className="size-8" onClick={closeForm}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </div>
-              </SheetHeader>
+      {/* ═══════════════════════════════════════════════════════════════
+          Correction 1: SOLO FULL PAGE (not Sheet) — state-based overlay
+          ═══════════════════════════════════════════════════════════════ */}
+      {isFormOpen && (
+        <div className="fixed inset-0 z-50 bg-background overflow-y-auto">
+          <div className="mx-auto max-w-5xl w-full p-4 md:p-6 space-y-4">
+            {/* Header — Correction 9: Single Close button with red circle X */}
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">
+                  {editingEntry ? 'Edit Journal Entries' : 'New Journal Entries'}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {editingEntry ? 'Modify the journal entry details and lines' : 'Create a new double-entry journal entry'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeForm}
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 transition-colors"
+              >
+                <span className="inline-flex items-center justify-center size-5 rounded-full bg-red-500 text-white">
+                  <X className="size-3" strokeWidth={2.5} />
+                </span>
+                Close
+              </button>
+            </div>
 
-              <div className="p-4 space-y-4">
-                {/* Row 1: Metadata Fields */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Fiscal Year</Label>
-                    <Select value={formFiscalYear} onValueChange={setFormFiscalYear}>
-                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select fiscal year" /></SelectTrigger>
-                      <SelectContent>
-                        {FISCAL_YEARS.map(fy => (
-                          <SelectItem key={fy.value} value={fy.value}>{fy.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Date *</Label>
-                    <Input type="date" className="h-8 text-xs" value={formDate} onChange={e => setFormDate(e.target.value)} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Voucher Type</Label>
-                    <Select value={formVoucherType} onValueChange={setFormVoucherType}>
-                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select type" /></SelectTrigger>
-                      <SelectContent>
-                        {VOUCHER_TYPES.map(vt => (
-                          <SelectItem key={vt.value} value={vt.value}>{vt.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Voucher No.</Label>
-                    <Input className="h-8 text-xs font-mono bg-muted/50" value={formVoucherNo} readOnly />
-                  </div>
-                </div>
+            <Separator />
 
-                {/* Description + Reference */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <Label className="text-xs">Description *</Label>
-                    <Input placeholder="Enter description" className="h-8 text-xs" value={formDesc} onChange={e => setFormDesc(e.target.value)} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Reference</Label>
-                    <Input placeholder="e.g. INV-001" className="h-8 text-xs" value={formRef} onChange={e => setFormRef(e.target.value)} />
-                  </div>
-                </div>
+            {/* Row 1: Metadata Fields — Correction 11: Compulsory * markers */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Fiscal Year * */}
+              <div className="space-y-1.5">
+                <Label className="text-xs">Fiscal Year <span className="text-red-500">*</span></Label>
+                <Select value={formFiscalYear} onValueChange={handleFiscalYearChange}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select fiscal year" /></SelectTrigger>
+                  <SelectContent>
+                    {FISCAL_YEARS.map(fy => (
+                      <SelectItem key={fy.value} value={fy.value}>{fy.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-                {/* Row 2: Entry Lines Table */}
-                <div className="rounded-md border">
-                  <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs font-semibold">Entry Lines</p>
-                      <Badge variant="secondary" className="h-5 text-[10px] px-1.5 gap-1">
-                        <Rows3 className="h-3 w-3" />
-                        {formLines.length} Rows
-                      </Badge>
-                    </div>
-                    <Button size="sm" variant="ghost" className="h-6 text-[11px] gap-1" onClick={addLine}>
-                      <Plus className="h-3 w-3" /> Add Row
-                    </Button>
-                  </div>
-                  <ScrollArea className="max-h-[340px]">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="text-[11px] w-[40px] text-center">SN</TableHead>
-                          <TableHead className="text-[11px]">Account Head</TableHead>
-                          <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
-                          <TableHead className="text-[11px] hidden md:table-cell w-[70px]">LF</TableHead>
-                          <TableHead className="text-[11px] text-right w-[100px]">Debit</TableHead>
-                          <TableHead className="text-[11px] text-right w-[100px]">Credit</TableHead>
-                          <TableHead className="text-[11px] hidden lg:table-cell">Remarks</TableHead>
-                          <TableHead className="w-8" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {formLines.map((line, idx) => {
-                          const subAccounts = line.accountId ? getSubAccounts(line.accountId) : []
-                          return (
-                            <TableRow key={line.tempId}>
-                              <TableCell className="p-1.5 text-center text-[11px] text-muted-foreground">
-                                {idx + 1}
-                              </TableCell>
-                              <TableCell className="p-1.5">
-                                <Select value={line.accountId} onValueChange={v => handleAccountChange(line.tempId, v)}>
-                                  <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder="Select account" /></SelectTrigger>
-                                  <SelectContent>
-                                    {accounts.map(acc => (
-                                      <SelectItem key={acc.id} value={acc.id}>
-                                        {acc.code} — {acc.name}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </TableCell>
-                              <TableCell className="p-1.5 hidden sm:table-cell">
-                                <Select value={line.subAccountId} onValueChange={v => updateLine(line.tempId, 'subAccountId', v)} disabled={!line.accountId || subAccounts.length === 0}>
-                                  <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder={subAccounts.length === 0 ? 'No sub-accounts' : 'Select sub'} /></SelectTrigger>
-                                  <SelectContent>
-                                    {subAccounts.map(acc => (
-                                      <SelectItem key={acc.id} value={acc.id}>
-                                        {acc.code} — {acc.name}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </TableCell>
-                              <TableCell className="p-1.5 hidden md:table-cell">
-                                <Input placeholder="LF" className="h-7 text-[11px] w-[60px]" value={line.ledgerFolio} onChange={e => updateLine(line.tempId, 'ledgerFolio', e.target.value)} />
-                              </TableCell>
-                              <TableCell className="p-1.5">
-                                <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.debit} onChange={e => updateLine(line.tempId, 'debit', e.target.value)} />
-                              </TableCell>
-                              <TableCell className="p-1.5">
-                                <Input type="number" min="0" step="0.01" placeholder="0.00" className="h-7 text-[11px] text-right font-mono" value={line.credit} onChange={e => updateLine(line.tempId, 'credit', e.target.value)} />
-                              </TableCell>
-                              <TableCell className="p-1.5 hidden lg:table-cell">
-                                <Input placeholder="Remarks" className="h-7 text-[11px]" value={line.remarks} onChange={e => updateLine(line.tempId, 'remarks', e.target.value)} />
-                              </TableCell>
-                              <TableCell className="p-1.5">
-                                <Button variant="ghost" size="icon" className="size-6 text-red-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-30" onClick={() => removeLine(line.tempId)} disabled={formLines.length <= 2}>
-                                  <Trash2 className="h-3 w-3" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })}
-                      </TableBody>
-                    </Table>
-                  </ScrollArea>
-
-                  {/* Totals Section */}
-                  <div className="flex items-center justify-between px-3 py-2.5 border-t">
-                    <div className="flex items-center gap-4 text-[11px]">
-                      <span>Total Debit: <strong className="font-mono">Rs {totalDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
-                      <span>Total Credit: <strong className="font-mono">Rs {totalCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <span>Balance: </span>
-                      {isBalanced ? (
-                        <Badge variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950">
-                          <CheckCircle2 className="h-3 w-3" /> Rs 0.00
-                        </Badge>
-                      ) : (
-                        <Badge variant="destructive" className="text-[11px] gap-1">
-                          <XCircle className="h-3 w-3" /> Rs {balanceDiff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </Badge>
+              {/* Date * — Correction 11: Calendar popover with react-day-picker */}
+              <div className="space-y-1.5">
+                <Label className="text-xs">Date <span className="text-red-500">*</span></Label>
+                <Popover open={datePopoverOpen} onOpenChange={setDatePopoverOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      className={cn(
+                        "h-8 text-xs w-full justify-start text-left font-normal",
+                        !formDate && "text-muted-foreground"
                       )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Row 4: Narration */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Narration:</Label>
-                  <Textarea
-                    placeholder="Write about entries (its compulsory)"
-                    className="min-h-[80px] text-xs"
-                    value={formNarration}
-                    onChange={e => setFormNarration(e.target.value)}
-                  />
-                </div>
-
-                {/* Row 5: Attachments */}
-                <div className="space-y-2">
-                  <Label className="text-xs">Attached documents:</Label>
-                  <div className="rounded-md border border-dashed p-4">
-                    {formAttachments.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mb-3">
-                        {formAttachments.map((name, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium">
-                            <File className="h-3 w-3 text-muted-foreground" />
-                            {name}
-                            <button
-                              type="button"
-                              className="ml-0.5 inline-flex items-center justify-center rounded-full size-4 hover:bg-red-100 dark:hover:bg-red-950 text-muted-foreground hover:text-red-600 transition-colors"
-                              onClick={() => removeAttachment(idx)}
-                            >
-                              <X className="h-2.5 w-2.5" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1.5" onClick={handleFileSelect}>
-                      <Paperclip className="h-3 w-3" /> Add Files
+                    >
+                      <CalendarIcon className="mr-2 h-3.5 w-3.5" />
+                      {formDate ? format(new Date(formDate), "dd MMM yyyy") : "Pick a date"}
                     </Button>
-                  </div>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={formDate ? new Date(formDate) : undefined}
+                      onSelect={(date) => {
+                        if (date) {
+                          handleDateChange(format(date, "yyyy-MM-dd"))
+                        }
+                        setDatePopoverOpen(false)
+                      }}
+                      initialFocus
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              {/* Voucher Type * */}
+              <div className="space-y-1.5">
+                <Label className="text-xs">Voucher Type <span className="text-red-500">*</span></Label>
+                <Select value={formVoucherType} onValueChange={setFormVoucherType}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select type" /></SelectTrigger>
+                  <SelectContent>
+                    {VOUCHER_TYPES.map(vt => (
+                      <SelectItem key={vt.value} value={vt.value}>{vt.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Voucher No. (auto-generated) */}
+              <div className="space-y-1.5">
+                <Label className="text-xs">Voucher No.</Label>
+                <Input className="h-8 text-xs font-mono bg-muted/50" value={formVoucherNo} readOnly />
+              </div>
+            </div>
+
+            {/* Correction 2: Description and Reference fields REMOVED */}
+
+            {/* Row 2: Entry Lines Table — Correction 10: Renamed labels, Correction 6: Drag-and-drop, Correction 11: * marker */}
+            <div className="rounded-md border">
+              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
+                <div className="flex items-center gap-2">
+                  <p className="text-xs font-semibold">Entry Lines <span className="text-red-500">*</span></p>
+                  <Badge variant="secondary" className="h-5 text-[10px] px-1.5 gap-1">
+                    <Rows3 className="h-3 w-3" />
+                    {formLines.length} Rows
+                  </Badge>
                 </div>
+                <Button size="sm" variant="ghost" className="h-6 text-[11px] gap-1" onClick={addLine}>
+                  <Plus className="h-3 w-3" /> Add Row
+                </Button>
+              </div>
+              <ScrollArea className="max-h-[340px]">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-[11px] w-[32px]" /> {/* Drag handle */}
+                      <TableHead className="text-[11px] w-[40px] text-center">SN</TableHead>
+                      <TableHead className="text-[11px]">Ledger Account</TableHead>
+                      <TableHead className="text-[11px] hidden sm:table-cell">Sub Ledger</TableHead>
+                      <TableHead className="text-[11px] hidden md:table-cell w-[70px]">RF</TableHead>
+                      <TableHead className="text-[11px] text-right w-[100px]">Debit</TableHead>
+                      <TableHead className="text-[11px] text-right w-[100px]">Credit</TableHead>
+                      <TableHead className="text-[11px] hidden lg:table-cell">Remarks</TableHead>
+                      <TableHead className="w-8" /> {/* Delete */}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {formLines.map((line, idx) => {
+                      const subAccounts = line.accountId ? getSubAccounts(line.accountId) : []
+                      const isDragging = dragIndex === idx
+                      const isDragOver = dragOverIndex === idx
+                      return (
+                        <TableRow
+                          key={line.tempId}
+                          className={cn(
+                            isDragging && 'opacity-50',
+                            isDragOver && 'border-t-2 border-t-primary',
+                          )}
+                          draggable
+                          onDragStart={() => handleDragStart(idx)}
+                          onDragOver={(e) => handleDragOver(e, idx)}
+                          onDrop={(e) => handleDrop(e, idx)}
+                          onDragEnd={handleDragEnd}
+                        >
+                          {/* Correction 6: GripVertical drag handle */}
+                          <TableCell className="p-1.5">
+                            <GripVertical className="h-3.5 w-3.5 text-muted-foreground cursor-grab active:cursor-grabbing" />
+                          </TableCell>
+                          <TableCell className="p-1.5 text-center text-[11px] text-muted-foreground">
+                            {idx + 1}
+                          </TableCell>
+                          {/* Ledger Account (renamed from Account Head) */}
+                          <TableCell className="p-1.5">
+                            <Select value={line.accountId} onValueChange={v => handleAccountChange(line.tempId, v)}>
+                              <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder="Select ledger" /></SelectTrigger>
+                              <SelectContent>
+                                {accounts.map(acc => (
+                                  <SelectItem key={acc.id} value={acc.id}>
+                                    {acc.code} — {acc.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          {/* Sub Ledger (renamed from Sub Account) */}
+                          <TableCell className="p-1.5 hidden sm:table-cell">
+                            <Select value={line.subAccountId} onValueChange={v => updateLine(line.tempId, 'subAccountId', v)} disabled={!line.accountId || subAccounts.length === 0}>
+                              <SelectTrigger className="h-7 text-[11px]"><SelectValue placeholder={subAccounts.length === 0 ? 'No sub-ledgers' : 'Select sub'} /></SelectTrigger>
+                              <SelectContent>
+                                {subAccounts.map(acc => (
+                                  <SelectItem key={acc.id} value={acc.id}>
+                                    {acc.code} — {acc.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          {/* RF (renamed from LF) — Correction 10: Popover with previous entries */}
+                          <TableCell className="p-1.5 hidden md:table-cell">
+                            <Popover
+                              open={rfPopoverLineId === line.tempId}
+                              onOpenChange={(open) => {
+                                if (open && line.accountId) {
+                                  setRfPopoverLineId(line.tempId)
+                                } else {
+                                  setRfPopoverLineId(null)
+                                }
+                              }}
+                            >
+                              <PopoverTrigger asChild>
+                                <Input
+                                  placeholder="RF"
+                                  className="h-7 text-[11px] w-[60px] cursor-pointer"
+                                  value={line.ledgerFolio}
+                                  onChange={e => updateLine(line.tempId, 'ledgerFolio', e.target.value)}
+                                  onClick={() => {
+                                    if (line.accountId) {
+                                      setRfPopoverLineId(line.tempId)
+                                    }
+                                  }}
+                                />
+                              </PopoverTrigger>
+                              <PopoverContent className="w-72 p-0" align="start">
+                                <div className="p-2">
+                                  <p className="text-[11px] font-semibold mb-2">Previous Entries for this Account</p>
+                                  {rfStatementData?.entries && rfStatementData.entries.length > 0 ? (
+                                    <div className="max-h-40 overflow-y-auto space-y-1">
+                                      {rfStatementData.entries.map((entry, eIdx) => (
+                                        <div key={eIdx} className="text-[10px] border-b border-border/50 pb-1 last:border-0">
+                                          <div className="flex justify-between">
+                                            <span className="text-muted-foreground">{formatDateShort(entry.date)}</span>
+                                            <span className="font-medium truncate ml-2">{entry.description}</span>
+                                          </div>
+                                          <div className="flex justify-between mt-0.5 font-mono">
+                                            {entry.debit > 0 && <span className="text-green-600">Dr: Rs {entry.debit.toLocaleString('en-IN')}</span>}
+                                            {entry.credit > 0 && <span className="text-red-600">Cr: Rs {entry.credit.toLocaleString('en-IN')}</span>}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <p className="text-[10px] text-muted-foreground">No previous entries found</p>
+                                  )}
+                                </div>
+                              </PopoverContent>
+                            </Popover>
+                          </TableCell>
+                          {/* Debit — Correction 3: keyboard handler */}
+                          <TableCell className="p-1.5">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="0.00"
+                              className="h-7 text-[11px] text-right font-mono"
+                              value={line.debit}
+                              onChange={e => updateLine(line.tempId, 'debit', e.target.value)}
+                              onKeyDown={(e) => handleLineKeyDown(e, line, idx)}
+                            />
+                          </TableCell>
+                          {/* Credit — Correction 3: keyboard handler */}
+                          <TableCell className="p-1.5">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="0.00"
+                              className="h-7 text-[11px] text-right font-mono"
+                              value={line.credit}
+                              onChange={e => updateLine(line.tempId, 'credit', e.target.value)}
+                              onKeyDown={(e) => handleLineKeyDown(e, line, idx)}
+                            />
+                          </TableCell>
+                          <TableCell className="p-1.5 hidden lg:table-cell">
+                            <Input placeholder="Remarks" className="h-7 text-[11px]" value={line.remarks} onChange={e => updateLine(line.tempId, 'remarks', e.target.value)} />
+                          </TableCell>
+                          {/* Correction 6: Delete with AlertDialog confirmation */}
+                          <TableCell className="p-1.5">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-6 text-red-500 hover:text-red-700 hover:bg-red-50 disabled:opacity-30 dark:hover:bg-red-950/50"
+                              onClick={() => setDeleteLineId(line.tempId)}
+                              disabled={formLines.length <= 2}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
 
-                <Separator />
-
-                {/* Footer Buttons */}
-                <div className="flex items-center justify-end gap-2">
-                  <Button variant="outline" className="h-8 text-xs gap-1" onClick={handleDraft} disabled={isSaving}>
-                    {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
-                    Draft+
-                  </Button>
-                  <Button variant="outline" className="h-8 text-xs" onClick={handleSaveAndNew} disabled={isSaving || !isBalanced}>
-                    Save & New
-                  </Button>
-                  <Button className="h-8 text-xs" onClick={handleSave} disabled={isSaving || !isBalanced}>
-                    {isSaving && <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />}
-                    Save
-                  </Button>
+              {/* Totals Section */}
+              <div className="flex items-center justify-between px-3 py-2.5 border-t">
+                <div className="flex items-center gap-4 text-[11px]">
+                  <span>Total Debit: <strong className="font-mono">Rs {totalDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                  <span>Total Credit: <strong className="font-mono">Rs {totalCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span>Balance: </span>
+                  {isBalanced ? (
+                    <Badge variant="outline" className="text-[11px] gap-1 text-green-700 border-green-300 bg-green-50 dark:text-green-400 dark:border-green-800 dark:bg-green-950">
+                      <CheckCircle2 className="h-3 w-3" /> Rs 0.00
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive" className="text-[11px] gap-1">
+                      <XCircle className="h-3 w-3" /> Rs {balanceDiff.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Badge>
+                  )}
                 </div>
               </div>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+            </div>
 
-      {/* ── View Detail Sheet ─────────────────────────────── */}
+            {/* Row 4: Narration — Correction 11: Compulsory * marker */}
+            <div className="space-y-1.5">
+              <Label className="text-xs">Narration <span className="text-red-500">*</span></Label>
+              <Textarea
+                ref={narrationRef}
+                placeholder="Write about entries (compulsory)"
+                className="min-h-[80px] text-xs"
+                value={formNarration}
+                onChange={e => setFormNarration(e.target.value)}
+                onKeyDown={handleNarrationKeyDown}
+              />
+            </div>
+
+            {/* Row 5: Attachments — Correction 5: 1MB limit & supported types */}
+            <div className="space-y-2">
+              <Label className="text-xs">Attached documents:</Label>
+              <div className="rounded-md border border-dashed p-4">
+                {formAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {formAttachments.map((name, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium">
+                        <File className="h-3 w-3 text-muted-foreground" />
+                        {name}
+                        <button
+                          type="button"
+                          className="ml-0.5 inline-flex items-center justify-center rounded-full size-4 hover:bg-red-100 dark:hover:bg-red-950 text-muted-foreground hover:text-red-600 transition-colors"
+                          onClick={() => removeAttachment(idx)}
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1.5" onClick={handleFileSelect}>
+                  <Paperclip className="h-3 w-3" /> Add Files
+                </Button>
+                <p className="text-[10px] text-muted-foreground mt-2">
+                  Max 1MB per file. Supported: PDF, JPEG, JPG, PNG, Excel (.xlsx, .xls), Word (.doc, .docx), Text (.txt)
+                </p>
+              </div>
+            </div>
+
+            <Separator />
+
+            {/* Footer Buttons */}
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" className="h-8 text-xs gap-1" onClick={handleDraft} disabled={isSaving}>
+                {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
+                Draft+
+              </Button>
+              <Button variant="outline" className="h-8 text-xs" onClick={handleSaveAndNew} disabled={isSaving || !isBalanced}>
+                Save & New
+              </Button>
+              <Button ref={saveButtonRef} className="h-8 text-xs" onClick={handleSave} disabled={isSaving || !isBalanced}>
+                {isSaving && <Loader2 className="h-3 w-3 mr-1.5 animate-spin" />}
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ═══════════════════════════════════════════════════════════════
+          Correction 4: Print popup dialog after save
+          ═══════════════════════════════════════════════════════════════ */}
+      <Dialog open={showPrintDialog} onOpenChange={setShowPrintDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Printer className="h-4 w-4" />
+              Journal Entry Saved
+            </DialogTitle>
+            <DialogDescription>
+              The journal entry has been saved successfully. You can print it now.
+            </DialogDescription>
+          </DialogHeader>
+          {savedEntry && (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Voucher No.</p>
+                  <p className="font-mono font-medium">{savedEntry.voucherNo || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Date</p>
+                  <p className="font-medium">{formatDateShort(savedEntry.date)}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Fiscal Year</p>
+                  <p className="font-medium">{savedEntry.fiscalYear || '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Status</p>
+                  <StatusBadge status={savedEntry.status} />
+                </div>
+              </div>
+              {savedEntry.narration && (
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Narration</p>
+                  <p>{savedEntry.narration}</p>
+                </div>
+              )}
+              <div className="rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-[10px]">Ledger</TableHead>
+                      <TableHead className="text-[10px] text-right">Debit</TableHead>
+                      <TableHead className="text-[10px] text-right">Credit</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {savedEntry.lines.map((line, idx) => (
+                      <TableRow key={idx}>
+                        <TableCell className="text-[10px] font-mono">{line.account.code} — {line.account.name}</TableCell>
+                        <TableCell className="text-[10px] text-right font-mono">
+                          {line.debit > 0 ? `Rs ${line.debit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
+                        </TableCell>
+                        <TableCell className="text-[10px] text-right font-mono">
+                          {line.credit > 0 ? `Rs ${line.credit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPrintDialog(false)}>Close</Button>
+            <Button onClick={() => window.print()}>
+              <Printer className="h-3.5 w-3.5 mr-1.5" />
+              Print
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══════════════════════════════════════════════════════════════
+          Correction 6: Delete line confirmation AlertDialog
+          ═══════════════════════════════════════════════════════════════ */}
+      <AlertDialog open={!!deleteLineId} onOpenChange={(open) => { if (!open) setDeleteLineId(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this entry line?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. The entry line will be permanently removed from the journal entry.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600"
+              onClick={confirmDeleteLine}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ── View Detail Sheet (correction 10: renamed labels) ── */}
       <Sheet open={!!viewingEntry} onOpenChange={open => { if (!open) setViewingEntry(null) }}>
         <SheetContent side="right" className="sm:max-w-lg w-full overflow-y-auto p-0">
           {viewingEntry && (
@@ -1003,7 +1468,6 @@ export function JournalView() {
                 <SheetDescription className="text-xs">
                   {formatDateShort(viewingEntry.date)}
                   {viewingEntry.voucherNo && <span className="ml-2 font-mono">Voucher: {viewingEntry.voucherNo}</span>}
-                  {viewingEntry.reference && <span className="ml-2 font-mono">Ref: {viewingEntry.reference}</span>}
                 </SheetDescription>
               </SheetHeader>
 
@@ -1037,15 +1501,15 @@ export function JournalView() {
 
                 <Separator />
 
-                {/* Lines table */}
+                {/* Lines table — Correction 10: renamed labels */}
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-[11px] w-[30px] text-center">SN</TableHead>
-                        <TableHead className="text-[11px]">Account</TableHead>
-                        <TableHead className="text-[11px] hidden sm:table-cell">Sub Account</TableHead>
-                        <TableHead className="text-[11px] hidden md:table-cell">LF</TableHead>
+                        <TableHead className="text-[11px]">Ledger Account</TableHead>
+                        <TableHead className="text-[11px] hidden sm:table-cell">Sub Ledger</TableHead>
+                        <TableHead className="text-[11px] hidden md:table-cell">RF</TableHead>
                         <TableHead className="text-[11px] text-right">Debit</TableHead>
                         <TableHead className="text-[11px] text-right">Credit</TableHead>
                       </TableRow>
