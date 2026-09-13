@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
 import { getOrSet, afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -9,6 +9,10 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  const dbErr = await requireDb(request)
+  if (dbErr) return dbErr
+
   try {
     const { searchParams } = new URL(request.url)
     const category = searchParams.get('category')
@@ -63,6 +67,9 @@ export async function GET(request: NextRequest) {
     console.error('Fixed assets API GET error:', error)
 
     const msg = error instanceof Error ? error.message : String(error)
+    if (msg.includes('does not exist') || msg.includes('relation') || msg.includes('column')) {
+      return cachedError('Database schema is out of date. A column or table is missing.', 503, msg.substring(0, 300))
+    }
     return cachedError('Failed to fetch fixed assets', 500, msg.substring(0, 300))
   }
 }
@@ -70,6 +77,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
+
+  const dbErr = await requireDb(request)
+  if (dbErr) return dbErr
   try {
     const body = await request.json()
     const {
@@ -139,6 +149,9 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
+
+  const dbErr = await requireDb(request)
+  if (dbErr) return dbErr
   try {
     const body = await request.json()
     const { id, action, ...data } = body
