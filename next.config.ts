@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   turbopack: {},
   // Compress responses (gzip/brotli) for faster transfers
   compress: true,
+  // Externalize server-only packages for webpack compatibility
+  serverExternalPackages: ['@prisma/client', '.prisma/client', 'bcryptjs', 'ioredis'],
   // ─── API Proxy: Vercel (frontend) → Render (backend) ────────────
   // When NEXT_PUBLIC_API_URL is set (e.g. on Vercel), all /api/* requests
   // are proxied to the backend. Cookies, auth headers, and sessions work
