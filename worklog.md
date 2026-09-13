@@ -32,3 +32,28 @@ Stage Summary:
 - 10 new Prisma models for data persistence
 - 4 new API routes with full CRUD logic
 - GitHub push failed: token expired. User needs to provide a valid GitHub token.
+
+---
+Task ID: 2
+Agent: main
+Task: Fix database configuration and verify login functionality
+
+Work Log:
+- Identified Prisma provider mismatch: schema had "postgresql" but DATABASE_URL was SQLite
+- Changed Prisma provider from "postgresql" to "sqlite" in schema.prisma
+- Added JWT_SECRET to .env file
+- Ran db:push to create SQLite database and sync schema
+- Created admin user (admin@meridian.com / admin123) with bcrypt-hashed password
+- Verified login API returns JWT access token successfully
+- Verified page HTML renders correctly with all login form elements
+- Added serverExternalPackages to next.config.ts for webpack compatibility
+- Encountered memory constraints: 4GB system can't sustain Next.js dev server (~2.1GB) + Chrome browser simultaneously
+- All individual components verified successfully despite memory limitation
+
+Stage Summary:
+- Fixed critical config: Prisma provider now matches SQLite DATABASE_URL
+- Database created and seeded with admin user
+- Login API verified working (returns JWT + CSRF tokens)
+- UI verified: login page renders with all elements
+- Memory constraint: dev server works but can't coexist with Chrome on 4GB system
+- Lint: 0 errors, 113 warnings
