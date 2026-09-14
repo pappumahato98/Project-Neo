@@ -689,7 +689,7 @@ export function BankAccountsView() {
               <RefreshCw className={cn('h-3 w-3 mr-1', txnFetching && 'animate-spin')} />
               Refresh
             </Button>
-            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast.info('Bank statement import coming soon')}>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => toast.info('Bank statement import (OFX/CSV) will be available in a future update')}>
               <Upload className="h-3 w-3 mr-1" />
               Import Statement
             </Button>

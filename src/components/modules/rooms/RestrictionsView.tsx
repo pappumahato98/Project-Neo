@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react'
 import { apiFetch } from '@/lib/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -153,9 +153,11 @@ function RestrictionCell({
 function AddRestrictionDialog({
   roomTypes,
   selectedDate,
+  onAddRestriction,
 }: {
   roomTypes: Array<{ id: string; name: string; code: string }>
   selectedDate: Date
+  onAddRestriction: (data: { roomTypeId: string; date: string; restrictionType: string; value: number | null; reason: string | null }) => void
 }) {
   const [open, setOpen] = useState(false)
   const [roomTypeId, setRoomTypeId] = useState('')
@@ -168,10 +170,13 @@ function AddRestrictionDialog({
       toast.error('Please select room type and restriction type')
       return
     }
-    const config = RESTRICTION_TYPES[restrictionType]
-    toast.success(
-      `Restriction added: ${roomTypes.find(rt => rt.id === roomTypeId)?.name} — ${config?.label}${value ? ` (${value})` : ''} on ${format(selectedDate, 'MMM d, yyyy')}`
-    )
+    onAddRestriction({
+      roomTypeId,
+      date: format(selectedDate, 'yyyy-MM-dd'),
+      restrictionType,
+      value: value ? Number(value) : null,
+      reason: reason.trim() || null,
+    })
     setOpen(false)
     setRoomTypeId('')
     setRestrictionType('')
@@ -321,10 +326,38 @@ export function RestrictionsView() {
     restrictionMap.set(`${r.roomTypeId}-${dateKey}`, r)
   }
 
+  const queryClient = useQueryClient()
+
+  const addRestrictionMutation = useMutation({
+    mutationFn: (data: { roomTypeId: string; date: string; restrictionType: string; value: number | null; reason: string | null }) =>
+      apiFetch('/api/rooms/restrictions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      toast.success('Restriction added')
+    },
+    onError: () => {
+      toast.error('Failed to add restriction')
+    },
+  })
+
+  const removeRestrictionMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/rooms/restrictions/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      toast.success('Restriction removed')
+    },
+    onError: () => {
+      toast.error('Failed to remove restriction')
+    },
+  })
+
   const handleRemoveRestriction = (r: RestrictionData) => {
-    toast.info(
-      `Removed restriction: ${RESTRICTION_TYPES[r.restrictionType]?.label} on ${format(new Date(r.date), 'MMM d')} for ${r.roomType.name}`
-    )
+    removeRestrictionMutation.mutate(r.id)
   }
 
   return (
@@ -343,7 +376,7 @@ export function RestrictionsView() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <AddRestrictionDialog roomTypes={data.roomTypes} selectedDate={startDate} />
+              <AddRestrictionDialog roomTypes={data.roomTypes} selectedDate={startDate} onAddRestriction={(d) => addRestrictionMutation.mutate(d)} />
             </div>
           </div>
 

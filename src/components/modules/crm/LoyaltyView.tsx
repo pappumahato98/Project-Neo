@@ -1,12 +1,14 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Award, Crown, Star, Trophy, Gift, ArrowUpRight,
@@ -17,17 +19,35 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
 // ── Types ────────────────────────────────────────────────────
-interface Guest {
+interface LoyaltyGuest {
   id: string
   firstName: string
   lastName: string
-  vipLevel: string
   loyaltyPoints: number
   loyaltyTier: string
-  totalStays: number
-  totalRevenue: number
-  lastStay?: string
-  createdAt?: string
+}
+
+interface LoyaltyTransaction {
+  id: string
+  type: 'earn' | 'redeem' | 'adjust' | 'expire'
+  points: number
+  description: string | null
+  createdAt: string
+  guest: LoyaltyGuest
+}
+
+interface LoyaltyApiResponse {
+  transactions: LoyaltyTransaction[]
+  stats: {
+    totalTransactions: number
+    totalEarned: number
+    totalRedeemed: number
+    totalAdjusted: number
+    totalExpired: number
+    netPoints: number
+    uniqueGuests: number
+    guests: LoyaltyGuest[]
+  }
 }
 
 interface PointsActivity {
@@ -85,42 +105,6 @@ const REDEMPTIONS = [
   { name: 'Late Checkout (4PM)', points: 500, icon: Gift, description: 'Extended checkout until 4:00 PM' },
 ]
 
-// ── Generate activity from guest data ──────────────────────────
-function generateActivityFromGuests(guests: Guest[]): PointsActivity[] {
-  const activity: PointsActivity[] = []
-  const types = ['earned', 'redeemed'] as const
-  const descriptions = [
-    'Stay completion - {nights} nights',
-    'F&B Credit redemption',
-    'Stay completion - {nights} nights',
-    'Referral bonus',
-    'Late Checkout redemption',
-    'Stay completion - {nights} nights',
-    'Room Upgrade redemption',
-    'Stay completion - {nights} nights',
-  ]
-
-  for (const guest of guests.slice(0, 6)) {
-    const type = types[Math.floor(Math.random() * 2)]
-    const desc = descriptions[Math.floor(Math.random() * descriptions.length)]
-      .replace('{nights}', String(Math.floor(Math.random() * 5) + 1))
-    const points = type === 'earned'
-      ? (Math.floor(Math.random() * 20) + 5) * 100
-      : -((Math.floor(Math.random() * 8) + 1) * 500)
-
-    activity.push({
-      id: guest.id,
-      type,
-      description: desc,
-      points,
-      date: new Date(Date.now() - Math.floor(Math.random() * 30) * 86400000).toISOString().split('T')[0],
-      guestName: `${guest.firstName} ${guest.lastName}`,
-    })
-  }
-
-  return activity.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-}
-
 // ── Tier Card Component ─────────────────────────────────────
 function TierCard({ tier }: { tier: typeof TIERS[number] }) {
   return (
@@ -157,14 +141,30 @@ function TierCard({ tier }: { tier: typeof TIERS[number] }) {
 
 // ── Main Component ───────────────────────────────────────────
 export function LoyaltyView() {
-  const { data, isLoading } = useQuery<{ guests: Guest[]; total: number }>({
-    queryKey: ['guests-loyalty'],
-    queryFn: () => apiFetch('/api/guests'),
+  const queryClient = useQueryClient()
+  const [selectedGuestId, setSelectedGuestId] = useState<string>('')
+
+  const { data, isLoading } = useQuery<LoyaltyApiResponse>({
+    queryKey: ['loyalty'],
+    queryFn: () => apiFetch('/api/loyalty'),
   })
 
-  const guests = data?.guests || []
+  const transactions = data?.transactions || []
+  const guests = data?.stats.guests || []
 
-  const activity = generateActivityFromGuests(guests)
+  // Map real transactions to display-friendly activity
+  const activity: PointsActivity[] = transactions.map((t) => ({
+    id: t.id,
+    type: t.type === 'earn' || (t.type === 'adjust' && t.points > 0) ? 'earned' : 'redeemed',
+    description: t.description || `${t.type} transaction`,
+    points: t.points,
+    date: t.createdAt.slice(0, 10),
+    guestName: `${t.guest.firstName} ${t.guest.lastName}`,
+  }))
+
+  // Default selected guest to first member with points
+  const activeGuestId = selectedGuestId || (guests.length > 0 ? guests[0].id : '')
+  const selectedGuest = guests.find((g) => g.id === activeGuestId)
 
   // Stats
   const members = guests.filter((g) => g.loyaltyTier !== 'none')
@@ -179,8 +179,27 @@ export function LoyaltyView() {
     .sort((a, b) => b.loyaltyPoints - a.loyaltyPoints)
     .slice(0, 8)
 
-  const handleRedeem = (itemName: string, points: number) => {
-    toast.info(`Redemption "${itemName}" initiated for ${points.toLocaleString()} points`)
+  const handleRedeem = async (itemName: string, points: number) => {
+    if (!activeGuestId) {
+      toast.error('No guest selected for redemption')
+      return
+    }
+    try {
+      await apiFetch('/api/loyalty', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guestId: activeGuestId,
+          type: 'redeem',
+          points: -points,
+          description: itemName,
+        }),
+      })
+      toast.success(`Redeemed "${itemName}" for ${points.toLocaleString()} points`)
+      queryClient.invalidateQueries({ queryKey: ['loyalty'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Redemption failed')
+    }
   }
 
   if (isLoading) {
@@ -339,6 +358,28 @@ export function LoyaltyView() {
           <Gift className="h-3.5 w-3.5 text-purple-600" />
           Redemption Catalog
         </h2>
+        {guests.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Redeem for:</span>
+            <Select value={activeGuestId} onValueChange={setSelectedGuestId}>
+              <SelectTrigger className="w-48 h-7 text-xs">
+                <SelectValue placeholder="Select guest" />
+              </SelectTrigger>
+              <SelectContent>
+                {guests.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.firstName} {g.lastName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {selectedGuest && (
+              <Badge variant="outline" className="text-xs">
+                {selectedGuest.loyaltyPoints.toLocaleString()} pts
+              </Badge>
+            )}
+          </div>
+        )}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {REDEMPTIONS.map((item) => (
             <Card key={item.name} className="transition-all hover:shadow-md hover:border-primary/20">
@@ -357,6 +398,7 @@ export function LoyaltyView() {
                   variant="outline"
                   size="sm"
                   className="w-full text-xs"
+                  disabled={!activeGuestId || (selectedGuest ? selectedGuest.loyaltyPoints < item.points : true)}
                   onClick={() => handleRedeem(item.name, item.points)}
                 >
                   Redeem

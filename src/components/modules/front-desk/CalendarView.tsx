@@ -414,6 +414,9 @@ export function CalendarView() {
   const [showNewDialog, setShowNewDialog] = useState(false)
   const [showNoteDialog, setShowNoteDialog] = useState(false)
   const [showCancelDialog, setShowCancelDialog] = useState(false)
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [editSpecialRequests, setEditSpecialRequests] = useState('')
+  const [editSource, setEditSource] = useState('')
   const [noteText, setNoteText] = useState('')
   const [newForm, setNewForm] = useState<NewReservationForm>(getDefaultNewForm())
 
@@ -675,6 +678,27 @@ export function CalendarView() {
     },
   })
 
+  const editReservationMutation = useMutation({
+    mutationFn: ({ id, ...patch }: { id: string } & Record<string, unknown>) =>
+      apiFetch(`/api/reservations/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reservations'] })
+      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['arrivals'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      setShowEditDialog(false)
+      toast.success('Reservation updated')
+    },
+    onError: () => {
+      toast.error('Failed to update reservation')
+    },
+  })
+
   // ─── Move Room Mutation (drag & drop) ────────────────────────────────
   const moveReservationMutation = useMutation({
     mutationFn: async (data: {
@@ -872,6 +896,22 @@ export function CalendarView() {
       },
     )
   }, [selectedReservation, updateStatusMutation])
+
+  const handleEditReservation = useCallback(() => {
+    if (!selectedReservation) return
+    setEditSpecialRequests(selectedReservation.specialRequests || '')
+    setEditSource(selectedReservation.source || '')
+    setShowEditDialog(true)
+  }, [selectedReservation])
+
+  const handleSaveEdit = useCallback(() => {
+    if (!selectedReservation) return
+    editReservationMutation.mutate({
+      id: selectedReservation.id,
+      specialRequests: editSpecialRequests,
+      source: editSource || undefined,
+    })
+  }, [selectedReservation, editSpecialRequests, editSource, editReservationMutation])
 
   const handleOpenNoteDialog = useCallback(() => {
     if (!selectedReservation) return
@@ -1115,7 +1155,7 @@ export function CalendarView() {
               size="sm"
               variant="outline"
               className="gap-1.5 text-xs"
-              onClick={() => toast.info('Edit functionality available')}
+              onClick={handleEditReservation}
             >
               <Pencil className="size-3.5" />
               Edit
@@ -1139,7 +1179,7 @@ export function CalendarView() {
               size="sm"
               variant="outline"
               className="gap-1.5 text-xs"
-              onClick={() => toast.info('Edit functionality available')}
+              onClick={handleEditReservation}
             >
               <Pencil className="size-3.5" />
               Edit
@@ -1233,7 +1273,7 @@ export function CalendarView() {
               size="sm"
               variant="outline"
               className="gap-1.5 text-xs"
-              onClick={() => toast.info('Edit functionality available')}
+              onClick={handleEditReservation}
             >
               <Pencil className="size-3.5" />
               Edit
@@ -2297,6 +2337,60 @@ export function CalendarView() {
                   disabled={!noteText.trim() || addNoteMutation.isPending}
                 >
                   {addNoteMutation.isPending ? 'Saving...' : 'Save Note'}
+                </Button>
+              </DialogFooter>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* ─── Edit Reservation Dialog ─────────────────────────────────────── */}
+        <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+          <DialogContent className="sm:max-w-md p-0 gap-0 overflow-hidden flex flex-col">
+            <div className="px-4 pt-4 pb-2 border-b shrink-0">
+              <DialogHeader className="gap-1">
+                <DialogTitle className="flex items-center gap-2 text-base">
+                  <Pencil className="size-4" />
+                  Edit Reservation
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {selectedReservation?.confirmationNo}
+                </DialogDescription>
+              </DialogHeader>
+            </div>
+            <div className="overflow-hidden flex-1 min-h-0 px-4 py-2">
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Source</Label>
+                  <Input
+                    value={editSource}
+                    onChange={(e) => setEditSource(e.target.value)}
+                    placeholder="e.g. walk_in, online, agent"
+                    className="text-xs h-8"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Special Requests</Label>
+                  <Textarea
+                    value={editSpecialRequests}
+                    onChange={(e) => setEditSpecialRequests(e.target.value)}
+                    placeholder="Any special requests..."
+                    className="text-xs"
+                    rows={3}
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="px-4 py-2.5 border-t shrink-0 bg-background">
+              <DialogFooter className="gap-2">
+                <Button variant="outline" size="sm" onClick={() => setShowEditDialog(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleSaveEdit}
+                  disabled={editReservationMutation.isPending}
+                >
+                  {editReservationMutation.isPending ? 'Saving...' : 'Save Changes'}
                 </Button>
               </DialogFooter>
             </div>

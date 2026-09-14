@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -55,9 +55,26 @@ export function DepartmentsView() {
   const [newDeptName, setNewDeptName] = useState('')
   const [newDeptDesc, setNewDeptDesc] = useState('')
 
+  const queryClient = useQueryClient()
+
   const { data, isLoading } = useQuery({
     queryKey: ['employees'],
     queryFn: fetchEmployees,
+  })
+
+  const addDepartmentMutation = useMutation({
+    mutationFn: (body: { name: string; description?: string }) =>
+      apiFetch('/api/departments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['employees'] })
+    },
+    onError: () => {
+      toast.error('Failed to create department')
+    },
   })
 
   // Build departments from employees
@@ -100,10 +117,17 @@ export function DepartmentsView() {
       toast.error('Department name is required')
       return
     }
-    toast.info(`Department "${newDeptName}" created. Add employees via Staff Directory.`)
-    setShowAddDialog(false)
-    setNewDeptName('')
-    setNewDeptDesc('')
+    addDepartmentMutation.mutate(
+      { name: newDeptName.trim(), description: newDeptDesc.trim() || undefined },
+      {
+        onSuccess: () => {
+          toast.success(`Department "${newDeptName}" created. Add employees via Staff Directory.`)
+          setShowAddDialog(false)
+          setNewDeptName('')
+          setNewDeptDesc('')
+        },
+      },
+    )
   }
 
   return (

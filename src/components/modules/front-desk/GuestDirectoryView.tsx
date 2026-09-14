@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
 import {
@@ -15,6 +15,10 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -165,7 +169,7 @@ export function GuestDirectoryView() {
   // ─── Quick Action Handlers ───────────────────────────────────
 
   function handleCallGuest(guest: Guest) {
-    toast.success(`Calling ${guest.firstName} ${guest.lastName}...`, { description: guest.phone || 'No phone', duration: 4000 })
+    toast.info(`Calling ${guest.firstName} ${guest.lastName}...`, { description: guest.phone || 'No phone', duration: 4000 })
   }
   function handleMessageGuest(guest: Guest) {
     toast.info(`Message sent to Room ${guest.roomNumber}`, { description: `${guest.firstName} ${guest.lastName}` })
@@ -188,10 +192,50 @@ export function GuestDirectoryView() {
     setActiveSubModule('guest-ledger')
   }
   function handleWakeUpCall(guest: Guest) {
-    toast.success(`Wake-up call scheduled for ${guest.firstName} ${guest.lastName}`, { description: `Room ${guest.roomNumber}` })
+    setWakeUpCallGuest(guest)
+    setWakeUpCallTime('07:00')
+    setWakeUpCallDialogOpen(true)
   }
 
-  // ─── Loading / Error ──────────────────────────────────────────
+  const [wakeUpCallDialogOpen, setWakeUpCallDialogOpen] = useState(false)
+  const [wakeUpCallGuest, setWakeUpCallGuest] = useState<Guest | null>(null)
+  const [wakeUpCallTime, setWakeUpCallTime] = useState('07:00')
+
+  const queryClient = useQueryClient()
+
+  const wakeUpCallMutation = useMutation({
+    mutationFn: (data: { reservationId: string; roomNumber: string; guestName: string; scheduledTime: string }) =>
+      apiFetch('/api/wake-up-calls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['wake-up-calls'] })
+    },
+    onError: () => {
+      toast.error('Failed to schedule wake-up call')
+    },
+  })
+
+  const handleWakeUpCallSubmit = () => {
+    if (!wakeUpCallGuest || !wakeUpCallTime) return
+    wakeUpCallMutation.mutate(
+      {
+        reservationId: wakeUpCallGuest.reservationId,
+        roomNumber: wakeUpCallGuest.roomNumber,
+        guestName: `${wakeUpCallGuest.firstName} ${wakeUpCallGuest.lastName}`.trim(),
+        scheduledTime: wakeUpCallTime,
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Wake-up call scheduled for ${wakeUpCallGuest.firstName} ${wakeUpCallGuest.lastName}`, { description: `Room ${wakeUpCallGuest.roomNumber} at ${wakeUpCallTime}` })
+          setWakeUpCallDialogOpen(false)
+          setWakeUpCallGuest(null)
+        },
+      },
+    )
+  }
 
   if (isLoading) {
     return (
@@ -484,6 +528,38 @@ export function GuestDirectoryView() {
           </div>
         </Card>
       )}
+
+      {/* Wake-up Call Dialog */}
+      <Dialog open={wakeUpCallDialogOpen} onOpenChange={setWakeUpCallDialogOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Bell className="h-4 w-4" />
+              Schedule Wake-up Call
+            </DialogTitle>
+            <DialogDescription>
+              {wakeUpCallGuest ? `${wakeUpCallGuest.firstName} ${wakeUpCallGuest.lastName} — Room ${wakeUpCallGuest.roomNumber}` : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="wakeup-time">Time</Label>
+              <Input
+                id="wakeup-time"
+                type="time"
+                value={wakeUpCallTime}
+                onChange={(e) => setWakeUpCallTime(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWakeUpCallDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleWakeUpCallSubmit} disabled={!wakeUpCallTime || wakeUpCallMutation.isPending}>
+              {wakeUpCallMutation.isPending ? 'Scheduling...' : 'Schedule'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

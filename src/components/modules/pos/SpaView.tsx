@@ -313,11 +313,13 @@ function BookingDialog({
   onClose,
   services,
   therapists,
+  onBook,
 }: {
   open: boolean
   onClose: () => void
   services: SpaService[]
   therapists: Therapist[]
+  onBook: (data: { guestName: string; serviceId: string; serviceName: string; therapistId?: string; therapistName: string; timeSlot: string; price: number }) => void
 }) {
   const [guestName, setGuestName] = useState('')
   const [selectedService, setSelectedService] = useState('')
@@ -341,8 +343,14 @@ function BookingDialog({
     }
     const serviceName = selectedServiceData?.name || 'Spa Service'
     const therapistName = selectedTherapist ? (therapists.find((t) => t.id === selectedTherapist)?.name || 'Assigned') : 'Any Available'
-    toast.success(`Appointment booked successfully!`, {
-      description: `${guestName} — ${serviceName} with ${therapistName} at ${selectedTimeSlot}`,
+    onBook({
+      guestName: guestName.trim(),
+      serviceId: selectedService,
+      serviceName,
+      therapistId: selectedTherapist || undefined,
+      therapistName,
+      timeSlot: selectedTimeSlot,
+      price: selectedServiceData?.price ?? 0,
     })
     resetForm()
     onClose()
@@ -432,6 +440,34 @@ export default function SpaView() {
   const services = data?.spaServices ?? []
   const therapists = data?.therapists ?? []
   const appointments = data?.appointments ?? []
+
+  // ─── Create Booking Mutation ────────────────────────────
+  const createBookingMutation = useMutation({
+    mutationFn: async (data: { guestName: string; serviceId: string; serviceName: string; therapistId?: string; therapistName: string; timeSlot: string; price: number }) => {
+      return apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outlet: 'Spa & Wellness',
+          items: [{ name: data.serviceName, price: data.price, quantity: 1 }],
+          guestName: data.guestName,
+          serviceId: data.serviceId,
+          therapistId: data.therapistId,
+          therapistName: data.therapistName,
+          timeSlot: data.timeSlot,
+        }),
+      })
+    },
+    onSuccess: (_, variables) => {
+      toast.success('Appointment booked successfully!', {
+        description: `${variables.guestName} — ${variables.serviceName} with ${variables.therapistName} at ${variables.timeSlot}`,
+      })
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+    },
+    onError: () => {
+      toast.error('Failed to book appointment')
+    },
+  })
 
   // ─── Update Appointment Status Mutation ─────────────────────
   const updateStatusMutation = useMutation({
@@ -542,6 +578,7 @@ export default function SpaView() {
         onClose={() => setBookingOpen(false)}
         services={services}
         therapists={therapists}
+        onBook={(data) => createBookingMutation.mutate(data)}
       />
     </div>
   )

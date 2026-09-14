@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { toast } from 'sonner'
 
@@ -449,6 +449,7 @@ export default function TableReservationsView() {
   const [localOverrides, setLocalOverrides] = useState<Record<string, Partial<Reservation>>>({})
   const [newReservations, setNewReservations] = useState<Reservation[]>([])
   const [newResOpen, setNewResOpen] = useState(false)
+  const queryClient = useQueryClient()
 
   // Merge API data with local overrides and new reservations
   const reservations = useMemo(() => {
@@ -489,23 +490,47 @@ export default function TableReservationsView() {
     )
   }
 
-  const handleStatusChange = (id: string, newStatus: Reservation['status']) => {
-    setLocalOverrides((prev) => ({ ...prev, [id]: { status: newStatus } }))
+  const handleStatusChange = async (id: string, newStatus: Reservation['status']) => {
     const labels: Record<string, string> = {
       seated: 'Guest has been seated',
       completed: 'Dining completed',
       no_show: 'Marked as no-show',
     }
-    toast.success(labels[newStatus] ?? 'Reservation updated')
+    try {
+      await apiFetch(`/api/pos/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      })
+      toast.success(labels[newStatus] ?? 'Reservation updated')
+      queryClient.invalidateQueries({ queryKey: ['pos-reservations'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update reservation status')
+    }
   }
 
-  const handleNewReservation = (reservation: Omit<Reservation, 'id'>) => {
-    const newRes: Reservation = {
-      ...reservation,
-      id: `R-${String(Date.now()).slice(-6)}`,
+  const handleNewReservation = async (reservation: Omit<Reservation, 'id'>) => {
+    try {
+      await apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outlet: 'Restaurant',
+          type: 'reservation',
+          guestName: reservation.guestName,
+          phone: reservation.phone,
+          partySize: reservation.partySize,
+          timeSlot: reservation.timeSlot,
+          tableNumber: reservation.tableNumber,
+          specialRequests: reservation.specialRequests,
+          date: reservation.date,
+        }),
+      })
+      toast.success(`Reservation added for ${reservation.guestName} at ${reservation.timeSlot}`)
+      queryClient.invalidateQueries({ queryKey: ['pos-reservations'] })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create reservation')
     }
-    setNewReservations((prev) => [...prev, newRes])
-    toast.success(`Reservation added for ${reservation.guestName} at ${reservation.timeSlot}`)
   }
 
   return (
