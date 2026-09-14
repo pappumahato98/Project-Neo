@@ -29,7 +29,7 @@ let _db: PrismaClient | undefined
 //   2. Next.js from .env file (backup)
 //   3. process.env at runtime (for production deployments)
 //
-// The dev script sets DATABASE_URL='file:/home/z/my-project/db/custom.db'
+// The dev script sets DATABASE_URL='file:./dev.db'
 // BEFORE starting Next.js, so Prisma will never see an empty URL.
 
 function resolveDbUrl(): string {
@@ -39,9 +39,9 @@ function resolveDbUrl(): string {
     return envUrl
   }
 
-  // If somehow not set, try a hardcoded fallback for this project
-  // (This should never happen in practice with the dev script fix)
-  return 'file:/home/z/my-project/db/custom.db'
+  // Fallback: relative path to prisma/dev.db (standard Prisma SQLite location)
+  // 'file:./dev.db' resolves relative to the prisma/ directory at runtime
+  return 'file:./dev.db'
 }
 
 const DB_URL = (() => {
