@@ -44,38 +44,20 @@ export function AccountingError({ error, onRetry, title = 'Failed to load data' 
     setSettingUp(true)
     setSetupResult(null)
     try {
-      if (isSchemaError) {
-        // Schema issue — call /api/db-setup to run prisma db push
-        const res = await apiFetch<{ success?: boolean; message?: string; error?: string; logs?: string[] }>('/api/db-setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: '' }), // token empty — allowed when no users or schema is broken
-        })
-        if (res.error) {
-          setSetupResult(`Setup failed: ${res.error}`)
-        } else if (res.success) {
-          setSetupResult(`Synced! ${res.accountsSeeded ?? 0} accounts ready. Retrying...`)
-          onRetry()
+      // Call /api/accounting/setup to initialize/seed chart of accounts
+      const res = await apiFetch<{ message?: string; error?: string; hint?: string }>('/api/accounting/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      if (res.error) {
+        if (res.error === 'Insufficient permissions' || res.error === 'Authentication required') {
+          setSetupResult('Permission denied — ask an Admin or GM to initialize accounting.')
         } else {
-          setSetupResult(res.message || 'Schema sync completed.')
-          onRetry()
+          setSetupResult(res.hint || res.error)
         }
       } else {
-        // Data issue — call /api/accounting/setup to seed chart of accounts
-        const res = await apiFetch<{ message?: string; error?: string; hint?: string }>('/api/accounting/setup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-        })
-        if (res.error) {
-          if (res.error === 'Insufficient permissions' || res.error === 'Authentication required') {
-            setSetupResult('Permission denied — ask an Admin or GM to initialize accounting.')
-          } else {
-            setSetupResult(res.hint || res.error)
-          }
-        } else {
-          setSetupResult(res.message || 'Setup complete!')
-          onRetry()
-        }
+        setSetupResult(res.message || 'Setup complete!')
+        onRetry()
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Setup failed'

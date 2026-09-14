@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
           orderBy: [{ code: 'asc' }],
           include: {
             allocations: {
-              orderBy: { date: 'desc' },
+              orderBy: { allocationDate: 'desc' },
               take: 50,
             },
           },
