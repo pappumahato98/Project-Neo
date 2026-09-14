@@ -299,33 +299,6 @@ export function RestrictionsView() {
     staleTime: 60_000,
   })
 
-  if (isLoading) return <RestrictionsSkeleton />
-
-  if (error || !data) {
-    return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <p className="text-sm text-destructive">Failed to load restrictions</p>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            Retry
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
-  const startDate = addDays(startOfDay(new Date()), dateOffset)
-  const dates = generateDates(startDate, viewDays)
-  const weekStart = format(addDays(startDate, 0), 'MMM d')
-  const weekEnd = format(addDays(startDate, viewDays - 1), 'MMM d, yyyy')
-
-  // Build a lookup: `${roomTypeId}-${dateStr}` -> restriction
-  const restrictionMap = new Map<string, RestrictionData>()
-  for (const r of data.restrictions) {
-    const dateKey = format(new Date(r.date), 'yyyy-MM-dd')
-    restrictionMap.set(`${r.roomTypeId}-${dateKey}`, r)
-  }
-
   const queryClient = useQueryClient()
 
   const addRestrictionMutation = useMutation({
@@ -355,6 +328,33 @@ export function RestrictionsView() {
       toast.error('Failed to remove restriction')
     },
   })
+
+  if (isLoading) return <RestrictionsSkeleton />
+
+  if (error || !data) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-6">
+        <div className="text-center space-y-3">
+          <p className="text-sm text-destructive">Failed to load restrictions</p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const startDate = addDays(startOfDay(new Date()), dateOffset)
+  const dates = generateDates(startDate, viewDays)
+  const weekStart = format(addDays(startDate, 0), 'MMM d')
+  const weekEnd = format(addDays(startDate, viewDays - 1), 'MMM d, yyyy')
+
+  // Build a lookup: `${roomTypeId}-${dateStr}` -> restriction
+  const restrictionMap = new Map<string, RestrictionData>()
+  for (const r of data.restrictions) {
+    const dateKey = format(new Date(r.date), 'yyyy-MM-dd')
+    restrictionMap.set(`${r.roomTypeId}-${dateKey}`, r)
+  }
 
   const handleRemoveRestriction = (r: RestrictionData) => {
     removeRestrictionMutation.mutate(r.id)
