@@ -171,3 +171,27 @@ Stage Summary:
 - All API endpoints verified working
 - UI verified working (login, dashboard, accounting)
 - Database fully seeded with: 5 users, 39 accounts, 9 cost centers, 5 profit centers, 20 employees, 81 rooms, 15 guests, 4 periods, 2 bank accounts
+---
+Task ID: 1
+Agent: Main
+Task: Fix Prisma validation error "URL must start with protocol file:" that occurs on every render during development
+
+Work Log:
+- Investigated the Prisma SQLite URL validation error
+- Root cause: Turbopack/Webpack compilation race condition where process.env.DATABASE_URL isn't set before PrismaClient is instantiated
+- Secondary cause: Server OOM kills on 4GB system during compilation (~2.7GB peak), causing restarts where env vars aren't loaded yet
+- Fix 1: Set DATABASE_URL directly in dev script before Node.js starts: `DATABASE_URL='file:/home/z/my-project/db/custom.db'`
+- Fix 2: Rewrote db.ts with robust fallback URL resolution (process.env → hardcoded fallback)
+- Fix 3: Added Edge Runtime guard in instrumentation.ts to prevent Node.js API errors
+- Fix 4: Removed dead import (usePreferencesStore) from format.ts
+- Fix 5: Converted format.ts re-exports to wrapper functions for webpack compatibility
+- Fix 6: Set NODE_OPTIONS='--max-old-space-size=2560' to limit V8 heap and prevent OOM kills
+- Verified: Server starts with NO Prisma errors, page compiles and renders (GET / 200)
+- Note: Server may occasionally crash due to memory pressure when compiling many routes simultaneously on 4GB system
+
+Stage Summary:
+- Prisma validation error "URL must start with file:" is FIXED
+- DATABASE_URL is now guaranteed to be set before any Prisma operation
+- Server starts cleanly with no database errors
+- Memory limit (2560MB) helps prevent OOM kills
+- Known limitation: 230-file project with 118 API routes may exceed 4GB RAM when many routes compile simultaneously

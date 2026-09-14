@@ -1,4 +1,3 @@
-import { usePreferencesStore } from '@/lib/store'
 import {
   formatNPR as _formatNPR,
   formatNPRDevanagari as _formatNPRDevanagari,
@@ -22,9 +21,57 @@ import {
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Re-export Nepal standards formatters
-// ═══════════════════════════════════════════════════════════════════════════════
+// formatNumber and formatCurrencyCompact are safe to re-export directly.
+// Other formatters are wrapped in explicit functions for webpack compatibility
+// (webpack fails to resolve re-exports that depend on nepali-calendar.ts)
+// ═══════════════════════════════════════════════════════════-══════════════════
 
-export { formatNumber, formatCurrencyCompact, formatNPRDevanagari, formatTimeDevanagari, formatDateDual, formatDateDualLong, formatDateAD, formatDateBS, formatDateADBS, formatDateTimeADBS, formatNPRStyled }
+export { formatNumber, formatCurrencyCompact }
+
+/** Format amount in Devanagari script: रू १,५०,००० मात्र */
+export function formatNPRDevanagari(amount: number, options?: { minimumFractionDigits?: number; maximumFractionDigits?: number; noSuffix?: boolean }): string {
+  return _formatNPRDevanagari(amount, options)
+}
+
+/** Format time in Devanagari script */
+export function formatTimeDevanagari(date: string | Date): string {
+  return _formatTimeDevanagari(date)
+}
+
+/** Format date with dual AD/BS calendars */
+export function formatDateDual(date: string | Date): string {
+  return _formatDateDual(date)
+}
+
+/** Format date with dual AD/BS calendars (long form) */
+export function formatDateDualLong(date: string | Date): string {
+  return _formatDateDualLong(date)
+}
+
+/** Format date as AD only */
+export function formatDateAD(date: string | Date): string {
+  return _formatDateAD(date)
+}
+
+/** Format date as BS only */
+export function formatDateBS(date: string | Date): string {
+  return _formatDateBS(date)
+}
+
+/** Format date as AD/BS combined */
+export function formatDateADBS(date: string | Date): string {
+  return _formatDateADBS(date)
+}
+
+/** Format date+time as AD/BS combined */
+export function formatDateTimeADBS(date: string | Date): string {
+  return _formatDateTimeADBS(date)
+}
+
+/** Format NPR with styled output */
+export function formatNPRStyled(amount: number, style: 'rs_only' | 'npr_only' | 'ru_matra'): string {
+  return _formatNPRStyled(amount, style)
+}
 
 /**
  * Format currency as Rs. with Indian/Nepali lakh/crore grouping.
