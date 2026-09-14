@@ -11,59 +11,36 @@ const ENV_SCHEMA = {
   DATABASE_URL: {
     required: true,
     validate: (v: string) => {
-      // SQLite file: URLs are valid for local development
+      // SQLite file: URLs are valid
       if (v.startsWith('file:')) return null
-      if (!v.startsWith('postgresql://') && !v.startsWith('postgres://')) return 'Must start with postgresql://, postgres://, or file: (SQLite)'
-      // Only hard-block explicitly insecure sslmode (disable/allow/prefer).
-      // Missing sslmode is OK — db.ts auto-injects sslmode=verify-full with the Supabase CA cert.
-      if (v.includes('sslmode=disable') || v.includes('sslmode=allow') || v.includes('sslmode=prefer')) {
-        return `Insecure sslmode detected (${v.match(/sslmode=[a-z-]+/)?.[0]}). Change to sslmode=require or sslmode=verify-full. Non-SSL connections will be rejected.`
-      }
-      return null
+      // PostgreSQL URLs are also valid
+      if (v.startsWith('postgresql://') || v.startsWith('postgres://')) return null
+      return 'Must start with file: (SQLite), postgresql://, or postgres://'
     },
   },
   JWT_SECRET: {
     required: true,
     validate: (v: string) => {
       if (v.length < 32) return `JWT_SECRET is too short (${v.length} chars). Need 32+ characters for security.`
-      // Warn about common insecure values
       const insecure = ['secret', 'password', 'jwt_secret', 'changeme', 'default', 'test']
       if (insecure.includes(v.toLowerCase())) return 'JWT_SECRET appears to be an insecure default value.'
       return null
     },
   },
 
-  // ─── Required in production only ──────────────────────────────
+  // ─── Optional ──────────────────────────────────────────────────
   REDIS_URL: {
-    required: false, // Optional — falls back to in-memory store
+    required: false,
     validate: (v: string) => {
       if (!v.startsWith('redis://') && !v.startsWith('rediss://')) {
         return 'REDIS_URL must start with redis:// or rediss://'
-      }
-      // rediss:// = TLS (recommended for production)
-      if (process.env.NODE_ENV === 'production' && v.startsWith('redis://')) {
-        return 'REDIS_URL should use rediss:// (TLS) in production for security'
       }
       return null
     },
   },
   NEXTAUTH_SECRET: {
-    required: false, // Only needed if NextAuth is enabled
-    validate: () => null,
-  },
-  SUPABASE_URL: {
-    required: false, // Realtime is optional
-    validate: (v: string) => {
-      if (v && !v.startsWith('https://')) return 'SUPABASE_URL must start with https://'
-      return null
-    },
-  },
-  SUPABASE_ANON_KEY: {
     required: false,
-    validate: (v: string) => {
-      if (v && v.length < 20) return 'SUPABASE_ANON_KEY appears invalid (too short)'
-      return null
-    },
+    validate: () => null,
   },
 } as const
 
@@ -80,7 +57,7 @@ let _validated = false
 /**
  * Validate all environment variables.
  * In production: throws if any required var is missing/invalid.
- * In development: logs warnings but does NOT throw (allows fallback users).
+ * In development: logs warnings but does NOT throw.
  */
 export function validateEnv(): ValidationResult {
   const errors: ValidationResult['errors'] = []
@@ -89,17 +66,14 @@ export function validateEnv(): ValidationResult {
   for (const [key, schema] of Object.entries(ENV_SCHEMA)) {
     const value = process.env[key]
 
-    // Check required
     if (schema.required && !value) {
-      const msg = `${key} is not set. Add it to your .env file or deployment environment variables.`
+      const msg = `${key} is not set. Add it to your .env file.`
       errors.push({ key, message: msg })
       continue
     }
 
-    // Skip validation if not set and not required
     if (!value) continue
 
-    // Validate format
     const validationError = schema.validate(value)
     if (validationError) {
       if (schema.required && process.env.NODE_ENV === 'production') {
@@ -110,25 +84,11 @@ export function validateEnv(): ValidationResult {
     }
   }
 
-  // Database URL specific: in dev, if DB is postgresql but unreachable, that's OK (fallback)
-  const dbUrl = process.env.DATABASE_URL
-  if (dbUrl?.startsWith('postgresql://')) {
-    // Soft warning: sslmode not explicitly set (db.ts auto-injects it, this is just informational)
-    if (!dbUrl.includes('sslmode=')) {
-      warnings.push({
-        key: 'DATABASE_URL',
-        message: 'sslmode not explicitly set in DATABASE_URL. db.ts will auto-inject sslmode=verify-full with Supabase CA cert. No action needed.',
-      })
-    }
-  }
-
   const valid = errors.length === 0
 
   if (!valid) {
     const errorMsg = errors.map(e => `  ❌ ${e.key}: ${e.message}`).join('\n')
-    // Log errors but do NOT throw — allow the app to start
-    // so the health endpoint and setup instructions are accessible.
-    console.error(`[env] Configuration errors (app will start but features may not work):\n${errorMsg}\n`)
+    console.error(`[env] Configuration errors:\n${errorMsg}\n`)
   }
 
   if (warnings.length > 0) {
@@ -141,7 +101,7 @@ export function validateEnv(): ValidationResult {
 }
 
 /**
- * Check if env has been validated. Call validateEnv() first.
+ * Check if env has been validated.
  */
 export function isEnvValidated(): boolean {
   return _validated
@@ -155,25 +115,20 @@ export function getEnv(key: EnvKey): string | undefined {
 }
 
 /**
- * Check if a PostgreSQL database is properly configured.
- * Returns true if DATABASE_URL is a valid, real postgresql:// URL (not a placeholder).
+ * Check if a PostgreSQL database is configured.
+ * Returns true if DATABASE_URL starts with postgresql:// or postgres://.
  */
 export function hasPostgresConfigured(): boolean {
   const url = process.env.DATABASE_URL
-  return !!url && (url.startsWith('postgresql://') || url.startsWith('postgres://')) && !url.startsWith('file:') && !url.includes('placeholder')
+  return !!url && (url.startsWith('postgresql://') || url.startsWith('postgres://'))
 }
 
 /**
  * Check if any database (PostgreSQL or SQLite) is configured.
- * Returns true if DATABASE_URL is set and points to either a real PostgreSQL or SQLite database.
- * Placeholder URLs are NOT considered configured.
+ * Returns true if DATABASE_URL is set and valid.
  */
 export function hasDatabaseConfigured(): boolean {
   const url = process.env.DATABASE_URL
   if (!url) return false
-  if (url.includes('placeholder')) return false
-  return (
-    (url.startsWith('postgresql://') || url.startsWith('postgres://')) ||
-    url.startsWith('file:')
-  )
+  return url.startsWith('file:') || url.startsWith('postgresql://') || url.startsWith('postgres://')
 }

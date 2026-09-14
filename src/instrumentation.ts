@@ -1,19 +1,10 @@
 /**
  * Next.js Instrumentation — runs once at server startup.
  *
- * CRITICAL: This function MUST return quickly (< 5 seconds).
- *
  * What runs here (fast):
  *   1. Environment validation (< 1ms)
- *   2. Schema sync trigger (fire-and-forget, < 1ms to start)
- *   3. Token cleanup timer (< 1ms, just setInterval)
- *   4. Store init (< 100ms, in-memory or Redis connect)
- *
- * Schema sync (56 DDL statements) runs in the BACKGROUND:
- *   - Fire-and-forget here so it starts at boot, not on first request
- *   - On long-running servers (Render/Docker): completes before first user request
- *   - On Vercel serverless: runs in background, requests await via awaitSchemaSync()
- *   - Singleton Promise prevents duplicate runs
+ *   2. Token cleanup timer (< 1ms)
+ *   3. Store init (< 100ms, in-memory or Redis connect)
  */
 
 export async function register() {
@@ -30,22 +21,6 @@ export async function register() {
     }
   } else if (process.env.NODE_ENV !== 'production') {
     console.log(`[startup] Environment validation ✅ — ${result.errors.length} errors, ${result.warnings.length} warnings`)
-  }
-
-  // ── Schema sync: fire-and-forget at boot ───────────────────────
-  // Starts 56 ALTER TABLE + 4 CREATE INDEX in the background.
-  // On Render/Docker: completes before first user request (~15-25s).
-  // On Vercel: runs in background; auth routes await via awaitSchemaSync().
-  // register() returns immediately — doesn't block the function.
-  // The singleton Promise in autoSyncSchema() prevents duplicate runs.
-  try {
-    const { syncSchema } = await import('@/lib/db')
-    const { hasPostgresConfigured } = await import('@/lib/env')
-    if (hasPostgresConfigured()) {
-      syncSchema().catch(() => {})
-    }
-  } catch {
-    // Non-fatal: sync will be triggered lazily on first request
   }
 
   // Start periodic cleanup of expired refresh tokens (every 5 min)

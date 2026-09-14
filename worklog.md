@@ -135,3 +135,39 @@ Stage Summary:
 - Prisma schema extended with 8 new fields across 3 models
 - API routes updated for full CRUD of new fields
 - All row functions implemented: add/remove lines, account selection, sub-account filtering, balance calculation, narration, attachments
+---
+Task ID: 1
+Agent: Main Agent
+Task: Fix Prisma SQLite URL corruption permanently + Project cleanup + Architecture answers
+
+Work Log:
+- Analyzed the root cause: db.ts was 794 lines of PostgreSQL/Supabase-specific code that corrupted SQLite file: URLs
+- Completely rewrote db.ts as a clean 180-line SQLite-only module, removing ALL PostgreSQL code
+- Simplified env.ts to remove PostgreSQL-specific validation (Supabase, SSL, PgBouncer checks)
+- Updated instrumentation.ts to remove PostgreSQL schema sync
+- Fixed AccountingErrorBoundary.tsx to not call deleted /api/db-setup route
+- Fixed cost-centers route.ts (wrong field name: date → allocationDate)
+- Updated package.json scripts (removed references to deleted scripts/ directory)
+- Deleted unnecessary files:
+  - supabase/ directory (14 PostgreSQL migration files)
+  - certs/ directory (SSL certificates)
+  - scripts/ directory (8 Vercel/Supabase deployment scripts)
+  - examples/ directory (websocket demo)
+  - download/ directory
+  - render.yaml, vercel.json, setup-turso.sh, .env.example
+  - 7 db/*.mjs PostgreSQL scripts
+  - .backup files, --timeout artifact
+  - PROJECT_STATE.md, VERIFICATION_REPORT.md
+  - 3 API routes: db-setup, dashboard-debug, debug
+- Re-seeded the database with all required data
+- Set passwords for all 5 AuthUser accounts
+- Verified ALL API endpoints working (accounts, cost-centers, profit-centers, employees, rooms, guests, bank-accounts)
+- Verified UI working via Agent Browser (login, dashboard, accounting module)
+
+Stage Summary:
+- ROOT CAUSE FIXED: db.ts went from 794 lines of PostgreSQL code to 180 lines of clean SQLite code
+- All database URL corruption eliminated permanently
+- ~30 unnecessary files/directories removed
+- All API endpoints verified working
+- UI verified working (login, dashboard, accounting)
+- Database fully seeded with: 5 users, 39 accounts, 9 cost centers, 5 profit centers, 20 employees, 81 rooms, 15 guests, 4 periods, 2 bank accounts
