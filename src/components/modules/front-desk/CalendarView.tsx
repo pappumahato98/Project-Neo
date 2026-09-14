@@ -1132,8 +1132,7 @@ export function CalendarView() {
   )
 
   // ─── Determine context-dependent action buttons ───────────────────────
-  const getActionButtons = useCallback(
-    (res: CalendarReservation) => {
+  const getActionButtons = (res: CalendarReservation) => {
       const category = getReservationCategory(res, todayStr)
       const buttons: React.ReactNode[] = []
 
@@ -1303,9 +1302,7 @@ export function CalendarView() {
           break
       }
       return buttons
-    },
-    [todayStr, handleCheckIn, handleCheckOut, handleConfirmReservation, handleViewFolio, handleOpenNoteDialog, handleExtendStay, updateStatusMutation.isPending],
-  )
+    }
 
   // ─── Auto-scroll to today's column on mount and navigation (NOT on resize) ──
   useEffect(() => {

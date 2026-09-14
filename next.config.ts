@@ -12,8 +12,10 @@ const nextConfig: NextConfig = {
   // Turbopack is used (default in Next.js 16) with cpus:1 to reduce memory
   // Compress responses (gzip/brotli) for faster transfers
   compress: true,
-  // Externalize server-only packages for webpack compatibility
+  // Externalize server-only packages so they don't get bundled on client
   serverExternalPackages: ['@prisma/client', '.prisma/client', 'bcryptjs', 'ioredis'],
+  // Turbopack config (Next.js 16 default bundler)
+  turbopack: {},
   // ─── API Proxy: Vercel (frontend) → Render (backend) ────────────
   // When NEXT_PUBLIC_API_URL is set (e.g. on Vercel), all /api/* requests
   // are proxied to the backend. Cookies, auth headers, and sessions work
@@ -32,44 +34,6 @@ const nextConfig: NextConfig = {
         destination: `${base}/api/:path*`,
       },
     ]
-  },
-  // Webpack fallback config
-  webpack: (config, { isServer }) => {
-    config.resolve = config.resolve || {}
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      ioredis: false,
-    }
-    if (!isServer) {
-      config.optimization = {
-        ...config.optimization,
-        splitChunks: {
-          ...((config.optimization as Record<string, unknown>)?.splitChunks as Record<string, unknown>),
-          minSize: 20000,
-          maxAsyncRequests: 12,
-          maxInitialRequests: 4,
-          cacheGroups: {
-            ...((config.optimization as Record<string, unknown>)?.splitChunks as Record<string, Record<string, unknown>>)?.cacheGroups,
-            framework: {
-              name: 'framework',
-              chunks: 'all' as const,
-              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
-              priority: 40,
-              enforce: true,
-            },
-            // Cache heavy UI libraries separately for better caching
-            ui: {
-              name: 'ui-vendor',
-              chunks: 'all' as const,
-              test: /[\\/]node_modules[\\/](@radix-ui|lucide-react|date-fns|recharts)[\\/]/,
-              priority: 30,
-              reuseExistingChunk: true,
-            },
-          },
-        },
-      }
-    }
-    return config
   },
   allowedDevOrigins: [
     '*.space-z.ai',
