@@ -8,8 +8,8 @@ const nextConfig: NextConfig = {
   },
   reactStrictMode: false,
   staticPageGenerationTimeout: 120,
-  // Turbopack config
-  turbopack: {},
+  // Memory-optimized config for 4GB environments
+  // Turbopack is used (default in Next.js 16) with cpus:1 to reduce memory
   // Compress responses (gzip/brotli) for faster transfers
   compress: true,
   // Externalize server-only packages for webpack compatibility
@@ -77,7 +77,9 @@ const nextConfig: NextConfig = {
     'localhost',
   ],
   experimental: {
+    // Optimize for memory-constrained environments (4GB RAM)
     cpus: 1,
+    workerThreads: false,
   },
   // CDN-ready response headers for static assets
   async headers() {

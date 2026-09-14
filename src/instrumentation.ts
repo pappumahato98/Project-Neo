@@ -5,9 +5,18 @@
  *   1. Environment validation (< 1ms)
  *   2. Token cleanup timer (< 1ms)
  *   3. Store init (< 100ms, in-memory or Redis connect)
+ *
+ * Note: This file must be compatible with Edge Runtime.
+ * Node.js-specific code (like db.ts which uses process.cwd) is
+ * only imported after confirming we're in Node.js runtime.
  */
 
 export async function register() {
+  // Skip Node.js-specific initialization in Edge Runtime
+  if (process.env.NEXT_RUNTIME === 'edge') {
+    return
+  }
+
   // Dynamic import to avoid circular dependencies at module evaluation time
   const { validateEnv } = await import('@/lib/env')
   const result = validateEnv()

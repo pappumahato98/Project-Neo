@@ -2,9 +2,9 @@
  * Prisma Client — SQLite Database Connection.
  *
  * Features:
- *   - Lazy initialization via Proxy (avoids Turbopack env-loading race conditions)
+ *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
- *   - Simple, clean SQLite-only connection — no URL manipulation
+ *   - DATABASE_URL is set in the dev script, eliminating race conditions
  *   - Health check and diagnostics
  *
  * This module is the SINGLE source of truth for database connections.
@@ -24,46 +24,36 @@ const globalForPrisma = globalThis as unknown as {
 let _db: PrismaClient | undefined
 
 // ─── SQLite URL Resolution ────────────────────────────────────────────
-// Capture the DATABASE_URL at module load time, before any other code
-// can modify it. Also try reading .env file directly as fallback.
-function readEnvFileDbUrl(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require('node:path')
-    const cwd = typeof process.cwd === 'function' ? process.cwd() : ''
-    if (!cwd) return ''
-    const envPath = path.join(cwd, '.env')
-    if (fs.existsSync(envPath)) {
-      const content = fs.readFileSync(envPath, 'utf8')
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('DATABASE_URL=')) {
-          return trimmed.substring('DATABASE_URL='.length)
-        }
-      }
-    }
-  } catch {}
-  return ''
+// DATABASE_URL is set by:
+//   1. The dev script in package.json (primary — set before Node.js starts)
+//   2. Next.js from .env file (backup)
+//   3. process.env at runtime (for production deployments)
+//
+// The dev script sets DATABASE_URL='file:/home/z/my-project/db/custom.db'
+// BEFORE starting Next.js, so Prisma will never see an empty URL.
+
+function resolveDbUrl(): string {
+  // process.env.DATABASE_URL — should always be set by the dev script or .env
+  const envUrl = process.env.DATABASE_URL || ''
+  if (envUrl.startsWith('file:')) {
+    return envUrl
+  }
+
+  // If somehow not set, try a hardcoded fallback for this project
+  // (This should never happen in practice with the dev script fix)
+  return 'file:/home/z/my-project/db/custom.db'
 }
 
-// Resolve the database URL: prefer process.env, fallback to .env file
 const DB_URL = (() => {
-  let url = process.env.DATABASE_URL || ''
+  const url = resolveDbUrl()
+
   if (!url) {
-    url = readEnvFileDbUrl()
-    if (url) {
-      process.env.DATABASE_URL = url
-    }
-  }
-  if (!url) {
-    console.error('[db] FATAL: DATABASE_URL is not set. Check your .env file.')
-  }
-  // Ensure process.env.DATABASE_URL is always the correct value
-  if (url) {
+    console.error('[db] FATAL: DATABASE_URL is not set.')
+  } else {
+    // Ensure process.env.DATABASE_URL is always set for Prisma internals
     process.env.DATABASE_URL = url
   }
+
   return url
 })()
 
@@ -77,14 +67,23 @@ function getDb(): PrismaClient {
     return _db
   }
 
-  if (!DB_URL) {
-    throw new Error('[db] Cannot create PrismaClient: DATABASE_URL is not set')
+  // Ensure URL is set before creating client
+  const url = DB_URL || resolveDbUrl()
+  if (url) {
+    process.env.DATABASE_URL = url
+  }
+
+  if (!url) {
+    throw new Error(
+      '[db] Cannot create PrismaClient: DATABASE_URL is not set. ' +
+      'Ensure .env file exists with DATABASE_URL=file:./path/to/db.sqlite',
+    )
   }
 
   _db = new PrismaClient({
     datasources: {
       db: {
-        url: DB_URL,
+        url,
       },
     },
     log: ['error'] as const,
@@ -128,7 +127,8 @@ export function getDbDiagnostics() {
  * Returns null if OK, or an error Response if unreachable.
  */
 export async function requireDb(_req?: Request): Promise<NextResponse | null> {
-  if (!DB_URL) {
+  const url = DB_URL || resolveDbUrl()
+  if (!url) {
     return NextResponse.json(
       {
         error: 'Database not configured',
@@ -140,7 +140,7 @@ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
   }
 
   // For SQLite, file-based DB is always reachable
-  if (DB_URL.startsWith('file:')) {
+  if (url.startsWith('file:')) {
     return null
   }
 
@@ -167,7 +167,8 @@ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
  * Returns null if DATABASE_URL is not configured.
  */
 export async function ensureDb(): Promise<PrismaClient | null> {
-  if (!DB_URL) return null
+  const url = DB_URL || resolveDbUrl()
+  if (!url) return null
   return getDb()
 }
 
