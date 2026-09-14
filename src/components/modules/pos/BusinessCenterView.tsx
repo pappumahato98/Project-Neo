@@ -330,15 +330,38 @@ function ChargeServiceDialog({
   open,
   onClose,
   service,
+  onCharge,
+  isPending,
 }: {
   open: boolean
   onClose: () => void
   service: BizService | null
+  onCharge: (data: { guestName: string; roomNumber: string; quantity: number }) => void
+  isPending: boolean
 }) {
+  const [guestName, setGuestName] = useState('')
+  const [roomNumber, setRoomNumber] = useState('')
+  const [quantity, setQuantity] = useState('1')
+
   if (!service) return null
 
+  const handleCharge = () => {
+    if (!guestName.trim()) {
+      toast.error('Guest name is required')
+      return
+    }
+    onCharge({ guestName: guestName.trim(), roomNumber: roomNumber.trim(), quantity: Number(quantity) || 1 })
+  }
+
+  const handleClose = () => {
+    setGuestName('')
+    setRoomNumber('')
+    setQuantity('1')
+    onClose()
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onClose}>
+    <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -352,28 +375,30 @@ function ChargeServiceDialog({
           </div>
           <div>
             <Label className="text-sm font-medium">Guest Name</Label>
-            <Input placeholder="Enter guest name" className="mt-1.5" />
+            <Input placeholder="Enter guest name" className="mt-1.5" value={guestName} onChange={(e) => setGuestName(e.target.value)} />
           </div>
           <div>
             <Label className="text-sm font-medium">Room Number</Label>
-            <Input placeholder="e.g., 301" className="mt-1.5" />
+            <Input placeholder="e.g., 301" className="mt-1.5" value={roomNumber} onChange={(e) => setRoomNumber(e.target.value)} />
           </div>
           {(service.category === 'printing' || service.category === 'calls') && (
             <div>
               <Label className="text-sm font-medium">
                 Quantity ({service.unit}s)
               </Label>
-              <Input type="number" placeholder="1" className="mt-1.5" defaultValue="1" />
+              <Input type="number" placeholder="1" className="mt-1.5" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             </div>
           )}
           <div className="flex justify-between text-sm font-bold pt-2 border-t">
             <span>Estimated Total</span>
-            <span>{formatNPR(service.pricePerUnit)}</span>
+            <span>{formatNPR(service.pricePerUnit * (Number(quantity) || 1))}</span>
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={() => { toast.success('Service charged successfully'); onClose() }}>Charge</Button>
+          <Button variant="outline" onClick={handleClose}>Cancel</Button>
+          <Button onClick={handleCharge} disabled={isPending || !guestName.trim()}>
+            {isPending ? 'Charging...' : 'Charge'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -383,11 +408,36 @@ function ChargeServiceDialog({
 // ─── Main BusinessCenterView ───────────────────────────────────────
 export default function BusinessCenterView() {
   const { data, isLoading } = usePosData('business-center')
+  const queryClient = useQueryClient()
   const [chargeDialog, setChargeDialog] = useState<BizService | null>(null)
 
   const services = data?.bizServices ?? []
   const meetingRooms = data?.meetingRooms ?? []
   const activeRentals = data?.activeRentals ?? []
+
+  const chargeServiceMutation = useMutation({
+    mutationFn: async (data: { service: BizService; guestName: string; roomNumber: string; quantity: number }) => {
+      return apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outlet: 'Business Center',
+          items: [{ name: data.service.name, price: data.service.pricePerUnit * data.quantity, quantity: data.quantity }],
+          guestName: data.guestName,
+          roomNumber: data.roomNumber,
+        }),
+      })
+    },
+    onSuccess: () => {
+      invalidate.afterFolioCharge(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      toast.success('Service charged successfully')
+      setChargeDialog(null)
+    },
+    onError: () => {
+      toast.error('Failed to charge service')
+    },
+  })
 
   const handleStartService = (service: BizService) => {
     setChargeDialog(service)
@@ -454,6 +504,8 @@ export default function BusinessCenterView() {
         open={!!chargeDialog}
         onClose={() => setChargeDialog(null)}
         service={chargeDialog}
+        onCharge={(data) => chargeDialog && chargeServiceMutation.mutate({ service: chargeDialog, ...data })}
+        isPending={chargeServiceMutation.isPending}
       />
     </div>
   )

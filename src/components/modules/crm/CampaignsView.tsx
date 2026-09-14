@@ -81,84 +81,50 @@ export function CampaignsView() {
     budget: '',
     message: '',
   })
+  const [selectedSegment, setSelectedSegment] = useState('all')
 
-  const { data, isLoading } = useQuery<{ campaigns: Campaign[]; total: number }>({
+  const { data, isLoading } = useQuery<{ campaigns: Campaign[]; stats: { totalCampaigns: number; activeCount: number; totalSent: number; totalOpen: number; totalConversion: number } }>({
     queryKey: ['campaigns'],
     queryFn: async () => {
-      const d = await apiFetch<{ guests: unknown[] }>('/api/guests')
-      return {
-        campaigns: d.guests?.length > 0 ? generateCampaigns(d.guests.length) : [],
-        total: d.guests?.length ?? 0,
-      }
+      const d = await apiFetch<{ campaigns: unknown[]; stats: Record<string, unknown> }>('/api/campaigns')
+      const campaigns: Campaign[] = (d.campaigns ?? []).map((c: Record<string, unknown>) => ({
+        id: String(c.id),
+        name: String(c.name ?? ''),
+        type: String(c.segment ?? 'promotional'),
+        status: c.status === 'active' ? 'running' : String(c.status ?? 'draft'),
+        channel: String(c.type ?? 'email'),
+        segment: String(c.segment ?? 'all'),
+        sent: Number(c.sentCount ?? 0),
+        opened: Number(c.openCount ?? 0),
+        clicked: Number(c.clickCount ?? 0),
+        converted: Number(c.conversionCount ?? 0),
+        startDate: String(c.startDate ?? ''),
+        endDate: String(c.endDate ?? ''),
+        budget: Number(c.budget ?? 0),
+        spent: Number(c.cost ?? 0),
+        createdAt: String(c.createdAt ?? ''),
+      }))
+      return { campaigns, stats: (d.stats ?? {}) as typeof data extends { stats: infer S } ? S : never }
     },
   })
 
   const campaigns = data?.campaigns ?? []
-  const totalGuests = data?.total ?? 0
-
-  // Generate campaigns from guest data
-  function generateCampaigns(guestCount: number): Campaign[] {
-    return [
-      {
-        id: '1',
-        name: 'Monsoon Staycation Package',
-        type: 'promotional',
-        status: 'running',
-        channel: 'Email',
-        segment: 'All Guests',
-        sent: Math.round(guestCount * 0.8),
-        opened: Math.round(guestCount * 0.3),
-        clicked: Math.round(guestCount * 0.08),
-        converted: Math.round(guestCount * 0.02),
-        startDate: '2025-07-01',
-        endDate: '2025-08-31',
-        budget: 50000,
-        spent: 18500,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: '2',
-        name: 'Gold Member Exclusive Upgrade',
-        type: 'loyalty',
-        status: 'running',
-        channel: 'Email + SMS',
-        segment: 'Gold Tier',
-        sent: Math.round(guestCount * 0.1),
-        opened: Math.round(guestCount * 0.08),
-        clicked: Math.round(guestCount * 0.04),
-        converted: Math.round(guestCount * 0.02),
-        startDate: '2025-06-15',
-        endDate: '2025-07-31',
-        budget: 15000,
-        spent: 8200,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: '3',
-        name: 'Diwali Early Bird Special',
-        type: 'seasonal',
-        status: 'draft',
-        channel: 'Email',
-        segment: 'Returning Guests',
-        sent: 0,
-        opened: 0,
-        clicked: 0,
-        converted: 0,
-        startDate: '2025-10-01',
-        endDate: '2025-11-15',
-        budget: 75000,
-        spent: 0,
-        createdAt: new Date().toISOString(),
-      },
-    ]
-  }
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      return apiFetch('/api/guests', {
+      return apiFetch('/api/campaigns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ note: `Campaign: ${createForm.name}` }),
+        body: JSON.stringify({
+          name: createForm.name,
+          type: createForm.channel,
+          status: 'draft',
+          segment: createForm.segment,
+          content: createForm.message,
+          startDate: createForm.startDate || null,
+          endDate: createForm.endDate || null,
+          budget: createForm.budget || 0,
+        }),
       })
     },
     onSuccess: () => {
@@ -263,7 +229,7 @@ export function CampaignsView() {
             <Plus className="h-3.5 w-3.5" />
             Create Campaign
           </Button>
-          <Button variant="outline" className="gap-1 text-[11px] h-7" onClick={() => setSegmentOpen(true)}>
+          <Button variant="outline" className="gap-1 text-[11px] h-7" onClick={() => { setSelectedSegment(createForm.segment); setSegmentOpen(true) }}>
             <Users className="h-3.5 w-3.5" />
             Segment Builder
           </Button>
@@ -469,15 +435,19 @@ export function CampaignsView() {
               {SEGMENT_OPTIONS.map((seg) => (
                 <label
                   key={seg.value}
-                  className="flex items-center justify-between px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors"
+                  className={cn(
+                    'flex items-center justify-between px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors',
+                    selectedSegment === seg.value && 'bg-muted',
+                  )}
+                  onClick={() => setSelectedSegment(seg.value)}
                 >
                   <div className="flex items-center gap-2">
-                    <Target className="h-4 w-4 text-muted-foreground" />
+                    <Target className={cn('h-4 w-4', selectedSegment === seg.value ? 'text-primary' : 'text-muted-foreground')} />
                     <span className="font-medium">{seg.label}</span>
                   </div>
-                  <Badge variant="secondary" className="text-xs">
-                    {seg.value === 'all' ? totalGuests.toLocaleString() : Math.round(totalGuests * 0.1 + Math.random() * totalGuests * 0.3).toLocaleString()}
-                  </Badge>
+                  {selectedSegment === seg.value && (
+                    <Badge variant="default" className="text-xs">Selected</Badge>
+                  )}
                 </label>
               ))}
             </div>
@@ -485,7 +455,8 @@ export function CampaignsView() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setSegmentOpen(false)}>Close</Button>
             <Button onClick={() => {
-              toast.info('Segment selected for campaign targeting')
+              setCreateForm((f) => ({ ...f, segment: selectedSegment }))
+              toast.success(`Segment "${SEGMENT_OPTIONS.find(s => s.value === selectedSegment)?.label ?? selectedSegment}" applied to campaign`)
               setSegmentOpen(false)
             }}>Select Segment</Button>
           </DialogFooter>

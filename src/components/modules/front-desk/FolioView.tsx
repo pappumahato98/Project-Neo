@@ -576,6 +576,23 @@ export function FolioView() {
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to void transaction'),
   })
 
+  const postToRoomMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeFolio) throw new Error('No folio selected')
+      return apiFetch<{ folio: Folio }>(`/api/folio/${activeFolio.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postedToRoom: true }),
+      })
+    },
+    onSuccess: (data) => {
+      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.folio.id] })
+      toast.success('Charges posted to room account')
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to post to room'),
+  })
+
   const splitFolioMutation = useMutation({
     mutationFn: async () => {
       if (!activeFolio) throw new Error('No folio selected')
@@ -818,6 +835,7 @@ export function FolioView() {
                 onPrintFolio={handlePrintFolio}
                 onEmailFolio={handleEmailFolio}
                 onExportCsv={handleExportCsv}
+                onPostToRoom={() => postToRoomMutation.mutate()}
               />
             </div>
           </div>
@@ -1391,7 +1409,7 @@ function FolioDetailPanel({
   creditLimit, creditPct, currency, taxRate, activityTimeline,
   onBack, onViewGuestLedger, onViewInHouse, onChargeClick, onPaymentClick,
   onVoidTransaction, onVoidPayment, onNotesChange, folioNotes, onSplitClick,
-  onPrintFolio, onEmailFolio, onExportCsv,
+  onPrintFolio, onEmailFolio, onExportCsv, onPostToRoom,
 }: {
   folio: Folio
   loading: boolean
@@ -1416,6 +1434,7 @@ function FolioDetailPanel({
   onPrintFolio: () => void
   onEmailFolio: () => void
   onExportCsv: (folio: Folio, filteredTxns: FolioTransaction[]) => void
+  onPostToRoom: () => void
 }) {
   const ratePerNight = folio.reservation.roomRate
 
@@ -1608,7 +1627,7 @@ function FolioDetailPanel({
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button size="sm" variant="outline" onClick={() => toast.info('Post to Room — charges will be routed to the guest\'s room account')}>
+                  <Button size="sm" variant="outline" onClick={onPostToRoom}>
                     <BedDouble className="size-4 mr-1.5" /> <span className="hidden sm:inline">Post to Room</span>
                   </Button>
                 </TooltipTrigger>
