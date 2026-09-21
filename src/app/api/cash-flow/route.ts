@@ -86,6 +86,78 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const period = searchParams.get('period') || 'this-month'
+    const trendParam = searchParams.get('trend') // e.g. '6m', '12m'
+
+    // ── trend=Nm support ────────────────────────────────────────
+    const trendMatch = trendParam?.match(/^(\d+)m$/)
+    if (trendMatch) {
+      const numMonths = Math.min(Math.max(parseInt(trendMatch[1], 10), 1), 24)
+      const now = new Date()
+      const months: Array<{ month: string; operating: number; investing: number; financing: number; net: number }> = []
+
+      for (let i = numMonths - 1; i >= 0; i--) {
+        const year = now.getFullYear()
+        const month = now.getMonth() - i
+        const monthDate = new Date(year, month, 1)
+        const monthStart = new Date(year, month, 1)
+        const monthEnd = new Date(year, month + 1, 0, 23, 59, 59, 999)
+        const monthLabel = monthDate.toLocaleString('en-US', { year: 'numeric', month: 'short' })
+
+        // Fetch posted journal entries for this month
+        const entries = await db.journalEntry.findMany({
+          where: {
+            status: 'posted',
+            date: { gte: monthStart, lte: monthEnd },
+          },
+          include: {
+            lines: {
+              include: {
+                account: true,
+              },
+            },
+          },
+        })
+
+        let operating = 0
+        let investing = 0
+        let financing = 0
+
+        for (const entry of entries) {
+          for (const line of entry.lines) {
+            const category = classifyAccount(line.account.code, line.account.type)
+            const amount = line.debit - line.credit
+            if (amount === 0) continue
+
+            // Revenue/expense: credit-increase = positive for revenue, debit-increase = positive for expense
+            const accountType = line.account.type.toLowerCase()
+            const isDebit = line.debit > line.credit
+            let signedAmount: number
+            if (accountType === 'asset') {
+              // Asset: debit = inflow (positive), credit = outflow (negative)
+              signedAmount = isDebit ? Math.abs(amount) : -Math.abs(amount)
+            } else {
+              // Liability/Equity/Revenue: credit = inflow (positive), debit = outflow (negative)
+              signedAmount = isDebit ? -Math.abs(amount) : Math.abs(amount)
+            }
+
+            if (category === 'operating') operating += signedAmount
+            else if (category === 'investing') investing += signedAmount
+            else financing += signedAmount
+          }
+        }
+
+        const net = operating + investing + financing
+        months.push({
+          month: monthLabel,
+          operating: Math.round(operating * 100) / 100,
+          investing: Math.round(investing * 100) / 100,
+          financing: Math.round(financing * 100) / 100,
+          net: Math.round(net * 100) / 100,
+        })
+      }
+
+      return cachedJson({ months }, request, { tier: 'long' })
+    }
 
     const data = await getOrSet(`cash-flow:report:${period}`, async () => {
       const dateRange = getDateRange(period)

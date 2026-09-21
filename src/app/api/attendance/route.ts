@@ -43,11 +43,19 @@ export async function GET(request: NextRequest) {
       }
     })
 
+    // Also fetch active employees for clock-in dropdown
+    const activeEmployees = await db.employee.findMany({
+      where: { status: 'active' },
+      select: { id: true, firstName: true, lastName: true, department: true, position: true },
+      orderBy: [{ department: 'asc' }, { lastName: 'asc' }],
+    })
+
     return cachedJson({
       date: new Date().toISOString().split('T')[0],
       attendance,
       summary: { present, absent, onLeave, late, total: attendance.length },
       departmentSummary,
+      employees: activeEmployees,
     }, request, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
@@ -58,11 +66,63 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/** Clock In: Create a new attendance record with checkInTime */
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const { action } = body
+
+    // Clock-in action
+    if (action === 'clock-in') {
+      const { employeeId, employeeName, department, position, date } = body
+      if (!employeeId || !employeeName) {
+        return cachedError('employeeId and employeeName are required for clock-in', 400)
+      }
+
+      const today = date ? new Date(date) : new Date()
+      const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+      const dayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+
+      // Check if already clocked in today
+      const existing = await db.attendance.findFirst({
+        where: {
+          employeeId,
+          date: { gte: dayStart, lt: dayEnd },
+        },
+      })
+
+      if (existing) {
+        return cachedError('Employee is already clocked in for today', 400)
+      }
+
+      const now = new Date()
+      const checkInTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+
+      // Check if late (after 9:00 AM)
+      const isLate = now.getHours() >= 9 && now.getMinutes() > 0
+
+      const record = await db.attendance.create({
+        data: {
+          employeeId,
+          employeeName,
+          department: department || '',
+          position: position || '',
+          checkIn: checkInTime,
+          checkOut: null,
+          status: 'present',
+          late: isLate,
+          date: today,
+        },
+      })
+
+      afterMutation('attendance')
+      broadcastEvent('attendance:clock-in', record)
+      return NextResponse.json(record, { status: 201, headers: clearCacheHeaders() })
+    }
+
+    // Default: generic create (backward compatible)
     const { employeeId, employeeName, department, position, checkIn, checkOut, status, late, notes, date } = body
 
     const record = await db.attendance.create({
@@ -80,6 +140,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    afterMutation('attendance')
     broadcastEvent('attendance:created', record)
     return NextResponse.json(record, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
@@ -91,11 +152,55 @@ export async function POST(request: NextRequest) {
   }
 }
 
+/** Clock Out: Update existing attendance record with checkOutTime */
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const { action } = body
+
+    // Clock-out action
+    if (action === 'clock-out') {
+      const { employeeId, date } = body
+      if (!employeeId) {
+        return cachedError('employeeId is required for clock-out', 400)
+      }
+
+      const today = date ? new Date(date) : new Date()
+      const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+      const dayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+
+      // Find today's attendance record for this employee
+      const existing = await db.attendance.findFirst({
+        where: {
+          employeeId,
+          date: { gte: dayStart, lt: dayEnd },
+        },
+      })
+
+      if (!existing) {
+        return cachedError('No clock-in record found for today', 400)
+      }
+
+      if (existing.checkOut) {
+        return cachedError('Employee has already clocked out', 400)
+      }
+
+      const now = new Date()
+      const checkOutTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+
+      const record = await db.attendance.update({
+        where: { id: existing.id },
+        data: { checkOut: checkOutTime },
+      })
+
+      afterMutation('attendance')
+      broadcastEvent('attendance:clock-out', record)
+      return NextResponse.json(record, { headers: clearCacheHeaders() })
+    }
+
+    // Default: generic update (backward compatible)
     const { id, ...data } = body
 
     if (!id) {
@@ -113,6 +218,7 @@ export async function PATCH(request: NextRequest) {
       },
     })
 
+    afterMutation('attendance')
     broadcastEvent('attendance:updated', record)
     return NextResponse.json(record, { headers: clearCacheHeaders() })
   } catch (error) {

@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim()
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
+    const wantDashboard = searchParams.get('dashboard') === 'true'
 
     const cacheKey = `invoices:list:${status || ''}:${type || ''}:${search || ''}:${startDate || ''}:${endDate || ''}`
 
@@ -100,6 +101,69 @@ export async function GET(request: NextRequest) {
         },
       }
     }, 120) // Cache for 120s
+
+    // ── dashboard=true support ───────────────────────────────────
+    if (wantDashboard) {
+      const now = new Date()
+      const allInvoices = await db.invoice.findMany({
+        where: { status: { notIn: ['Cancelled'] } },
+        select: { type: true, dueDate: true, totalAmount: true, paidAmount: true, status: true },
+        take: 5000,
+      })
+
+      const DAY = 24 * 60 * 60 * 1000
+      const pendingCount = allInvoices.filter((inv) => inv.status !== 'Paid').length
+      const overdueInvoices = allInvoices.filter((inv) => inv.dueDate && new Date(inv.dueDate) < now && inv.status !== 'Paid')
+      const overdueCount = overdueInvoices.length
+
+      // AR Aging (sales invoices)
+      const salesInvoices = allInvoices.filter((inv) => inv.type === 'sales' || inv.type === 'debit_note')
+      const arAging = { current: 0, days31to60: 0, days61to90: 0, daysOver90: 0, total: 0 }
+      for (const inv of salesInvoices) {
+        const outstanding = inv.totalAmount - inv.paidAmount
+        if (outstanding <= 0) continue
+        arAging.total += outstanding
+        if (!inv.dueDate) { arAging.current += outstanding; continue }
+        const daysPastDue = Math.floor((now.getTime() - new Date(inv.dueDate).getTime()) / DAY)
+        if (daysPastDue <= 0) arAging.current += outstanding
+        else if (daysPastDue <= 30) arAging.current += outstanding // 1-30 days is still "current" for AR
+        else if (daysPastDue <= 60) arAging.days31to60 += outstanding
+        else if (daysPastDue <= 90) arAging.days61to90 += outstanding
+        else arAging.daysOver90 += outstanding
+      }
+
+      // AP Aging (purchase invoices)
+      const purchaseInvoices = allInvoices.filter((inv) => inv.type === 'purchase' || inv.type === 'credit_note')
+      const apAging = { current: 0, days31to60: 0, days61to90: 0, daysOver90: 0, total: 0 }
+      for (const inv of purchaseInvoices) {
+        const outstanding = inv.totalAmount - inv.paidAmount
+        if (outstanding <= 0) continue
+        apAging.total += outstanding
+        if (!inv.dueDate) { apAging.current += outstanding; continue }
+        const daysPastDue = Math.floor((now.getTime() - new Date(inv.dueDate).getTime()) / DAY)
+        if (daysPastDue <= 0) apAging.current += outstanding
+        else if (daysPastDue <= 30) apAging.current += outstanding
+        else if (daysPastDue <= 60) apAging.days31to60 += outstanding
+        else if (daysPastDue <= 90) apAging.days61to90 += outstanding
+        else apAging.daysOver90 += outstanding
+      }
+
+      // Round all aging values
+      const roundAging = (aging: typeof arAging) => ({
+        current: Math.round(aging.current * 100) / 100,
+        days31to60: Math.round(aging.days31to60 * 100) / 100,
+        days61to90: Math.round(aging.days61to90 * 100) / 100,
+        daysOver90: Math.round(aging.daysOver90 * 100) / 100,
+        total: Math.round(aging.total * 100) / 100,
+      })
+
+      return cachedJson({
+        arAging: roundAging(arAging),
+        apAging: roundAging(apAging),
+        pendingCount,
+        overdueCount,
+      }, request, { tier: 'long' })
+    }
 
     return cachedJson(data, request, { tier: 'long' })
   } catch (error) {

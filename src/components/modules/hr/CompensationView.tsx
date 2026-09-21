@@ -23,8 +23,8 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
 import {
-  DollarSign, Shield, Percent, Users, Pencil, Plus, TrendingDown,
-  Wallet, Heart, Car, Utensils, Home, Loader2,
+  DollarSign, Percent, Pencil, Plus, TrendingDown,
+  Wallet, Heart, Loader2, Trash2,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 
@@ -55,50 +55,34 @@ interface EmployeeSalary extends SalaryComponent {
   name: string
   department: string
   grossSalary: number
+  totalBenefits: number
+  totalDeductions: number
+  netSalary: number
 }
 
-interface BenefitPlan {
+interface EmployeeBenefit {
   id: string
+  employeeId: string
   name: string
-  type: 'Statutory' | 'Voluntary'
-  employeeContribution: number
-  employerContribution: number
-  status: 'Active' | 'Inactive'
-  enrolledCount: number
-  category: string
+  type: string
+  amount: number
+  frequency: string
+  isActive: boolean
+  createdAt: string
+  employee?: { firstName: string; lastName: string }
 }
 
-interface DeductionType {
+interface EmployeeDeduction {
   id: string
+  employeeId: string
   name: string
-  type: 'Statutory' | 'Voluntary' | 'Recovery'
-  rate: number
-  isPercentage: boolean
-  applicability: string
-  monthlyCollection: number
+  type: string
+  amount: number
+  frequency: string
+  isActive: boolean
+  createdAt: string
+  employee?: { firstName: string; lastName: string }
 }
-
-// ── Default Data ─────────────────────────────────────────────
-
-const DEFAULT_BENEFITS: BenefitPlan[] = [
-  { id: 'b1', name: 'Provident Fund', type: 'Statutory', employeeContribution: 10, employerContribution: 10, status: 'Active', enrolledCount: 0, category: 'Retirement' },
-  { id: 'b2', name: 'Gratuity', type: 'Statutory', employeeContribution: 0, employerContribution: 4.81, status: 'Active', enrolledCount: 0, category: 'Retirement' },
-  { id: 'b3', name: 'Health Insurance', type: 'Voluntary', employeeContribution: 2, employerContribution: 3, status: 'Active', enrolledCount: 0, category: 'Insurance' },
-  { id: 'b4', name: 'Life Insurance', type: 'Voluntary', employeeContribution: 1.5, employerContribution: 1.5, status: 'Active', enrolledCount: 0, category: 'Insurance' },
-  { id: 'b5', name: 'Accident Insurance', type: 'Voluntary', employeeContribution: 0.5, employerContribution: 0.5, status: 'Active', enrolledCount: 0, category: 'Insurance' },
-  { id: 'b6', name: 'Leave Encashment', type: 'Voluntary', employeeContribution: 0, employerContribution: 0, status: 'Active', enrolledCount: 0, category: 'Leave' },
-  { id: 'b7', name: 'Meal Vouchers', type: 'Voluntary', employeeContribution: 0, employerContribution: 0, status: 'Active', enrolledCount: 0, category: 'Perks' },
-  { id: 'b8', name: 'Transport Allowance', type: 'Voluntary', employeeContribution: 0, employerContribution: 0, status: 'Inactive', enrolledCount: 0, category: 'Perks' },
-]
-
-const DEFAULT_DEDUCTIONS: DeductionType[] = [
-  { id: 'd1', name: 'Income Tax (TDS)', type: 'Statutory', rate: 10, isPercentage: true, applicability: 'All Employees', monthlyCollection: 0 },
-  { id: 'd2', name: 'Provident Fund', type: 'Statutory', rate: 10, isPercentage: true, applicability: 'All Employees', monthlyCollection: 0 },
-  { id: 'd3', name: 'ESI', type: 'Statutory', rate: 1.75, isPercentage: true, applicability: 'Salary < Rs. 21,000', monthlyCollection: 0 },
-  { id: 'd4', name: 'Professional Tax', type: 'Statutory', rate: 200, isPercentage: false, applicability: 'All Employees', monthlyCollection: 0 },
-  { id: 'd5', name: 'Loan Recovery', type: 'Recovery', rate: 0, isPercentage: false, applicability: 'Employees with Loans', monthlyCollection: 0 },
-  { id: 'd6', name: 'Advance Recovery', type: 'Recovery', rate: 0, isPercentage: false, applicability: 'Case by Case', monthlyCollection: 0 },
-]
 
 // ── Helpers ──────────────────────────────────────────────────
 
@@ -115,6 +99,10 @@ function computeGross(s: SalaryComponent): number {
   return s.baseSalary + s.hra + s.da + s.transport + s.medical + s.specialAllowance
 }
 
+const BENEFIT_TYPES = ['allowance', 'insurance', 'retirement', 'other'] as const
+const DEDUCTION_TYPES = ['statutory', 'voluntary', 'loan', 'other'] as const
+const FREQUENCIES = ['monthly', 'yearly', 'one-time'] as const
+
 // ── Component ────────────────────────────────────────────────
 
 export function CompensationView() {
@@ -126,7 +114,23 @@ export function CompensationView() {
     queryFn: () => apiFetch('/api/employees'),
   })
 
-  const employees = empData?.employees ?? []
+  const employees = useMemo(() => empData?.employees ?? [], [empData])
+
+  // ── Fetch Benefits ─────────────────────────────────────────
+  const { data: benefitsData, isLoading: benefitsLoading } = useQuery<{ benefits: EmployeeBenefit[] }>({
+    queryKey: ['employee-benefits'],
+    queryFn: () => apiFetch('/api/employees/benefits'),
+  })
+
+  const benefits = useMemo(() => benefitsData?.benefits ?? [], [benefitsData])
+
+  // ── Fetch Deductions ───────────────────────────────────────
+  const { data: deductionsData, isLoading: deductionsLoading } = useQuery<{ deductions: EmployeeDeduction[] }>({
+    queryKey: ['employee-deductions'],
+    queryFn: () => apiFetch('/api/employees/deductions'),
+  })
+
+  const deductions = useMemo(() => deductionsData?.deductions ?? [], [deductionsData])
 
   // ── Salary State ───────────────────────────────────────────
   const [salaryOverrides, setSalaryOverrides] = useState<Record<string, SalaryComponent>>({})
@@ -139,27 +143,55 @@ export function CompensationView() {
   const [editMedical, setEditMedical] = useState('')
   const [editSpecial, setEditSpecial] = useState('')
 
-  // ── Benefits State ─────────────────────────────────────────
-  const [benefits, setBenefits] = useState<BenefitPlan[]>(DEFAULT_BENEFITS)
+  // ── Benefit Dialog State ────────────────────────────────────
   const [benefitDialogOpen, setBenefitDialogOpen] = useState(false)
-  const [editingBenefit, setEditingBenefit] = useState<BenefitPlan | null>(null)
+  const [editingBenefit, setEditingBenefit] = useState<EmployeeBenefit | null>(null)
+  const [bEmployeeId, setBEmployeeId] = useState('')
   const [bName, setBName] = useState('')
-  const [bType, setBType] = useState<'Statutory' | 'Voluntary'>('Voluntary')
-  const [bEmpContrib, setBEmpContrib] = useState('')
-  const [bErContrib, setBErContrib] = useState('')
-  const [bStatus, setBStatus] = useState<'Active' | 'Inactive'>('Active')
-  const [bCategory, setBCategory] = useState('')
+  const [bType, setBType] = useState('allowance')
+  const [bAmount, setBAmount] = useState('')
+  const [bFrequency, setBFrequency] = useState('monthly')
+  const [bIsActive, setBIsActive] = useState(true)
 
-  // ── Deductions State ───────────────────────────────────────
-  const [deductions, setDeductions] = useState<DeductionType[]>(DEFAULT_DEDUCTIONS)
+  // ── Deduction Dialog State ──────────────────────────────────
   const [deductionDialogOpen, setDeductionDialogOpen] = useState(false)
-  const [editingDeduction, setEditingDeduction] = useState<DeductionType | null>(null)
+  const [editingDeduction, setEditingDeduction] = useState<EmployeeDeduction | null>(null)
+  const [dEmployeeId, setDEmployeeId] = useState('')
   const [dName, setDName] = useState('')
-  const [dType, setDType] = useState<'Statutory' | 'Voluntary' | 'Recovery'>('Statutory')
-  const [dRate, setDRate] = useState('')
-  const [dIsPercent, setDIsPercent] = useState(true)
-  const [dApplicability, setDApplicability] = useState('')
-  const [dMonthlyCollection, setDMonthlyCollection] = useState('')
+  const [dType, setDType] = useState('statutory')
+  const [dAmount, setDAmount] = useState('')
+  const [dFrequency, setDFrequency] = useState('monthly')
+  const [dIsActive, setDIsActive] = useState(true)
+
+  // ── Delete Confirm ──────────────────────────────────────────
+  const [deleteTarget, setDeleteTarget] = useState<{ type: 'benefit' | 'deduction'; id: string } | null>(null)
+
+  // ── Derived: Benefit totals per employee ────────────────────
+  const benefitTotalsByEmp = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const b of benefits) {
+      if (b.isActive && b.frequency === 'monthly') {
+        map.set(b.employeeId, (map.get(b.employeeId) ?? 0) + b.amount)
+      } else if (b.isActive && b.frequency === 'yearly') {
+        map.set(b.employeeId, (map.get(b.employeeId) ?? 0) + b.amount / 12)
+      } else if (b.isActive && b.frequency === 'one-time') {
+        // one-time benefits not included in monthly
+      }
+    }
+    return map
+  }, [benefits])
+
+  const deductionTotalsByEmp = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const d of deductions) {
+      if (d.isActive && d.frequency === 'monthly') {
+        map.set(d.employeeId, (map.get(d.employeeId) ?? 0) + d.amount)
+      } else if (d.isActive && d.frequency === 'yearly') {
+        map.set(d.employeeId, (map.get(d.employeeId) ?? 0) + d.amount / 12)
+      }
+    }
+    return map
+  }, [deductions])
 
   // ── Derived: Employee Salaries ─────────────────────────────
   const employeeSalaries: EmployeeSalary[] = useMemo(() => {
@@ -167,26 +199,36 @@ export function CompensationView() {
       const base = emp.salary ?? 0
       const comp = salaryOverrides[emp.id] ?? computeSalaryComponents(base)
       const gross = computeGross(comp)
+      const totalBenefits = benefitTotalsByEmp.get(emp.id) ?? 0
+      const totalDeductions = deductionTotalsByEmp.get(emp.id) ?? 0
       return {
         employeeId: emp.id,
         name: `${emp.firstName} ${emp.lastName}`,
         department: emp.department || 'Unassigned',
         ...comp,
         grossSalary: gross,
+        totalBenefits,
+        totalDeductions,
+        netSalary: gross + totalBenefits - totalDeductions,
       }
     })
-  }, [employees, salaryOverrides])
+  }, [employees, salaryOverrides, benefitTotalsByEmp, deductionTotalsByEmp])
 
   // ── Derived: Salary Summary ────────────────────────────────
   const salarySummary = useMemo(() => {
     if (employeeSalaries.length === 0) return null
     const grosses = employeeSalaries.map((e) => e.grossSalary)
     const total = grosses.reduce((a, b) => a + b, 0)
+    const totalBenefits = employeeSalaries.reduce((a, e) => a + e.totalBenefits, 0)
+    const totalDeductions = employeeSalaries.reduce((a, e) => a + e.totalDeductions, 0)
     return {
       totalMonthlyPayroll: total,
       avgSalary: Math.round(total / grosses.length),
       minSalary: Math.min(...grosses),
       maxSalary: Math.max(...grosses),
+      totalBenefits,
+      totalDeductions,
+      netPayout: total + totalBenefits - totalDeductions,
     }
   }, [employeeSalaries])
 
@@ -203,48 +245,6 @@ export function CompensationView() {
       .map(([department, { count, total }]) => ({ department, count, total }))
       .sort((a, b) => b.total - a.total)
   }, [employeeSalaries])
-
-  // ── Derived: Benefits with enrolled count ──────────────────
-  const benefitsWithCount = useMemo(() => {
-    const activeCount = employees.filter((e) => e.status === 'active').length
-    return benefits.map((b) => ({
-      ...b,
-      enrolledCount: b.status === 'Active' ? activeCount : Math.floor(activeCount * 0.3),
-    }))
-  }, [benefits, employees])
-
-  // ── Derived: Deductions with monthly collection ────────────
-  const deductionsWithCollection = useMemo(() => {
-    const activeEmps = employees.filter((e) => e.status === 'active')
-    return deductions.map((d) => {
-      let collection = 0
-      if (d.name === 'Income Tax (TDS)') {
-        collection = employeeSalaries.reduce(
-          (sum, es) => sum + Math.round(es.grossSalary * d.rate / 100), 0,
-        )
-      } else if (d.name === 'Provident Fund') {
-        collection = employeeSalaries.reduce(
-          (sum, es) => sum + Math.round(es.baseSalary * d.rate / 100), 0,
-        )
-      } else if (d.name === 'ESI') {
-        const eligible = employeeSalaries.filter((es) => es.baseSalary < 21000)
-        collection = eligible.reduce(
-          (sum, es) => sum + Math.round(es.baseSalary * d.rate / 100), 0,
-        )
-      } else if (d.name === 'Professional Tax') {
-        collection = activeEmps.length * d.rate
-      } else {
-        collection = d.monthlyCollection
-      }
-      return { ...d, monthlyCollection: collection }
-    })
-  }, [deductions, employees, employeeSalaries])
-
-  const totalMonthlyDeductions = deductionsWithCollection.reduce(
-    (sum, d) => sum + d.monthlyCollection, 0,
-  )
-  const totalGrossPayroll = salarySummary?.totalMonthlyPayroll ?? 0
-  const netPayout = totalGrossPayroll - totalMonthlyDeductions
 
   // ── Salary Mutation ────────────────────────────────────────
   const updateSalaryMutation = useMutation({
@@ -266,6 +266,86 @@ export function CompensationView() {
       }
       setSalaryOverrides((prev) => ({ ...prev, [String(variables.id)]: comp }))
       closeSalaryDialog()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // ── Benefit Mutations ──────────────────────────────────────
+  const createBenefitMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch('/api/employees/benefits', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('Benefit added')
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      closeBenefitDialog()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const updateBenefitMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch(`/api/employees/benefits?id=${body.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('Benefit updated')
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      closeBenefitDialog()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const deleteBenefitMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/employees/benefits?id=${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Benefit deleted')
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      setDeleteTarget(null)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // ── Deduction Mutations ────────────────────────────────────
+  const createDeductionMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch('/api/employees/deductions', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('Deduction added')
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      closeDeductionDialog()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const updateDeductionMutation = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      apiFetch(`/api/employees/deductions?id=${body.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('Deduction updated')
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      closeDeductionDialog()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const deleteDeductionMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/employees/deductions?id=${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Deduction deleted')
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      setDeleteTarget(null)
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -309,22 +389,22 @@ export function CompensationView() {
     })
   }
 
-  function openBenefitDialog(benefit: BenefitPlan | null) {
+  function openBenefitDialog(benefit: EmployeeBenefit | null) {
     setEditingBenefit(benefit)
     if (benefit) {
+      setBEmployeeId(benefit.employeeId)
       setBName(benefit.name)
       setBType(benefit.type)
-      setBEmpContrib(String(benefit.employeeContribution))
-      setBErContrib(String(benefit.employerContribution))
-      setBStatus(benefit.status)
-      setBCategory(benefit.category)
+      setBAmount(String(benefit.amount))
+      setBFrequency(benefit.frequency)
+      setBIsActive(benefit.isActive)
     } else {
+      setBEmployeeId(employees[0]?.id ?? '')
       setBName('')
-      setBType('Voluntary')
-      setBEmpContrib('')
-      setBErContrib('')
-      setBStatus('Active')
-      setBCategory('')
+      setBType('allowance')
+      setBAmount('')
+      setBFrequency('monthly')
+      setBIsActive(true)
     }
     setBenefitDialogOpen(true)
   }
@@ -335,60 +415,48 @@ export function CompensationView() {
   }
 
   function handleBenefitSave() {
-    if (!bName.trim()) {
-      toast.error('Benefit name is required')
-      return
-    }
+    if (!bName.trim()) { toast.error('Benefit name is required'); return }
+    if (!bEmployeeId) { toast.error('Please select an employee'); return }
+    const amount = Number(bAmount)
+    if (isNaN(amount) || amount < 0) { toast.error('Invalid amount'); return }
+
     if (editingBenefit) {
-      setBenefits((prev) =>
-        prev.map((b) =>
-          b.id === editingBenefit.id
-            ? {
-                ...b,
-                name: bName,
-                type: bType,
-                employeeContribution: Number(bEmpContrib) || 0,
-                employerContribution: Number(bErContrib) || 0,
-                status: bStatus,
-                category: bCategory,
-              }
-            : b,
-        ),
-      )
-      toast.success('Benefit updated')
-    } else {
-      const newBenefit: BenefitPlan = {
-        id: `b${Date.now()}`,
+      updateBenefitMutation.mutate({
+        id: editingBenefit.id,
         name: bName,
         type: bType,
-        employeeContribution: Number(bEmpContrib) || 0,
-        employerContribution: Number(bErContrib) || 0,
-        status: bStatus,
-        enrolledCount: 0,
-        category: bCategory,
-      }
-      setBenefits((prev) => [...prev, newBenefit])
-      toast.success('Benefit added')
+        amount,
+        frequency: bFrequency,
+        isActive: bIsActive,
+      })
+    } else {
+      createBenefitMutation.mutate({
+        employeeId: bEmployeeId,
+        name: bName,
+        type: bType,
+        amount,
+        frequency: bFrequency,
+        isActive: bIsActive,
+      })
     }
-    closeBenefitDialog()
   }
 
-  function openDeductionDialog(deduction: DeductionType | null) {
+  function openDeductionDialog(deduction: EmployeeDeduction | null) {
     setEditingDeduction(deduction)
     if (deduction) {
+      setDEmployeeId(deduction.employeeId)
       setDName(deduction.name)
       setDType(deduction.type)
-      setDRate(String(deduction.rate))
-      setDIsPercent(deduction.isPercentage)
-      setDApplicability(deduction.applicability)
-      setDMonthlyCollection(String(deduction.monthlyCollection))
+      setDAmount(String(deduction.amount))
+      setDFrequency(deduction.frequency)
+      setDIsActive(deduction.isActive)
     } else {
+      setDEmployeeId(employees[0]?.id ?? '')
       setDName('')
-      setDType('Statutory')
-      setDRate('')
-      setDIsPercent(true)
-      setDApplicability('')
-      setDMonthlyCollection('0')
+      setDType('statutory')
+      setDAmount('')
+      setDFrequency('monthly')
+      setDIsActive(true)
     }
     setDeductionDialogOpen(true)
   }
@@ -399,28 +467,34 @@ export function CompensationView() {
   }
 
   function handleDeductionSave() {
-    if (!dName.trim()) {
-      toast.error('Deduction name is required')
-      return
-    }
-    const entry: DeductionType = {
-      id: editingDeduction?.id ?? `d${Date.now()}`,
-      name: dName,
-      type: dType,
-      rate: Number(dRate) || 0,
-      isPercentage: dIsPercent,
-      applicability: dApplicability,
-      monthlyCollection: Number(dMonthlyCollection) || 0,
-    }
+    if (!dName.trim()) { toast.error('Deduction name is required'); return }
+    if (!dEmployeeId) { toast.error('Please select an employee'); return }
+    const amount = Number(dAmount)
+    if (isNaN(amount) || amount < 0) { toast.error('Invalid amount'); return }
+
     if (editingDeduction) {
-      setDeductions((prev) => prev.map((d) => (d.id === editingDeduction.id ? entry : d)))
-      toast.success('Deduction updated')
+      updateDeductionMutation.mutate({
+        id: editingDeduction.id,
+        name: dName,
+        type: dType,
+        amount,
+        frequency: dFrequency,
+        isActive: dIsActive,
+      })
     } else {
-      setDeductions((prev) => [...prev, entry])
-      toast.success('Deduction added')
+      createDeductionMutation.mutate({
+        employeeId: dEmployeeId,
+        name: dName,
+        type: dType,
+        amount,
+        frequency: dFrequency,
+        isActive: dIsActive,
+      })
     }
-    closeDeductionDialog()
   }
+
+  const benefitIsPending = createBenefitMutation.isPending || updateBenefitMutation.isPending
+  const deductionIsPending = createDeductionMutation.isPending || updateDeductionMutation.isPending
 
   // ── Render ─────────────────────────────────────────────────
   return (
@@ -432,7 +506,7 @@ export function CompensationView() {
             Compensation &amp; Benefits
           </h1>
           <p className="text-xs text-muted-foreground">
-            Manage salary structures, benefit plans, and deductions
+            Manage salary structures, employee benefits, and deductions
           </p>
         </div>
       </div>
@@ -474,12 +548,25 @@ export function CompensationView() {
             <Card className="p-2.5">
               <div className="flex items-center gap-2">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950">
-                  <DollarSign className="h-5 w-5 text-amber-600" />
+                  <Heart className="h-5 w-5 text-amber-600" />
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Avg Salary</p>
+                  <p className="text-xs text-muted-foreground">Total Benefits</p>
                   <p className="text-lg font-bold">
-                    {salarySummary ? formatNPR(salarySummary.avgSalary) : '—'}
+                    {salarySummary ? formatNPR(salarySummary.totalBenefits) : '—'}
+                  </p>
+                </div>
+              </div>
+            </Card>
+            <Card className="p-2.5">
+              <div className="flex items-center gap-2">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-red-100 dark:bg-red-950">
+                  <TrendingDown className="h-5 w-5 text-red-600" />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Total Deductions</p>
+                  <p className="text-lg font-bold">
+                    {salarySummary ? formatNPR(salarySummary.totalDeductions) : '—'}
                   </p>
                 </div>
               </div>
@@ -487,25 +574,12 @@ export function CompensationView() {
             <Card className="p-2.5">
               <div className="flex items-center gap-2">
                 <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-950">
-                  <TrendingDown className="h-5 w-5 text-teal-600" />
+                  <DollarSign className="h-5 w-5 text-teal-600" />
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Min Salary</p>
+                  <p className="text-xs text-muted-foreground">Net Payout</p>
                   <p className="text-lg font-bold">
-                    {salarySummary ? formatNPR(salarySummary.minSalary) : '—'}
-                  </p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-2.5">
-              <div className="flex items-center gap-2">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-950">
-                  <DollarSign className="h-5 w-5 text-purple-600" />
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Max Salary</p>
-                  <p className="text-lg font-bold">
-                    {salarySummary ? formatNPR(salarySummary.maxSalary) : '—'}
+                    {salarySummary ? formatNPR(salarySummary.netPayout) : '—'}
                   </p>
                 </div>
               </div>
@@ -515,7 +589,7 @@ export function CompensationView() {
           {/* Salary Table */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm">Employee Salary Structure</CardTitle>
+              <CardTitle className="text-sm">Employee Salary Breakdown</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               <ScrollArea className="max-h-[400px]">
@@ -524,13 +598,10 @@ export function CompensationView() {
                     <TableRow>
                       <TableHead>Employee</TableHead>
                       <TableHead className="hidden md:table-cell">Department</TableHead>
-                      <TableHead className="text-right">Base Salary</TableHead>
-                      <TableHead className="text-right hidden lg:table-cell">HRA</TableHead>
-                      <TableHead className="text-right hidden lg:table-cell">DA</TableHead>
-                      <TableHead className="text-right hidden xl:table-cell">Transport</TableHead>
-                      <TableHead className="text-right hidden xl:table-cell">Medical</TableHead>
-                      <TableHead className="text-right hidden xl:table-cell">Special All.</TableHead>
                       <TableHead className="text-right">Gross Salary</TableHead>
+                      <TableHead className="text-right hidden lg:table-cell">Benefits</TableHead>
+                      <TableHead className="text-right hidden lg:table-cell">Deductions</TableHead>
+                      <TableHead className="text-right">Net Salary</TableHead>
                       <TableHead className="w-10" />
                     </TableRow>
                   </TableHeader>
@@ -538,7 +609,7 @@ export function CompensationView() {
                     {empLoading
                       ? Array.from({ length: 8 }).map((_, i) => (
                           <TableRow key={i}>
-                            {Array.from({ length: 10 }).map((_, j) => (
+                            {Array.from({ length: 7 }).map((_, j) => (
                               <TableCell key={j}>
                                 <Skeleton className="h-4 w-[70px]" />
                               </TableCell>
@@ -549,13 +620,16 @@ export function CompensationView() {
                           <TableRow key={es.employeeId}>
                             <TableCell className="font-medium text-xs">{es.name}</TableCell>
                             <TableCell className="hidden md:table-cell text-xs">{es.department}</TableCell>
-                            <TableCell className="text-right text-xs">{formatNPR(es.baseSalary)}</TableCell>
-                            <TableCell className="text-right text-xs hidden lg:table-cell">{formatNPR(es.hra)}</TableCell>
-                            <TableCell className="text-right text-xs hidden lg:table-cell">{formatNPR(es.da)}</TableCell>
-                            <TableCell className="text-right text-xs hidden xl:table-cell">{formatNPR(es.transport)}</TableCell>
-                            <TableCell className="text-right text-xs hidden xl:table-cell">{formatNPR(es.medical)}</TableCell>
-                            <TableCell className="text-right text-xs hidden xl:table-cell">{formatNPR(es.specialAllowance)}</TableCell>
-                            <TableCell className="text-right text-xs font-bold">{formatNPR(es.grossSalary)}</TableCell>
+                            <TableCell className="text-right text-xs">{formatNPR(es.grossSalary)}</TableCell>
+                            <TableCell className="text-right text-xs hidden lg:table-cell text-emerald-600">
+                              +{formatNPR(es.totalBenefits)}
+                            </TableCell>
+                            <TableCell className="text-right text-xs hidden lg:table-cell text-red-600">
+                              -{formatNPR(es.totalDeductions)}
+                            </TableCell>
+                            <TableCell className="text-right text-xs font-bold">
+                              {formatNPR(es.netSalary)}
+                            </TableCell>
                             <TableCell>
                               <Button
                                 variant="ghost"
@@ -626,7 +700,7 @@ export function CompensationView() {
           {/* Header */}
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground">
-              {benefitsWithCount.filter((b) => b.status === 'Active').length} active benefit plans
+              {benefits.filter((b) => b.isActive).length} active employee benefits
             </p>
             <Button
               variant="outline"
@@ -639,101 +713,103 @@ export function CompensationView() {
             </Button>
           </div>
 
-          {/* Benefit Cards */}
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {benefitsWithCount.map((b) => {
-              const iconMap: Record<string, React.ReactNode> = {
-                Retirement: <Shield className="h-5 w-5 text-amber-600" />,
-                Insurance: <Heart className="h-5 w-5 text-rose-600" />,
-                Leave: <Home className="h-5 w-5 text-teal-600" />,
-                Perks: b.name.includes('Meal') ? (
-                  <Utensils className="h-5 w-5 text-orange-600" />
-                ) : (
-                  <Car className="h-5 w-5 text-sky-600" />
-                ),
-              }
-              const bgMap: Record<string, string> = {
-                Retirement: 'bg-amber-100 dark:bg-amber-950',
-                Insurance: 'bg-rose-100 dark:bg-rose-950',
-                Leave: 'bg-teal-100 dark:bg-teal-950',
-                Perks: b.name.includes('Meal')
-                  ? 'bg-orange-100 dark:bg-orange-950'
-                  : 'bg-sky-100 dark:bg-sky-950',
-              }
-              return (
-                <Card key={b.id} className="p-4">
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={cn(
-                          'flex h-9 w-9 items-center justify-center rounded-lg',
-                          bgMap[b.category] ?? 'bg-muted',
-                        )}
-                      >
-                        {iconMap[b.category] ?? <Shield className="h-5 w-5 text-muted-foreground" />}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">{b.name}</p>
-                        <p className="text-[10px] text-muted-foreground">{b.category}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-[10px]',
-                          b.type === 'Statutory'
-                            ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
-                        )}
-                      >
-                        {b.type}
-                      </Badge>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 w-6 p-0"
-                        onClick={() => openBenefitDialog(b)}
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  <Separator className="mb-3" />
-
-                  <div className="space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Employee Contribution</span>
-                      <span className="font-medium">{b.employeeContribution}%</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Employer Contribution</span>
-                      <span className="font-medium">{b.employerContribution}%</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Enrolled</span>
-                      <span className="font-medium">{b.enrolledCount} employees</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Status</span>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-[10px]',
-                          b.status === 'Active'
-                            ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300'
-                            : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300',
-                        )}
-                      >
-                        {b.status}
-                      </Badge>
-                    </div>
-                  </div>
-                </Card>
-              )
-            })}
-          </div>
+          {/* Benefits Table */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm">Employee Benefits</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ScrollArea className="max-h-[400px]">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+                    <TableRow>
+                      <TableHead>Employee</TableHead>
+                      <TableHead>Benefit Name</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Frequency</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-20" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {benefitsLoading
+                      ? Array.from({ length: 6 }).map((_, i) => (
+                          <TableRow key={i}>
+                            {Array.from({ length: 7 }).map((_, j) => (
+                              <TableCell key={j}><Skeleton className="h-4 w-[70px]" /></TableCell>
+                            ))}
+                          </TableRow>
+                        ))
+                      : benefits.length === 0
+                        ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">
+                              No benefits configured. Click &quot;Add Benefit&quot; to create one.
+                            </TableCell>
+                          </TableRow>
+                        )
+                        : benefits.map((b) => {
+                            const empName = b.employee
+                              ? `${b.employee.firstName} ${b.employee.lastName}`
+                              : employees.find((e) => e.id === b.employeeId)
+                                ? `${employees.find((e) => e.id === b.employeeId)!.firstName} ${employees.find((e) => e.id === b.employeeId)!.lastName}`
+                                : '—'
+                            return (
+                              <TableRow key={b.id}>
+                                <TableCell className="font-medium text-xs">{empName}</TableCell>
+                                <TableCell className="text-xs">{b.name}</TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className={cn(
+                                    'text-[10px]',
+                                    b.type === 'insurance' ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950 dark:border-rose-800 dark:text-rose-300'
+                                    : b.type === 'retirement' ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300'
+                                    : b.type === 'allowance' ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950 dark:border-emerald-800 dark:text-emerald-300'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
+                                  )}>
+                                    {b.type}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-medium">{formatNPR(b.amount)}</TableCell>
+                                <TableCell className="text-xs text-muted-foreground">{b.frequency}</TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className={cn(
+                                    'text-[10px]',
+                                    b.isActive
+                                      ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300'
+                                      : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300',
+                                  )}>
+                                    {b.isActive ? 'Active' : 'Inactive'}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 w-7 p-0"
+                                      onClick={() => openBenefitDialog(b)}
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 w-7 p-0 text-red-500 hover:text-red-700"
+                                      onClick={() => setDeleteTarget({ type: 'benefit', id: b.id })}
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* ─── Tab 3: Deductions ────────────────────────────── */}
@@ -747,7 +823,7 @@ export function CompensationView() {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Total Monthly Deductions</p>
-                  <p className="text-lg font-bold">{formatNPR(totalMonthlyDeductions)}</p>
+                  <p className="text-lg font-bold">{formatNPR(salarySummary?.totalDeductions ?? 0)}</p>
                 </div>
               </div>
             </Card>
@@ -758,7 +834,7 @@ export function CompensationView() {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Net Payout</p>
-                  <p className="text-lg font-bold">{formatNPR(netPayout)}</p>
+                  <p className="text-lg font-bold">{formatNPR(salarySummary?.netPayout ?? 0)}</p>
                 </div>
               </div>
             </Card>
@@ -770,8 +846,8 @@ export function CompensationView() {
                 <div>
                   <p className="text-xs text-muted-foreground">Deduction Ratio</p>
                   <p className="text-lg font-bold">
-                    {totalGrossPayroll > 0
-                      ? `${((totalMonthlyDeductions / totalGrossPayroll) * 100).toFixed(1)}%`
+                    {(salarySummary?.totalMonthlyPayroll ?? 0) > 0
+                      ? `${(((salarySummary?.totalDeductions ?? 0) / (salarySummary?.totalMonthlyPayroll || 1)) * 100).toFixed(1)}%`
                       : '—'}
                   </p>
                 </div>
@@ -782,7 +858,7 @@ export function CompensationView() {
           {/* Deductions Header */}
           <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground">
-              {deductionsWithCollection.length} deduction types configured
+              {deductions.filter((d) => d.isActive).length} active employee deductions
             </p>
             <Button
               variant="outline"
@@ -798,61 +874,95 @@ export function CompensationView() {
           {/* Deductions Table */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm">Deduction Types</CardTitle>
+              <CardTitle className="text-sm">Employee Deductions</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               <ScrollArea className="max-h-[350px]">
                 <Table>
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
+                      <TableHead>Employee</TableHead>
                       <TableHead>Deduction Name</TableHead>
                       <TableHead>Type</TableHead>
-                      <TableHead className="text-right">Rate / Amount</TableHead>
-                      <TableHead className="hidden md:table-cell">Applicability</TableHead>
-                      <TableHead className="text-right">Monthly Collection</TableHead>
-                      <TableHead className="w-10" />
+                      <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Frequency</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="w-20" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {deductionsWithCollection.map((d) => (
-                      <TableRow key={d.id}>
-                        <TableCell className="font-medium text-xs">{d.name}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-[10px]',
-                              d.type === 'Statutory'
-                                ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
-                                : d.type === 'Recovery'
-                                  ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300'
-                                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
-                            )}
-                          >
-                            {d.type}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right text-xs">
-                          {d.isPercentage ? `${d.rate}%` : formatNPR(d.rate)}
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
-                          {d.applicability}
-                        </TableCell>
-                        <TableCell className="text-right text-xs font-medium">
-                          {formatNPR(d.monthlyCollection)}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 w-7 p-0"
-                            onClick={() => openDeductionDialog(d)}
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {deductionsLoading
+                      ? Array.from({ length: 6 }).map((_, i) => (
+                          <TableRow key={i}>
+                            {Array.from({ length: 7 }).map((_, j) => (
+                              <TableCell key={j}><Skeleton className="h-4 w-[70px]" /></TableCell>
+                            ))}
+                          </TableRow>
+                        ))
+                      : deductions.length === 0
+                        ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">
+                              No deductions configured. Click &quot;Add Deduction&quot; to create one.
+                            </TableCell>
+                          </TableRow>
+                        )
+                        : deductions.map((d) => {
+                            const empName = d.employee
+                              ? `${d.employee.firstName} ${d.employee.lastName}`
+                              : employees.find((e) => e.id === d.employeeId)
+                                ? `${employees.find((e) => e.id === d.employeeId)!.firstName} ${employees.find((e) => e.id === d.employeeId)!.lastName}`
+                                : '—'
+                            return (
+                              <TableRow key={d.id}>
+                                <TableCell className="font-medium text-xs">{empName}</TableCell>
+                                <TableCell className="text-xs">{d.name}</TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className={cn(
+                                    'text-[10px]',
+                                    d.type === 'statutory' ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
+                                    : d.type === 'loan' ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300'
+                                    : d.type === 'voluntary' ? 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
+                                  )}>
+                                    {d.type}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-medium">{formatNPR(d.amount)}</TableCell>
+                                <TableCell className="text-xs text-muted-foreground">{d.frequency}</TableCell>
+                                <TableCell>
+                                  <Badge variant="outline" className={cn(
+                                    'text-[10px]',
+                                    d.isActive
+                                      ? 'bg-green-50 border-green-200 text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300'
+                                      : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300',
+                                  )}>
+                                    {d.isActive ? 'Active' : 'Inactive'}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 w-7 p-0"
+                                      onClick={() => openDeductionDialog(d)}
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="h-7 w-7 p-0 text-red-500 hover:text-red-700"
+                                      onClick={() => setDeleteTarget({ type: 'deduction', id: d.id })}
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
                   </TableBody>
                 </Table>
               </ScrollArea>
@@ -870,64 +980,34 @@ export function CompensationView() {
               Edit Salary — {editingSalaryEmp?.firstName} {editingSalaryEmp?.lastName}
             </DialogTitle>
             <DialogDescription>
-              Update salary components for this employee
+              Update compensation for this employee
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Base Salary</Label>
-                <Input
-                  type="number"
-                  value={editBase}
-                  onChange={(e) => setEditBase(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editBase} onChange={(e) => setEditBase(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">HRA</Label>
-                <Input
-                  type="number"
-                  value={editHra}
-                  onChange={(e) => setEditHra(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editHra} onChange={(e) => setEditHra(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">DA</Label>
-                <Input
-                  type="number"
-                  value={editDa}
-                  onChange={(e) => setEditDa(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editDa} onChange={(e) => setEditDa(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Transport</Label>
-                <Input
-                  type="number"
-                  value={editTransport}
-                  onChange={(e) => setEditTransport(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editTransport} onChange={(e) => setEditTransport(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Medical</Label>
-                <Input
-                  type="number"
-                  value={editMedical}
-                  onChange={(e) => setEditMedical(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editMedical} onChange={(e) => setEditMedical(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Special Allowance</Label>
-                <Input
-                  type="number"
-                  value={editSpecial}
-                  onChange={(e) => setEditSpecial(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Input type="number" value={editSpecial} onChange={(e) => setEditSpecial(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
 
@@ -948,23 +1028,9 @@ export function CompensationView() {
             </div>
 
             <div className="flex gap-3 justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={closeSalaryDialog}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                className="h-7 text-xs gap-1.5"
-                onClick={handleSalarySave}
-                disabled={updateSalaryMutation.isPending}
-              >
-                {updateSalaryMutation.isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : null}
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeSalaryDialog}>Cancel</Button>
+              <Button size="sm" className="h-7 text-xs gap-1.5" onClick={handleSalarySave} disabled={updateSalaryMutation.isPending}>
+                {updateSalaryMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 Save
               </Button>
             </div>
@@ -972,99 +1038,84 @@ export function CompensationView() {
         </DialogContent>
       </Dialog>
 
-      {/* ─── Edit Benefit Dialog ────────────────────────────── */}
+      {/* ─── Add/Edit Benefit Dialog ────────────────────────── */}
       <Dialog open={benefitDialogOpen} onOpenChange={(open) => { if (!open) closeBenefitDialog() }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Shield className="h-5 w-5 text-amber-600" />
+              <Heart className="h-5 w-5 text-amber-600" />
               {editingBenefit ? 'Edit Benefit' : 'Add Benefit'}
             </DialogTitle>
             <DialogDescription>
-              {editingBenefit
-                ? 'Update benefit plan details'
-                : 'Configure a new benefit plan'}
+              {editingBenefit ? 'Update employee benefit details' : 'Assign a new benefit to an employee'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {!editingBenefit && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Employee</Label>
+                <Select value={bEmployeeId} onValueChange={setBEmployeeId}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="Select employee" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {employees.map((emp) => (
+                      <SelectItem key={emp.id} value={emp.id}>
+                        {emp.firstName} {emp.lastName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label className="text-xs">Benefit Name</Label>
-              <Input
-                value={bName}
-                onChange={(e) => setBName(e.target.value)}
-                placeholder="e.g. Medical Insurance"
-                className="h-8 text-xs"
-              />
+              <Input value={bName} onChange={(e) => setBName(e.target.value)} placeholder="e.g. Health Insurance" className="h-8 text-xs" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Type</Label>
-                <Select value={bType} onValueChange={(v) => setBType(v as 'Statutory' | 'Voluntary')}>
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Statutory">Statutory</SelectItem>
-                    <SelectItem value="Voluntary">Voluntary</SelectItem>
+                <Select value={bType} onValueChange={setBType}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                 <SelectContent>
+                    {BENEFIT_TYPES.map((t) => (
+                      <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Category</Label>
-                <Input
-                  value={bCategory}
-                  onChange={(e) => setBCategory(e.target.value)}
-                  placeholder="e.g. Insurance"
-                  className="h-8 text-xs"
-                />
+                <Label className="text-xs">Frequency</Label>
+                <Select value={bFrequency} onValueChange={setBFrequency}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {FREQUENCIES.map((f) => (
+                      <SelectItem key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Employee Contribution %</Label>
-                <Input
-                  type="number"
-                  value={bEmpContrib}
-                  onChange={(e) => setBEmpContrib(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Label className="text-xs">Amount (Rs)</Label>
+                <Input type="number" value={bAmount} onChange={(e) => setBAmount(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Employer Contribution %</Label>
-                <Input
-                  type="number"
-                  value={bErContrib}
-                  onChange={(e) => setBErContrib(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Label className="text-xs">Status</Label>
+                <Select value={bIsActive ? 'active' : 'inactive'} onValueChange={(v) => setBIsActive(v === 'active')}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs">Status</Label>
-              <Select value={bStatus} onValueChange={(v) => setBStatus(v as 'Active' | 'Inactive')}>
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Active">Active</SelectItem>
-                  <SelectItem value="Inactive">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
             <div className="flex gap-3 justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={closeBenefitDialog}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                className="h-7 text-xs"
-                onClick={handleBenefitSave}
-              >
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeBenefitDialog}>Cancel</Button>
+              <Button size="sm" className="h-7 text-xs gap-1.5" onClick={handleBenefitSave} disabled={benefitIsPending}>
+                {benefitIsPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {editingBenefit ? 'Update' : 'Add'}
               </Button>
             </div>
@@ -1081,99 +1132,111 @@ export function CompensationView() {
               {editingDeduction ? 'Edit Deduction' : 'Add Deduction'}
             </DialogTitle>
             <DialogDescription>
-              {editingDeduction
-                ? 'Update deduction configuration'
-                : 'Configure a new deduction type'}
+              {editingDeduction ? 'Update employee deduction details' : 'Assign a new deduction to an employee'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {!editingDeduction && (
+              <div className="space-y-1.5">
+                <Label className="text-xs">Employee</Label>
+                <Select value={dEmployeeId} onValueChange={setDEmployeeId}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue placeholder="Select employee" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {employees.map((emp) => (
+                      <SelectItem key={emp.id} value={emp.id}>
+                        {emp.firstName} {emp.lastName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label className="text-xs">Deduction Name</Label>
-              <Input
-                value={dName}
-                onChange={(e) => setDName(e.target.value)}
-                placeholder="e.g. Labour Welfare Fund"
-                className="h-8 text-xs"
-              />
+              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. Provident Fund" className="h-8 text-xs" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Type</Label>
-                <Select value={dType} onValueChange={(v) => setDType(v as 'Statutory' | 'Voluntary' | 'Recovery')}>
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
+                <Select value={dType} onValueChange={setDType}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Statutory">Statutory</SelectItem>
-                    <SelectItem value="Voluntary">Voluntary</SelectItem>
-                    <SelectItem value="Recovery">Recovery</SelectItem>
+                    {DEDUCTION_TYPES.map((t) => (
+                      <SelectItem key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Applicability</Label>
-                <Input
-                  value={dApplicability}
-                  onChange={(e) => setDApplicability(e.target.value)}
-                  placeholder="e.g. All Employees"
-                  className="h-8 text-xs"
-                />
+                <Label className="text-xs">Frequency</Label>
+                <Select value={dFrequency} onValueChange={setDFrequency}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {FREQUENCIES.map((f) => (
+                      <SelectItem key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Rate / Amount</Label>
-                <Input
-                  type="number"
-                  value={dRate}
-                  onChange={(e) => setDRate(e.target.value)}
-                  className="h-8 text-xs"
-                />
+                <Label className="text-xs">Amount (Rs)</Label>
+                <Input type="number" value={dAmount} onChange={(e) => setDAmount(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Rate Type</Label>
-                <Select
-                  value={dIsPercent ? 'percentage' : 'fixed'}
-                  onValueChange={(v) => setDIsPercent(v === 'percentage')}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
+                <Label className="text-xs">Status</Label>
+                <Select value={dIsActive ? 'active' : 'inactive'} onValueChange={(v) => setDIsActive(v === 'active')}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="percentage">Percentage (%)</SelectItem>
-                    <SelectItem value="fixed">Fixed Amount</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            {editingDeduction?.type === 'Recovery' && (
-              <div className="space-y-1.5">
-                <Label className="text-xs">Monthly Collection</Label>
-                <Input
-                  type="number"
-                  value={dMonthlyCollection}
-                  onChange={(e) => setDMonthlyCollection(e.target.value)}
-                  className="h-8 text-xs"
-                />
-              </div>
-            )}
             <div className="flex gap-3 justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={closeDeductionDialog}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="sm"
-                className="h-7 text-xs"
-                onClick={handleDeductionSave}
-              >
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeDeductionDialog}>Cancel</Button>
+              <Button size="sm" className="h-7 text-xs gap-1.5" onClick={handleDeductionSave} disabled={deductionIsPending}>
+                {deductionIsPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                 {editingDeduction ? 'Update' : 'Add'}
               </Button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── Delete Confirmation Dialog ─────────────────────── */}
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-red-600" />
+              Confirm Delete
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete this {deleteTarget?.type}? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-3 justify-end">
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              className="h-7 text-xs gap-1.5"
+              disabled={deleteBenefitMutation.isPending || deleteDeductionMutation.isPending}
+              onClick={() => {
+                if (!deleteTarget) return
+                if (deleteTarget.type === 'benefit') deleteBenefitMutation.mutate(deleteTarget.id)
+                else deleteDeductionMutation.mutate(deleteTarget.id)
+              }}
+            >
+              {(deleteBenefitMutation.isPending || deleteDeductionMutation.isPending)
+                ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Delete
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

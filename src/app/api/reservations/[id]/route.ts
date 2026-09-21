@@ -3,6 +3,7 @@ import { db, withRetry } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { postRoomRevenue } from '@/lib/accounting/auto-post'
 
 // Fields allowed to be updated via PATCH
 const ALLOWED_FIELDS = new Set([
@@ -177,13 +178,56 @@ export async function PATCH(
     if (updateData.status === 'checked_out') {
       const currentRes = await db.reservation.findUnique({
         where: { id },
-        select: { roomId: true },
+        select: { roomId: true, room: { select: { number: true } } },
       })
       if (currentRes?.roomId) {
         await db.room.update({
           where: { id: currentRes.roomId },
           data: { status: 'vacant_dirty' },
         })
+        // Auto-create housekeeping task for the dirty room
+        try {
+          await db.hkTask.create({
+            data: {
+              roomId: currentRes.roomId,
+              taskType: 'checkout_clean',
+              status: 'pending',
+              priority: 'high',
+              notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after check-out`,
+            },
+          })
+        } catch (hkErr) {
+          console.error('Failed to auto-create HK task on checkout:', hkErr)
+        }
+      }
+    }
+
+    // ── If cancelling or no-show a checked-in reservation, free the room ──
+    if (updateData.status === 'cancelled' || updateData.status === 'no_show') {
+      const currentRes = await db.reservation.findUnique({
+        where: { id },
+        select: { roomId: true, status: true, room: { select: { number: true } } },
+      })
+      if (currentRes?.roomId && currentRes.status === 'checked_in') {
+        // Room was occupied — mark as vacant_dirty since guest is leaving
+        await db.room.update({
+          where: { id: currentRes.roomId },
+          data: { status: 'vacant_dirty' },
+        })
+        // Auto-create housekeeping task
+        try {
+          await db.hkTask.create({
+            data: {
+              roomId: currentRes.roomId,
+              taskType: 'checkout_clean',
+              status: 'pending',
+              priority: 'high',
+              notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after ${updateData.status === 'cancelled' ? 'cancellation' : 'no-show'} of checked-in guest`,
+            },
+          })
+        } catch (hkErr) {
+          console.error('Failed to auto-create HK task on cancellation/no-show:', hkErr)
+        }
       }
     }
 
@@ -191,7 +235,7 @@ export async function PATCH(
     if (updateData.roomId && !updateData.status) {
       const currentRes = await db.reservation.findUnique({
         where: { id },
-        select: { roomId: true, status: true },
+        select: { roomId: true, status: true, room: { select: { number: true } } },
       })
       if (currentRes?.status === 'checked_in' && currentRes?.roomId && currentRes.roomId !== updateData.roomId) {
         // Free the old room
@@ -199,6 +243,20 @@ export async function PATCH(
           where: { id: currentRes.roomId },
           data: { status: 'vacant_dirty' },
         }))
+        // Auto-create HK task for the vacated room
+        try {
+          await db.hkTask.create({
+            data: {
+              roomId: currentRes.roomId,
+              taskType: 'room_change_clean',
+              status: 'pending',
+              priority: 'medium',
+              notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after room change`,
+            },
+          })
+        } catch (hkErr) {
+          console.error('Failed to auto-create HK task on room change:', hkErr)
+        }
         // Occupy the new room
         await withRetry(() => db.room.update({
           where: { id: updateData.roomId as string },
@@ -218,6 +276,24 @@ export async function PATCH(
     }))
 
     afterMutation('reservations')
+
+    // Auto-post room revenue to accounting on check-in (fire-and-forget)
+    if (updateData.status === 'checked_in' && reservation.folios.length > 0) {
+      const folioId = reservation.folios[0].id
+      const guestName = reservation.guest
+        ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
+        : `Reservation ${id.slice(0, 8)}`
+      postRoomRevenue({
+        folioId,
+        reservationId: id,
+        guestName,
+        amount: reservation.roomRate ?? 0,
+        taxAmount: (reservation.roomRate ?? 0) * 0.13, // Nepal VAT 13%
+        description: `Check-in room revenue — Room ${reservation.room?.number ?? ''}`,
+        postedBy: 'System',
+      }).catch(err => console.error('[auto-post] Check-in room revenue posting failed:', err))
+    }
+
     return NextResponse.json({ reservation }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Update reservation error:', error)

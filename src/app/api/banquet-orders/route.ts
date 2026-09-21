@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { postEventsRevenue } from '@/lib/accounting/auto-post'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
@@ -86,6 +87,18 @@ export async function POST(request: NextRequest) {
     })
 
     broadcastEvent('banquet_order:created', { eventId, ...orderData })
+
+    // Auto-post to accounting when banquet order is confirmed (fire-and-forget)
+    if (orderData.status === 'confirmed' || orderData.status === 'in_progress') {
+      postEventsRevenue({
+        eventId,
+        eventName: eventName || `Event ${eventId.slice(0, 8)}`,
+        amount: orderData.totalAmount,
+        taxAmount: orderData.totalAmount * 0.13, // Nepal VAT 13%
+        postedBy: 'System',
+      }).catch(err => console.error('[auto-post] Banquet order (POST) events revenue posting failed:', err))
+    }
+
     return NextResponse.json({ eventId, ...orderData, event }, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
@@ -127,6 +140,18 @@ export async function PATCH(request: NextRequest) {
     })
 
     broadcastEvent('banquet_order:updated', { eventId, ...updatedNotes })
+
+    // Auto-post to accounting when banquet order is confirmed or in-progress (fire-and-forget)
+    if (status === 'confirmed' || status === 'in_progress') {
+      postEventsRevenue({
+        eventId,
+        eventName: existing.name || `Event ${eventId.slice(0, 8)}`,
+        amount: totalAmount,
+        taxAmount: totalAmount * 0.13, // Nepal VAT 13%
+        postedBy: 'System',
+      }).catch(err => console.error('[auto-post] Banquet order (PATCH) events revenue posting failed:', err))
+    }
+
     return NextResponse.json({ eventId, ...updatedNotes, event }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

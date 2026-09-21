@@ -2,6 +2,7 @@ import {
   LayoutDashboard, CalendarDays, BedDouble, Clock, UtensilsCrossed,
   ClipboardCheck, Users, UserCog, PartyPopper, Calculator, Package,
   Wrench, TrendingUp, Globe, LifeBuoy, BarChart3, Settings, UserCircle,
+  Shield, UserCheck,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -24,6 +25,30 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Dashboard',
     icon: LayoutDashboard,
     color: 'text-emerald-600',
+  },
+  {
+    id: 'admin',
+    label: 'Admin Panel',
+    icon: Shield,
+    color: 'text-red-600',
+    children: [
+      { id: 'admin-dashboard', label: 'Overview' },
+      { id: 'user-management', label: 'Users' },
+      { id: 'roles-permissions', label: 'Roles & Permissions' },
+      { id: 'audit-log', label: 'Audit Log' },
+      { id: 'system-config', label: 'System Config' },
+      { id: 'security', label: 'Security' },
+      { id: 'backup-restore', label: 'Backup & Restore' },
+      { id: 'email-management', label: 'Email & Notifications' },
+      { id: 'database-management', label: 'Database' },
+      { id: 'import-export', label: 'Import / Export' },
+      { id: 'feature-flags', label: 'Feature Flags' },
+      { id: 'api-keys', label: 'API Keys' },
+      { id: 'integrations', label: 'Integrations' },
+      { id: 'cache-management', label: 'Cache Management' },
+      { id: 'system-logs', label: 'System Logs' },
+      { id: 'license-management', label: 'License' },
+    ],
   },
   {
     id: 'front-desk',
@@ -78,6 +103,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'business-center', label: 'Business Center' },
       { id: 'kitchen-display', label: 'Kitchen Display' },
       { id: 'order-history', label: 'Order History' },
+      { id: 'tax-config', label: 'Tax Config' },
     ],
   },
   {
@@ -112,10 +138,12 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'hr-dashboard', label: 'HR Dashboard' },
       { id: 'employees', label: 'Staff Directory' },
       { id: 'departments', label: 'Departments' },
+      { id: 'org-chart', label: 'Org Chart' },
       { id: 'onboarding', label: 'Onboarding' },
       { id: 'attendance', label: 'Attendance' },
       { id: 'overtime', label: 'Overtime' },
       { id: 'payroll', label: 'Payroll' },
+      { id: 'payslip', label: 'Payslip' },
       { id: 'compensation', label: 'Compensation' },
       { id: 'schedules', label: 'Schedules' },
       { id: 'performance', label: 'Performance' },
@@ -125,6 +153,22 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'recruitment', label: 'Recruitment' },
       { id: 'documents', label: 'Documents' },
       { id: 'grievances', label: 'Grievances & Discipline' },
+    ],
+  },
+  {
+    id: 'staff',
+    label: 'Staff Management',
+    icon: UserCheck,
+    color: 'text-sky-600',
+    children: [
+      { id: 'staff-dashboard', label: 'Staff Dashboard' },
+      { id: 'staff-directory', label: 'Staff Directory' },
+      { id: 'staff-scheduling', label: 'Scheduling' },
+      { id: 'staff-attendance', label: 'Attendance' },
+      { id: 'staff-shifts', label: 'Shift Management' },
+      { id: 'staff-communication', label: 'Communication' },
+      { id: 'staff-documents', label: 'Documents' },
+      { id: 'staff-performance', label: 'Performance' },
     ],
   },
   {
@@ -160,6 +204,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'fixed-assets', label: 'Fixed Assets' },
       { id: 'bank-accounts', label: 'Bank Accounts' },
       { id: 'cost-centers', label: 'Cost Centers' },
+      { id: 'audit-trail', label: 'Audit Trail' },
     ],
   },
   {
@@ -173,6 +218,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'requisitions', label: 'Requisitions' },
       { id: 'adjustments', label: 'Stock Adjustments' },
       { id: 'purchase-orders', label: 'Purchase Orders' },
+      { id: 'recipes', label: 'Recipes / BOM' },
     ],
   },
   {

@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { db } from '@/lib/db'
+
+// GET /api/staff/announcements - Get announcements
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url)
+    const department = searchParams.get('department')
+    const activeOnly = searchParams.get('active') !== 'false'
+    const category = searchParams.get('category')
+
+    const where: Record<string, unknown> = {}
+    if (activeOnly) where.active = true
+    if (department) where.department = department
+    if (category) where.category = category
+
+    const announcements = await db.staffAnnouncement.findMany({
+      where,
+      orderBy: [
+        { pinned: 'desc' },
+        { createdAt: 'desc' },
+      ],
+    })
+
+    return NextResponse.json({ announcements })
+  } catch (error) {
+    console.error('[staff/announcements] GET Error:', error)
+    return NextResponse.json({ error: 'Failed to fetch announcements' }, { status: 500 })
+  }
+}
+
+// POST /api/staff/announcements - Create announcement
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json()
+    const { title, message, category, department, pinned, expiresAt, createdBy } = body
+
+    if (!title || !message) {
+      return NextResponse.json(
+        { error: 'Missing required fields: title, message' },
+        { status: 400 }
+      )
+    }
+
+    const announcement = await db.staffAnnouncement.create({
+      data: {
+        title,
+        message,
+        category: category ?? 'general',
+        department: department ?? null,
+        pinned: pinned ?? false,
+        active: true,
+        expiresAt: expiresAt ? new Date(expiresAt) : null,
+        createdBy: createdBy ?? 'system',
+      },
+    })
+
+    return NextResponse.json({ announcement }, { status: 201 })
+  } catch (error) {
+    console.error('[staff/announcements] POST Error:', error)
+    return NextResponse.json({ error: 'Failed to create announcement' }, { status: 500 })
+  }
+}
+
+// PUT /api/staff/announcements - Update announcement (pin, expire, etc.)
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json()
+    const { id, title, message, category, department, pinned, active, expiresAt } = body
+
+    if (!id) {
+      return NextResponse.json({ error: 'Missing announcement ID' }, { status: 400 })
+    }
+
+    const updateData: Record<string, unknown> = {}
+    if (title !== undefined) updateData.title = title
+    if (message !== undefined) updateData.message = message
+    if (category !== undefined) updateData.category = category
+    if (department !== undefined) updateData.department = department
+    if (pinned !== undefined) updateData.pinned = pinned
+    if (active !== undefined) updateData.active = active
+    if (expiresAt !== undefined) updateData.expiresAt = expiresAt ? new Date(expiresAt) : null
+
+    const announcement = await db.staffAnnouncement.update({
+      where: { id },
+      data: updateData,
+    })
+
+    return NextResponse.json({ announcement })
+  } catch (error) {
+    console.error('[staff/announcements] PUT Error:', error)
+    return NextResponse.json({ error: 'Failed to update announcement' }, { status: 500 })
+  }
+}

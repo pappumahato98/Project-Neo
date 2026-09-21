@@ -1,31 +1,37 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Search, Users, Plus, Pencil, Trash2, Building2, DollarSign, UserCheck, UserX, X } from 'lucide-react'
-import { StatusBadge } from '@/components/shared/status-badge'
+import { Separator } from '@/components/ui/separator'
+import {
+  Search, Users, Plus, Pencil, Trash2, Building2, DollarSign,
+  UserCheck, UserX, X, Mail, Phone, Calendar, Briefcase, Eye, UserCog,
+} from 'lucide-react'
 import { formatCurrency, formatDateShort } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
+// ── Types ────────────────────────────────────────────────────
 interface Employee {
   id: string
   firstName: string
@@ -35,9 +41,13 @@ interface Employee {
   department: string
   position: string
   role: string
+  gender?: string
   hireDate?: string
   salary?: number
   status: string
+  address?: string
+  city?: string
+  nationality?: string
 }
 
 interface EmployeeFormData {
@@ -48,10 +58,21 @@ interface EmployeeFormData {
   department: string
   position: string
   role: string
-  hireDate: string
+  gender: string
   salary: string
+  hireDate: string
   status: string
 }
+
+const DEPARTMENTS = [
+  'Front Desk', 'Housekeeping', 'Food & Beverage', 'Kitchen', 'Engineering',
+  'Security', 'Spa & Wellness', 'Events & Banquet', 'HR', 'Finance',
+  'Sales & Marketing', 'IT', 'Front Office',
+]
+
+const ROLES = ['staff', 'supervisor', 'manager', 'admin']
+
+const STATUSES = ['active', 'inactive', 'on_leave', 'terminated']
 
 const emptyForm: EmployeeFormData = {
   firstName: '',
@@ -61,188 +82,158 @@ const emptyForm: EmployeeFormData = {
   department: '',
   position: '',
   role: 'staff',
-  hireDate: '',
+  gender: '',
   salary: '',
+  hireDate: '',
   status: 'active',
 }
 
-const DEPARTMENTS = [
-  'Front Desk',
-  'Housekeeping',
-  'Food & Beverage',
-  'Kitchen',
-  'Engineering',
-  'Spa & Wellness',
-  'Security',
-  'Accounting',
-  'Sales & Marketing',
-  'Management',
-  'Human Resources',
-  'IT',
-]
-
-const ROLES = [
-  { value: 'admin', label: 'Admin' },
-  { value: 'gm', label: 'General Manager' },
-  { value: 'manager', label: 'Manager' },
-  { value: 'supervisor', label: 'Supervisor' },
-  { value: 'staff', label: 'Staff' },
-]
-
-function fetchEmployees(department?: string, status?: string) {
-  const params = new URLSearchParams()
-  if (department) params.set('department', department)
-  if (status) params.set('status', status)
-  return apiFetch(`/api/employees?${params.toString()}`)
-}
-
+// ── Component ────────────────────────────────────────────────
 export function EmployeesView() {
   const queryClient = useQueryClient()
-  const [filterDept, setFilterDept] = useState('')
-  const [filterStatus, setFilterStatus] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
-
-  // Add/Edit dialog state
-  const [showFormDialog, setShowFormDialog] = useState(false)
-  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
+  const [search, setSearch] = useState('')
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [roleFilter, setRoleFilter] = useState('all')
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState<EmployeeFormData>(emptyForm)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
 
-  // Delete dialog state
-  const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null)
-
+  // ── Queries ───────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['employees', filterDept, filterStatus],
-    queryFn: () => fetchEmployees(filterDept || undefined, filterStatus || undefined),
+    queryKey: ['employees'],
+    queryFn: () => apiFetch<{ employees: Employee[]; total: number }>('/api/employees'),
   })
 
-  const departments = data?.departmentBreakdown ? Object.keys(data.departmentBreakdown) : []
+  const employees = data?.employees ?? []
 
-  const filteredEmployees = data?.employees?.filter((emp: Employee) => {
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return (
-      emp.firstName.toLowerCase().includes(q) ||
-      emp.lastName.toLowerCase().includes(q) ||
-      emp.department.toLowerCase().includes(q) ||
-      emp.position.toLowerCase().includes(q) ||
-      emp.email?.toLowerCase().includes(q)
-    )
-  })
+  // ── Filtered employees ────────────────────────────────────
+  const filteredEmployees = useMemo(() => {
+    let result = employees
+    if (search) {
+      const q = search.toLowerCase()
+      result = result.filter((e) =>
+        `${e.firstName} ${e.lastName}`.toLowerCase().includes(q) ||
+        (e.email || '').toLowerCase().includes(q) ||
+        (e.phone || '').toLowerCase().includes(q)
+      )
+    }
+    if (deptFilter !== 'all') {
+      result = result.filter((e) => e.department === deptFilter)
+    }
+    if (statusFilter !== 'all') {
+      result = result.filter((e) => e.status === statusFilter)
+    }
+    if (roleFilter !== 'all') {
+      result = result.filter((e) => e.role === roleFilter)
+    }
+    return result
+  }, [employees, search, deptFilter, statusFilter, roleFilter])
 
-  // Stats
-  const activeCount = data?.employees?.filter((e: Employee) => e.status === 'active').length ?? 0
-  const onLeaveCount = data?.employees?.filter((e: Employee) => e.status === 'on_leave').length ?? 0
-  const totalSalary = data?.employees?.reduce((sum: number, e: Employee) => sum + (e.salary ?? 0), 0) ?? 0
+  // ── Unique filter values from data ────────────────────────
+  const uniqueDepts = useMemo(() => [...new Set(employees.map((e) => e.department))].sort(), [employees])
+  const uniqueRoles = useMemo(() => [...new Set(employees.map((e) => e.role))].sort(), [employees])
 
-  // Create mutation
+  // ── Detail employee ───────────────────────────────────────
+  const detailEmployee = useMemo(() => {
+    if (!detailId) return null
+    return employees.find((e) => e.id === detailId) || null
+  }, [employees, detailId])
+
+  // ── Mutations ─────────────────────────────────────────────
   const createMutation = useMutation({
-    mutationFn: async (formData: EmployeeFormData) => {
-      return apiFetch('/api/employees', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          salary: formData.salary ? Number(formData.salary) : null,
-          hireDate: formData.hireDate || null,
-        }),
-      })
-    },
+    mutationFn: (body: EmployeeFormData) => apiFetch('/api/employees', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, salary: Number(body.salary) || 0 }),
+    }),
     onSuccess: () => {
+      toast.success('Employee created')
       queryClient.invalidateQueries({ queryKey: ['employees'] })
-      toast.success('Employee added successfully')
-      closeFormDialog()
+      closeDialog()
     },
-    onError: () => {
-      toast.error('Failed to add employee')
-    },
+    onError: () => toast.error('Failed to create employee'),
   })
 
-  // Update mutation
   const updateMutation = useMutation({
-    mutationFn: async ({ id, formData }: { id: string; formData: EmployeeFormData }) => {
-      return apiFetch(`/api/employees/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          salary: formData.salary ? Number(formData.salary) : null,
-          hireDate: formData.hireDate || null,
-        }),
-      })
-    },
+    mutationFn: ({ id, ...body }: EmployeeFormData & { id: string }) => apiFetch(`/api/employees/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, salary: Number(body.salary) || 0 }),
+    }),
     onSuccess: () => {
+      toast.success('Employee updated')
       queryClient.invalidateQueries({ queryKey: ['employees'] })
-      toast.success('Employee updated successfully')
-      closeFormDialog()
+      closeDialog()
     },
-    onError: () => {
-      toast.error('Failed to update employee')
-    },
+    onError: () => toast.error('Failed to update employee'),
   })
 
-  // Delete mutation
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      return apiFetch(`/api/employees/${id}`, { method: 'DELETE' })
-    },
+    mutationFn: (id: string) => apiFetch(`/api/employees/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      toast.success('Employee deleted')
       queryClient.invalidateQueries({ queryKey: ['employees'] })
-      toast.success('Employee deleted successfully')
-      setDeleteTarget(null)
-      if (selectedEmployee?.id === deleteTarget?.id) setSelectedEmployee(null)
+      setDeleteId(null)
     },
-    onError: () => {
-      toast.error('Failed to delete employee')
-    },
+    onError: () => toast.error('Failed to delete employee'),
   })
 
-  function openCreateDialog() {
-    setEditingEmployee(null)
+  // ── Form helpers ──────────────────────────────────────────
+  function closeDialog() {
+    setDialogOpen(false)
+    setEditId(null)
     setForm(emptyForm)
-    setShowFormDialog(true)
   }
 
-  function openEditDialog(emp: Employee) {
-    setEditingEmployee(emp)
+  function openCreate() {
+    setForm(emptyForm)
+    setEditId(null)
+    setDialogOpen(true)
+  }
+
+  function openEdit(emp: Employee) {
     setForm({
       firstName: emp.firstName,
       lastName: emp.lastName,
-      email: emp.email ?? '',
-      phone: emp.phone ?? '',
+      email: emp.email || '',
+      phone: emp.phone || '',
       department: emp.department,
       position: emp.position,
       role: emp.role,
+      gender: emp.gender || '',
+      salary: String(emp.salary || ''),
       hireDate: emp.hireDate ? emp.hireDate.split('T')[0] : '',
-      salary: emp.salary ? String(emp.salary) : '',
       status: emp.status,
     })
-    setShowFormDialog(true)
+    setEditId(emp.id)
+    setDialogOpen(true)
   }
 
-  function closeFormDialog() {
-    setShowFormDialog(false)
-    setEditingEmployee(null)
-    setForm(emptyForm)
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!form.firstName || !form.lastName) {
-      toast.error('First name and last name are required')
+  function handleSubmit() {
+    if (!form.firstName || !form.lastName || !form.department || !form.position) {
+      toast.error('Please fill in all required fields')
       return
     }
-    if (editingEmployee) {
-      updateMutation.mutate({ id: editingEmployee.id, formData: form })
+    if (editId) {
+      updateMutation.mutate({ ...form, id: editId })
     } else {
       createMutation.mutate(form)
     }
   }
 
-  function handleDelete() {
-    if (deleteTarget) {
-      deleteMutation.mutate(deleteTarget.id)
-    }
+  // ── Status badge helper ───────────────────────────────────
+  function getEmpStatusBadge(status: string) {
+    const variant = status === 'active'
+      ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
+      : status === 'inactive'
+        ? 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300'
+        : status === 'on_leave'
+          ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300'
+          : 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300'
+    return <Badge variant="outline" className={cn('text-[10px] font-medium', variant)}>{status.replace('_', ' ')}</Badge>
   }
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending
@@ -250,436 +241,460 @@ export function EmployeesView() {
   return (
     <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Staff Directory</h1>
-          <p className="text-xs text-muted-foreground">Manage and view all hotel staff members</p>
+          <p className="text-xs text-muted-foreground">{employees.length} employees · {filteredEmployees.length} shown</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-[11px]">
-            {data?.total ?? 0} employees
-          </Badge>
-          <Button onClick={openCreateDialog} className="gap-2">
-            <Plus className="h-4 w-4" />
-            Add Employee
-          </Button>
-        </div>
+        <Button size="sm" className="h-7 text-[11px] gap-1.5" onClick={openCreate}>
+          <Plus className="h-3.5 w-3.5" />
+          Add Employee
+        </Button>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Filters + Search */}
+      <Card className="p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[180px] max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search name, email, phone..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={cn('pl-9 h-7 text-[11px]', search && 'pr-7')}
+            />
+            {search && (
+              <button
+                type="button"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 size-4 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600"
+                onClick={() => setSearch('')}
+              >
+                <X className="size-2.5" strokeWidth={2.5} />
+              </button>
+            )}
+          </div>
+          {/* Department filter */}
+          <Select value={deptFilter} onValueChange={setDeptFilter}>
+            <SelectTrigger className="w-[140px] h-7 text-[11px]">
+              <SelectValue placeholder="Department" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Departments</SelectItem>
+              {uniqueDepts.map((d) => (
+                <SelectItem key={d} value={d}>{d}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* Status filter */}
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[120px] h-7 text-[11px]">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              {STATUSES.map((s) => (
+                <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* Role filter */}
+          <Select value={roleFilter} onValueChange={setRoleFilter}>
+            <SelectTrigger className="w-[120px] h-7 text-[11px]">
+              <SelectValue placeholder="Role" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Roles</SelectItem>
+              {uniqueRoles.map((r) => (
+                <SelectItem key={r} value={r}>{r}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* Clear filters */}
+          {(search || deptFilter !== 'all' || statusFilter !== 'all' || roleFilter !== 'all') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-[11px] text-muted-foreground"
+              onClick={() => { setSearch(''); setDeptFilter('all'); setStatusFilter('all'); setRoleFilter('all') }}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      {/* Summary stats */}
+      <div className="grid gap-2 sm:grid-cols-4">
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-950">
-              <Users className="h-5 w-5 text-emerald-600" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950">
+              <Users className="h-4 w-4 text-blue-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Total Staff</p>
-              <p className="text-lg font-bold">{data?.total ?? 0}</p>
+              <p className="text-[10px] text-muted-foreground">Total</p>
+              <p className="text-sm font-bold">{employees.length}</p>
             </div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950">
-              <UserCheck className="h-5 w-5 text-green-600" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950">
+              <UserCheck className="h-4 w-4 text-green-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Active</p>
-              <p className="text-lg font-bold">{activeCount}</p>
+              <p className="text-[10px] text-muted-foreground">Active</p>
+              <p className="text-sm font-bold">{employees.filter((e) => e.status === 'active').length}</p>
             </div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950">
-              <UserX className="h-5 w-5 text-amber-600" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950">
+              <Building2 className="h-4 w-4 text-amber-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">On Leave</p>
-              <p className="text-lg font-bold">{onLeaveCount}</p>
+              <p className="text-[10px] text-muted-foreground">Departments</p>
+              <p className="text-sm font-bold">{uniqueDepts.length}</p>
             </div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-950">
-              <DollarSign className="h-5 w-5 text-teal-600" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-950">
+              <DollarSign className="h-4 w-4 text-purple-600" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">Avg Salary</p>
-              <p className="text-lg font-bold">{activeCount > 0 ? formatCurrency(Math.round(totalSalary / (data?.employees?.length ?? 1))) : '—'}</p>
+              <p className="text-[10px] text-muted-foreground">Avg Salary</p>
+              <p className="text-sm font-bold">
+                {employees.length > 0
+                  ? formatCurrency(Math.round(employees.reduce((s, e) => s + (e.salary || 0), 0) / employees.length))
+                  : '—'}
+              </p>
             </div>
           </div>
         </Card>
       </div>
 
-      {/* Department Breakdown */}
-      {departments.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {departments.map((dept: string) => (
-            <Card key={dept} className="p-4 hover:bg-muted/50 transition-colors cursor-pointer" onClick={() => setFilterDept(filterDept === dept ? '' : dept)}>
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground truncate">{dept}</p>
-                <Building2 className="h-4 w-4 text-muted-foreground shrink-0" />
-              </div>
-              <p className="mt-1 text-lg font-bold">{data?.departmentBreakdown?.[dept] ?? 0}</p>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search employees..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-7 text-xs pl-9"
-          />
-        </div>
-        <select
-          value={filterDept}
-          onChange={(e) => setFilterDept(e.target.value)}
-          className="h-7 rounded-md border bg-background px-3 text-xs"
-        >
-          <option value="">All Departments</option>
-          {departments.map((d: string) => (
-            <option key={d} value={d}>{d}</option>
-          ))}
-        </select>
-        <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-          className="h-7 rounded-md border bg-background px-3 text-xs"
-        >
-          <option value="">All Status</option>
-          <option value="active">Active</option>
-          <option value="on_leave">On Leave</option>
-          <option value="resigned">Resigned</option>
-          <option value="terminated">Terminated</option>
-        </select>
-        {(filterDept || filterStatus || searchQuery) && (
-          <button
-            type="button"
-            onClick={() => { setFilterDept(''); setFilterStatus(''); setSearchQuery('') }}
-            className="inline-flex items-center justify-center size-7 rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors shrink-0"
-            title="Clear all filters"
-          >
-            <X className="size-3.5" strokeWidth={2.5} />
-          </button>
-        )}
-      </div>
-
-      {/* Employee Table */}
-      <Card className="py-0">
+      {/* Table */}
+      <Card>
         <CardContent className="p-0">
           <ScrollArea className="max-h-[500px]">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
-                  <TableHead>Name</TableHead>
+                  <TableHead>Employee</TableHead>
                   <TableHead>Department</TableHead>
-                  <TableHead>Position</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead className="hidden md:table-cell">Position</TableHead>
+                  <TableHead className="hidden lg:table-cell">Role</TableHead>
+                  <TableHead className="hidden md:table-cell">Hire Date</TableHead>
+                  <TableHead className="hidden lg:table-cell text-right">Salary</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="hidden md:table-cell">Phone</TableHead>
-                  <TableHead className="hidden lg:table-cell">Hire Date</TableHead>
-                  <TableHead className="hidden lg:table-cell">Salary</TableHead>
-                  <TableHead className="w-[100px]">Actions</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   Array.from({ length: 8 }).map((_, i) => (
                     <TableRow key={i}>
-                      {Array.from({ length: 9 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[100px]" />
-                        </TableCell>
+                      {Array.from({ length: 8 }).map((_, j) => (
+                        <TableCell key={j}><Skeleton className="h-4 w-[80px]" /></TableCell>
                       ))}
                     </TableRow>
                   ))
-                ) : filteredEmployees?.length === 0 ? (
+                ) : filteredEmployees.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
-                      No employees found.
+                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground text-xs">
+                      {search || deptFilter !== 'all' || statusFilter !== 'all' || roleFilter !== 'all'
+                        ? 'No employees match your filters.'
+                        : 'No employees found. Add your first employee!'}
                     </TableCell>
                   </TableRow>
-                ) : (
-                  filteredEmployees?.map((emp: Employee) => (
-                    <TableRow
-                      key={emp.id}
-                      className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => setSelectedEmployee(emp)}
-                    >
-                      <TableCell className="font-medium">
-                        {emp.firstName} {emp.lastName}
-                      </TableCell>
-                      <TableCell>{emp.department}</TableCell>
-                      <TableCell>{emp.position}</TableCell>
-                      <TableCell>
-                        <span className="capitalize text-xs">{emp.role.replace('_', ' ')}</span>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={emp.status} />
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {emp.phone ?? '—'}
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell">
-                        {emp.hireDate ? formatDateShort(emp.hireDate) : '—'}
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell">
-                        {emp.salary ? formatCurrency(emp.salary) : '—'}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditDialog(emp)}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive" onClick={() => setDeleteTarget(emp)}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                ) : filteredEmployees.map((emp) => (
+                  <TableRow key={emp.id} className="cursor-pointer hover:bg-muted/30" onClick={() => setDetailId(emp.id)}>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
+                          <span className="text-[10px] font-bold text-blue-600">
+                            {emp.firstName[0]}{emp.lastName[0]}
+                          </span>
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium truncate">{emp.firstName} {emp.lastName}</p>
+                          <p className="text-[10px] text-muted-foreground truncate hidden sm:block">{emp.email || '—'}</p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs">{emp.department}</TableCell>
+                    <TableCell className="hidden md:table-cell text-xs">{emp.position}</TableCell>
+                    <TableCell className="hidden lg:table-cell text-xs capitalize">{emp.role}</TableCell>
+                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+                      {emp.hireDate ? formatDateShort(emp.hireDate) : '—'}
+                    </TableCell>
+                    <TableCell className="hidden lg:table-cell text-xs text-right">
+                      {emp.salary ? formatCurrency(emp.salary) : '—'}
+                    </TableCell>
+                    <TableCell>{getEmpStatusBadge(emp.status)}</TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                          onClick={() => setDetailId(emp.id)}
+                        >
+                          <Eye className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                          onClick={() => openEdit(emp)}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          onClick={() => setDeleteId(emp.id)}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </ScrollArea>
         </CardContent>
       </Card>
 
-      {/* Employee Detail Dialog */}
-      <Dialog open={!!selectedEmployee} onOpenChange={() => setSelectedEmployee(null)}>
-        <DialogContent className="sm:max-w-md">
+      {/* ── Employee Detail Drawer ────────────────────────────── */}
+      <Dialog open={!!detailId} onOpenChange={(open) => { if (!open) setDetailId(null) }}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
-              {selectedEmployee?.firstName} {selectedEmployee?.lastName}
+            <DialogTitle className="text-sm flex items-center gap-2">
+              <UserCog className="h-4 w-4" />
+              Employee Details
             </DialogTitle>
+            <DialogDescription>View employee information</DialogDescription>
           </DialogHeader>
-          {selectedEmployee && (
+          {detailEmployee && (
             <div className="space-y-4">
-              <div className="flex items-center gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 text-xl font-bold">
-                  {selectedEmployee.firstName[0]}{selectedEmployee.lastName[0]}
+              {/* Avatar & Name */}
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
+                  <span className="text-lg font-bold text-blue-600">
+                    {detailEmployee.firstName[0]}{detailEmployee.lastName[0]}
+                  </span>
                 </div>
                 <div>
-                  <p className="text-lg font-semibold">{selectedEmployee.firstName} {selectedEmployee.lastName}</p>
-                  <p className="text-sm text-muted-foreground">{selectedEmployee.position}</p>
-                  <StatusBadge status={selectedEmployee.status} />
+                  <p className="text-sm font-semibold">{detailEmployee.firstName} {detailEmployee.lastName}</p>
+                  <p className="text-xs text-muted-foreground">{detailEmployee.position} · {detailEmployee.department}</p>
+                </div>
+                <div className="ml-auto">{getEmpStatusBadge(detailEmployee.status)}</div>
+              </div>
+
+              <Separator />
+
+              {/* Contact Info */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Contact</p>
+                <div className="grid gap-2">
+                  {detailEmployee.email && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{detailEmployee.email}</span>
+                    </div>
+                  )}
+                  {detailEmployee.phone && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>{detailEmployee.phone}</span>
+                    </div>
+                  )}
+                  {(detailEmployee as Employee).address && (
+                    <div className="flex items-start gap-2 text-xs">
+                      <Building2 className="h-3.5 w-3.5 text-muted-foreground mt-0.5" />
+                      <span>{(detailEmployee as Employee).address}{(detailEmployee as Employee).city ? `, ${(detailEmployee as Employee).city}` : ''}</span>
+                    </div>
+                  )}
                 </div>
               </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-muted-foreground">Department:</span>
-                  <span className="font-medium">{selectedEmployee.department}</span>
+
+              <Separator />
+
+              {/* Employment Info */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Employment</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Department</p>
+                    <p className="text-xs font-medium">{detailEmployee.department}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Position</p>
+                    <p className="text-xs font-medium">{detailEmployee.position}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Role</p>
+                    <p className="text-xs font-medium capitalize">{detailEmployee.role}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Gender</p>
+                    <p className="text-xs font-medium capitalize">{detailEmployee.gender || '—'}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Hire Date</p>
+                    <p className="text-xs font-medium">
+                      {detailEmployee.hireDate ? formatDateShort(detailEmployee.hireDate) : '—'}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Tenure</p>
+                    <p className="text-xs font-medium">
+                      {detailEmployee.hireDate
+                        ? (() => {
+                            const months = Math.floor((Date.now() - new Date(detailEmployee.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 30.44))
+                            return months >= 12 ? `${(months / 12).toFixed(1)} years` : `${months} months`
+                          })()
+                        : '—'}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-muted-foreground">Role:</span>
-                  <span className="capitalize font-medium">{selectedEmployee.role.replace('_', ' ')}</span>
-                </div>
-                {selectedEmployee.phone && (
-                  <div className="flex items-center gap-2">
-                    <Search className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Phone:</span>
-                    <span className="font-medium">{selectedEmployee.phone}</span>
-                  </div>
-                )}
-                {selectedEmployee.email && (
-                  <div className="flex items-center gap-2">
-                    <Search className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Email:</span>
-                    <span className="font-medium">{selectedEmployee.email}</span>
-                  </div>
-                )}
-                {selectedEmployee.hireDate && (
-                  <div className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Hire Date:</span>
-                    <span className="font-medium">{formatDateShort(selectedEmployee.hireDate)}</span>
-                  </div>
-                )}
-                {selectedEmployee.salary && (
-                  <div className="flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-muted-foreground">Salary:</span>
-                    <span className="font-medium">{formatCurrency(selectedEmployee.salary)}</span>
-                  </div>
-                )}
               </div>
-              <div className="flex gap-2 pt-2">
-                <Button variant="outline" className="flex-1 gap-2" onClick={() => { openEditDialog(selectedEmployee); setSelectedEmployee(null) }}>
-                  <Pencil className="h-4 w-4" /> Edit
-                </Button>
-                <Button variant="outline" className="flex-1 gap-2 text-destructive hover:text-destructive" onClick={() => { setDeleteTarget(selectedEmployee); setSelectedEmployee(null) }}>
-                  <Trash2 className="h-4 w-4" /> Delete
-                </Button>
+
+              <Separator />
+
+              {/* Compensation */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Compensation</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Monthly Salary</p>
+                    <p className="text-sm font-bold">{detailEmployee.salary ? formatCurrency(detailEmployee.salary) : '—'}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[10px] text-muted-foreground">Annual Salary</p>
+                    <p className="text-sm font-bold">{detailEmployee.salary ? formatCurrency(detailEmployee.salary * 12) : '—'}</p>
+                  </div>
+                </div>
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Create / Edit Dialog */}
-      <Dialog open={showFormDialog} onOpenChange={(open) => { if (!open) closeFormDialog() }}>
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      {/* ── Create/Edit Dialog ────────────────────────────────── */}
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeDialog() }}>
+        <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editingEmployee ? 'Edit Employee' : 'Add New Employee'}</DialogTitle>
-            <DialogDescription>
-              {editingEmployee ? 'Update employee details below.' : 'Fill in the details to add a new employee.'}
-            </DialogDescription>
+            <DialogTitle className="text-sm">{editId ? 'Edit Employee' : 'Add Employee'}</DialogTitle>
+            <DialogDescription>{editId ? 'Update employee information' : 'Create a new employee record'}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">First Name *</Label>
-                <Input
-                  id="firstName"
-                  value={form.firstName}
-                  onChange={(e) => setForm({ ...form, firstName: e.target.value })}
-                  placeholder="First name"
-                  required
-                />
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">First Name *</Label>
+                <Input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="h-8 text-xs" />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Last Name *</Label>
-                <Input
-                  id="lastName"
-                  value={form.lastName}
-                  onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-                  placeholder="Last name"
-                  required
-                />
+              <div className="space-y-1.5">
+                <Label className="text-xs">Last Name *</Label>
+                <Input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="h-8 text-xs" />
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="email@example.com"
-                />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Email</Label>
+                <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-8 text-xs" />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
-                <Input
-                  id="phone"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  placeholder="+977-98XXXXXXXX"
-                />
+              <div className="space-y-1.5">
+                <Label className="text-xs">Phone</Label>
+                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="h-8 text-xs" />
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="department">Department</Label>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Department *</Label>
                 <Select value={form.department} onValueChange={(v) => setForm({ ...form, department: v })}>
-                  <SelectTrigger id="department">
-                    <SelectValue placeholder="Select department" />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select..." /></SelectTrigger>
                   <SelectContent>
-                    {DEPARTMENTS.map((d) => (
-                      <SelectItem key={d} value={d}>{d}</SelectItem>
-                    ))}
+                    {DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="position">Position</Label>
-                <Input
-                  id="position"
-                  value={form.position}
-                  onChange={(e) => setForm({ ...form, position: e.target.value })}
-                  placeholder="e.g. Receptionist"
-                />
+              <div className="space-y-1.5">
+                <Label className="text-xs">Position *</Label>
+                <Input value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} className="h-8 text-xs" />
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="role">Role</Label>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Role</Label>
                 <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
-                  <SelectTrigger id="role">
-                    <SelectValue placeholder="Select role" />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {ROLES.map((r) => (
-                      <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
-                    ))}
+                    {ROLES.map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="hireDate">Hire Date</Label>
-                <Input
-                  id="hireDate"
-                  type="date"
-                  value={form.hireDate}
-                  onChange={(e) => setForm({ ...form, hireDate: e.target.value })}
-                />
+              <div className="space-y-1.5">
+                <Label className="text-xs">Gender</Label>
+                <Select value={form.gender} onValueChange={(v) => setForm({ ...form, gender: v })}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="—" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="salary">Salary</Label>
-                <Input
-                  id="salary"
-                  type="number"
-                  value={form.salary}
-                  onChange={(e) => setForm({ ...form, salary: e.target.value })}
-                  placeholder="e.g. 50000"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="status">Status</Label>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Status</Label>
                 <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
-                  <SelectTrigger id="status">
-                    <SelectValue placeholder="Select status" />
-                  </SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="on_leave">On Leave</SelectItem>
-                    <SelectItem value="resigned">Resigned</SelectItem>
-                    <SelectItem value="terminated">Terminated</SelectItem>
+                    {STATUSES.map((s) => <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            <div className="flex gap-3 pt-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={closeFormDialog}>Cancel</Button>
-              <Button type="submit" className="flex-1" disabled={isSubmitting}>
-                {isSubmitting ? 'Saving...' : editingEmployee ? 'Update Employee' : 'Add Employee'}
-              </Button>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Salary (NPR)</Label>
+                <Input type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} className="h-8 text-xs" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Hire Date</Label>
+                <Input type="date" value={form.hireDate} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} className="h-8 text-xs" />
+              </div>
             </div>
-          </form>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeDialog}>Cancel</Button>
+            <Button size="sm" className="h-7 text-xs" onClick={handleSubmit} disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : editId ? 'Update' : 'Create'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation */}
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+      {/* ── Delete Confirmation ───────────────────────────────── */}
+      <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open) setDeleteId(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Employee</AlertDialogTitle>
+            <AlertDialogTitle>Delete Employee?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete <strong>{deleteTarget?.firstName} {deleteTarget?.lastName}</strong>?
-              This action cannot be undone.
+              This action cannot be undone. The employee record will be permanently removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleteMutation.isPending}
+              onClick={() => deleteId && deleteMutation.mutate(deleteId)}
+              className="bg-red-600 hover:bg-red-700"
             >
               {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
             </AlertDialogAction>

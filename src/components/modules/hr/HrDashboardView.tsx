@@ -1,17 +1,21 @@
 'use client'
 
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { useNavigationStore } from '@/lib/store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
-  Users, UserPlus, Briefcase, TrendingUp, TrendingDown, Clock, DollarSign, Award, BarChart3,
+  Users, UserPlus, Briefcase, TrendingUp, TrendingDown, Clock, DollarSign,
+  Award, BarChart3, AlertTriangle, CheckCircle, UserX, CalendarDays,
+  ArrowRight, FileText, UserCheck, RefreshCw, Star, Banknote,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 
@@ -31,22 +35,25 @@ interface Employee {
   status: string
 }
 
-interface RecruitmentPosition {
+interface JobPosting {
   id: string
-  title: string
+  position: string
   department: string
-  stage: 'open' | 'screening' | 'interview' | 'offer' | 'hired'
-  applicantCount: number
-  postedDate: string
+  status: string
+  appliedCount: number
+  screeningCount: number
+  interviewCount: number
+  offerCount: number
+  createdAt: string
 }
 
 interface LeaveRequest {
   id: string
   employeeName: string
-  type: string
+  leaveType: string
   startDate: string
   endDate: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: string
 }
 
 interface EmployeesResponse {
@@ -55,13 +62,40 @@ interface EmployeesResponse {
 }
 
 interface RecruitmentResponse {
-  positions: RecruitmentPosition[]
-  total: number
+  postings: JobPosting[]
+  stats: {
+    totalOpen: number
+    totalApplicants: number
+    byDepartment: Record<string, { open: number; total: number; hired: number }>
+  }
 }
 
 interface LeaveResponse {
   requests: LeaveRequest[]
-  total: number
+  stats: {
+    totalPending: number
+    totalApproved: number
+    totalRejected: number
+  }
+}
+
+interface AttendanceResponse {
+  date: string
+  attendance: Array<{
+    id: string
+    employeeId: string
+    employeeName: string
+    department: string
+    status: string
+    late: boolean
+  }>
+  summary: {
+    present: number
+    absent: number
+    onLeave: number
+    late: number
+    total: number
+  }
 }
 
 // ── API helpers ──────────────────────────────────────────────
@@ -74,7 +108,13 @@ function fetchRecruitment() {
 }
 
 function fetchLeaves() {
-  return apiFetch<LeaveResponse>('/api/leaves')
+  return apiFetch<LeaveResponse>('/api/leave')
+}
+
+function fetchAttendance() {
+  const today = new Date()
+  const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  return apiFetch<AttendanceResponse>(`/api/attendance?date=${dateStr}`)
 }
 
 // ── Constants ────────────────────────────────────────────────
@@ -90,40 +130,122 @@ const DEPARTMENT_COLORS: Record<string, string> = {
   'Front Office': 'bg-blue-500',
   'Housekeeping': 'bg-teal-500',
   'F&B': 'bg-orange-500',
+  'Food & Beverage': 'bg-orange-500',
   'Kitchen': 'bg-amber-500',
   'Maintenance': 'bg-slate-500',
+  'Engineering': 'bg-slate-500',
   'Security': 'bg-red-500',
   'HR': 'bg-purple-500',
   'Finance': 'bg-green-500',
   'Sales & Marketing': 'bg-pink-500',
   'IT': 'bg-cyan-500',
   'Spa': 'bg-rose-500',
+  'Spa & Wellness': 'bg-rose-500',
   'Laundry': 'bg-lime-500',
+  'Front Desk': 'bg-blue-500',
+  'Events & Banquet': 'bg-pink-500',
+}
+
+const DEPT_BAR_COLORS: Record<string, string> = {
+  'Front Office': '#3b82f6',
+  'Housekeeping': '#14b8a6',
+  'F&B': '#f97316',
+  'Food & Beverage': '#f97316',
+  'Kitchen': '#f59e0b',
+  'Maintenance': '#64748b',
+  'Engineering': '#64748b',
+  'Security': '#ef4444',
+  'HR': '#a855f7',
+  'Finance': '#22c55e',
+  'Sales & Marketing': '#ec4899',
+  'IT': '#06b6d4',
+  'Spa': '#f43f5e',
+  'Spa & Wellness': '#f43f5e',
+  'Laundry': '#84cc16',
+  'Front Desk': '#3b82f6',
+  'Events & Banquet': '#ec4899',
+}
+
+// ── Payroll & Performance types for dashboard ───────────────
+interface PayrollSummary {
+  summary?: {
+    totalNetPay: number
+    totalBaseSalary: number
+    employeeCount: number
+  }
+}
+
+interface PerfSummary {
+  stats?: {
+    totalReviews: number
+    avgScore: number
+  }
 }
 
 // ── Component ────────────────────────────────────────────────
 export function HrDashboardView() {
+  const { navigateTo } = useNavigationStore()
+  const queryClient = useQueryClient()
+
   // ── Queries ─────────────────────────────────────────────────
-  const { data: employeesData, isLoading: empLoading } = useQuery({
+  const { data: employeesData, isLoading: empLoading, error: empError } = useQuery({
     queryKey: ['employees'],
     queryFn: fetchEmployees,
+    retry: 1,
   })
 
-  const { data: recruitmentData, isLoading: recLoading } = useQuery({
+  const { data: recruitmentData, isLoading: recLoading, error: recError } = useQuery({
     queryKey: ['recruitment'],
     queryFn: fetchRecruitment,
+    retry: 1,
   })
 
-  const { data: leaveData, isLoading: leaveLoading } = useQuery({
+  const { data: leaveData, isLoading: leaveLoading, error: leaveError } = useQuery({
     queryKey: ['leaves'],
     queryFn: fetchLeaves,
+    retry: 1,
   })
 
-  const employees: Employee[] = employeesData?.employees || []
-  const positions: RecruitmentPosition[] = recruitmentData?.positions || []
-  const leaveRequests: LeaveRequest[] = leaveData?.requests || []
+  const { data: attendanceData, isLoading: attLoading, error: attError } = useQuery({
+    queryKey: ['attendance-today'],
+    queryFn: fetchAttendance,
+    retry: 1,
+  })
 
-  const isLoading = empLoading || recLoading || leaveLoading
+  // Payroll summary for current month
+  const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
+  const { data: payrollData, isLoading: payLoading } = useQuery<PayrollSummary>({
+    queryKey: ['payroll-dashboard', currentMonth],
+    queryFn: () => apiFetch(`/api/payroll?month=${currentMonth}`),
+    retry: 1,
+  })
+
+  // Performance summary
+  const { data: perfData, isLoading: perfLoading } = useQuery<PerfSummary>({
+    queryKey: ['performance-dashboard'],
+    queryFn: () => apiFetch('/api/performance'),
+    retry: 1,
+  })
+
+  // Refresh all dashboard data
+  const handleRefresh = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['employees'] })
+    queryClient.invalidateQueries({ queryKey: ['recruitment'] })
+    queryClient.invalidateQueries({ queryKey: ['leaves'] })
+    queryClient.invalidateQueries({ queryKey: ['attendance-today'] })
+    queryClient.invalidateQueries({ queryKey: ['payroll-dashboard'] })
+    queryClient.invalidateQueries({ queryKey: ['performance-dashboard'] })
+  }, [queryClient])
+
+  const employees: Employee[] = employeesData?.employees || []
+  const postings: JobPosting[] = recruitmentData?.postings || []
+  const leaveRequests: LeaveRequest[] = (leaveData?.requests || []).map((r) => ({
+    ...r,
+    status: r.status?.toLowerCase() || '',
+  }))
+
+  const isLoading = empLoading || recLoading || leaveLoading || attLoading
+  const hasError = empError || recError || leaveError || attError
 
   // ── Derived KPIs ────────────────────────────────────────────
   const kpis = useMemo(() => {
@@ -138,14 +260,12 @@ export function HrDashboardView() {
       return d.getMonth() === currentMonth && d.getFullYear() === currentYear
     }).length
 
-    const openPositions = positions.filter((p) => p.stage !== 'hired').length
+    const openPositions = recruitmentData?.stats?.totalOpen ?? postings.filter((p) => p.status === 'Open').length
 
-    // Simplified turnover: inactive / total * 100
     const totalEver = employees.length
     const inactive = employees.filter((e) => e.status !== 'active').length
     const turnoverRate = totalEver > 0 ? ((inactive / totalEver) * 100).toFixed(1) : '0.0'
 
-    // Average tenure in years for active employees
     const activeWithHireDate = employees.filter((e) => e.status === 'active' && e.hireDate)
     const avgTenureMonths = activeWithHireDate.length > 0
       ? activeWithHireDate.reduce((sum, e) => {
@@ -154,14 +274,13 @@ export function HrDashboardView() {
         }, 0) / activeWithHireDate.length
       : 0
 
-    // Average salary for active employees
     const activeWithSalary = employees.filter((e) => e.status === 'active' && e.salary)
     const avgSalary = activeWithSalary.length > 0
       ? activeWithSalary.reduce((sum, e) => sum + (e.salary || 0), 0) / activeWithSalary.length
       : 0
 
     return { totalHeadcount, newHires, openPositions, turnoverRate, avgTenureMonths, avgSalary }
-  }, [employees, positions])
+  }, [employees, postings, recruitmentData])
 
   // ── Department distribution ────────────────────────────────
   const departmentDistribution = useMemo(() => {
@@ -212,12 +331,12 @@ export function HrDashboardView() {
       }))
   }, [employees])
 
-  // ── Pending leave summary by type ──────────────────────────
+  // ── Pending leave summaries by type ──────────────────────────
   const leaveSummary = useMemo(() => {
     const pending = leaveRequests.filter((r) => r.status === 'pending')
     const map = new Map<string, number>()
     pending.forEach((r) => {
-      map.set(r.type, (map.get(r.type) || 0) + 1)
+      map.set(r.leaveType, (map.get(r.leaveType) || 0) + 1)
     })
     return Array.from(map.entries())
       .map(([type, count]) => ({ type, count }))
@@ -227,11 +346,18 @@ export function HrDashboardView() {
   // ── Pipeline counts ────────────────────────────────────────
   const pipelineCounts = useMemo(() => {
     const counts: Record<string, number> = { open: 0, screening: 0, interview: 0, offer: 0, hired: 0 }
-    positions.forEach((p) => {
-      counts[p.stage] = (counts[p.stage] || 0) + 1
+    postings.forEach((p) => {
+      if (p.status === 'Open') counts.open++
+      if (p.status === 'Filled') counts.hired++
+      counts.screening += p.screeningCount || 0
+      counts.interview += p.interviewCount || 0
+      counts.offer += p.offerCount || 0
     })
     return counts
-  }, [positions])
+  }, [postings])
+
+  // ── Attendance summary ────────────────────────────────────
+  const attSummary = attendanceData?.summary
 
   // ── Loading state ──────────────────────────────────────────
   if (isLoading) {
@@ -262,12 +388,27 @@ export function HrDashboardView() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">HR Dashboard</h1>
-          <p className="text-xs text-muted-foreground">Workforce overview, recruitment pipeline & leave summary</p>
+          <p className="text-xs text-muted-foreground">Workforce overview, attendance, recruitment & leave summary</p>
         </div>
+        <Button variant="ghost" size="sm" className="h-7 text-[11px] gap-1.5 text-muted-foreground hover:text-foreground" onClick={handleRefresh}>
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+        </Button>
       </div>
 
+      {/* Error Banner */}
+      {hasError && !isLoading && (
+        <Card className="p-3 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <p className="text-xs text-amber-800 dark:text-amber-200">
+              Some data failed to load. Showing available data.
+            </p>
+          </div>
+        </Card>
+      )}
+
       {/* ── KPI Cards ─────────────────────────────────────────── */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950">
@@ -345,11 +486,219 @@ export function HrDashboardView() {
             </div>
           </div>
         </Card>
+
+        <Card className="p-2.5">
+          <div className="flex items-center gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-950">
+              <Banknote className="h-5 w-5 text-teal-600" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Monthly Payroll</p>
+              <p className="text-lg font-bold">{payLoading ? '—' : formatNPR(payrollData?.summary?.totalNetPay ?? 0)}</p>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-2.5">
+          <div className="flex items-center gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100 dark:bg-violet-950">
+              <Star className="h-5 w-5 text-violet-600" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Avg Performance</p>
+              <p className="text-lg font-bold">{perfLoading ? '—' : (perfData?.stats?.avgScore?.toFixed(1) ?? '—')}</p>
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      {/* ── Today's Attendance Summary + Quick Actions ────────── */}
+      <div className="grid gap-2 md:grid-cols-2">
+        {/* Attendance Summary */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <CheckCircle className="h-4 w-4 text-green-500" />
+                Today&apos;s Attendance
+              </CardTitle>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 text-[10px] gap-1 text-muted-foreground hover:text-foreground"
+                onClick={() => navigateTo('hr', 'attendance')}
+              >
+                View All <ArrowRight className="h-3 w-3" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="p-2 pt-0">
+            {attLoading ? (
+              <div className="grid grid-cols-4 gap-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-16" />
+                ))}
+              </div>
+            ) : attSummary ? (
+              <div className="grid grid-cols-4 gap-2">
+                <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800">
+                  <CheckCircle className="h-4 w-4 text-green-600" />
+                  <p className="text-lg font-bold text-green-700 dark:text-green-300">{attSummary.present}</p>
+                  <p className="text-[10px] text-green-600 dark:text-green-400">Present</p>
+                </div>
+                <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800">
+                  <UserX className="h-4 w-4 text-red-600" />
+                  <p className="text-lg font-bold text-red-700 dark:text-red-300">{attSummary.absent}</p>
+                  <p className="text-[10px] text-red-600 dark:text-red-400">Absent</p>
+                </div>
+                <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  <p className="text-lg font-bold text-amber-700 dark:text-amber-300">{attSummary.late}</p>
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400">Late</p>
+                </div>
+                <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800">
+                  <Clock className="h-4 w-4 text-blue-600" />
+                  <p className="text-lg font-bold text-blue-700 dark:text-blue-300">{attSummary.onLeave}</p>
+                  <p className="text-[10px] text-blue-600 dark:text-blue-400">On Leave</p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground text-center py-4">No attendance data for today.</p>
+            )}
+            {/* Attendance progress bar */}
+            {attSummary && attSummary.total > 0 && (
+              <div className="mt-3 space-y-1">
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+                  {attSummary.present > 0 && (
+                    <div
+                      className="bg-green-500"
+                      style={{ width: `${(attSummary.present / attSummary.total) * 100}%` }}
+                    />
+                  )}
+                  {attSummary.late > 0 && (
+                    <div
+                      className="bg-amber-500"
+                      style={{ width: `${(attSummary.late / attSummary.total) * 100}%` }}
+                    />
+                  )}
+                  {attSummary.absent > 0 && (
+                    <div
+                      className="bg-red-500"
+                      style={{ width: `${(attSummary.absent / attSummary.total) * 100}%` }}
+                    />
+                  )}
+                  {attSummary.onLeave > 0 && (
+                    <div
+                      className="bg-blue-500"
+                      style={{ width: `${(attSummary.onLeave / attSummary.total) * 100}%` }}
+                    />
+                  )}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>
+                    Attendance rate: <strong className="text-foreground">
+                      {Math.round(((attSummary.present + attSummary.late) / attSummary.total) * 100)}%
+                    </strong>
+                  </span>
+                  <span>{attSummary.total} total staff</span>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Quick Actions */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <Award className="h-4 w-4 text-purple-500" />
+              Quick Actions
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-2 pt-0">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => navigateTo('hr', 'employees')}
+                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950 shrink-0">
+                  <UserPlus className="h-4 w-4 text-blue-600" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium">Add Employee</p>
+                  <p className="text-[10px] text-muted-foreground">Staff directory</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo('hr', 'leave')}
+                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950 shrink-0">
+                  <CalendarDays className="h-4 w-4 text-amber-600" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium">Apply Leave</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {leaveData?.stats?.totalPending ?? 0} pending
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo('hr', 'payslip')}
+                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950 shrink-0">
+                  <FileText className="h-4 w-4 text-green-600" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium">View Payslips</p>
+                  <p className="text-[10px] text-muted-foreground">Payroll & payslips</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigateTo('hr', 'attendance')}
+                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-950 shrink-0">
+                  <UserCheck className="h-4 w-4 text-purple-600" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium">Mark Attendance</p>
+                  <p className="text-[10px] text-muted-foreground">Clock in/out</p>
+                </div>
+              </button>
+            </div>
+
+            {/* Leave status quick view */}
+            <div className="mt-3 flex items-center gap-2">
+              {leaveData?.stats && (
+                <>
+                  <Badge variant="outline" className="bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300 text-[10px]">
+                    {leaveData.stats.totalPending} Pending
+                  </Badge>
+                  <Badge variant="outline" className="bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950 dark:border-emerald-800 dark:text-emerald-300 text-[10px]">
+                    {leaveData.stats.totalApproved} Approved
+                  </Badge>
+                  <Badge variant="outline" className="bg-red-50 border-red-200 text-red-700 dark:bg-red-950 dark:border-red-800 dark:text-red-300 text-[10px]">
+                    {leaveData.stats.totalRejected} Rejected
+                  </Badge>
+                </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* ── Middle Row: Department Distribution + Hiring Pipeline ── */}
       <div className="grid gap-2 md:grid-cols-2">
-        {/* Department Distribution */}
+        {/* Department Distribution with Bar Chart */}
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -358,7 +707,33 @@ export function HrDashboardView() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-2 pt-0">
-            <ScrollArea className="max-h-[300px]">
+            {/* Visual bar chart */}
+            {departmentDistribution.length > 0 && (
+              <div className="mb-3 space-y-1.5">
+                {departmentDistribution.slice(0, 8).map((dept) => {
+                  const barWidth = maxDeptHeadcount > 0
+                    ? Math.round((dept.headcount / maxDeptHeadcount) * 100)
+                    : 0
+                  const barColor = DEPT_BAR_COLORS[dept.name] || '#6b7280'
+                  return (
+                    <div key={dept.name} className="flex items-center gap-2">
+                      <span className="w-24 text-[10px] text-muted-foreground truncate shrink-0">{dept.name}</span>
+                      <div className="flex-1 h-5 bg-muted rounded overflow-hidden relative">
+                        <div
+                          className="h-full rounded transition-all"
+                          style={{ width: `${barWidth}%`, backgroundColor: barColor }}
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white mix-blend-difference">
+                          {dept.headcount}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {/* Table view */}
+            <ScrollArea className="max-h-[200px]">
               {departmentDistribution.length === 0 ? (
                 <p className="text-xs text-muted-foreground text-center py-6">No active employees yet.</p>
               ) : (
@@ -368,31 +743,24 @@ export function HrDashboardView() {
                       <TableHead>Department</TableHead>
                       <TableHead className="text-center">Headcount</TableHead>
                       <TableHead className="text-right">Avg Salary</TableHead>
-                      <TableHead className="w-[80px]" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {departmentDistribution.map((dept) => {
-                      const barWidth = maxDeptHeadcount > 0
-                        ? Math.round((dept.headcount / maxDeptHeadcount) * 100)
-                        : 0
-                      const barColor = DEPARTMENT_COLORS[dept.name] || 'bg-gray-500'
-                      return (
-                        <TableRow key={dept.name}>
-                          <TableCell className="text-xs font-medium">{dept.name}</TableCell>
-                          <TableCell className="text-center text-xs font-semibold">{dept.headcount}</TableCell>
-                          <TableCell className="text-right text-xs">{formatNPR(dept.avgSalary)}</TableCell>
-                          <TableCell className="w-[80px]">
-                            <div className="h-2 w-full rounded-full bg-muted">
-                              <div
-                                className={cn('h-2 rounded-full', barColor)}
-                                style={{ width: `${barWidth}%` }}
-                              />
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
+                    {departmentDistribution.map((dept) => (
+                      <TableRow key={dept.name}>
+                        <TableCell className="text-xs font-medium">
+                          <div className="flex items-center gap-1.5">
+                            <div
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: DEPT_BAR_COLORS[dept.name] || '#6b7280' }}
+                            />
+                            {dept.name}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-center text-xs font-semibold">{dept.headcount}</TableCell>
+                        <TableCell className="text-right text-xs">{formatNPR(dept.avgSalary)}</TableCell>
+                      </TableRow>
+                    ))}
                   </TableBody>
                 </Table>
               )}
@@ -409,13 +777,13 @@ export function HrDashboardView() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-2 pt-0">
-            {positions.length === 0 ? (
+            {postings.length === 0 ? (
               <p className="text-xs text-muted-foreground text-center py-6">No open positions in the pipeline.</p>
             ) : (
               <div className="space-y-4">
                 {/* Pipeline stages visual */}
                 <div className="flex items-center gap-1">
-                  {PIPELINE_STAGES.map((stage, idx) => (
+                  {PIPELINE_STAGES.map((stage) => (
                     <div key={stage.key} className="flex-1 flex flex-col items-center">
                       <div className={cn(
                         'w-full h-8 rounded-md flex items-center justify-center text-white text-xs font-bold',
@@ -425,36 +793,25 @@ export function HrDashboardView() {
                         {pipelineCounts[stage.key] || 0}
                       </div>
                       <p className="text-[10px] text-muted-foreground mt-1 text-center">{stage.label}</p>
-                      {idx < PIPELINE_STAGES.length - 1 && (
-                        <div className="hidden" />
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Pipeline arrows */}
-                <div className="flex items-center justify-between px-2">
-                  {PIPELINE_STAGES.slice(0, -1).map((stage) => (
-                    <div key={stage.key} className="flex-1 flex justify-center">
-                      <div className="h-0.5 w-8 bg-muted-foreground/20" />
                     </div>
                   ))}
                 </div>
 
                 {/* Position list */}
-                <ScrollArea className="max-h-[180px]">
+                <ScrollArea className="max-h-[200px]">
                   <div className="space-y-1.5">
-                    {positions.slice(0, 10).map((pos) => {
-                      const stageMeta = PIPELINE_STAGES.find((s) => s.key === pos.stage)
+                    {postings.slice(0, 10).map((pos) => {
+                      const stageKey = pos.status === 'Open' ? 'open' : pos.status === 'Filled' ? 'hired' : 'open'
+                      const stageMeta = PIPELINE_STAGES.find((s) => s.key === stageKey)
                       return (
                         <div key={pos.id} className="flex items-center gap-2 p-2 rounded-lg border bg-card">
                           <div className={cn('h-2 w-2 rounded-full shrink-0', stageMeta?.color || 'bg-gray-400')} />
                           <div className="flex-1 min-w-0">
-                            <p className="text-xs font-medium truncate">{pos.title}</p>
+                            <p className="text-xs font-medium truncate">{pos.position}</p>
                             <p className="text-[10px] text-muted-foreground">{pos.department}</p>
                           </div>
                           <Badge variant="secondary" className="text-[10px]">
-                            {pos.applicantCount} applicants
+                            {pos.appliedCount} applicants
                           </Badge>
                         </div>
                       )

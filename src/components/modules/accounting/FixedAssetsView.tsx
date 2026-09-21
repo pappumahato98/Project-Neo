@@ -27,7 +27,7 @@ import { Separator } from '@/components/ui/separator'
 import {
   Building, Truck, Monitor, Sofa, Wrench, Calculator,
   TrendingDown, Plus, Pencil, Trash2, DollarSign, Calendar,
-  AlertTriangle,
+  AlertTriangle, Play, History,
 } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
@@ -85,6 +85,55 @@ interface AssetsData {
 
 interface DisposalsData {
   disposals: DisposalRecord[]
+}
+
+interface DepreciationEntry {
+  id: string
+  assetId: string
+  asset: {
+    id: string
+    name: string
+    category: string
+    purchaseCost: number
+    accumulatedDepreciation: number
+    bookValue: number
+    depreciationMethod: string
+  }
+  period: string
+  amount: number
+  method: string
+  bookValueBefore: number
+  bookValueAfter: number
+  createdAt: string
+}
+
+interface DepreciationData {
+  entries: DepreciationEntry[]
+  stats: {
+    totalEntries: number
+    totalDepreciation: number
+    uniqueAssets: number
+    periods: string[]
+  }
+}
+
+interface DepreciationResult {
+  period: string
+  results: {
+    assetId: string
+    assetName: string
+    method: string
+    amount: number
+    bookValueBefore: number
+    bookValueAfter: number
+    skipped: boolean
+  }[]
+  summary: {
+    totalAssets: number
+    depreciated: number
+    skipped: number
+    totalDepreciation: number
+  }
 }
 
 interface LedgerAccount {
@@ -223,6 +272,14 @@ export function FixedAssetsView() {
   const [disposalValue, setDisposalValue] = useState('')
   const [disposalReason, setDisposalReason] = useState('')
 
+  // Depreciation run state
+  const [depRunOpen, setDepRunOpen] = useState(false)
+  const [depPeriod, setDepPeriod] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [depPreview, setDepPreview] = useState<DepreciationResult | null>(null)
+
   // ── Data Fetching ──────────────────────────────────────────
 
   const assetParams = new URLSearchParams()
@@ -245,10 +302,17 @@ export function FixedAssetsView() {
     queryFn: () => apiFetch('/api/accounts?active=true&limit=500'),
   })
 
+  const { data: depreciationData, isLoading: depreciationLoading, refetch: refetchDepreciation } = useQuery<DepreciationData>({
+    queryKey: ['depreciation-entries'],
+    queryFn: () => apiFetch('/api/fixed-assets/depreciation'),
+  })
+
   const assets = assetsData?.assets ?? []
   const stats = assetsData?.stats
   const disposals = disposalsData?.disposals ?? []
   const accounts = accountsData?.accounts ?? []
+  const depEntries = depreciationData?.entries ?? []
+  const depStats = depreciationData?.stats
 
   // Derived lists
   const uniqueLocations = useMemo(
@@ -340,6 +404,22 @@ export function FixedAssetsView() {
       queryClient.invalidateQueries({ queryKey: ['assets'] })
       queryClient.invalidateQueries({ queryKey: ['asset-disposals'] })
       closeDisposalForm()
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const runDepreciationMutation = useMutation({
+    mutationFn: (body: { period: string }) =>
+      apiFetch<DepreciationResult>('/api/fixed-assets/depreciation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (data) => {
+      toast.success(`Depreciation posted for ${data.period}: ${data.summary.depreciated} assets depreciated`)
+      queryClient.invalidateQueries({ queryKey: ['assets'] })
+      queryClient.invalidateQueries({ queryKey: ['depreciation-entries'] })
+      setDepPreview(data)
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -456,6 +536,19 @@ export function FixedAssetsView() {
     })
   }
 
+  const handleRunDepreciation = () => {
+    if (!depPeriod) {
+      toast.error('Period is required')
+      return
+    }
+    runDepreciationMutation.mutate({ period: depPeriod })
+  }
+
+  const closeDepRun = () => {
+    setDepRunOpen(false)
+    setDepPreview(null)
+  }
+
   // ── Render ─────────────────────────────────────────────────
 
   return (
@@ -480,6 +573,9 @@ export function FixedAssetsView() {
             <Calculator className={cn('h-3 w-3 mr-1', assetsFetching && 'animate-spin')} />
             Refresh
           </Button>
+          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setDepRunOpen(true)}>
+            <Play className="h-3 w-3 mr-1" />Run Depreciation
+          </Button>
           <Button size="sm" className="h-7 text-xs" onClick={() => { resetForm(); setCreateOpen(true) }}>
             <Plus className="h-3.5 w-3.5 mr-1" />Add Asset
           </Button>
@@ -491,6 +587,9 @@ export function FixedAssetsView() {
         <TabsList className="h-7">
           <TabsTrigger value="register" className="text-xs h-5 px-3">Asset Register</TabsTrigger>
           <TabsTrigger value="depreciation" className="text-xs h-5 px-3">Depreciation Schedule</TabsTrigger>
+          <TabsTrigger value="dep-history" className="text-xs h-5 px-3">
+            <History className="h-3 w-3 mr-1" />Dep. History ({depEntries.length})
+          </TabsTrigger>
           <TabsTrigger value="disposal" className="text-xs h-5 px-3">Disposal</TabsTrigger>
         </TabsList>
 
@@ -818,7 +917,69 @@ export function FixedAssetsView() {
         </TabsContent>
 
         {/* ══════════════════════════════════════════════════════
-            TAB 3 — Disposal
+            TAB 3 — Depreciation History
+        ══════════════════════════════════════════════════════ */}
+        <TabsContent value="dep-history" className="mt-2 space-y-2">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <p className="text-xs text-muted-foreground">
+              {depEntries.length} depreciation entr{depEntries.length !== 1 ? 'ies' : 'y'} on record
+              {depStats && ` \u2014 Total: ${formatNPR(depStats.totalDepreciation)}`}
+            </p>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => refetchDepreciation()}>
+              <Calculator className="h-3 w-3 mr-1" />Refresh
+            </Button>
+          </div>
+
+          {depreciationLoading ? (
+            <Card className="p-3">
+              <div className="space-y-2">
+                {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
+              </div>
+            </Card>
+          ) : depEntries.length === 0 ? (
+            <Card className="p-3">
+              <div className="text-center py-8">
+                <History className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
+                <p className="text-xs text-muted-foreground">No depreciation entries yet</p>
+                <p className="text-xs text-muted-foreground mt-1">Click &quot;Run Depreciation&quot; to post monthly depreciation</p>
+              </div>
+            </Card>
+          ) : (
+            <Card className="p-3">
+              <ScrollArea className="max-h-96">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+                      <TableHead className="text-xs h-8">Period</TableHead>
+                      <TableHead className="text-xs h-8">Asset Name</TableHead>
+                      <TableHead className="text-xs h-8 hidden sm:table-cell">Method</TableHead>
+                      <TableHead className="text-xs h-8 text-right">Dep. Amount</TableHead>
+                      <TableHead className="text-xs h-8 text-right hidden md:table-cell">BV Before</TableHead>
+                      <TableHead className="text-xs h-8 text-right hidden md:table-cell">BV After</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {depEntries.map((entry) => (
+                      <TableRow key={entry.id} className="text-xs">
+                        <TableCell className="py-1.5 font-mono">{entry.period}</TableCell>
+                        <TableCell className="py-1.5 font-medium">{entry.asset.name}</TableCell>
+                        <TableCell className="py-1.5 text-muted-foreground hidden sm:table-cell">
+                          {entry.method === 'straight_line' ? 'Straight Line' : entry.method === 'declining_balance' ? 'Declining Balance' : 'Units of Prod.'}
+                        </TableCell>
+                        <TableCell className="py-1.5 text-right font-medium">{formatNPR(entry.amount)}</TableCell>
+                        <TableCell className="py-1.5 text-right text-muted-foreground hidden md:table-cell">{formatNPR(entry.bookValueBefore)}</TableCell>
+                        <TableCell className="py-1.5 text-right hidden md:table-cell">{formatNPR(entry.bookValueAfter)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* ══════════════════════════════════════════════════════
+            TAB 4 — Disposal
         ══════════════════════════════════════════════════════ */}
         <TabsContent value="disposal" className="mt-2 space-y-2">
 
@@ -1129,6 +1290,104 @@ export function FixedAssetsView() {
             <Button size="sm" className="h-7 text-xs" onClick={handleDispose} disabled={disposeMutation.isPending}>
               {disposeMutation.isPending ? 'Recording...' : 'Record Disposal'}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ════════════════════════════════════════════════════════
+          DIALOG — Run Depreciation
+      ════════════════════════════════════════════════════════ */}
+      <Dialog open={depRunOpen} onOpenChange={open => { if (!open) closeDepRun() }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Run Depreciation</DialogTitle>
+            <DialogDescription className="text-xs">
+              Calculate and post depreciation for a given period
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 py-2">
+            {/* Period Selector */}
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Period (YYYY-MM) *</Label>
+              <Input
+                className="h-8 text-xs font-mono"
+                type="month"
+                value={depPeriod}
+                onChange={(e) => setDepPeriod(e.target.value)}
+              />
+            </div>
+
+            {/* Active Assets Preview */}
+            <div className="bg-muted/50 rounded-md p-2 text-xs space-y-2">
+              <p className="font-medium text-muted-foreground">
+                Assets to Depreciate ({activeAssets.length} active)
+              </p>
+              <ScrollArea className="max-h-40">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="text-xs">
+                      <TableHead className="text-xs h-7">Asset</TableHead>
+                      <TableHead className="text-xs h-7 text-right">Book Value</TableHead>
+                      <TableHead className="text-xs h-7 text-right">Monthly Dep.</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {activeAssets.map((a) => (
+                      <TableRow key={a.id} className="text-xs">
+                        <TableCell className="py-1 font-medium">{a.name}</TableCell>
+                        <TableCell className="py-1 text-right">{formatNPR(a.bookValue)}</TableCell>
+                        <TableCell className="py-1 text-right">
+                          {formatNPR(calculateMonthlyDepreciation(a))}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </div>
+
+            {/* Depreciation Results Preview */}
+            {depPreview && (
+              <div className="bg-green-50 dark:bg-green-950/30 rounded-md p-2 text-xs space-y-2">
+                <p className="font-medium text-green-700 dark:text-green-400">
+                  Depreciation Posted for {depPreview.period}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <span className="text-muted-foreground block">Total Assets</span>
+                    <span className="font-semibold">{depPreview.summary.totalAssets}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Depreciated</span>
+                    <span className="font-semibold text-green-700">{depPreview.summary.depreciated}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Skipped</span>
+                    <span className="font-semibold text-amber-600">{depPreview.summary.skipped}</span>
+                  </div>
+                </div>
+                <div className="flex justify-between border-t pt-1 mt-1">
+                  <span className="font-medium">Total Depreciation:</span>
+                  <span className="font-bold">{formatNPR(depPreview.summary.totalDepreciation)}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeDepRun}>
+              {depPreview ? 'Close' : 'Cancel'}
+            </Button>
+            {!depPreview && (
+              <Button
+                size="sm"
+                className="h-7 text-xs"
+                onClick={handleRunDepreciation}
+                disabled={runDepreciationMutation.isPending || !depPeriod}
+              >
+                <Play className="h-3 w-3 mr-1" />
+                {runDepreciationMutation.isPending ? 'Running...' : 'Post Depreciation'}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

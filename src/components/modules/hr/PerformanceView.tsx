@@ -11,22 +11,29 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  DialogDescription,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import {
   TrendingUp, UserCheck, Clock, Star, Award, Target,
-  BarChart3, Plus, Users, Building2,
+  BarChart3, Plus, Users, Building2, Eye, CheckCircle,
+  Download, Send,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { formatDateShort } from '@/lib/format'
+import { exportToExcel } from '@/lib/export-excel'
 
+// ── Types ────────────────────────────────────────────────────
 interface Review {
   id: string
   employeeId: string
@@ -45,6 +52,7 @@ interface Review {
   improvements: string | null
   goals: string | null
   status: string
+  notes?: string | null
 }
 
 interface Employee {
@@ -61,18 +69,14 @@ interface PerfStats {
   byDepartment: Record<string, { count: number; avgScore: number }>
 }
 
-const DEPARTMENTS = [
-  'All Departments',
-  'Front Desk',
-  'Housekeeping',
-  'Food & Beverage',
-  'Kitchen',
-  'Engineering',
-  'Security',
-  'Spa & Wellness',
-]
-
+const DEPARTMENTS = ['All Departments', 'Front Desk', 'Housekeeping', 'Food & Beverage', 'Kitchen', 'Engineering', 'Security', 'Spa & Wellness']
 const REVIEW_PERIODS = ['All Periods', '2025-Q1', '2025-Q2', '2025-Q3', '2025-Q4', '2025-H1', '2025-H2', '2025']
+const SCORE_CATEGORIES = [
+  { key: 'attendance', label: 'Attendance' },
+  { key: 'tasks', label: 'Task Completion' },
+  { key: 'guestSat', label: 'Guest Satisfaction' },
+  { key: 'punctuality', label: 'Punctuality' },
+]
 
 function getScoreColor(score: number): string {
   if (score >= 90) return 'text-emerald-600 dark:text-emerald-400'
@@ -88,13 +92,6 @@ function getScoreBg(score: number): string {
   return 'bg-red-500'
 }
 
-function getRankBadge(rank: number) {
-  if (rank === 1) return <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800 text-xs">🥇 1st</Badge>
-  if (rank === 2) return <Badge className="bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600 text-xs">🥈 2nd</Badge>
-  if (rank === 3) return <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 dark:border-orange-800 text-xs">🥉 3rd</Badge>
-  return <Badge variant="outline" className="text-xs">#{rank}</Badge>
-}
-
 function StatusBadge({ status }: { status: string }) {
   const variant = status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
@@ -104,54 +101,33 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
 
-function BarChart({ data, maxValue }: { data: { label: string; value: number; color: string }[]; maxValue: number }) {
+function PerformanceBar({ label, score }: { label: string; score: number }) {
   return (
-    <div className="space-y-2">
-      {data.map((item) => (
-        <div key={item.label} className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground w-28 truncate text-right">{item.label}</span>
-          <div className="flex-1 h-6 bg-muted rounded-md overflow-hidden">
-            <div
-              className={cn('h-full rounded-md transition-all duration-500 flex items-center px-2', item.color)}
-              style={{ width: `${Math.max((item.value / maxValue) * 100, 8)}%` }}
-            >
-              <span className="text-[10px] font-medium text-white ml-auto">{item.value}%</span>
-            </div>
-          </div>
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted-foreground w-28 truncate text-right">{label}</span>
+      <div className="flex-1 h-5 bg-muted rounded-md overflow-hidden">
+        <div
+          className={cn('h-full rounded-md flex items-center px-2', getScoreBg(score))}
+          style={{ width: `${Math.max(score, 5)}%` }}
+        >
+          <span className="text-[10px] font-medium text-white ml-auto">{score}</span>
         </div>
-      ))}
+      </div>
     </div>
   )
 }
 
-function SummarySkeleton() {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Card key={i} className="p-2.5">
-          <div className="flex items-center gap-2">
-            <Skeleton className="h-10 w-10 rounded-lg" />
-            <div className="space-y-1">
-              <Skeleton className="h-3 w-20" />
-              <Skeleton className="h-6 w-12" />
-            </div>
-          </div>
-        </Card>
-      ))}
-    </div>
-  )
-}
-
+// ── Main View ────────────────────────────────────────────────
 export function PerformanceView() {
   const queryClient = useQueryClient()
+  const [activeTab, setActiveTab] = useState('reviews')
   const [filterDept, setFilterDept] = useState('All Departments')
   const [reviewPeriod, setReviewPeriod] = useState('All Periods')
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [detailReview, setDetailReview] = useState<Review | null>(null)
 
   // Form state
   const [formEmployeeId, setFormEmployeeId] = useState('')
-  const [formDept, setFormDept] = useState('')
-  const [formPosition, setFormPosition] = useState('')
   const [formPeriod, setFormPeriod] = useState('')
   const [formReviewer, setFormReviewer] = useState('')
   const [formAttendance, setFormAttendance] = useState(0)
@@ -163,19 +139,19 @@ export function PerformanceView() {
   const [formGoals, setFormGoals] = useState('')
 
   // Fetch performance data
-  const { data, isLoading: dataLoading } = useQuery({
+  const { data, isLoading } = useQuery<{ reviews: Review[]; stats: PerfStats }>({
     queryKey: ['performance', filterDept, reviewPeriod],
     queryFn: () =>
-      apiFetch<{ reviews: Review[]; stats: PerfStats }>(
-        `/api/performance?department=${filterDept === 'All Departments' ? '' : filterDept}&reviewPeriod=${reviewPeriod === 'All Periods' ? '' : reviewPeriod}`,
-      ),
+      apiFetch(`/api/performance?department=${filterDept === 'All Departments' ? '' : filterDept}&reviewPeriod=${reviewPeriod === 'All Periods' ? '' : reviewPeriod}`),
   })
 
   // Fetch employees for dialog
-  const { data: employees } = useQuery({
+  const { data: empData } = useQuery<{ employees: Employee[] }>({
     queryKey: ['employees'],
-    queryFn: () => apiFetch<Employee[]>('/api/employees'),
+    queryFn: () => apiFetch('/api/employees'),
   })
+
+  const employees = empData?.employees ?? []
 
   // Create mutation
   const createMutation = useMutation({
@@ -186,57 +162,101 @@ export function PerformanceView() {
       setDialogOpen(false)
       resetForm()
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: () => toast.error('Failed to create review'),
+  })
+
+  // Approve mutation
+  const approveMutation = useMutation({
+    mutationFn: (id: string) => apiFetch('/api/performance', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, status: 'Approved' }),
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      toast.success('Review approved')
+    },
+    onError: () => toast.error('Failed to approve review'),
+  })
+
+  // Submit mutation (Draft → Submitted)
+  const submitMutation = useMutation({
+    mutationFn: (id: string) => apiFetch('/api/performance', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, status: 'Submitted' }),
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      toast.success('Review submitted for approval')
+    },
+    onError: () => toast.error('Failed to submit review'),
   })
 
   const reviews = data?.reviews ?? []
   const stats = data?.stats
 
-  const filteredReviews = useMemo(() => {
-    const approved = reviews.filter((r) => r.status === 'Approved')
-    return approved.sort((a, b) => b.overallScore - a.overallScore)
+  // Ranked reviews
+  const rankedReviews = useMemo(() => {
+    return [...reviews]
+      .filter((r) => r.status === 'Approved')
+      .sort((a, b) => b.overallScore - a.overallScore)
   }, [reviews])
 
-  // Department summary (from all approved reviews)
-  const deptPerformance = useMemo(() => {
-    const approved = reviews.filter((r) => r.status === 'Approved')
-    const map = new Map<string, Review[]>()
-    for (const r of approved) {
-      if (!map.has(r.department)) map.set(r.department, [])
-      map.get(r.department)!.push(r)
-    }
-    const result: { department: string; avgAttendance: number; avgTasks: number; avgSatisfaction: number; avgPunctuality: number; avgOverall: number; employeeCount: number }[] = []
-    for (const [department, rs] of map) {
-      const n = rs.length
-      result.push({
-        department,
-        avgAttendance: Math.round(rs.reduce((s, r) => s + r.attendanceScore, 0) / n),
-        avgTasks: Math.round(rs.reduce((s, r) => s + r.taskScore, 0) / n),
-        avgSatisfaction: Math.round((rs.reduce((s, r) => s + r.guestSatScore, 0) / n) * 10) / 10,
-        avgPunctuality: Math.round(rs.reduce((s, r) => s + r.punctualityScore, 0) / n),
-        avgOverall: Math.round(rs.reduce((s, r) => s + r.overallScore, 0) / n),
-        employeeCount: n,
-      })
-    }
-    result.sort((a, b) => b.avgOverall - a.avgOverall)
-    return result
+  // Review cycles
+  const reviewCycles = useMemo(() => {
+    const cycles = new Map<string, { period: string; count: number; avgScore: number; totalScore: number; statuses: Record<string, number> }>()
+    reviews.forEach((r) => {
+      if (!cycles.has(r.reviewPeriod)) {
+        cycles.set(r.reviewPeriod, { period: r.reviewPeriod, count: 0, avgScore: 0, totalScore: 0, statuses: {} })
+      }
+      const cycle = cycles.get(r.reviewPeriod)!
+      cycle.count++
+      cycle.totalScore += r.overallScore
+      cycle.statuses[r.status] = (cycle.statuses[r.status] || 0) + 1
+    })
+    return Array.from(cycles.values())
+      .map((c) => ({ ...c, avgScore: Math.round((c.totalScore / c.count) * 100) / 100 }))
+      .sort((a, b) => b.period.localeCompare(a.period))
   }, [reviews])
 
-  const topPerformers = filteredReviews.slice(0, 3)
-  const topPerformer = filteredReviews.length > 0 ? filteredReviews[0] : null
+  // Goals tracking from reviews that have goals
+  const goalsTracking = useMemo(() => {
+    return reviews
+      .filter((r) => r.goals && r.status === 'Approved')
+      .map((r) => ({
+        id: r.id,
+        employeeName: r.employeeName,
+        department: r.department,
+        period: r.reviewPeriod,
+        goals: r.goals!,
+        overallScore: r.overallScore,
+        improvements: r.improvements,
+      }))
+      .sort((a, b) => b.overallScore - a.overallScore)
+  }, [reviews])
 
-  const deptChartData = deptPerformance.map((d) => ({
-    label: d.department,
-    value: d.avgAttendance,
-    color: d.avgAttendance >= 95 ? 'bg-emerald-500' : d.avgAttendance >= 90 ? 'bg-teal-500' : 'bg-amber-500',
-  }))
+  // Department summary
+  const deptSummary = useMemo(() => {
+    if (!stats?.byDepartment) return []
+    return Object.entries(stats.byDepartment)
+      .map(([dept, data]) => ({ department: dept, count: data.count, avgScore: data.avgScore }))
+      .sort((a, b) => b.avgScore - a.avgScore)
+  }, [stats])
 
-  const overallComputed = (formAttendance + formTasks + (formGuestSat * 20) + formPunctuality) / 4
+  // Export reviews
+  const handleExportReviews = async () => {
+    if (reviews.length === 0) { toast.error('No reviews to export'); return }
+    const headers = ['Employee', 'Department', 'Period', 'Reviewer', 'Attendance', 'Tasks', 'Guest Sat', 'Punctuality', 'Overall', 'Status']
+    const rows = reviews.map((r) => [
+      r.employeeName, r.department, r.reviewPeriod, r.reviewerName,
+      r.attendanceScore, r.taskScore, r.guestSatScore, r.punctualityScore,
+      Math.round(r.overallScore), r.status,
+    ])
+    await exportToExcel(headers, rows, 'performance-reviews', { title: 'Performance Reviews Report' })
+    toast.success('Reviews exported as Excel')
+  }
 
   function resetForm() {
     setFormEmployeeId('')
-    setFormDept('')
-    setFormPosition('')
     setFormPeriod('')
     setFormReviewer('')
     setFormAttendance(0)
@@ -248,418 +268,444 @@ export function PerformanceView() {
     setFormGoals('')
   }
 
-  function handleEmployeeSelect(empId: string) {
-    setFormEmployeeId(empId)
-    const emp = employees?.find((e) => e.id === empId)
-    if (emp) {
-      setFormDept(emp.department)
-      setFormPosition(emp.position)
-    }
-  }
-
-  function handleSubmit(status: string) {
-    if (!formEmployeeId || !formPeriod || !formReviewer) {
-      toast.error('Please fill all required fields')
+  function handleCreate() {
+    const emp = employees.find((e) => e.id === formEmployeeId)
+    if (!emp || !formPeriod || !formReviewer) {
+      toast.error('Please fill in all required fields')
       return
     }
-    const emp = employees?.find((e) => e.id === formEmployeeId)
     createMutation.mutate({
-      employeeId: formEmployeeId,
-      employeeName: emp ? `${emp.firstName} ${emp.lastName}` : '',
-      department: formDept,
-      position: formPosition,
+      employeeId: emp.id,
+      employeeName: `${emp.firstName} ${emp.lastName}`,
+      department: emp.department,
+      position: emp.position,
       reviewPeriod: formPeriod,
       reviewerName: formReviewer,
       attendanceScore: formAttendance,
       taskScore: formTasks,
       guestSatScore: formGuestSat,
       punctualityScore: formPunctuality,
-      overallScore: Math.round(overallComputed * 100) / 100,
       strengths: formStrengths || null,
       improvements: formImprovements || null,
       goals: formGoals || null,
-      status,
+      status: 'Draft',
     })
-  }
-
-  if (dataLoading) {
-    return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-3 w-60 mt-1" />
-          </div>
-        </div>
-        <SummarySkeleton />
-        <Skeleton className="h-48 w-full rounded-lg" />
-        <Skeleton className="h-64 w-full rounded-lg" />
-      </div>
-    )
   }
 
   return (
     <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Staff Performance</h1>
-          <p className="text-xs text-muted-foreground">Employee performance metrics and rankings</p>
+          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Performance Reviews</h1>
+          <p className="text-xs text-muted-foreground">Track, evaluate, and improve employee performance</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm" className="h-7 text-xs">
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                New Review
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle className="text-sm">New Performance Review</DialogTitle>
-              </DialogHeader>
-              <div className="grid gap-3 py-2">
-                <div className="grid gap-1.5">
-                  <Label className="text-xs">Employee *</Label>
-                  <Select value={formEmployeeId} onValueChange={handleEmployeeSelect}>
-                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select employee" /></SelectTrigger>
-                    <SelectContent>
-                      {employees?.map((e) => (
-                        <SelectItem key={e.id} value={e.id} className="text-xs">
-                          {e.firstName} {e.lastName} — {e.department}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="grid gap-1.5">
-                    <Label className="text-xs">Department</Label>
-                    <Input value={formDept} readOnly className="h-8 text-xs bg-muted" />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label className="text-xs">Position</Label>
-                    <Input value={formPosition} readOnly className="h-8 text-xs bg-muted" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="grid gap-1.5">
-                    <Label className="text-xs">Review Period *</Label>
-                    <Input placeholder="e.g. 2025-Q1" value={formPeriod} onChange={(e) => setFormPeriod(e.target.value)} className="h-8 text-xs" />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label className="text-xs">Reviewer Name *</Label>
-                    <Input value={formReviewer} onChange={(e) => setFormReviewer(e.target.value)} className="h-8 text-xs" />
-                  </div>
-                </div>
-                <div className="border-t pt-2">
-                  <p className="text-xs font-medium mb-2">Scores</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="grid gap-1.5">
-                      <Label className="text-xs">Attendance (0-100)</Label>
-                      <Input type="number" min={0} max={100} value={formAttendance} onChange={(e) => setFormAttendance(Number(e.target.value))} className="h-8 text-xs" />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label className="text-xs">Tasks (0-100)</Label>
-                      <Input type="number" min={0} max={100} value={formTasks} onChange={(e) => setFormTasks(Number(e.target.value))} className="h-8 text-xs" />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label className="text-xs">Guest Satisfaction (0-5)</Label>
-                      <Input type="number" min={0} max={5} step={0.1} value={formGuestSat} onChange={(e) => setFormGuestSat(Number(e.target.value))} className="h-8 text-xs" />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label className="text-xs">Punctuality (0-100)</Label>
-                      <Input type="number" min={0} max={100} value={formPunctuality} onChange={(e) => setFormPunctuality(Number(e.target.value))} className="h-8 text-xs" />
-                    </div>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between rounded-md bg-muted px-3 py-2">
-                    <span className="text-xs text-muted-foreground">Auto Overall Score</span>
-                    <span className={cn('text-sm font-bold', getScoreColor(overallComputed))}>{Math.round(overallComputed * 100) / 100}%</span>
-                  </div>
-                </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-xs">Strengths</Label>
-                  <Textarea value={formStrengths} onChange={(e) => setFormStrengths(e.target.value)} className="text-xs min-h-[60px]" />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-xs">Areas for Improvement</Label>
-                  <Textarea value={formImprovements} onChange={(e) => setFormImprovements(e.target.value)} className="text-xs min-h-[60px]" />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label className="text-xs">Goals</Label>
-                  <Textarea value={formGoals} onChange={(e) => setFormGoals(e.target.value)} className="text-xs min-h-[60px]" />
-                </div>
-              </div>
-              <DialogFooter className="gap-2">
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleSubmit('Draft')} disabled={createMutation.isPending}>
-                  Save as Draft
-                </Button>
-                <Button size="sm" className="h-7 text-xs" onClick={() => handleSubmit('Submitted')} disabled={createMutation.isPending}>
-                  Submit for Approval
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-          <select
-            value={filterDept}
-            onChange={(e) => setFilterDept(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
-          >
-            {DEPARTMENTS.map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
-          <select
-            value={reviewPeriod}
-            onChange={(e) => setReviewPeriod(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
-          >
-            {REVIEW_PERIODS.map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
-        </div>
+        <Button size="sm" className="h-7 text-[11px] gap-1" onClick={() => setDialogOpen(true)}>
+          <Plus className="h-3.5 w-3.5" /> New Review
+        </Button>
+        <Button variant="outline" size="sm" className="h-7 text-[11px] gap-1" onClick={handleExportReviews} disabled={reviews.length === 0}>
+          <Download className="h-3.5 w-3.5" /> Export
+        </Button>
       </div>
 
       {/* Summary Cards */}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-950">
-              <TrendingUp className="h-5 w-5 text-emerald-600" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Total Reviews</p>
-              <p className="text-lg font-bold">{stats?.totalReviews ?? 0}</p>
-            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950"><BarChart3 className="h-4 w-4 text-blue-600" /></div>
+            <div><p className="text-[10px] text-muted-foreground">Total Reviews</p><p className="text-lg font-bold">{stats?.totalReviews ?? '—'}</p></div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-950">
-              <UserCheck className="h-5 w-5 text-teal-600" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Avg Score</p>
-              <p className={cn('text-lg font-bold', getScoreColor(Math.round(stats?.avgScore ?? 0)))}>{Math.round(stats?.avgScore ?? 0)}%</p>
-            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950"><TrendingUp className="h-4 w-4 text-green-600" /></div>
+            <div><p className="text-[10px] text-muted-foreground">Avg Score</p><p className={cn('text-lg font-bold', getScoreColor(stats?.avgScore ?? 0))}>{stats?.avgScore ?? '—'}</p></div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950">
-              <Building2 className="h-5 w-5 text-amber-600" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Departments</p>
-              <p className="text-lg font-bold">{stats ? Object.keys(stats.byDepartment).length : 0}</p>
-            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950"><Award className="h-4 w-4 text-amber-600" /></div>
+            <div><p className="text-[10px] text-muted-foreground">Top Score</p><p className={cn('text-lg font-bold', getScoreColor(rankedReviews[0]?.overallScore ?? 0))}>{rankedReviews[0]?.overallScore ?? '—'}</p></div>
           </div>
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950">
-              <Award className="h-5 w-5 text-green-600" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Top Performer</p>
-              <p className="text-sm font-bold truncate max-w-[120px]">{topPerformer?.employeeName ?? '—'}</p>
-            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-950"><Building2 className="h-4 w-4 text-purple-600" /></div>
+            <div><p className="text-[10px] text-muted-foreground">Departments</p><p className="text-lg font-bold">{deptSummary.length}</p></div>
           </div>
         </Card>
       </div>
 
-      {/* Top Performers */}
-      {topPerformers.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <Award className="h-4 w-4 text-amber-500" />
-              Top Performers
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {topPerformers.map((r, idx) => (
-                <div key={r.id} className="flex items-center gap-2 rounded-lg border p-4">
-                  <div className={cn(
-                    'flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold',
-                    idx === 0 && 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-                    idx === 1 && 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
-                    idx === 2 && 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300',
-                  )}>
-                    {r.employeeName.split(' ').map((n) => n[0]).join('').slice(0, 2)}
+      {/* Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="h-7">
+          <TabsTrigger value="reviews" className="text-[11px] h-5 px-3">Reviews</TabsTrigger>
+          <TabsTrigger value="cycles" className="text-[11px] h-5 px-3">Review Cycles</TabsTrigger>
+          <TabsTrigger value="goals" className="text-[11px] h-5 px-3">Goals & Improvements</TabsTrigger>
+          <TabsTrigger value="ranking" className="text-[11px] h-5 px-3">Rankings</TabsTrigger>
+        </TabsList>
+
+        {/* ── Reviews Tab ──────────────────────────────────── */}
+        <TabsContent value="reviews" className="mt-2 space-y-2">
+          {/* Filters */}
+          <Card className="p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={filterDept} onValueChange={setFilterDept}>
+                <SelectTrigger className="w-[150px] h-7 text-[11px]"><SelectValue /></SelectTrigger>
+                <SelectContent>{DEPARTMENTS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}</SelectContent>
+              </Select>
+              <Select value={reviewPeriod} onValueChange={setReviewPeriod}>
+                <SelectTrigger className="w-[130px] h-7 text-[11px]"><SelectValue /></SelectTrigger>
+                <SelectContent>{REVIEW_PERIODS.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          </Card>
+
+          {/* Department Performance Chart */}
+          {deptSummary.length > 0 && (
+            <Card className="p-3">
+              <p className="text-xs font-medium text-muted-foreground mb-2">Average Score by Department</p>
+              <div className="space-y-1.5">
+                {deptSummary.map((d) => (
+                  <div key={d.department} className="flex items-center gap-2">
+                    <span className="text-[10px] text-muted-foreground w-28 truncate text-right">{d.department}</span>
+                    <div className="flex-1 h-5 bg-muted rounded-md overflow-hidden">
+                      <div className={cn('h-full rounded-md', getScoreBg(d.avgScore))} style={{ width: `${Math.max(d.avgScore, 5)}%` }} />
+                    </div>
+                    <span className={cn('text-[10px] font-medium w-8 text-right', getScoreColor(d.avgScore))}>{d.avgScore}</span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate text-sm">{r.employeeName}</p>
-                    <p className="text-xs text-muted-foreground">{r.position}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className={cn('text-sm font-bold', getScoreColor(r.overallScore))}>{Math.round(r.overallScore)}%</span>
-                      <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                        <div className={cn('h-full rounded-full', getScoreBg(r.overallScore))} style={{ width: `${r.overallScore}%` }} />
-                      </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {/* Review Table */}
+          <Card>
+            <CardHeader className="pb-3"><CardTitle className="text-sm">Performance Reviews</CardTitle></CardHeader>
+            <CardContent className="p-0">
+              <ScrollArea className="max-h-[400px]">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+                    <TableRow>
+                      <TableHead>Employee</TableHead>
+                      <TableHead className="hidden md:table-cell">Period</TableHead>
+                      <TableHead className="hidden md:table-cell">Reviewer</TableHead>
+                      <TableHead className="text-center">Score</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-center">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {isLoading ? Array.from({ length: 6 }).map((_, i) => (<TableRow key={i}>{Array.from({ length: 6 }).map((_, j) => (<TableCell key={j}><Skeleton className="h-4 w-[80px]" /></TableCell>))}</TableRow>))
+                      : reviews.length === 0 ? (
+                        <TableRow><TableCell colSpan={6} className="h-24 text-center text-muted-foreground text-xs">No reviews found.</TableCell></TableRow>
+                      ) : reviews.map((r) => (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-medium text-xs">{r.employeeName}</TableCell>
+                          <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{r.reviewPeriod}</TableCell>
+                          <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{r.reviewerName}</TableCell>
+                          <TableCell className="text-center"><span className={cn('text-xs font-bold', getScoreColor(r.overallScore))}>{Math.round(r.overallScore)}</span></TableCell>
+                          <TableCell><StatusBadge status={r.status} /></TableCell>
+                          <TableCell className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <Button variant="ghost" size="icon" className="size-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50" onClick={() => setDetailReview(r)}>
+                                <Eye className="size-3.5" />
+                              </Button>
+                              {r.status === 'Draft' && (
+                                <Button variant="ghost" size="icon" className="size-7 text-amber-600 hover:text-amber-700 hover:bg-amber-50" onClick={() => submitMutation.mutate(r.id)} disabled={submitMutation.isPending} title="Submit for approval">
+                                  <Send className="size-3.5" />
+                                </Button>
+                              )}
+                              {(r.status === 'Draft' || r.status === 'Submitted') && (
+                                <Button variant="ghost" size="icon" className="size-7 text-green-600 hover:text-green-700 hover:bg-green-50" onClick={() => approveMutation.mutate(r.id)} disabled={approveMutation.isPending} title="Approve review">
+                                  <CheckCircle className="size-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ── Review Cycles Tab ────────────────────────────── */}
+        <TabsContent value="cycles" className="mt-2">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {reviewCycles.length === 0 ? (
+              <Card className="col-span-full"><CardContent className="py-8 text-center text-xs text-muted-foreground">No review cycles found.</CardContent></Card>
+            ) : reviewCycles.map((cycle) => (
+              <Card key={cycle.period} className="flex flex-col">
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-sm font-semibold">{cycle.period}</CardTitle>
+                    <Badge variant="outline" className="text-[10px]">{cycle.count} reviews</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3 flex-1">
+                  {/* Average score */}
+                  <div className="flex items-center gap-2">
+                    <Star className="h-4 w-4 text-amber-500" />
+                    <span className="text-xs text-muted-foreground">Average Score</span>
+                    <span className={cn('text-sm font-bold ml-auto', getScoreColor(cycle.avgScore))}>{cycle.avgScore}</span>
+                  </div>
+                  {/* Score bar */}
+                  <div className="h-2 w-full rounded-full bg-muted">
+                    <div className={cn('h-2 rounded-full', getScoreBg(cycle.avgScore))} style={{ width: `${Math.max(cycle.avgScore, 2)}%` }} />
+                  </div>
+                  {/* Status breakdown */}
+                  <div className="flex items-center gap-2 text-[10px]">
+                    {Object.entries(cycle.statuses).map(([status, count]) => (
+                      <Badge key={status} variant="outline" className={cn('text-[10px]',
+                        status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                        status === 'Submitted' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                        'bg-slate-50 text-slate-600 border-slate-200'
+                      )}>{count} {status}</Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </TabsContent>
+
+        {/* ── Goals & Improvements Tab ──────────────────────── */}
+        <TabsContent value="goals" className="mt-2">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Target className="h-4 w-4 text-purple-500" />
+                Goals & Improvement Areas
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ScrollArea className="max-h-[500px]">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+                    <TableRow>
+                      <TableHead>Employee</TableHead>
+                      <TableHead>Department</TableHead>
+                      <TableHead className="hidden md:table-cell">Period</TableHead>
+                      <TableHead className="text-center">Score</TableHead>
+                      <TableHead className="hidden lg:table-cell">Goals</TableHead>
+                      <TableHead className="hidden lg:table-cell">Improvements</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {goalsTracking.length === 0 ? (
+                      <TableRow><TableCell colSpan={6} className="h-24 text-center text-muted-foreground text-xs">No goals tracking data.</TableCell></TableRow>
+                    ) : goalsTracking.map((g) => (
+                      <TableRow key={g.id}>
+                        <TableCell className="font-medium text-xs">{g.employeeName}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{g.department}</TableCell>
+                        <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{g.period}</TableCell>
+                        <TableCell className="text-center"><span className={cn('text-xs font-bold', getScoreColor(g.overallScore))}>{Math.round(g.overallScore)}</span></TableCell>
+                        <TableCell className="hidden lg:table-cell text-xs text-muted-foreground max-w-[200px] truncate">{g.goals}</TableCell>
+                        <TableCell className="hidden lg:table-cell text-xs text-muted-foreground max-w-[200px] truncate">{g.improvements || '—'}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ── Rankings Tab ─────────────────────────────────── */}
+        <TabsContent value="ranking" className="mt-2">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-medium flex items-center gap-2">
+                <Award className="h-4 w-4 text-amber-500" />
+                Performance Rankings (Approved Reviews)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ScrollArea className="max-h-[500px]">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+                    <TableRow>
+                      <TableHead className="text-center">Rank</TableHead>
+                      <TableHead>Employee</TableHead>
+                      <TableHead>Department</TableHead>
+                      <TableHead className="hidden md:table-cell">Period</TableHead>
+                      <TableHead className="text-center">Overall</TableHead>
+                      <TableHead className="hidden lg:table-cell text-center">Attendance</TableHead>
+                      <TableHead className="hidden lg:table-cell text-center">Tasks</TableHead>
+                      <TableHead className="hidden lg:table-cell text-center">Guest Sat</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rankedReviews.length === 0 ? (
+                      <TableRow><TableCell colSpan={8} className="h-24 text-center text-muted-foreground text-xs">No approved reviews to rank.</TableCell></TableRow>
+                    ) : rankedReviews.map((r, idx) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="text-center">
+                          {idx === 0 ? <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 text-[10px]">🥇</Badge>
+                            : idx === 1 ? <Badge className="bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 border-slate-300 text-[10px]">🥈</Badge>
+                            : idx === 2 ? <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 text-[10px]">🥉</Badge>
+                            : <span className="text-xs text-muted-foreground">#{idx + 1}</span>}
+                        </TableCell>
+                        <TableCell className="font-medium text-xs">{r.employeeName}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{r.department}</TableCell>
+                        <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{r.reviewPeriod}</TableCell>
+                        <TableCell className="text-center"><span className={cn('text-xs font-bold', getScoreColor(r.overallScore))}>{Math.round(r.overallScore)}</span></TableCell>
+                        <TableCell className="hidden lg:table-cell text-center text-xs">{r.attendanceScore}</TableCell>
+                        <TableCell className="hidden lg:table-cell text-center text-xs">{r.taskScore}</TableCell>
+                        <TableCell className="hidden lg:table-cell text-center text-xs">{r.guestSatScore}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* ── Review Detail Dialog ────────────────────────────── */}
+      <Dialog open={!!detailReview} onOpenChange={(open) => { if (!open) setDetailReview(null) }}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Performance Review Details</DialogTitle>
+            <DialogDescription>{detailReview?.employeeName} — {detailReview?.reviewPeriod}</DialogDescription>
+          </DialogHeader>
+          {detailReview && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div><p className="text-[10px] text-muted-foreground">Employee</p><p className="text-xs font-medium">{detailReview.employeeName}</p></div>
+                <div><p className="text-[10px] text-muted-foreground">Department</p><p className="text-xs font-medium">{detailReview.department}</p></div>
+                <div><p className="text-[10px] text-muted-foreground">Reviewer</p><p className="text-xs font-medium">{detailReview.reviewerName}</p></div>
+                <div><p className="text-[10px] text-muted-foreground">Status</p><StatusBadge status={detailReview.status} /></div>
+              </div>
+              <Separator />
+              {/* Score bars */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Scores</p>
+                <PerformanceBar label="Attendance" score={detailReview.attendanceScore} />
+                <PerformanceBar label="Task Completion" score={detailReview.taskScore} />
+                <PerformanceBar label="Guest Satisfaction" score={detailReview.guestSatScore} />
+                <PerformanceBar label="Punctuality" score={detailReview.punctualityScore} />
+                <div className="flex items-center gap-2 mt-2 pt-2 border-t">
+                  <span className="text-xs font-semibold w-28 text-right">Overall</span>
+                  <div className="flex-1 h-6 bg-muted rounded-md overflow-hidden">
+                    <div className={cn('h-full rounded-md flex items-center px-2', getScoreBg(detailReview.overallScore))} style={{ width: `${Math.max(detailReview.overallScore, 5)}%` }}>
+                      <span className="text-xs font-bold text-white ml-auto">{Math.round(detailReview.overallScore)}</span>
                     </div>
                   </div>
                 </div>
+              </div>
+              {(detailReview.strengths || detailReview.improvements || detailReview.goals) && (
+                <>
+                  <Separator />
+                  <div className="space-y-3">
+                    {detailReview.strengths && <div><p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Strengths</p><p className="text-xs">{detailReview.strengths}</p></div>}
+                    {detailReview.improvements && <div><p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Areas for Improvement</p><p className="text-xs">{detailReview.improvements}</p></div>}
+                    {detailReview.goals && <div><p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Goals</p><p className="text-xs">{detailReview.goals}</p></div>}
+                  </div>
+                </>
+              )}
+              {/* Action buttons in detail */}
+              <Separator />
+              <div className="flex items-center gap-2">
+                {detailReview.status === 'Draft' && (
+                  <Button size="sm" className="h-7 text-[11px] gap-1" onClick={() => { submitMutation.mutate(detailReview.id); setDetailReview(null) }} disabled={submitMutation.isPending}>
+                    <Send className="h-3.5 w-3.5" /> Submit for Approval
+                  </Button>
+                )}
+                {(detailReview.status === 'Draft' || detailReview.status === 'Submitted') && (
+                  <Button size="sm" className="h-7 text-[11px] gap-1 bg-green-600 hover:bg-green-700" onClick={() => { approveMutation.mutate(detailReview.id); setDetailReview(null) }} disabled={approveMutation.isPending}>
+                    <CheckCircle className="h-3.5 w-3.5" /> Approve
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Create Review Dialog ────────────────────────────── */}
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) { setDialogOpen(false); resetForm() } }}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-sm">New Performance Review</DialogTitle>
+            <DialogDescription>Fill in scores (0–100) for each category</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Employee *</Label>
+                <Select value={formEmployeeId} onValueChange={(v) => setFormEmployeeId(v)}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select employee" /></SelectTrigger>
+                  <SelectContent>
+                    {employees.map((e) => <SelectItem key={e.id} value={e.id}>{e.firstName} {e.lastName}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Review Period *</Label>
+                <Select value={formPeriod} onValueChange={setFormPeriod}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Select period" /></SelectTrigger>
+                  <SelectContent>
+                    {REVIEW_PERIODS.filter((p) => p !== 'All Periods').map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Reviewer Name *</Label>
+              <Input value={formReviewer} onChange={(e) => setFormReviewer(e.target.value)} className="h-8 text-xs" placeholder="e.g. John Smith" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {SCORE_CATEGORIES.map((cat) => (
+                <div key={cat.key} className="space-y-1.5">
+                  <Label className="text-xs">{cat.label} (0–100)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={
+                      cat.key === 'attendance' ? formAttendance :
+                      cat.key === 'tasks' ? formTasks :
+                      cat.key === 'guestSat' ? formGuestSat :
+                      formPunctuality
+                    }
+                    onChange={(e) => {
+                      const val = Math.min(100, Math.max(0, Number(e.target.value) || 0))
+                      if (cat.key === 'attendance') setFormAttendance(val)
+                      else if (cat.key === 'tasks') setFormTasks(val)
+                      else if (cat.key === 'guestSat') setFormGuestSat(val)
+                      else setFormPunctuality(val)
+                    }}
+                    className="h-8 text-xs"
+                  />
+                </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="grid gap-2 lg:grid-cols-2">
-        {/* Performance by Department Bar Chart */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-muted-foreground" />
-              Attendance by Department
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {deptChartData.length > 0 ? (
-              <BarChart data={deptChartData} maxValue={100} />
-            ) : (
-              <p className="text-xs text-muted-foreground text-center py-4">No department data yet</p>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Department Performance Table */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Department Summary</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <ScrollArea className="max-h-96">
-              <Table>
-                <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
-                  <TableRow>
-                    <TableHead>Department</TableHead>
-                    <TableHead className="text-center">Staff</TableHead>
-                    <TableHead className="text-center">Attendance</TableHead>
-                    <TableHead className="text-center">Satisfaction</TableHead>
-                    <TableHead className="text-center">Punctuality</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {deptPerformance.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center py-6 text-xs text-muted-foreground">No data</TableCell>
-                    </TableRow>
-                  ) : (
-                    deptPerformance.map((dept) => (
-                      <TableRow key={dept.department}>
-                        <TableCell className="font-medium text-xs">{dept.department}</TableCell>
-                        <TableCell className="text-center text-xs">{dept.employeeCount}</TableCell>
-                        <TableCell className="text-center">
-                          <span className={cn('font-medium text-xs', getScoreColor(dept.avgAttendance))}>{dept.avgAttendance}%</span>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className="font-medium text-xs">{dept.avgSatisfaction}/5</span>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className={cn('font-medium text-xs', getScoreColor(dept.avgPunctuality))}>{dept.avgPunctuality}%</span>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Employee Ranking Table */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm flex items-center gap-2">
-            <Award className="h-4 w-4 text-emerald-600" />
-            Employee Rankings
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <ScrollArea className="max-h-96 overflow-y-auto">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
-                <TableRow>
-                  <TableHead className="w-[80px]">Rank</TableHead>
-                  <TableHead>Employee</TableHead>
-                  <TableHead className="hidden md:table-cell">Department</TableHead>
-                  <TableHead className="text-center">Attendance</TableHead>
-                  <TableHead className="text-center hidden md:table-cell">Tasks</TableHead>
-                  <TableHead className="text-center hidden lg:table-cell">Guest Sat.</TableHead>
-                  <TableHead className="text-center hidden lg:table-cell">Punctuality</TableHead>
-                  <TableHead className="text-center">Overall</TableHead>
-                  <TableHead className="text-center">Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredReviews.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="text-center py-8 text-xs text-muted-foreground">
-                      No approved performance reviews yet
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredReviews.map((r, idx) => {
-                    const rank = idx + 1
-                    const initials = r.employeeName.split(' ').map((n) => n[0]).join('').slice(0, 2)
-                    return (
-                      <TableRow key={r.id}>
-                        <TableCell>{getRankBadge(rank)}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <div className={cn(
-                              'flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold',
-                              r.overallScore >= 90 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
-                              r.overallScore >= 80 ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' :
-                              'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                            )}>
-                              {initials}
-                            </div>
-                            <div>
-                              <p className="font-medium text-xs">{r.employeeName}</p>
-                              <p className="text-xs text-muted-foreground">{r.position}</p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell text-xs">{r.department}</TableCell>
-                        <TableCell className="text-center">
-                          <span className={cn('text-xs font-medium', getScoreColor(r.attendanceScore))}>{Math.round(r.attendanceScore)}%</span>
-                        </TableCell>
-                        <TableCell className="text-center hidden md:table-cell text-xs">{Math.round(r.taskScore)}</TableCell>
-                        <TableCell className="text-center hidden lg:table-cell text-xs">
-                          <span className="font-medium">{r.guestSatScore}</span>
-                          <Star className="inline h-3 w-3 text-amber-400 ml-0.5" />
-                        </TableCell>
-                        <TableCell className="text-center hidden lg:table-cell">
-                          <span className={cn('text-xs font-medium', getScoreColor(r.punctualityScore))}>{Math.round(r.punctualityScore)}%</span>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
-                              <div
-                                className={cn('h-full rounded-full', getScoreBg(r.overallScore))}
-                                style={{ width: `${r.overallScore}%` }}
-                              />
-                            </div>
-                            <span className={cn('text-xs font-bold min-w-[32px]', getScoreColor(r.overallScore))}>
-                              {Math.round(r.overallScore)}%
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center"><StatusBadge status={r.status} /></TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </ScrollArea>
-        </CardContent>
-      </Card>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Strengths</Label>
+              <Textarea value={formStrengths} onChange={(e) => setFormStrengths(e.target.value)} className="text-xs min-h-[50px]" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Areas for Improvement</Label>
+              <Textarea value={formImprovements} onChange={(e) => setFormImprovements(e.target.value)} className="text-xs min-h-[50px]" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Goals</Label>
+              <Textarea value={formGoals} onChange={(e) => setFormGoals(e.target.value)} className="text-xs min-h-[50px]" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => { setDialogOpen(false); resetForm() }}>Cancel</Button>
+            <Button size="sm" className="h-7 text-xs" onClick={handleCreate} disabled={createMutation.isPending}>
+              {createMutation.isPending ? 'Creating...' : 'Create Review'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

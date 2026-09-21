@@ -1,0 +1,711 @@
+'use client'
+
+import { useState, useMemo } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { apiFetch } from '@/lib/api'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Separator } from '@/components/ui/separator'
+import {
+  Search, Users, Plus, Pencil, Trash2, Key, MoreVertical,
+  UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
+  Mail, Shield,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+// ── Types ────────────────────────────────────────────────────
+interface User {
+  id: string
+  email: string
+  firstName: string
+  lastName: string
+  role: string
+  department: string
+  position: string
+  phone: string | null
+  active: boolean
+  twoFactorEnabled: boolean
+  lastLoginAt: string | null
+  createdAt: string
+  avatarUrl: string | null
+  _count: { activityLogs: number }
+}
+
+interface UsersResponse {
+  users: User[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  counts: {
+    active: number
+    inactive: number
+    roleBreakdown: Record<string, number>
+  }
+}
+
+// ── Constants ────────────────────────────────────────────────
+const ROLES = ['admin', 'gm', 'manager', 'supervisor', 'staff'] as const
+const DEPARTMENTS = [
+  'Management', 'Front Office', 'Housekeeping', 'Food & Beverage',
+  'Accounting', 'Human Resources', 'Maintenance', 'Security',
+  'Sales & Marketing', 'Revenue', 'Spa & Wellness', 'IT',
+] as const
+
+const ROLE_COLORS: Record<string, string> = {
+  admin: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+  gm: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
+  manager: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+  supervisor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
+  staff: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400',
+}
+
+// ── Component ────────────────────────────────────────────────
+export function UserManagementView() {
+  const queryClient = useQueryClient()
+
+  // Filters & pagination state
+  const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState<string>('')
+  const [statusFilter, setStatusFilter] = useState<string>('')
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+
+  // Dialog state
+  const [showAddDialog, setShowAddDialog] = useState(false)
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [showResetDialog, setShowResetDialog] = useState(false)
+  const [selectedUser, setSelectedUser] = useState<User | null>(null)
+
+  // Add form state
+  const [addForm, setAddForm] = useState({
+    firstName: '', lastName: '', email: '', password: '',
+    role: 'staff', department: 'Management', position: 'Staff', phone: '',
+  })
+
+  // Edit form state
+  const [editForm, setEditForm] = useState({
+    firstName: '', lastName: '', role: '', department: '', position: '', phone: '',
+  })
+
+  // Reset password state
+  const [newPassword, setNewPassword] = useState('')
+
+  // Build query params
+  const queryParams = useMemo(() => {
+    const params = new URLSearchParams()
+    params.set('page', String(page))
+    params.set('pageSize', String(pageSize))
+    if (search) params.set('search', search)
+    if (roleFilter) params.set('role', roleFilter)
+    if (statusFilter) params.set('status', statusFilter)
+    return params.toString()
+  }, [page, search, roleFilter, statusFilter])
+
+  // Fetch users
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['admin', 'users', queryParams],
+    queryFn: () => apiFetch<UsersResponse>(`/api/auth/users?${queryParams}`),
+  })
+
+  // Create user mutation
+  const createMutation = useMutation({
+    mutationFn: (body: Record<string, string>) =>
+      apiFetch('/api/auth/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('User created successfully')
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      setShowAddDialog(false)
+      setAddForm({ firstName: '', lastName: '', email: '', password: '', role: 'staff', department: 'Management', position: 'Staff', phone: '' })
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // Update user mutation
+  const updateMutation = useMutation({
+    mutationFn: ({ id, ...body }: { id: string } & Record<string, string | boolean>) =>
+      apiFetch(`/api/auth/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      toast.success('User updated successfully')
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      setShowEditDialog(false)
+      setSelectedUser(null)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // Toggle active/inactive mutation
+  const toggleActiveMutation = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      apiFetch(`/api/auth/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      }),
+    onSuccess: (_, { active }) => {
+      toast.success(`User ${active ? 'activated' : 'deactivated'} successfully`)
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // Reset password mutation
+  const resetPasswordMutation = useMutation({
+    mutationFn: ({ userId, newPassword: pw }: { userId: string; newPassword: string }) =>
+      apiFetch('/api/admin/security', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset-password', userId, newPassword: pw }),
+      }),
+    onSuccess: () => {
+      toast.success('Password reset successfully')
+      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      setShowResetDialog(false)
+      setSelectedUser(null)
+      setNewPassword('')
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // Handle edit user click
+  const handleEdit = (user: User) => {
+    setSelectedUser(user)
+    setEditForm({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      role: user.role,
+      department: user.department,
+      position: user.position,
+      phone: user.phone ?? '',
+    })
+    setShowEditDialog(true)
+  }
+
+  // Handle reset password click
+  const handleResetPassword = (user: User) => {
+    setSelectedUser(user)
+    setNewPassword('')
+    setShowResetDialog(true)
+  }
+
+  // Get initials for avatar
+  const getInitials = (first: string, last: string) =>
+    `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
+
+  return (
+    <div className="space-y-6 p-4 md:p-6">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-xl bg-pink-100 dark:bg-pink-900/30">
+            <Users className="size-5 text-pink-600" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">User Management</h1>
+            <p className="text-sm text-muted-foreground">
+              {data ? `${data.total} total users` : 'Loading...'}
+            </p>
+          </div>
+        </div>
+        <Button onClick={() => setShowAddDialog(true)} className="gap-1.5">
+          <Plus className="size-4" /> Add User
+        </Button>
+      </div>
+
+      {/* Stats Cards */}
+      {data && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Card>
+            <CardContent className="flex items-center gap-3 p-3">
+              <UserCheck className="size-5 text-emerald-600" />
+              <div>
+                <p className="text-xs text-muted-foreground">Active</p>
+                <p className="text-lg font-bold text-emerald-600">{data.counts.active}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center gap-3 p-3">
+              <UserX className="size-5 text-red-600" />
+              <div>
+                <p className="text-xs text-muted-foreground">Inactive</p>
+                <p className="text-lg font-bold text-red-600">{data.counts.inactive}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex items-center gap-3 p-3">
+              <Shield className="size-5 text-violet-600" />
+              <div>
+                <p className="text-xs text-muted-foreground">Roles</p>
+                <p className="text-lg font-bold text-violet-600">{Object.keys(data.counts.roleBreakdown).length}</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search by name or email..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+            className="pl-9"
+          />
+        </div>
+        <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v === 'all' ? '' : v); setPage(1) }}>
+          <SelectTrigger className="w-full sm:w-[160px]">
+            <SelectValue placeholder="All Roles" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Roles</SelectItem>
+            {ROLES.map((r) => (
+              <SelectItem key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === 'all' ? '' : v); setPage(1) }}>
+          <SelectTrigger className="w-full sm:w-[160px]">
+            <SelectValue placeholder="All Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="inactive">Inactive</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Data Table */}
+      <Card>
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
+              <XCircle className="size-8 text-red-500" />
+              <p className="text-sm text-muted-foreground">Failed to load users. Please try again.</p>
+              <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })}>
+                Retry
+              </Button>
+            </div>
+          ) : !data?.users.length ? (
+            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
+              <Users className="size-8 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">No users found</p>
+            </div>
+          ) : (
+            <ScrollArea className="max-h-[600px]">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-xs">User</TableHead>
+                    <TableHead className="hidden text-xs md:table-cell">Email</TableHead>
+                    <TableHead className="text-xs">Role</TableHead>
+                    <TableHead className="hidden text-xs lg:table-cell">Department</TableHead>
+                    <TableHead className="text-xs">Status</TableHead>
+                    <TableHead className="hidden text-xs lg:table-cell">Last Login</TableHead>
+                    <TableHead className="w-10 text-xs">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.users.map((user) => (
+                    <TableRow key={user.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <Avatar className="size-8">
+                            <AvatarImage src={user.avatarUrl ?? undefined} />
+                            <AvatarFallback className="text-[10px]">
+                              {getInitials(user.firstName, user.lastName)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">
+                              {user.firstName} {user.lastName}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground md:hidden">
+                              {user.email}
+                            </p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                          <Mail className="size-3" /> {user.email}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <Badge className={cn('text-[10px]', ROLE_COLORS[user.role] ?? ROLE_COLORS.staff)}>
+                          {user.role}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
+                        {user.department}
+                      </TableCell>
+                      <TableCell>
+                        {user.active ? (
+                          <Badge variant="outline" className="gap-1 border-emerald-300 text-[10px] text-emerald-600 dark:border-emerald-700">
+                            <CheckCircle className="size-3" /> Active
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="gap-1 border-red-300 text-[10px] text-red-600 dark:border-red-700">
+                            <XCircle className="size-3" /> Inactive
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground lg:table-cell">
+                        {user.lastLoginAt
+                          ? new Date(user.lastLoginAt).toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' })
+                          : 'Never'}
+                      </TableCell>
+                      <TableCell>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="size-7">
+                              <MoreVertical className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => handleEdit(user)}>
+                              <Pencil className="mr-2 size-3.5" /> Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => toggleActiveMutation.mutate({ id: user.id, active: !user.active })}>
+                              {user.active ? (
+                                <><UserX className="mr-2 size-3.5" /> Deactivate</>
+                              ) : (
+                                <><UserCheck className="mr-2 size-3.5" /> Activate</>
+                              )}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => handleResetPassword(user)}>
+                              <Key className="mr-2 size-3.5" /> Reset Password
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Pagination */}
+      {data && data.totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, data.total)} of {data.total}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <span className="text-sm font-medium">{page} / {data.totalPages}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= data.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Add User Dialog ── */}
+      <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add New User</DialogTitle>
+            <DialogDescription>Create a new user account with login credentials.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">First Name *</Label>
+                <Input
+                  value={addForm.firstName}
+                  onChange={(e) => setAddForm((f) => ({ ...f, firstName: e.target.value }))}
+                  placeholder="John"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Last Name *</Label>
+                <Input
+                  value={addForm.lastName}
+                  onChange={(e) => setAddForm((f) => ({ ...f, lastName: e.target.value }))}
+                  placeholder="Doe"
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Email *</Label>
+              <Input
+                type="email"
+                value={addForm.email}
+                onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
+                placeholder="john.doe@hotel.com"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Password *</Label>
+              <Input
+                type="password"
+                value={addForm.password}
+                onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder="Min 8 characters"
+              />
+            </div>
+            <Separator />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">Role</Label>
+                <Select value={addForm.role} onValueChange={(v) => setAddForm((f) => ({ ...f, role: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ROLES.map((r) => (
+                      <SelectItem key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Department</Label>
+                <Select value={addForm.department} onValueChange={(v) => setAddForm((f) => ({ ...f, department: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DEPARTMENTS.map((d) => (
+                      <SelectItem key={d} value={d}>{d}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">Position</Label>
+                <Input
+                  value={addForm.position}
+                  onChange={(e) => setAddForm((f) => ({ ...f, position: e.target.value }))}
+                  placeholder="Staff"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Phone</Label>
+                <Input
+                  value={addForm.phone}
+                  onChange={(e) => setAddForm((f) => ({ ...f, phone: e.target.value }))}
+                  placeholder="+977-9800000000"
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                if (!addForm.firstName || !addForm.lastName || !addForm.email || !addForm.password) {
+                  toast.error('Please fill in all required fields')
+                  return
+                }
+                if (addForm.password.length < 8) {
+                  toast.error('Password must be at least 8 characters')
+                  return
+                }
+                const body: Record<string, string> = {
+                  firstName: addForm.firstName,
+                  lastName: addForm.lastName,
+                  email: addForm.email,
+                  password: addForm.password,
+                  role: addForm.role,
+                  department: addForm.department,
+                  position: addForm.position,
+                }
+                if (addForm.phone) body.phone = addForm.phone
+                createMutation.mutate(body)
+              }}
+              disabled={createMutation.isPending}
+            >
+              {createMutation.isPending ? 'Creating...' : 'Create User'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Edit User Dialog ── */}
+      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit User</DialogTitle>
+            <DialogDescription>Update user details for {selectedUser?.email}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">First Name</Label>
+                <Input
+                  value={editForm.firstName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, firstName: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Last Name</Label>
+                <Input
+                  value={editForm.lastName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, lastName: e.target.value }))}
+                />
+              </div>
+            </div>
+            <Separator />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">Role</Label>
+                <Select value={editForm.role} onValueChange={(v) => setEditForm((f) => ({ ...f, role: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ROLES.map((r) => (
+                      <SelectItem key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Department</Label>
+                <Select value={editForm.department} onValueChange={(v) => setEditForm((f) => ({ ...f, department: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DEPARTMENTS.map((d) => (
+                      <SelectItem key={d} value={d}>{d}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="text-xs">Position</Label>
+                <Input
+                  value={editForm.position}
+                  onChange={(e) => setEditForm((f) => ({ ...f, position: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs">Phone</Label>
+                <Input
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
+                />
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowEditDialog(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                if (!selectedUser) return
+                updateMutation.mutate({
+                  id: selectedUser.id,
+                  firstName: editForm.firstName,
+                  lastName: editForm.lastName,
+                  role: editForm.role,
+                  department: editForm.department,
+                  position: editForm.position,
+                  ...(editForm.phone ? { phone: editForm.phone } : {}),
+                })
+              }}
+              disabled={updateMutation.isPending}
+            >
+              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Reset Password Dialog ── */}
+      <Dialog open={showResetDialog} onOpenChange={setShowResetDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset Password</DialogTitle>
+            <DialogDescription>
+              Reset password for <span className="font-medium">{selectedUser?.email}</span>.
+              This will invalidate all active sessions.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label className="text-xs">New Password</Label>
+              <Input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min 8 characters"
+              />
+            </div>
+            {newPassword && newPassword.length < 8 && (
+              <p className="text-xs text-red-500">Password must be at least 8 characters</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowResetDialog(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                if (!selectedUser || !newPassword) {
+                  toast.error('Please enter a new password')
+                  return
+                }
+                if (newPassword.length < 8) {
+                  toast.error('Password must be at least 8 characters')
+                  return
+                }
+                resetPasswordMutation.mutate({ userId: selectedUser.id, newPassword })
+              }}
+              disabled={resetPasswordMutation.isPending}
+            >
+              {resetPasswordMutation.isPending ? 'Resetting...' : 'Reset Password'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

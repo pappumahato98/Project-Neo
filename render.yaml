@@ -1,0 +1,41 @@
+# ─── Render.com Deployment Configuration ──────────────────────────────
+#
+# This file configures both the web service AND a cron job to keep it awake.
+# Render free tier sleeps after 15 min of inactivity — the cron job pings
+# /api/ping every 14 minutes to prevent spin-down.
+#
+# Deploy: Push this file to GitHub, then connect your repo on Render.
+# Render will auto-detect this config file.
+
+services:
+  # ─── Web Service (your Next.js app) ────────────────────────────────
+  - type: web
+    name: project-neo
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm run start
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: KEEP_ALIVE
+        value: "true"
+      - key: NODE_ENV
+        value: production
+
+  # ─── Cron Job (keeps web service awake) ────────────────────────────
+  # Pings /api/ping every 14 minutes to prevent Render free-tier sleep.
+  # This is an EXTERNAL ping — it works even when the web service is sleeping,
+  # because Render's cron runner is a separate process.
+  - type: cron
+    name: keep-alive-ping
+    runtime: node
+    plan: free
+    schedule: "*/14 * * * *"  # Every 14 minutes
+    buildCommand: "echo 'cron ready'"
+    startCommand: "curl -sf $RENDER_EXTERNAL_URL/api/ping || echo 'ping failed'"
+    envVars:
+      - key: RENDER_EXTERNAL_URL
+        sync: false

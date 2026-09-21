@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X } from 'lucide-react'
+import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, History, ScanBarcode } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 
 // ── Types ────────────────────────────────────────────────────
@@ -41,7 +41,24 @@ interface InventoryItem {
   location?: string
   minStock: number
   maxStock: number
+  barcode?: string | null
   active: boolean
+}
+
+interface StockMovement {
+  id: string
+  inventoryItemId: string
+  type: string
+  quantity: number
+  reference?: string
+  notes?: string
+  createdAt: string
+  inventoryItem?: {
+    id: string
+    name: string
+    category: string
+    unit: string
+  }
 }
 
 const UNITS = ['pcs', 'kg', 'ltr', 'mtr', 'box', 'pack', 'set']
@@ -57,6 +74,7 @@ const EMPTY_FORM = {
   unitCost: 0,
   supplier: '',
   location: '',
+  barcode: '',
   active: true,
 }
 
@@ -74,11 +92,16 @@ export function StockView() {
   const queryClient = useQueryClient()
   const [filterCategory, setFilterCategory] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+  const [barcodeScan, setBarcodeScan] = useState('')
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null)
 
   // Dialog states
   const [createOpen, setCreateOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyItemId, setHistoryItemId] = useState<string | null>(null)
+  const [historyItemName, setHistoryItemName] = useState<string>('')
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
   const [form, setForm] = useState<ItemForm>(EMPTY_FORM)
 
@@ -162,6 +185,7 @@ export function StockView() {
       unitCost: item.unitCost,
       supplier: item.supplier || '',
       location: item.location || '',
+      barcode: item.barcode || '',
       active: item.active,
     })
     setEditOpen(true)
@@ -171,6 +195,19 @@ export function StockView() {
     setSelectedItem(item)
     setDeleteOpen(true)
   }
+
+  const openHistory = (item: InventoryItem) => {
+    setHistoryItemId(item.id)
+    setHistoryItemName(item.name)
+    setHistoryOpen(true)
+  }
+
+  // ── Stock Movement History Query ─────────────────────────────
+  const { data: historyData, isLoading: historyLoading } = useQuery({
+    queryKey: ['stock-movements', historyItemId],
+    queryFn: () => apiFetch<{ movements: StockMovement[]; total: number }>(`/api/inventory/movements?itemId=${historyItemId}&pageSize=50`),
+    enabled: !!historyItemId && historyOpen,
+  })
 
   const getStockPercentage = (item: InventoryItem) => {
     if (item.maxStock <= 0) return 0
@@ -271,6 +308,36 @@ export function StockView() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
+        {/* Barcode Scan Input */}
+        <div className="relative min-w-[200px] max-w-xs">
+          <ScanBarcode className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600" />
+          <Input
+            placeholder="Scan or enter barcode..."
+            value={barcodeScan}
+            onChange={(e) => setBarcodeScan(e.target.value)}
+            onKeyDown={async (e) => {
+              if (e.key === 'Enter' && barcodeScan.trim()) {
+                try {
+                  const result = await apiFetch<{ item: InventoryItem | null; found: boolean }>(`/api/inventory?scan=${encodeURIComponent(barcodeScan.trim())}`)
+                  if (result.found && result.item) {
+                    setHighlightedItemId(result.item.id)
+                    toast.success(`Found: ${result.item.name}`)
+                    // Clear highlight after 3s
+                    setTimeout(() => setHighlightedItemId(null), 3000)
+                  } else {
+                    toast.error('Item not found')
+                    setHighlightedItemId(null)
+                  }
+                  setBarcodeScan('')
+                } catch {
+                  toast.error('Barcode lookup failed')
+                  setHighlightedItemId(null)
+                }
+              }
+            }}
+            className="h-7 text-xs pl-9 border-emerald-300 dark:border-emerald-700 focus:border-emerald-500"
+          />
+        </div>
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -331,6 +398,7 @@ export function StockView() {
                 <TableRow>
                   <TableHead>Item</TableHead>
                   <TableHead>Category</TableHead>
+                  <TableHead className="hidden lg:table-cell">Barcode</TableHead>
                   <TableHead className="text-center">Current Stock</TableHead>
                   <TableHead className="hidden md:table-cell">Reorder Point</TableHead>
                   <TableHead className="text-right hidden lg:table-cell">Unit Cost</TableHead>
@@ -358,7 +426,10 @@ export function StockView() {
                   </TableRow>
                 ) : (
                   filteredItems?.map((item: InventoryItem) => (
-                    <TableRow key={item.id} className={cn(item.currentStock <= item.reorderPoint && 'bg-red-50/50 dark:bg-red-950/20')}>
+                    <TableRow key={item.id} className={cn(
+                      item.currentStock <= item.reorderPoint && 'bg-red-50/50 dark:bg-red-950/20',
+                      highlightedItemId === item.id && 'ring-2 ring-emerald-400 ring-inset bg-emerald-50/50 dark:bg-emerald-950/20'
+                    )}>
                       <TableCell className="font-medium">
                         <div className="flex items-center gap-2">
                           {item.currentStock <= item.reorderPoint && (
@@ -368,6 +439,9 @@ export function StockView() {
                         </div>
                       </TableCell>
                       <TableCell className="text-xs">{item.category}</TableCell>
+                      <TableCell className="hidden lg:table-cell text-xs font-mono">
+                        {item.barcode || '—'}
+                      </TableCell>
                       <TableCell className="text-center font-medium">
                         <span className={cn(item.currentStock <= item.reorderPoint && 'text-red-600')}>
                           {item.currentStock}
@@ -400,6 +474,9 @@ export function StockView() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openHistory(item)} title="Movement History">
+                            <History className="h-3.5 w-3.5" />
+                          </Button>
                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(item)}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
@@ -473,6 +550,10 @@ export function StockView() {
                 <Label>Location</Label>
                 <Input placeholder="e.g., Store Room A" value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
               </div>
+              <div className="space-y-2">
+                <Label>Barcode</Label>
+                <Input placeholder="e.g., 8901234567890" value={form.barcode} onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))} />
+              </div>
             </div>
             <div className="flex items-center gap-3">
               <Switch checked={form.active} onCheckedChange={(checked) => setForm((f) => ({ ...f, active: checked }))} />
@@ -544,6 +625,10 @@ export function StockView() {
                 <Label>Location</Label>
                 <Input value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} />
               </div>
+              <div className="space-y-2">
+                <Label>Barcode</Label>
+                <Input placeholder="e.g., 8901234567890" value={form.barcode} onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))} />
+              </div>
             </div>
             <div className="flex items-center gap-3">
               <Switch checked={form.active} onCheckedChange={(checked) => setForm((f) => ({ ...f, active: checked }))} />
@@ -580,6 +665,89 @@ export function StockView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── Stock Movement History Dialog ──────────────────────── */}
+      <Dialog open={historyOpen} onOpenChange={(v) => { setHistoryOpen(v); if (!v) { setHistoryItemId(null); setHistoryItemName('') } }}>
+        <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <History className="h-4 w-4" />
+              Stock Movement History
+            </DialogTitle>
+            <DialogDescription>
+              Recent movements for {historyItemName}
+            </DialogDescription>
+          </DialogHeader>
+          {historyLoading ? (
+            <div className="space-y-2 py-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-10" />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {(!historyData?.movements || historyData.movements.length === 0) ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                  <p className="text-sm">No stock movements recorded for this item.</p>
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead className="text-right">Qty Change</TableHead>
+                      <TableHead>Reference</TableHead>
+                      <TableHead className="hidden sm:table-cell">Notes</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {historyData.movements.map((m: StockMovement) => {
+                      const typeColors: Record<string, string> = {
+                        sale: 'text-red-600 bg-red-50 dark:bg-red-950/30',
+                        purchase: 'text-green-600 bg-green-50 dark:bg-green-950/30',
+                        adjustment: 'text-amber-600 bg-amber-50 dark:bg-amber-950/30',
+                        return: 'text-teal-600 bg-teal-50 dark:bg-teal-950/30',
+                        void: 'text-purple-600 bg-purple-50 dark:bg-purple-950/30',
+                      }
+                      return (
+                        <TableRow key={m.id}>
+                          <TableCell className="text-xs whitespace-nowrap">
+                            {new Date(m.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })}
+                            <span className="text-muted-foreground ml-1">
+                              {new Date(m.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={cn('text-[10px] capitalize', typeColors[m.type] || '')}>
+                              {m.type}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className={cn('text-right font-medium', m.quantity >= 0 ? 'text-green-600' : 'text-red-600')}>
+                            {m.quantity >= 0 ? '+' : ''}{m.quantity}
+                          </TableCell>
+                          <TableCell className="text-xs font-mono">
+                            {m.reference ? `#${m.reference.slice(-8)}` : '—'}
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell text-xs text-muted-foreground max-w-[200px] truncate">
+                            {m.notes || '—'}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+              {historyData?.total > 50 && (
+                <p className="text-xs text-muted-foreground text-center pt-2">
+                  Showing 50 of {historyData.total} movements
+                </p>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
@@ -116,8 +116,7 @@ function NightAuditSkeleton() {
 // ─── Main Component ────────────────────────────────────────────
 export function NightAuditView() {
   const queryClient = useQueryClient()
-  const [checklist, setChecklist] = useState<ChecklistItem[]>([])
-  const [initialized, setInitialized] = useState(false)
+  const [checklistOverrides, setChecklistOverrides] = useState<Record<number, boolean>>({})
 
   const { data, isLoading, isError } = useQuery<NightAuditData>({
     queryKey: ['operations', 'night-audit'],
@@ -127,11 +126,14 @@ export function NightAuditView() {
     },
   })
 
-  // Initialize checklist from API data once loaded
-  if (data && !initialized) {
-    setChecklist(data.checklist.map((item) => ({ ...item, checked: false })))
-    setInitialized(true)
-  }
+  // Derive checklist from API data with local overrides
+  const checklist = useMemo(() => {
+    if (!data) return []
+    return data.checklist.map((item, idx) => ({
+      ...item,
+      checked: checklistOverrides[idx] ?? false,
+    }))
+  }, [data, checklistOverrides])
 
   const auditMutation = useMutation({
     mutationFn: async () => {
@@ -159,9 +161,13 @@ export function NightAuditView() {
   const allChecked = checkedCount === totalCount && totalCount > 0
 
   const toggleCheck = (id: string) => {
-    setChecklist((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
-    )
+    if (!data) return
+    const idx = data.checklist.findIndex((item) => item.id === id)
+    if (idx === -1) return
+    setChecklistOverrides((prev) => ({
+      ...prev,
+      [idx]: !(prev[idx] ?? false),
+    }))
   }
 
   if (isLoading) return <NightAuditSkeleton />

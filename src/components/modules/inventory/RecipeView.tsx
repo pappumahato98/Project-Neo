@@ -1,0 +1,666 @@
+'use client'
+
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+} from '@/components/ui/table'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
+} from '@/components/ui/dialog'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
+import {
+  ChefHat, Search, Plus, Pencil, Trash2, DollarSign, Package,
+  Calculator, X, UtensilsCrossed, GlassWater, Sparkles,
+} from 'lucide-react'
+import { formatNPR, cn } from '@/lib/utils'
+
+// ── Types ────────────────────────────────────────────────────
+interface InventoryItemBrief {
+  id: string
+  name: string
+  unit: string
+  unitCost: number
+  category: string
+}
+
+interface IngredientInfo {
+  id: string
+  inventoryItemId: string
+  inventoryItem: InventoryItemBrief
+  quantity: number
+  unit: string | null
+  notes: string | null
+}
+
+interface OutletBrief {
+  id: string
+  name: string
+  code: string
+}
+
+interface RecipeData {
+  id: string
+  name: string
+  category: string | null
+  outletId: string | null
+  outlet: OutletBrief | null
+  servings: number
+  instructions: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+  ingredients: IngredientInfo[]
+  totalCost: number
+  costPerServing: number
+}
+
+// ── Constants ────────────────────────────────────────────────
+const CATEGORIES = [
+  { value: 'food', label: 'Food', icon: UtensilsCrossed },
+  { value: 'beverage', label: 'Beverage', icon: GlassWater },
+  { value: 'housekeeping', label: 'Housekeeping', icon: Sparkles },
+]
+
+// ── Form ingredient row ──────────────────────────────────────
+interface FormIngredient {
+  inventoryItemId: string
+  quantity: number
+  unit: string
+  notes: string
+}
+
+// ── Component ────────────────────────────────────────────────
+export function RecipeView() {
+  const queryClient = useQueryClient()
+
+  // Filters
+  const [search, setSearch] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [outletFilter, setOutletFilter] = useState('')
+
+  // Dialog state
+  const [createOpen, setCreateOpen] = useState(false)
+  const [editRecipe, setEditRecipe] = useState<RecipeData | null>(null)
+  const [deleteRecipe, setDeleteRecipe] = useState<RecipeData | null>(null)
+  const [viewRecipe, setViewRecipe] = useState<RecipeData | null>(null)
+
+  // Form state
+  const [formName, setFormName] = useState('')
+  const [formCategory, setFormCategory] = useState('')
+  const [formOutletId, setFormOutletId] = useState('')
+  const [formServings, setFormServings] = useState(1)
+  const [formInstructions, setFormInstructions] = useState('')
+  const [formIsActive, setFormIsActive] = useState(true)
+  const [formIngredients, setFormIngredients] = useState<FormIngredient[]>([])
+
+  // Query recipes
+  const queryParams = new URLSearchParams()
+  if (search) queryParams.set('search', search)
+  if (categoryFilter) queryParams.set('category', categoryFilter)
+  if (outletFilter) queryParams.set('outletId', outletFilter)
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['recipes', search, categoryFilter, outletFilter],
+    queryFn: () => apiFetch<{ recipes: RecipeData[]; outlets: OutletBrief[] }>(`/api/inventory/recipes?${queryParams.toString()}`),
+  })
+
+  // Query inventory items for ingredient selection
+  const { data: inventoryData } = useQuery({
+    queryKey: ['inventory-items-for-recipes'],
+    queryFn: async () => {
+      const json = await apiFetch<Record<string, unknown>>('/api/inventory?pageSize=200')
+      return (json.items ?? json ?? []) as InventoryItemBrief[]
+    },
+  })
+
+  const inventoryItems = inventoryData ?? []
+  const recipes = data?.recipes ?? []
+  const outlets = data?.outlets ?? []
+
+  // Create mutation
+  const createMutation = useMutation({
+    mutationFn: async (payload: Record<string, unknown>) => {
+      return apiFetch('/api/inventory/recipes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Recipe created successfully')
+      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      closeForm()
+    },
+    onError: () => toast.error('Failed to create recipe'),
+  })
+
+  // Update mutation
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, ...payload }: Record<string, unknown>) => {
+      return apiFetch(`/api/inventory/recipes/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Recipe updated successfully')
+      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      closeForm()
+    },
+    onError: () => toast.error('Failed to update recipe'),
+  })
+
+  // Delete mutation
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/inventory/recipes/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Recipe deleted successfully')
+      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      setDeleteRecipe(null)
+    },
+    onError: () => toast.error('Failed to delete recipe'),
+  })
+
+  // ── Form helpers ────────────────────────────────────────────
+  function openCreate() {
+    setFormName('')
+    setFormCategory('')
+    setFormOutletId('')
+    setFormServings(1)
+    setFormInstructions('')
+    setFormIsActive(true)
+    setFormIngredients([])
+    setEditRecipe(null)
+    setCreateOpen(true)
+  }
+
+  function openEdit(recipe: RecipeData) {
+    setFormName(recipe.name)
+    setFormCategory(recipe.category || '')
+    setFormOutletId(recipe.outletId || '')
+    setFormServings(recipe.servings)
+    setFormInstructions(recipe.instructions || '')
+    setFormIsActive(recipe.isActive)
+    setFormIngredients(
+      recipe.ingredients.map(ing => ({
+        inventoryItemId: ing.inventoryItemId,
+        quantity: ing.quantity,
+        unit: ing.unit || ing.inventoryItem.unit || '',
+        notes: ing.notes || '',
+      }))
+    )
+    setEditRecipe(recipe)
+    setCreateOpen(true)
+  }
+
+  function closeForm() {
+    setCreateOpen(false)
+    setEditRecipe(null)
+  }
+
+  function addIngredientRow() {
+    setFormIngredients(prev => [...prev, { inventoryItemId: '', quantity: 0, unit: '', notes: '' }])
+  }
+
+  function removeIngredientRow(idx: number) {
+    setFormIngredients(prev => prev.filter((_, i) => i !== idx))
+  }
+
+  function updateIngredientRow(idx: number, field: keyof FormIngredient, value: string | number) {
+    setFormIngredients(prev => {
+      const next = [...prev]
+      next[idx] = { ...next[idx], [field]: value }
+      // Auto-fill unit when inventory item selected
+      if (field === 'inventoryItemId' && typeof value === 'string') {
+        const item = inventoryItems.find(i => i.id === value)
+        if (item) {
+          next[idx].unit = item.unit
+        }
+      }
+      return next
+    })
+  }
+
+  function calculateFormCost() {
+    return formIngredients.reduce((sum, ing) => {
+      if (!ing.inventoryItemId) return sum
+      const item = inventoryItems.find(i => i.id === ing.inventoryItemId)
+      if (!item) return sum
+      return sum + (ing.quantity * item.unitCost)
+    }, 0)
+  }
+
+  function handleSave() {
+    if (!formName.trim()) {
+      toast.error('Recipe name is required')
+      return
+    }
+    if (formIngredients.length === 0) {
+      toast.error('At least one ingredient is required')
+      return
+    }
+    const hasInvalid = formIngredients.some(ing => !ing.inventoryItemId || ing.quantity <= 0)
+    if (hasInvalid) {
+      toast.error('All ingredients must have an item and quantity > 0')
+      return
+    }
+
+    const payload = {
+      name: formName,
+      category: formCategory || null,
+      outletId: formOutletId || null,
+      servings: formServings,
+      instructions: formInstructions || null,
+      isActive: formIsActive,
+      ingredients: formIngredients.map(ing => ({
+        inventoryItemId: ing.inventoryItemId,
+        quantity: ing.quantity,
+        unit: ing.unit || null,
+        notes: ing.notes || null,
+      })),
+    }
+
+    if (editRecipe) {
+      updateMutation.mutate({ id: editRecipe.id, ...payload })
+    } else {
+      createMutation.mutate(payload)
+    }
+  }
+
+  // ── Render ──────────────────────────────────────────────────
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <div className="flex size-9 items-center justify-center rounded-lg bg-cyan-100 dark:bg-cyan-950">
+            <ChefHat className="size-5 text-cyan-700 dark:text-cyan-400" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Recipe / BOM Management</h2>
+            <p className="text-xs text-muted-foreground">Manage F&amp;B recipes &amp; bill of materials</p>
+          </div>
+        </div>
+        <Button size="sm" onClick={openCreate} className="gap-1">
+          <Plus className="h-3.5 w-3.5" />
+          New Recipe
+        </Button>
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search recipes..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="pl-8 text-xs h-8"
+              />
+            </div>
+            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <SelectTrigger className="text-xs h-8"><SelectValue placeholder="All Categories" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All Categories</SelectItem>
+                {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={outletFilter} onValueChange={setOutletFilter}>
+              <SelectTrigger className="text-xs h-8"><SelectValue placeholder="All Outlets" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All Outlets</SelectItem>
+                {outlets.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Recipe List */}
+      {isLoading ? (
+        <div className="space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
+        </div>
+      ) : recipes.length === 0 ? (
+        <Card>
+          <CardContent className="p-8 text-center text-muted-foreground">
+            <ChefHat className="h-10 w-10 mx-auto mb-2 opacity-40" />
+            <p className="text-sm">No recipes found</p>
+            <p className="text-xs">Create your first recipe to get started</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {recipes.map(recipe => {
+            const catConfig = CATEGORIES.find(c => c.value === recipe.category)
+            const CatIcon = catConfig?.icon ?? ChefHat
+            return (
+              <Card
+                key={recipe.id}
+                className={cn('cursor-pointer transition-all hover:shadow-md', !recipe.isActive && 'opacity-60')}
+                onClick={() => setViewRecipe(recipe)}
+              >
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex size-8 items-center justify-center rounded-md bg-cyan-50 dark:bg-cyan-950 shrink-0">
+                        <CatIcon className="h-4 w-4 text-cyan-600" />
+                      </div>
+                      <div className="min-w-0">
+                        <CardTitle className="text-sm truncate">{recipe.name}</CardTitle>
+                        <p className="text-[10px] text-muted-foreground">
+                          {catConfig?.label ?? recipe.category ?? 'Uncategorized'}
+                          {recipe.outlet ? ` · ${recipe.outlet.name}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button variant="ghost" size="icon" className="h-6 w-6" onClick={e => { e.stopPropagation(); openEdit(recipe) }}>
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={e => { e.stopPropagation(); setDeleteRecipe(recipe) }}>
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0 pb-3">
+                  <div className="flex items-center gap-3 text-xs">
+                    <div className="flex items-center gap-1">
+                      <Package className="h-3 w-3 text-muted-foreground" />
+                      <span>{recipe.ingredients.length} items</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <DollarSign className="h-3 w-3 text-muted-foreground" />
+                      <span className="font-medium">{formatNPR(recipe.totalCost)}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Calculator className="h-3 w-3 text-muted-foreground" />
+                      <span>{formatNPR(recipe.costPerServing)}/srv</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <Badge variant="secondary" className="text-[10px]">{recipe.servings} servings</Badge>
+                    {!recipe.isActive && <Badge variant="outline" className="text-[10px]">Inactive</Badge>}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Create / Edit Dialog */}
+      <Dialog open={createOpen} onOpenChange={v => { if (!v) closeForm(); setCreateOpen(v) }}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-sm">
+              {editRecipe ? 'Edit Recipe' : 'New Recipe'}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Define the recipe and its ingredients for cost management
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Recipe Details */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1 col-span-2">
+                <Label className="text-xs">Recipe Name *</Label>
+                <Input value={formName} onChange={e => setFormName(e.target.value)} placeholder="e.g. Chicken Tikka Masala" className="text-xs h-8" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Category</Label>
+                <Select value={formCategory} onValueChange={setFormCategory}>
+                  <SelectTrigger className="text-xs h-8"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectContent>
+                    {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Outlet</Label>
+                <Select value={formOutletId} onValueChange={setFormOutletId}>
+                  <SelectTrigger className="text-xs h-8"><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">None</SelectItem>
+                    {outlets.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Servings</Label>
+                <Input type="number" min={1} value={formServings} onChange={e => setFormServings(Math.max(1, parseInt(e.target.value) || 1))} className="text-xs h-8" />
+              </div>
+              <div className="space-y-1 flex items-end gap-2">
+                <Label className="text-xs">Active</Label>
+                <Switch checked={formIsActive} onCheckedChange={setFormIsActive} />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs">Instructions</Label>
+              <Textarea value={formInstructions} onChange={e => setFormInstructions(e.target.value)} placeholder="Cooking / preparation instructions..." rows={3} className="text-xs" />
+            </div>
+
+            <Separator />
+
+            {/* Ingredients */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold">Ingredients</Label>
+                <Button variant="outline" size="sm" onClick={addIngredientRow} className="gap-1 text-xs h-7">
+                  <Plus className="h-3 w-3" /> Add Item
+                </Button>
+              </div>
+
+              {formIngredients.length === 0 ? (
+                <p className="text-xs text-muted-foreground text-center py-4">No ingredients added yet</p>
+              ) : (
+                <ScrollArea className="max-h-64">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="text-[10px]">Inventory Item</TableHead>
+                        <TableHead className="text-[10px] w-20">Qty</TableHead>
+                        <TableHead className="text-[10px] w-20">Unit</TableHead>
+                        <TableHead className="text-[10px] w-24">Unit Cost</TableHead>
+                        <TableHead className="text-[10px] w-24">Line Cost</TableHead>
+                        <TableHead className="w-8" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {formIngredients.map((ing, idx) => {
+                        const item = inventoryItems.find(i => i.id === ing.inventoryItemId)
+                        const lineCost = item ? ing.quantity * item.unitCost : 0
+                        return (
+                          <TableRow key={idx}>
+                            <TableCell className="py-1">
+                              <Select value={ing.inventoryItemId} onValueChange={v => updateIngredientRow(idx, 'inventoryItemId', v)}>
+                                <SelectTrigger className="text-xs h-7"><SelectValue placeholder="Select item" /></SelectTrigger>
+                                <SelectContent>
+                                  {inventoryItems.map(i => (
+                                    <SelectItem key={i.id} value={i.id}>{i.name} ({i.unit})</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </TableCell>
+                            <TableCell className="py-1">
+                              <Input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={ing.quantity || ''}
+                                onChange={e => updateIngredientRow(idx, 'quantity', parseFloat(e.target.value) || 0)}
+                                className="text-xs h-7 w-16"
+                              />
+                            </TableCell>
+                            <TableCell className="py-1">
+                              <Input value={ing.unit} onChange={e => updateIngredientRow(idx, 'unit', e.target.value)} className="text-xs h-7 w-16" />
+                            </TableCell>
+                            <TableCell className="py-1 text-xs text-right font-mono">
+                              {item ? formatNPR(item.unitCost) : '-'}
+                            </TableCell>
+                            <TableCell className="py-1 text-xs text-right font-mono font-medium">
+                              {formatNPR(lineCost)}
+                            </TableCell>
+                            <TableCell className="py-1">
+                              <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => removeIngredientRow(idx)}>
+                                <X className="h-3 w-3" />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                </ScrollArea>
+              )}
+
+              {/* Cost summary */}
+              <div className="flex items-center justify-between bg-muted/50 rounded-md px-3 py-2">
+                <span className="text-xs font-medium">Total Recipe Cost:</span>
+                <span className="text-sm font-bold">{formatNPR(calculateFormCost())}</span>
+              </div>
+              <div className="flex items-center justify-between px-3">
+                <span className="text-xs text-muted-foreground">Cost per Serving ({formServings} srv):</span>
+                <span className="text-xs font-semibold">{formatNPR(formServings > 0 ? calculateFormCost() / formServings : 0)}</span>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={closeForm}>Cancel</Button>
+            <Button
+              size="sm"
+              onClick={handleSave}
+              disabled={createMutation.isPending || updateMutation.isPending}
+            >
+              {createMutation.isPending || updateMutation.isPending ? 'Saving...' : editRecipe ? 'Update Recipe' : 'Create Recipe'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* View Detail Dialog */}
+      <Dialog open={!!viewRecipe} onOpenChange={() => setViewRecipe(null)}>
+        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-sm flex items-center gap-2">
+              <ChefHat className="h-4 w-4 text-cyan-600" />
+              {viewRecipe?.name}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {CATEGORIES.find(c => c.value === viewRecipe?.category)?.label ?? viewRecipe?.category ?? 'Uncategorized'}
+              {viewRecipe?.outlet ? ` · ${viewRecipe.outlet.name}` : ''}
+              {viewRecipe && !viewRecipe.isActive && ' · Inactive'}
+            </DialogDescription>
+          </DialogHeader>
+          {viewRecipe && (
+            <div className="space-y-3">
+              {/* Meta */}
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="bg-muted/50 rounded-md p-2 text-center">
+                  <div className="text-muted-foreground">Servings</div>
+                  <div className="font-semibold">{viewRecipe.servings}</div>
+                </div>
+                <div className="bg-muted/50 rounded-md p-2 text-center">
+                  <div className="text-muted-foreground">Total Cost</div>
+                  <div className="font-semibold">{formatNPR(viewRecipe.totalCost)}</div>
+                </div>
+                <div className="bg-muted/50 rounded-md p-2 text-center">
+                  <div className="text-muted-foreground">Per Serving</div>
+                  <div className="font-semibold">{formatNPR(viewRecipe.costPerServing)}</div>
+                </div>
+              </div>
+
+              {viewRecipe.instructions && (
+                <div>
+                  <Label className="text-xs font-medium">Instructions</Label>
+                  <p className="text-xs mt-1 whitespace-pre-wrap bg-muted/30 rounded-md p-2">{viewRecipe.instructions}</p>
+                </div>
+              )}
+
+              {/* Ingredients table */}
+              <div>
+                <Label className="text-xs font-medium mb-1 block">Ingredients ({viewRecipe.ingredients.length})</Label>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="text-[10px]">Item</TableHead>
+                      <TableHead className="text-[10px]">Qty</TableHead>
+                      <TableHead className="text-[10px]">Unit</TableHead>
+                      <TableHead className="text-[10px] text-right">Cost</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {viewRecipe.ingredients.map(ing => (
+                      <TableRow key={ing.id}>
+                        <TableCell className="py-1 text-xs">{ing.inventoryItem.name}</TableCell>
+                        <TableCell className="py-1 text-xs">{ing.quantity}</TableCell>
+                        <TableCell className="py-1 text-xs">{ing.unit || ing.inventoryItem.unit}</TableCell>
+                        <TableCell className="py-1 text-xs text-right font-mono">
+                          {formatNPR(ing.quantity * (ing.inventoryItem.unitCost ?? 0))}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" size="sm" onClick={() => { setViewRecipe(null); openEdit(viewRecipe) }}>Edit</Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation */}
+      <AlertDialog open={!!deleteRecipe} onOpenChange={() => setDeleteRecipe(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-sm">Delete Recipe</AlertDialogTitle>
+            <AlertDialogDescription className="text-xs">
+              Are you sure you want to delete &quot;{deleteRecipe?.name}&quot;? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => deleteRecipe && deleteMutation.mutate(deleteRecipe.id)}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

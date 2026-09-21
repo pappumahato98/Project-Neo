@@ -5,6 +5,7 @@
  *   1. Environment validation (< 1ms)
  *   2. Token cleanup timer (< 1ms)
  *   3. Store init (< 100ms, in-memory or Redis connect)
+ *   4. Self-ping keep-alive (for non-Render environments)
  *
  * Note: This file must be compatible with Edge Runtime.
  * Node.js-specific code (like db.ts which uses process.cwd) is
@@ -50,4 +51,74 @@ export async function register() {
   } catch (err) {
     console.warn('[startup] Store initialization warning:', err)
   }
+
+  // ─── Self-Ping Keep-Alive ────────────────────────────────────────────
+  // Prevents free-tier services (Render, Railway, etc.) from spinning down
+  // due to 15-min inactivity. Pings /api/ping every 14 minutes.
+  //
+  // ⚠️  LIMITATION: If the server is ALREADY sleeping, this internal timer
+  //     is also sleeping — it CANNOT wake itself. For Render specifically,
+  //     use an EXTERNAL cron (UptimeRobot, cron-job.org, or render.yaml cron)
+  //     as the PRIMARY keep-alive method. This internal ping is a BACKUP.
+  //
+  // Set KEEP_ALIVE=false to disable (e.g. if using only external pings).
+  startKeepAlive()
+}
+
+// ─── Keep-Alive Implementation ────────────────────────────────────────
+function startKeepAlive() {
+  // Disable if explicitly turned off
+  if (process.env.KEEP_ALIVE === 'false') return
+
+  // Only run in production or when explicitly enabled
+  // In development, the server is always awake
+  const isProduction = process.env.NODE_ENV === 'production'
+  const isKeepAliveDev = process.env.KEEP_ALIVE === 'true'
+  if (!isProduction && !isKeepAliveDev) return
+
+  const PING_INTERVAL_MS = 14 * 60 * 1000 // 14 minutes (Render sleeps at 15 min)
+  const port = process.env.PORT || '3000'
+
+  // Determine the self-ping URL
+  // In production on Render/Railway, the app serves on 0.0.0.0:PORT
+  // We ping localhost to avoid going through the public internet
+  const pingUrl = `http://localhost:${port}/api/ping`
+
+  const timer = setInterval(async () => {
+    try {
+      const res = await fetch(pingUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(10_000), // 10s timeout
+      })
+      if (res.ok) {
+        const data = await res.json()
+        console.log(`[keep-alive] ✅ Self-ping OK — uptime: ${Math.round(data.uptime || 0)}s`)
+      } else {
+        console.warn(`[keep-alive] ⚠️ Self-ping returned ${res.status}`)
+      }
+    } catch (err) {
+      // Non-fatal — server might be shutting down or network issue
+      console.warn(`[keep-alive] ⚠️ Self-ping failed:`, err instanceof Error ? err.message : String(err))
+    }
+  }, PING_INTERVAL_MS)
+
+  // Don't prevent process exit if this is the only timer
+  timer.unref()
+
+  // Also ping once immediately after a 30s delay (let server fully start)
+  setTimeout(async () => {
+    try {
+      const res = await fetch(pingUrl, {
+        method: 'GET',
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (res.ok) {
+        console.log(`[keep-alive] ✅ Initial self-ping OK — server is awake`)
+      }
+    } catch {
+      // Ignore — server might still be starting
+    }
+  }, 30_000).unref()
+
+  console.log(`[startup] Keep-alive daemon started — pings /api/ping every 14 min`)
 }

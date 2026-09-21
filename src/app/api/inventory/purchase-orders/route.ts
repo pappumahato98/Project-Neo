@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 
 // ── Helpers ──────────────────────────────────────────────────
 async function generatePONumber(): Promise<string> {
@@ -174,6 +175,17 @@ export async function PATCH(request: NextRequest) {
       where: { id },
       data: updateData,
     })
+
+    // Auto-post to accounting when PO is approved
+    if (updateData.status === 'approved') {
+      postPurchaseOrder({
+        poId: order.id,
+        poNumber: order.poNumber,
+        vendorName: order.vendor,
+        totalAmount: order.totalAmount,
+        postedBy: order.approvedBy || 'System',
+      }).catch(err => console.error('[auto-post] Purchase order posting failed:', err))
+    }
 
     broadcastEvent('purchase-order:updated', order)
     return NextResponse.json({

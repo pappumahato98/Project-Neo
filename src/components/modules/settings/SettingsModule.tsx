@@ -156,13 +156,15 @@ function InfoRow({ label, value, badge }: {
 // ─── General Tab ─────────────────────────────────────────────────────
 
 function GeneralTab() {
-  const { activeProperty, setActiveProperty } = usePropertyStore()
+  const { activeProperty, updateActiveProperty } = usePropertyStore()
   const { preferences, updatePreferences } = usePreferencesStore()
   const { settings, saveToBackend } = useSettingsStore()
 
-  const [name, setName] = React.useState(settings.hotelName)
-  const [code, setCode] = React.useState(settings.hotelCode)
-  const [city, setCity] = React.useState(settings.city)
+  // Property fields come from activeProperty (source of truth for sidebar)
+  // Other fields come from settings store
+  const [name, setName] = React.useState(activeProperty.name)
+  const [code, setCode] = React.useState(activeProperty.code)
+  const [city, setCity] = React.useState(activeProperty.city)
   const [country, setCountry] = React.useState(settings.country)
   const [phone, setPhone] = React.useState(settings.phone)
   const [email, setEmail] = React.useState(settings.email)
@@ -174,9 +176,9 @@ function GeneralTab() {
   const [nightAudit, setNightAudit] = React.useState(settings.nightAuditTime)
 
   React.useEffect(() => {
-    setName(settings.hotelName)
-    setCode(settings.hotelCode)
-    setCity(settings.city)
+    setName(activeProperty.name)
+    setCode(activeProperty.code)
+    setCity(activeProperty.city)
     setCountry(settings.country)
     setPhone(settings.phone)
     setEmail(settings.email)
@@ -186,11 +188,22 @@ function GeneralTab() {
     setCheckIn(settings.defaultCheckIn)
     setCheckOut(settings.defaultCheckOut)
     setNightAudit(settings.nightAuditTime)
-  }, [settings])
+  }, [activeProperty.name, activeProperty.code, activeProperty.city, settings.country, settings.phone, settings.email, settings.address, settings.website, settings.starRating, settings.defaultCheckIn, settings.defaultCheckOut, settings.nightAuditTime])
+
+  // Map settings field names to Property interface field names
+  const SETTINGS_TO_PROPERTY_MAP: Record<string, string> = {
+    hotelName: 'name',
+    hotelCode: 'code',
+    city: 'city',
+  }
 
   const handleSaveField = async (field: string, value: string | number) => {
     await saveToBackend({ [field]: value } as any)
-    setActiveProperty({ ...activeProperty, [field]: value })
+    // Sync the property store — map settings fields (hotelName, hotelCode) to Property fields (name, code)
+    const propertyField = SETTINGS_TO_PROPERTY_MAP[field]
+    if (propertyField) {
+      updateActiveProperty({ [propertyField]: value } as any)
+    }
   }
 
   return (
@@ -1659,7 +1672,7 @@ function SecurityTab() {
           <Separator />
           <InfoRow label="Department" value={user?.department} />
           <Separator />
-          <InfoRow label="Property" value={settings.hotelName} />
+          <InfoRow label="Property" value={activeProperty.name} />
         </CardContent>
       </Card>
 

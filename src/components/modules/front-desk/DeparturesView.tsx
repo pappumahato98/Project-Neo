@@ -457,7 +457,7 @@ export function DeparturesView() {
 
   const confirmCheckout = () => {
     if (!selectedDeparture) return
-    const roomNumber = selectedDeparture.room.number
+    const roomNumber = selectedDeparture.room?.number ?? 'N/A'
     checkoutMutation.mutate(selectedDeparture.id, {
       onSuccess: () => {
         setCheckoutDialogOpen(false)
@@ -782,7 +782,7 @@ export function DeparturesView() {
             <DialogTitle>Folio Review</DialogTitle>
             <DialogDescription>
               {selectedDeparture && (
-                <>Room {selectedDeparture.room.number} <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline /> — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
+                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -801,7 +801,7 @@ export function DeparturesView() {
                   <TableBody>
                     {/* Show mock folio items based on reservation data */}
                     <TableRow>
-                      <TableCell className="text-sm">Room Charge (<RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />)</TableCell>
+                      <TableCell className="text-sm">Room Charge ({selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />})</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{formatDate(selectedDeparture.checkIn)}</TableCell>
                       <TableCell className="text-right text-sm font-medium text-red-600">
                         {formatCurrency(selectedDeparture.totalAmount)}
@@ -871,7 +871,7 @@ export function DeparturesView() {
             <DialogTitle>Request Late Checkout</DialogTitle>
             <DialogDescription>
               {selectedDeparture && (
-                <>Room {selectedDeparture.room.number} <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline /> — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
+                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -944,7 +944,7 @@ export function DeparturesView() {
             <DialogTitle>Settle Balance</DialogTitle>
             <DialogDescription>
               {selectedDeparture && (
-                <>Record a payment for Room {selectedDeparture.room.number} — Outstanding: {formatCurrency(getBalance(selectedDeparture))}</>
+                <>Record a payment for Room {selectedDeparture.room?.number ?? 'N/A'} — Outstanding: {formatCurrency(getBalance(selectedDeparture))}</>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -1018,7 +1018,7 @@ export function DeparturesView() {
                   {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}
                 </p>
                 <p className="text-muted-foreground">
-                  Room {selectedDeparture.room.number} • {selectedDeparture.confirmationNo}
+                  Room {selectedDeparture.room?.number ?? 'N/A'} • {selectedDeparture.confirmationNo}
                 </p>
                 <p className="text-muted-foreground">
                   {formatDate(selectedDeparture.checkIn)} → {formatDate(selectedDeparture.checkOut)}

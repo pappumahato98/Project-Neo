@@ -18,6 +18,7 @@ import { TaxManagementView } from './TaxManagementView'
 import { FixedAssetsView } from './FixedAssetsView'
 import { BankAccountsView } from './BankAccountsView'
 import { CostCenterView } from './CostCenterView'
+import { AuditTrailView } from './AuditTrailView'
 
 export default function AccountingModule() {
   const { activeSubModule } = useNavigationStore()
@@ -57,6 +58,8 @@ export default function AccountingModule() {
       return <BankAccountsView />
     case 'cost-centers':
       return <CostCenterView />
+    case 'audit-trail':
+      return <AuditTrailView />
     default:
       return <FinancialDashboardView />
   }

@@ -16,7 +16,7 @@ import {
   Timer,
   Database,
 } from 'lucide-react'
-import { useAuthStore, useSettingsStore } from '@/lib/store'
+import { useAuthStore, useSettingsStore, usePropertyStore } from '@/lib/store'
 import { setAccessToken, setCsrfToken } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -37,6 +37,7 @@ type AuthView = 'signin' | 'signup' | 'forgot' | 'reset'
 export function LoginPage() {
   const { isAuthenticated } = useAuthStore()
   const { settings } = useSettingsStore()
+  const { activeProperty } = usePropertyStore()
 
   const [view, setView] = React.useState<AuthView>('signin')
   const [loading, setLoading] = React.useState(false)
@@ -386,7 +387,7 @@ export function LoginPage() {
     }
   }
 
-  const hotelName = settings.hotelName || 'Meridian Hotel'
+  const hotelName = activeProperty.name || 'Meridian Hotel'
   const stars = settings.starRating || 5
 
   const goBackToSignIn = () => {

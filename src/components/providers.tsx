@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'next-themes'
-import { useSettingsStore, useAuthStore } from '@/lib/store'
+import { useSettingsStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { initAuthFetch } from '@/lib/api'
 import { setAccessToken, getAccessToken, setCsrfToken, getCsrfToken } from '@/lib/supabase/client'
 import { GlobalErrorBoundary } from '@/components/error-boundary'
@@ -129,6 +129,65 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }
     })
     return unsub
+  }, [])
+
+  // ── Sync property name ↔ settings hotelName (bidirectional) ──
+  // activeProperty is the single source of truth for display (sidebar, header, etc.)
+  // settings store holds the backend-persisted value.
+  // When either changes, we keep the other in sync.
+  useEffect(() => {
+    // Settings → Property sync (e.g., settings loaded from backend on initial load)
+    const unsubSettings = useSettingsStore.subscribe((state, prev) => {
+      const propStore = usePropertyStore.getState()
+
+      const newHotelName = state.settings.hotelName
+      const prevHotelName = prev.settings.hotelName
+      if (newHotelName !== prevHotelName && newHotelName && propStore.activeProperty.name !== newHotelName) {
+        propStore.updateActiveProperty({ name: newHotelName })
+      }
+
+      const newHotelCode = state.settings.hotelCode
+      const prevHotelCode = prev.settings.hotelCode
+      if (newHotelCode !== prevHotelCode && newHotelCode && propStore.activeProperty.code !== newHotelCode) {
+        propStore.updateActiveProperty({ code: newHotelCode })
+      }
+
+      const newCity = state.settings.city
+      const prevCity = prev.settings.city
+      if (newCity !== prevCity && newCity && propStore.activeProperty.city !== newCity) {
+        propStore.updateActiveProperty({ city: newCity })
+      }
+    })
+
+    // Property → Settings sync (e.g., user switched property, edited name in settings)
+    const unsubProperty = usePropertyStore.subscribe((state, prev) => {
+      const settingsStore = useSettingsStore.getState()
+
+      const newName = state.activeProperty.name
+      const prevName = prev.activeProperty.name
+      if (newName !== prevName && newName && settingsStore.settings.hotelName !== newName) {
+        // Local sync only — mutation sites (SettingsModule, SettingsDialog, header)
+        // already call saveToBackend for persistence.
+        settingsStore.updateSettings({ hotelName: newName })
+      }
+
+      const newCode = state.activeProperty.code
+      const prevCode = prev.activeProperty.code
+      if (newCode !== prevCode && newCode && settingsStore.settings.hotelCode !== newCode) {
+        settingsStore.updateSettings({ hotelCode: newCode })
+      }
+
+      const newCity = state.activeProperty.city
+      const prevCity = prev.activeProperty.city
+      if (newCity !== prevCity && newCity && settingsStore.settings.city !== newCity) {
+        settingsStore.updateSettings({ city: newCity })
+      }
+    })
+
+    return () => {
+      unsubSettings()
+      unsubProperty()
+    }
   }, [])
 
   return (

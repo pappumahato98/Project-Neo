@@ -3,7 +3,7 @@
 import React, { Suspense, useState, useEffect, ComponentType } from 'react'
 import { LayoutDashboard, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useNavigationStore } from '@/lib/store'
+import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/sidebar-nav'
@@ -31,6 +31,8 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
   'maintenance': () => import('@/components/modules/maintenance/MaintenanceModule'),
   'revenue': () => import('@/components/modules/revenue/RevenueModule'),
   'channel-manager': () => import('@/components/modules/channel-manager/ChannelManagerModule'),
+  'admin': () => import('@/components/modules/admin/AdminModule'),
+  'staff': () => import('@/components/modules/staff/StaffModule'),
 }
 
 // Module cache to avoid re-importing
@@ -135,8 +137,46 @@ function MainContent() {
   return <ModulePlaceholder moduleId={activeModule} subModuleId={activeSubModule} />
 }
 
+// ─── Property Welcome Overlay (lazy loaded) ──
+function PropertyWelcomeOverlayLazy({ onDismiss }: { onDismiss: () => void }) {
+  const [OverlayComponent, setOverlayComponent] = useState<ComponentType<{ onDismiss: () => void }> | null>(null)
+
+  useEffect(() => {
+    import('@/components/shared/PropertyWelcomeOverlay').then(m => {
+      setOverlayComponent(() => m.PropertyWelcomeOverlay)
+    })
+  }, [])
+
+  if (!OverlayComponent) return null
+  return <OverlayComponent onDismiss={onDismiss} />
+}
+
 // ─── AppShell ──
 export function AppShell() {
+  const { user } = useAuthStore()
+  const { activeProperty } = usePropertyStore()
+
+  // Show welcome overlay for admin/gm/manager users on first dashboard load
+  const isAdminUser = user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'
+  const [showWelcomeOverlay, setShowWelcomeOverlay] = useState(() => {
+    if (typeof window !== 'undefined' && isAdminUser) {
+      return sessionStorage.getItem('meridian-welcome-dismissed') !== 'true'
+    }
+    return false
+  })
+
+  const handleDismissOverlay = () => {
+    sessionStorage.setItem('meridian-welcome-dismissed', 'true')
+    setShowWelcomeOverlay(false)
+  }
+
+  // Reset welcome overlay on logout
+  useEffect(() => {
+    if (!user) {
+      sessionStorage.removeItem('meridian-welcome-dismissed')
+    }
+  }, [user])
+
   return (
     <SidebarProvider className="h-svh max-h-svh overflow-hidden">
       <AppSidebar />
@@ -146,6 +186,11 @@ export function AppShell() {
           <MainContent />
         </div>
       </SidebarInset>
+
+      {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue */}
+      {showWelcomeOverlay && isAdminUser && (
+        <PropertyWelcomeOverlayLazy onDismiss={handleDismissOverlay} />
+      )}
     </SidebarProvider>
   )
 }
