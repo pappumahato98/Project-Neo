@@ -354,8 +354,25 @@ model Outlet {
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
 
-  menuItems     MenuItem[]
-  orders        PosOrder[]
+  menuItems        MenuItem[]
+  orders           PosOrder[]
+  recipes          Recipe[]
+  taxConfigurations TaxConfiguration[]
+}
+
+model TaxConfiguration {
+  id          String   @id @default(cuid())
+  name        String   // e.g. "VAT 13%", "Service Charge 10%", "Tourist Tax"
+  type        String   // vat, service_charge, tourist_tax, other
+  rate        Float    // percentage, e.g. 13.0 for 13%
+  isActive    Boolean  @default(true)
+  isDefault   Boolean  @default(false) // applied to all items by default
+  appliesTo   String?  // outlet category filter: "food", "beverage", "all"
+  outletId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  outlet      Outlet?  @relation(fields: [outletId], references: [id])
 }
 
 model MenuItem {
@@ -368,8 +385,10 @@ model MenuItem {
   available     Boolean  @default(true)
   allergens     String?  // JSON array
   sortOrder     Int      @default(0)
+  recipeId      String?  // linked recipe for cost calculation
 
   outlet        Outlet? @relation(fields: [outletId], references: [id])
+  recipe        Recipe? @relation(fields: [recipeId], references: [id])
   orderItems    OrderItem[]
 }
 
@@ -379,13 +398,17 @@ model PosOrder {
   tableNumber   Int?
   reservationId String?
   folioId       String?
-  status        String   @default("open") // open, in_progress, ready, served, closed, voided
+  status        String   @default("open") // open, in_progress, ready, served, closed, voided, refunded
   serverName    String?
   guestCount    Int      @default(1)
   totalAmount   Float    @default(0)
   taxAmount     Float    @default(0)
   discountAmount Float   @default(0)
   paymentStatus String   @default("unpaid")
+  voidedAt      DateTime?
+  voidReason    String?
+  refundedAt    DateTime?
+  refundReason  String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -531,6 +554,9 @@ model Employee {
 
   documents     EmployeeDocument[]
   disciplinaryActions DisciplinaryAction[]
+  shiftAssignments ShiftAssignment[]
+  benefits       EmployeeBenefit[]
+  deductions     EmployeeDeduction[]
 
   @@index([department])
   @@index([email])
@@ -598,9 +624,63 @@ model InventoryItem {
   location      String?
   minStock      Float    @default(0)
   maxStock      Float    @default(0)
+  barcode       String?  @unique
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  grnLines      GoodsReceivedNoteLine[]
+  movements     StockMovement[]
+  recipeIngredients RecipeIngredient[]
+}
+
+model StockMovement {
+  id              String   @id @default(cuid())
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+  type            String   // sale, purchase, adjustment, return, void
+  quantity        Int      // positive = in, negative = out
+  reference       String?  // order ID, PO ID, etc.
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  @@index([inventoryItemId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ─── RECIPES / BOM ────────────────────────────────────────────
+model Recipe {
+  id            String   @id @default(cuid())
+  name          String
+  category      String?  // food, beverage, housekeeping
+  outletId      String?
+  outlet        Outlet?  @relation(fields: [outletId], references: [id])
+  servings      Int      @default(1)
+  instructions  String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  ingredients   RecipeIngredient[]
+  menuItems     MenuItem[]
+
+  @@index([category])
+  @@index([outletId])
+}
+
+model RecipeIngredient {
+  id              String   @id @default(cuid())
+  recipeId        String
+  recipe          Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quantity        Float    // amount needed per recipe
+  unit            String?  // kg, liters, pieces, etc.
+  notes           String?
+
+  @@index([recipeId])
+  @@index([inventoryItemId])
 }
 
 // ─── MAINTENANCE ───────────────────────────────────────────────
@@ -796,6 +876,8 @@ model PurchaseOrder {
   approvedAt      DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  grns            GoodsReceivedNote[]
 
   @@index([status])
   @@index([vendorId])
@@ -1178,6 +1260,8 @@ model JobPosting {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  applications    JobApplication[]
+
   @@index([status])
   @@index([department])
 }
@@ -1194,6 +1278,8 @@ model JobApplication {
   resumeUrl       String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  posting         JobPosting @relation(fields: [postingId], references: [id], onDelete: Cascade)
 
   @@index([postingId])
   @@index([status])
@@ -1496,6 +1582,36 @@ model DeductionType {
   @@index([active])
 }
 
+model EmployeeBenefit {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  name        String   // e.g. "Health Insurance", "Transport Allowance"
+  type        String   // allowance, insurance, retirement, other
+  amount      Float
+  frequency   String   @default("monthly") // monthly, yearly, one-time
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([employeeId])
+}
+
+model EmployeeDeduction {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  name        String   // e.g. "Provident Fund", "Social Security Fund"
+  type        String   // statutory, voluntary, loan, other
+  amount      Float
+  frequency   String   @default("monthly")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([employeeId])
+}
+
 // ─── FIXED ASSETS ──────────────────────────────────────────
 model FixedAsset {
   id                  String   @id @default(cuid())
@@ -1508,8 +1624,10 @@ model FixedAsset {
   usefulLifeYears     Int      @default(5)
   depreciationMethod  String   @default("straight_line") // straight_line, declining_balance, units_of_production
   accumulatedDepreciation Float @default(0)
+  netBookValue        Float    @default(0)
   bookValue           Float    @default(0)
   depreciationRate    Float    @default(0)  // for declining balance
+  lastDepreciationDate DateTime?
   glAccountId         String?
   status              String   @default("active") // active, disposed, under_review
   disposedAt          DateTime?
@@ -1517,6 +1635,8 @@ model FixedAsset {
   notes               String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+
+  depreciationEntries DepreciationEntry[]
 
   @@index([category])
   @@index([status])
@@ -1696,6 +1816,20 @@ model CompetitorRate {
   @@index([competitorName])
 }
 
+// ─── SHIFT ASSIGNMENTS ──────────────────────────────────────
+model ShiftAssignment {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  date       DateTime
+  shiftType  String   // morning, evening, night, off, leave
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
 // ─── HR DEPARTMENTS ─────────────────────────────────────────
 model Department {
   id          String   @id @default(cuid())
@@ -1710,4 +1844,163 @@ model Department {
 
   @@index([active])
   @@index([code])
+}
+
+// ─── GOODS RECEIVED NOTE (GRN) ─────────────────────────────
+model GoodsReceivedNote {
+  id              String   @id @default(cuid())
+  grnNumber       String   @unique
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  receivedDate    DateTime @default(now())
+  receivedBy      String?
+  notes           String?
+  status          String   @default("draft") // draft, verified, approved
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  lines           GoodsReceivedNoteLine[]
+
+  @@index([purchaseOrderId])
+  @@index([status])
+  @@index([grnNumber])
+}
+
+model GoodsReceivedNoteLine {
+  id                String   @id @default(cuid())
+  grnId             String
+  grn               GoodsReceivedNote @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  inventoryItemId   String
+  inventoryItem     InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  orderedQty        Int
+  receivedQty       Int
+  acceptedQty       Int
+  rejectedQty       Int      @default(0)
+  rejectionReason   String?
+  unitPrice         Float
+
+  @@index([grnId])
+  @@index([inventoryItemId])
+}
+
+// ─── DEPRECIATION ENTRIES ───────────────────────────────────
+model DepreciationEntry {
+  id              String   @id @default(cuid())
+  assetId         String
+  asset           FixedAsset @relation(fields: [assetId], references: [id])
+  period          String   // "2026-03" format
+  amount          Float
+  method          String
+  bookValueBefore Float
+  bookValueAfter  Float
+  createdAt       DateTime @default(now())
+
+  @@unique([assetId, period])
+  @@index([assetId])
+  @@index([period])
+}
+
+// ─── STAFF MANAGEMENT ────────────────────────────────────────────
+model StaffAnnouncement {
+  id          String   @id @default(cuid())
+  title       String
+  message     String
+  category    String   @default("general") // general, urgent, shift_update, policy
+  department  String?  // null = all departments
+  pinned      Boolean  @default(false)
+  active      Boolean  @default(true)
+  expiresAt   DateTime?
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([active, pinned])
+  @@index([department])
+}
+
+model StaffDocument {
+  id            String   @id @default(cuid())
+  employeeId    String
+  name          String
+  category      String   @default("other") // contract, id, certificate, policy, other
+  fileUrl       String?
+  fileType      String?
+  fileSize      Int?
+  expiryDate    DateTime?
+  uploadedBy    String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([category])
+  @@index([expiryDate])
+}
+
+model StaffShift {
+  id            String   @id @default(cuid())
+  name          String
+  startTime     String   // "06:00"
+  endTime       String   // "14:00"
+  color         String   @default("#0ea5e9") // hex color for calendar
+  department    String?
+  breakMinutes  Int      @default(30)
+  isTemplate    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([department])
+}
+
+model StaffPerformance {
+  id              String   @id @default(cuid())
+  employeeId      String
+  period          String   // "2026-03"
+  attendanceRate  Float    @default(0)
+  taskCompletion  Float    @default(0)
+  guestRating     Float    @default(0)
+  overallScore    Float    @default(0)
+  notes           String?
+  reviewedBy      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([employeeId, period])
+  @@index([employeeId])
+  @@index([period])
+}
+
+// ─── FEATURE FLAGS ─────────────────────────────────────
+model FeatureFlag {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  description  String?
+  enabled      Boolean  @default(false)
+  category     String   @default("general")
+  defaultValue Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([category])
+  @@index([enabled])
+}
+
+// ─── API KEYS ──────────────────────────────────────────
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String
+  keyPrefix   String    // first 8 chars of the actual key
+  keyHash     String    // SHA-256 hash of the key
+  permissions String    // JSON array of permission scopes
+  rateLimit   Int       @default(100) // requests per minute
+  ipWhitelist String?   // JSON array of allowed IPs
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  active      Boolean   @default(true)
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([active])
+  @@index([keyHash])
 }

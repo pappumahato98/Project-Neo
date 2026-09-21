@@ -87,11 +87,13 @@ interface PropertyState {
   activeProperty: Property
   properties: Property[]
   setActiveProperty: (property: Property) => void
+  /** Update a field on the activeProperty (and mirror it in the properties array) */
+  updateActiveProperty: (updates: Partial<Property>) => void
 }
 
 export const usePropertyStore = create<PropertyState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       activeProperty: {
         id: 'prop-1',
         name: 'Meridian Hotel',
@@ -103,7 +105,20 @@ export const usePropertyStore = create<PropertyState>()(
         { id: 'prop-2', name: 'Lakeside Resort Pokhara', code: 'LRP', city: 'Pokhara' },
         { id: 'prop-3', name: 'Himalayan View Hotel', code: 'HVH', city: 'Nagarkot' },
       ],
-      setActiveProperty: (property) => set({ activeProperty: property }),
+      setActiveProperty: (property) => set({
+        activeProperty: property,
+        // Also update the matching entry in the properties array so switching
+        // away and back doesn't revert to the old name.
+        properties: get().properties.map(p => p.id === property.id ? property : p),
+      }),
+      updateActiveProperty: (updates) => {
+        const { activeProperty, properties } = get()
+        const updated = { ...activeProperty, ...updates }
+        set({
+          activeProperty: updated,
+          properties: properties.map(p => p.id === updated.id ? updated : p),
+        })
+      },
     }),
     {
       name: 'meridian-property',

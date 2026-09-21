@@ -9,7 +9,7 @@ import {
 
 import { cn } from '@/lib/utils'
 import { getAvatarUrl } from '@/lib/avatar-utils'
-import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
+import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore } from '@/lib/store'
 import { NAV_ITEMS, type NavItem } from '@/lib/navigation'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -269,8 +269,11 @@ function UserProfileFooter() {
 // ─── AppSidebar ──────────────────────────────────────────────────────
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { activeProperty } = usePropertyStore()
+  const { settings } = useSettingsStore()
   const { user } = useAuthStore()
   const { toggleSidebar, state: sidebarState } = useSidebar()
+
+  const starRating = settings.starRating || 5
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -290,11 +293,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {activeProperty.name}
                 </span>
                 <span className="truncate text-[10px] text-muted-foreground flex items-center gap-0.5">
-                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
-                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
-                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
-                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
-                  <Star className="size-2.5 fill-amber-400 text-amber-400" />
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Star key={i} className={cn('size-2.5', i < starRating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/30')} />
+                  ))}
                   <span className="ml-1">Hotel</span>
                 </span>
               </div>

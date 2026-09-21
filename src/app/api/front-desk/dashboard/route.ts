@@ -9,6 +9,33 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const result = await getOrSet('front-desk:dashboard', async () => {
+    // ── Reconcile room statuses before computing dashboard ──
+    // This ensures the dashboard always shows accurate room state
+    try {
+      const [allRooms, activeReservations] = await Promise.all([
+        db.room.findMany({ select: { id: true, status: true } }),
+        db.reservation.findMany({
+          where: { status: 'checked_in' },
+          select: { roomId: true },
+        }),
+      ])
+      const occupiedRoomIds = new Set(activeReservations.map(r => r.roomId).filter(Boolean))
+      const roomsToFix: { id: string; status: string }[] = []
+      for (const room of allRooms) {
+        const hasGuest = occupiedRoomIds.has(room.id)
+        if (room.status === 'occupied' && !hasGuest) {
+          roomsToFix.push({ id: room.id, status: 'vacant_dirty' })
+        } else if (room.status !== 'occupied' && room.status !== 'out_of_order' && room.status !== 'out_of_inventory' && hasGuest) {
+          roomsToFix.push({ id: room.id, status: 'occupied' })
+        }
+      }
+      if (roomsToFix.length > 0) {
+        console.log(`[fd-dashboard:reconcile] Fixing ${roomsToFix.length} stale room status(es)`)
+        await Promise.all(roomsToFix.map(r => db.room.update({ where: { id: r.id }, data: { status: r.status } })))
+      }
+    } catch (reconcileErr) {
+      console.error('[fd-dashboard] Room reconciliation failed (non-fatal):', reconcileErr)
+    }
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const nextDay = new Date(today)

@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Percent,
   Download,
+  Printer,
 } from 'lucide-react'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Card, CardContent } from '@/components/ui/card'
@@ -42,6 +43,15 @@ import { formatDate, formatCurrency, formatDateTime } from '@/lib/format'
 import { nightsBetween } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import {
+  generateSummaryReportPDF,
+  generateArrivalsReportPDF,
+  generateDeparturesReportPDF,
+  generateInHouseReportPDF,
+  generateRoomMovesReportPDF,
+  generateOccupancyReportPDF,
+  generateRevenueReportPDF,
+} from '@/lib/pdf-report'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -1174,6 +1184,48 @@ export function ReportsView() {
     toast.success(`${activeTab.replace(/-/g, ' ')} report exported as Excel`)
   }
 
+  const handleExportPDF = () => {
+    const cacheData = queryClient.getQueryData(['front-desk-reports', activeTab])
+    if (!cacheData) {
+      toast.error('No data to export. Please wait for the report to load.')
+      return
+    }
+    const data = cacheData as Record<string, unknown>
+
+    try {
+      switch (activeTab) {
+        case 'summary':
+          generateSummaryReportPDF(data)
+          break
+        case 'arrivals':
+          generateArrivalsReportPDF(data)
+          break
+        case 'departures':
+          generateDeparturesReportPDF(data)
+          break
+        case 'inhouse':
+          generateInHouseReportPDF(data)
+          break
+        case 'room-moves':
+          generateRoomMovesReportPDF(data)
+          break
+        case 'occupancy':
+          generateOccupancyReportPDF(data)
+          break
+        case 'revenue':
+          generateRevenueReportPDF(data)
+          break
+        default:
+          toast.error('PDF export not supported for this report type')
+          return
+      }
+      toast.success(`${activeTab.replace(/-/g, ' ')} report ready for PDF`)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate PDF'
+      toast.error(msg)
+    }
+  }
+
   const reportDescriptions: Record<ReportType, string> = {
     summary: "Today's operational overview with key metrics and financials",
     arrivals: "Expected guest check-ins for the selected date",
@@ -1197,15 +1249,26 @@ export function ReportsView() {
             Operational insights and daily performance metrics
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-1 text-[11px]"
-          onClick={handleExportCSV}
-        >
-          <Download className="size-3.5" />
-          Export CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1 text-[11px]"
+            onClick={handleExportCSV}
+          >
+            <Download className="size-3.5" />
+            Export CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1 text-[11px]"
+            onClick={handleExportPDF}
+          >
+            <Printer className="size-3.5" />
+            PDF
+          </Button>
+        </div>
       </div>
 
       {/* Tabs */}

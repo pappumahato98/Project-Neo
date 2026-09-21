@@ -17,6 +17,8 @@ import { ShiftExchangeView } from './ShiftExchangeView'
 import { RecruitmentView } from './RecruitmentView'
 import { EmployeeDocumentsView } from './EmployeeDocumentsView'
 import { GrievancesView } from './GrievancesView'
+import { PayslipView } from './PayslipView'
+import { OrgChartView } from './OrgChartView'
 
 export default function HrModule() {
   const { activeSubModule } = useNavigationStore()
@@ -54,6 +56,10 @@ export default function HrModule() {
       return <EmployeeDocumentsView />
     case 'grievances':
       return <GrievancesView />
+    case 'org-chart':
+      return <OrgChartView />
+    case 'payslip':
+      return <PayslipView />
     default:
       return <HrDashboardView />
   }

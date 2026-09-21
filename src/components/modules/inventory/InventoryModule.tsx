@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Package, PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard } from 'lucide-react'
+import { Package, PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard, ChefHat } from 'lucide-react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { StockView } from './StockView'
@@ -10,6 +10,7 @@ import { RequisitionsView } from './RequisitionsView'
 import { StockAdjustmentsView } from './StockAdjustmentsView'
 import { PurchaseOrdersView } from './PurchaseOrdersView'
 import { InventoryDashboardView } from './InventoryDashboardView'
+import { RecipeView } from './RecipeView'
 
 const SUB_TABS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -18,6 +19,7 @@ const SUB_TABS = [
   { id: 'requisitions', label: 'Requisitions', icon: ClipboardList },
   { id: 'adjustments', label: 'Stock Adjustments', icon: ArrowUpDown },
   { id: 'purchase-orders', label: 'Purchase Orders', icon: FileText },
+  { id: 'recipes', label: 'Recipes / BOM', icon: ChefHat },
 ] as const
 
 export default function InventoryModule() {
@@ -58,6 +60,7 @@ export default function InventoryModule() {
           {currentTab === 'requisitions' && <RequisitionsView />}
           {currentTab === 'adjustments' && <StockAdjustmentsView />}
           {currentTab === 'purchase-orders' && <PurchaseOrdersView />}
+          {currentTab === 'recipes' && <RecipeView />}
         </div>
       </Tabs>
     </div>

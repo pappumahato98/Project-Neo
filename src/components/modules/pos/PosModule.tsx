@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { UtensilsCrossed, Wine, Flower2, Monitor, ChefHat, ClipboardList, BellRing, CalendarCheck, TrendingUp } from 'lucide-react'
+import { UtensilsCrossed, Wine, Flower2, Monitor, ChefHat, ClipboardList, BellRing, CalendarCheck, TrendingUp, Percent } from 'lucide-react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import RestaurantView from './RestaurantView'
@@ -13,6 +13,7 @@ import OrderHistoryView from './OrderHistoryView'
 import RoomServiceView from './RoomServiceView'
 import TableReservationsView from './TableReservationsView'
 import DailySalesReportView from './DailySalesReportView'
+import TaxConfigView from './TaxConfigView'
 
 const SUB_TABS = [
   { id: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed },
@@ -24,6 +25,7 @@ const SUB_TABS = [
   { id: 'room-service', label: 'Room Service', icon: BellRing },
   { id: 'table-reservations', label: 'Reservations', icon: CalendarCheck },
   { id: 'daily-sales', label: 'Sales Report', icon: TrendingUp },
+  { id: 'tax-config', label: 'Tax Config', icon: Percent },
 ] as const
 
 export default function PosModule() {
@@ -64,6 +66,7 @@ export default function PosModule() {
           {currentTab === 'room-service' && <RoomServiceView />}
           {currentTab === 'table-reservations' && <TableReservationsView />}
           {currentTab === 'daily-sales' && <DailySalesReportView />}
+          {currentTab === 'tax-config' && <TaxConfigView />}
         </div>
       </Tabs>
     </div>

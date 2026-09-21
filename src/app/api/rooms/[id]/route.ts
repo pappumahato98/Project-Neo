@@ -41,6 +41,19 @@ export async function GET(
   }
 }
 
+// ─── Valid room status transitions ──────────────────────────────
+// Each key maps to the set of statuses from which transition is allowed.
+const VALID_TRANSITIONS: Record<string, Set<string>> = {
+  occupied: new Set(['vacant_clean', 'inspected', 'on_change']),       // check-in
+  vacant_dirty: new Set(['occupied', 'cleaning', 'out_of_order', 'on_change']), // checkout / maintenance found
+  cleaning: new Set(['vacant_dirty']),                                   // HK starts cleaning
+  inspected: new Set(['cleaning']),                                      // HK completes, awaits inspection
+  vacant_clean: new Set(['inspected', 'on_change', 'out_of_order']),     // inspection pass / maintenance done
+  out_of_order: new Set(['vacant_clean', 'vacant_dirty', 'cleaning', 'inspected']), // maintenance issue
+  out_of_inventory: new Set(['vacant_clean']),                            // back from inventory
+  on_change: new Set(['occupied', 'vacant_clean', 'vacant_dirty']),      // room change in progress
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -50,11 +63,48 @@ export async function PATCH(
   try {
     const { id } = await params
     const body = await request.json()
-    const { status, notes } = body
+    const { status, notes, force } = body
 
     const room = await db.room.findUnique({ where: { id } })
     if (!room) {
       return cachedError('Room not found', 404)
+    }
+
+    // ── Validate status transition ──
+    if (status !== undefined && status !== room.status) {
+      const allowedFrom = VALID_TRANSITIONS[status]
+      if (!force && allowedFrom && !allowedFrom.has(room.status)) {
+        return cachedError(
+          `Invalid status transition: ${room.status} → ${status}. Current room status "${room.status}" cannot transition to "${status}". Use force=true to override.`,
+          409,
+        )
+      }
+
+      // Prevent setting to 'occupied' if no checked_in reservation exists (unless forced)
+      if (status === 'occupied' && !force) {
+        const activeRes = await db.reservation.findFirst({
+          where: { roomId: id, status: 'checked_in' },
+        })
+        if (!activeRes) {
+          return cachedError(
+            `Cannot set room to "occupied" — no checked-in reservation found for room ${room.number}. Check in the guest first or use force=true.`,
+            409,
+          )
+        }
+      }
+
+      // Prevent changing away from 'occupied' if a checked_in reservation exists (unless forced)
+      if (room.status === 'occupied' && status !== 'occupied' && !force) {
+        const activeRes = await db.reservation.findFirst({
+          where: { roomId: id, status: 'checked_in' },
+        })
+        if (activeRes) {
+          return cachedError(
+            `Cannot change room ${room.number} from "occupied" — an active checked-in guest exists. Check out the guest first or use force=true.`,
+            409,
+          )
+        }
+      }
     }
 
     const updateData: Record<string, unknown> = {}
@@ -81,6 +131,43 @@ export async function PATCH(
         },
       }),
     )
+
+    // ── Auto-create HK task when room is manually set to vacant_dirty ──
+    if (status === 'vacant_dirty' && room.status !== 'vacant_dirty') {
+      try {
+        await db.hkTask.create({
+          data: {
+            roomId: id,
+            taskType: 'scheduled_clean',
+            status: 'pending',
+            priority: 'normal',
+            scheduledTime: new Date(),
+            notes: `Auto-created: Room ${room.number} set to dirty manually`,
+          },
+        })
+      } catch (hkErr) {
+        console.error('Failed to auto-create HK task on manual dirty status:', hkErr)
+      }
+    }
+
+    // ── Log the status change to activity log ──
+    if (status !== undefined && status !== room.status) {
+      try {
+        const userId = (auth as { userId?: string }).userId || 'system'
+        await db.activityLog.create({
+          data: {
+            userId,
+            userName: 'System',
+            action: 'room_status_change',
+            module: 'rooms',
+            details: `Room ${room.number}: ${room.status} → ${status}${notes ? ` (${notes})` : ''}${force ? ' [FORCED]' : ''}`,
+          },
+        })
+      } catch (logErr) {
+        console.error('Failed to log room status change:', logErr)
+      }
+    }
+
     afterMutation('rooms')
     return NextResponse.json({ room: updated }, { headers: clearCacheHeaders() })
   } catch (error) {

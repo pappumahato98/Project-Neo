@@ -135,6 +135,7 @@ function QuickSearchDialog() {
 function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { user, updateUser } = useAuthStore()
   const { settings } = useSettingsStore()
+  const { activeProperty } = usePropertyStore()
   const [firstName, setFirstName] = React.useState(user?.firstName ?? '')
   const [lastName, setLastName] = React.useState(user?.lastName ?? '')
   const [phone, setPhone] = React.useState('')
@@ -227,7 +228,7 @@ function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
             <div className="flex items-center gap-3 text-sm">
               <MapPin className="size-4 text-muted-foreground" />
               <span className="text-muted-foreground">Property:</span>
-              <span className="font-medium">{settings.hotelName}</span>
+              <span className="font-medium">{activeProperty.name}</span>
             </div>
           </div>
 
@@ -275,6 +276,7 @@ function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
 function ShiftDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { user } = useAuthStore()
   const { settings } = useSettingsStore()
+  const { activeProperty } = usePropertyStore()
   const now = new Date()
   const hour = now.getHours()
   const shiftType = hour < 14 ? 'Morning Shift' : hour < 22 ? 'Evening Shift' : 'Night Shift'
@@ -326,7 +328,7 @@ function ShiftDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Property</span>
-              <span className="font-medium">{settings.hotelName}</span>
+              <span className="font-medium">{activeProperty.name}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Date</span>
@@ -397,6 +399,7 @@ function UserMenu() {
   const { setTheme, resolvedTheme } = useTheme()
   const { user, logout } = useAuthStore()
   const { activeProperty, properties, setActiveProperty } = usePropertyStore()
+  const { saveToBackend } = useSettingsStore()
   const { navigateTo } = useNavigationStore()
   const [mounted, setMounted] = React.useState(false)
   const [profileOpen, setProfileOpen] = React.useState(false)
@@ -437,6 +440,8 @@ function UserMenu() {
     const property = properties.find((p) => p.id === propertyId)
     if (property) {
       setActiveProperty(property)
+      // Sync settings store so the Settings form shows the correct property name
+      saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
       toast.success(`Switched to ${property.name}`)
     }
   }

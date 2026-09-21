@@ -22,6 +22,14 @@ export interface MenuItem {
   category: string
   allergens?: string[]
   available: boolean
+  recipeId?: string | null
+  recipe?: {
+    id: string
+    name: string
+    servings: number
+    costPerServing?: number
+    totalCost?: number
+  } | null
 }
 
 export interface OrderItem {
@@ -154,9 +162,20 @@ export async function GET(request: NextRequest) {
   const result: Record<string, unknown> = {}
 
   // ─── Pre-fetch all outlets grouped by type (used by multiple sections) ───
+  const menuItemsInclude = {
+    include: {
+      recipe: {
+        include: {
+          ingredients: {
+            include: { inventoryItem: true },
+          },
+        },
+      },
+    },
+  }
   const allOutlets = await db.outlet.findMany({
     where: { active: true },
-    include: { menuItems: true },
+    include: { menuItems: menuItemsInclude },
     orderBy: { name: 'asc' },
   })
 
@@ -174,14 +193,27 @@ export async function GET(request: NextRequest) {
   if (section === 'all' || section === 'restaurant') {
     // Menu items from restaurant outlets
     const menuItems: MenuItem[] = restaurantOutlets.flatMap((o) =>
-      o.menuItems.map((m) => ({
-        id: m.id,
-        name: m.name,
-        price: m.price,
-        category: m.category,
-        available: m.available,
-        allergens: m.allergens ? JSON.parse(m.allergens) : undefined,
-      }))
+      o.menuItems.map((m) => {
+        const recipeData = m.recipe ? {
+          id: m.recipe.id,
+          name: m.recipe.name,
+          servings: m.recipe.servings,
+          totalCost: m.recipe.ingredients.reduce((sum, ri) => sum + ri.quantity * (ri.inventoryItem?.unitCost ?? 0), 0),
+        } : null
+        return {
+          id: m.id,
+          name: m.name,
+          price: m.price,
+          category: m.category,
+          available: m.available,
+          allergens: m.allergens ? JSON.parse(m.allergens) : undefined,
+          recipeId: m.recipeId,
+          recipe: recipeData ? {
+            ...recipeData,
+            costPerServing: recipeData.totalCost / (m.recipe!.servings || 1),
+          } : null,
+        }
+      })
     )
 
     // Active orders for restaurant outlets
@@ -263,14 +295,27 @@ export async function GET(request: NextRequest) {
   // ─── Bar section ───
   if (section === 'all' || section === 'bar') {
     const barMenuItems: MenuItem[] = barOutlets.flatMap((o) =>
-      o.menuItems.map((m) => ({
-        id: m.id,
-        name: m.name,
-        price: m.price,
-        category: m.category,
-        available: m.available,
-        allergens: m.allergens ? JSON.parse(m.allergens) : undefined,
-      }))
+      o.menuItems.map((m) => {
+        const recipeData = m.recipe ? {
+          id: m.recipe.id,
+          name: m.recipe.name,
+          servings: m.recipe.servings,
+          totalCost: m.recipe.ingredients.reduce((sum, ri) => sum + ri.quantity * (ri.inventoryItem?.unitCost ?? 0), 0),
+        } : null
+        return {
+          id: m.id,
+          name: m.name,
+          price: m.price,
+          category: m.category,
+          available: m.available,
+          allergens: m.allergens ? JSON.parse(m.allergens) : undefined,
+          recipeId: m.recipeId,
+          recipe: recipeData ? {
+            ...recipeData,
+            costPerServing: recipeData.totalCost / (m.recipe!.servings || 1),
+          } : null,
+        }
+      })
     )
 
     // Active bar orders represent occupied stools
@@ -759,11 +804,63 @@ export async function POST(request: NextRequest) {
       const { orderId: closeOrderId, paymentMethod, paymentAmount } = body
       const existingOrder = await db.posOrder.findUnique({
         where: { id: closeOrderId },
-        include: { items: true },
+        include: { items: { include: { menuItem: true } } },
       })
       if (!existingOrder) {
         return cachedError('Order not found', 404)
       }
+
+      // ── Inventory stock decrement ───────────────────────────────
+      // For each order item, find matching InventoryItem by menu item name
+      // and decrement stock. If stock would go below 0, reject the order.
+      const stockErrors: string[] = []
+      const stockUpdates: { inventoryItemId: string; menuItemName: string; qty: number; currentStock: number }[] = []
+
+      for (const orderItem of existingOrder.items) {
+        if (orderItem.status === 'voided') continue // skip voided items
+        const menuItemName = orderItem.menuItem?.name || ''
+        if (!menuItemName) continue
+
+        // Find inventory item by name match (case-insensitive)
+        const invItem = await db.inventoryItem.findFirst({
+          where: { name: { equals: menuItemName }, active: true },
+        })
+        if (!invItem) continue // no matching inventory item — skip
+
+        const newStock = invItem.currentStock - orderItem.quantity
+        if (newStock < 0) {
+          stockErrors.push(`${menuItemName}: need ${orderItem.quantity}, have ${invItem.currentStock} ${invItem.unit}`)
+        } else {
+          stockUpdates.push({
+            inventoryItemId: invItem.id,
+            menuItemName,
+            qty: orderItem.quantity,
+            currentStock: invItem.currentStock,
+          })
+        }
+      }
+
+      if (stockErrors.length > 0) {
+        return cachedError(`Insufficient stock: ${stockErrors.join('; ')}`, 400)
+      }
+
+      // Apply stock decrements + create audit trail StockMovements
+      for (const su of stockUpdates) {
+        await db.inventoryItem.update({
+          where: { id: su.inventoryItemId },
+          data: { currentStock: { decrement: su.qty } },
+        })
+        await db.stockMovement.create({
+          data: {
+            inventoryItemId: su.inventoryItemId,
+            type: 'sale',
+            quantity: -su.qty,
+            reference: closeOrderId,
+            notes: `POS sale — ${su.menuItemName} (order ${closeOrderId.slice(-8)})`,
+          },
+        })
+      }
+
       const finalAmount = paymentAmount || existingOrder.totalAmount
       const updated = await db.posOrder.update({
         where: { id: closeOrderId },
@@ -778,6 +875,7 @@ export async function POST(request: NextRequest) {
       })
       broadcastEvent('order:closed', { orderId: closeOrderId, paymentMethod, finalAmount })
       afterMutation('pos')
+      afterMutation('inventory')
 
       // Auto-post POS revenue to journal (fire-and-forget)
       const { postPosRevenue } = await import('@/lib/accounting/auto-post')
@@ -983,6 +1081,39 @@ export async function POST(request: NextRequest) {
       afterMutation('folio')
       broadcastEvent('pos:charge_to_room', { folioId: folio.id, amount, reservationId })
       return NextResponse.json({ success: true, folioId: folio.id, amount }, { headers: clearCacheHeaders() })
+    }
+
+    if (action === 'link_recipe') {
+      const { menuItemId: linkMenuItemId, recipeId: linkRecipeId } = body
+      if (!linkMenuItemId) {
+        return cachedError('menuItemId is required', 400)
+      }
+      const updated = await db.menuItem.update({
+        where: { id: linkMenuItemId },
+        data: { recipeId: linkRecipeId || null },
+        include: menuItemsInclude,
+      })
+      broadcastEvent('pos:recipe_linked', { menuItemId: linkMenuItemId, recipeId: linkRecipeId })
+      afterMutation('pos')
+      return NextResponse.json({ item: updated }, { headers: clearCacheHeaders() })
+    }
+
+    if (action === 'get_recipes') {
+      // Fetch available recipes for linking
+      const recipes = await db.recipe.findMany({
+        where: { isActive: true },
+        include: { ingredients: { include: { inventoryItem: true } } },
+        orderBy: { name: 'asc' },
+      })
+      const recipesWithCost = recipes.map((r) => ({
+        id: r.id,
+        name: r.name,
+        category: r.category,
+        servings: r.servings,
+        totalCost: r.ingredients.reduce((sum, ri) => sum + ri.quantity * (ri.inventoryItem?.unitCost ?? 0), 0),
+        costPerServing: r.ingredients.reduce((sum, ri) => sum + ri.quantity * (ri.inventoryItem?.unitCost ?? 0), 0) / (r.servings || 1),
+      }))
+      return NextResponse.json({ recipes: recipesWithCost }, { headers: clearCacheHeaders() })
     }
 
     return cachedError('Unknown action', 400)

@@ -165,7 +165,7 @@ function ToggleRow({
 // ─── General Tab ─────────────────────────────────────────────────────
 
 function GeneralTab() {
-  const { activeProperty, setActiveProperty } = usePropertyStore()
+  const { activeProperty, updateActiveProperty } = usePropertyStore()
   const { preferences, updatePreferences } = usePreferencesStore()
   const { settings, saveToBackend } = useSettingsStore()
 
@@ -197,9 +197,20 @@ function GeneralTab() {
     setNightAudit(settings.nightAuditTime)
   }, [activeProperty.name, activeProperty.code, activeProperty.city, settings.country, settings.phone, settings.email, settings.starRating, settings.defaultCheckIn, settings.defaultCheckOut, settings.nightAuditTime])
 
+  // Map Property interface field names to settings field names
+  const PROPERTY_TO_SETTINGS_MAP: Record<string, string> = {
+    name: 'hotelName',
+    code: 'hotelCode',
+    city: 'city',
+  }
+
   const handlePropertySave = (field: string, value: string) => {
-    setActiveProperty({ ...activeProperty, [field]: value })
-    saveToBackend({ [field]: value })
+    updateActiveProperty({ [field]: value } as any)
+    // Sync the settings store — map Property fields (name, code) to settings fields (hotelName, hotelCode)
+    const settingsField = PROPERTY_TO_SETTINGS_MAP[field]
+    if (settingsField) {
+      saveToBackend({ [settingsField]: value } as any)
+    }
     toast.success('Property info updated')
   }
 

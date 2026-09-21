@@ -3,10 +3,12 @@ import { toast } from 'sonner'
 
 import React, { useState, useMemo } from 'react'
 import { apiFetch } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { cn } from '@/lib/utils'
 import {
   UtensilsCrossed, Users, DollarSign, ShoppingBag, Plus, Minus,
   Trash2, Search, X, CreditCard, BedDouble, AlertTriangle, Clock, PartyPopper,
-  Percent, Scissors, Receipt, Hash,
+  Percent, Scissors, Receipt, Hash, Ban, RotateCcw, ChefHat,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -15,11 +17,14 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   usePosData, formatNPR, timeAgo,
@@ -30,6 +35,36 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { optimisticOptions } from '@/lib/optimistic'
 import { useSettingsStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
+
+// ─── Tax Config Hook ────────────────────────────────────────────────
+interface TaxConfig {
+  id: string
+  name: string
+  type: string
+  rate: number
+  isActive: boolean
+  isDefault: boolean
+  appliesTo: string | null
+}
+
+function useTaxRate(): { totalRate: number; label: string } {
+  const { settings } = useSettingsStore()
+  const { data: taxConfigs } = useQuery<TaxConfig[]>({
+    queryKey: ['tax-config'],
+    queryFn: () => apiFetch('/api/pos/tax-config'),
+    staleTime: 60_000,
+  })
+
+  const activeConfigs = taxConfigs?.filter(c => c.isActive) ?? []
+
+  if (activeConfigs.length > 0) {
+    const totalRate = activeConfigs.reduce((sum, c) => sum + c.rate, 0)
+    const label = activeConfigs.map(c => `${c.name} (${c.rate}%)`).join(' + ')
+    return { totalRate, label }
+  }
+
+  return { totalRate: settings.taxRate, label: `Tax (${settings.taxRate}%)` }
+}
 
 // ─── Allergen Icons ─────────────────────────────────────────────────
 function AllergenBadges({ allergens }: { allergens?: string[] }) {
@@ -130,6 +165,7 @@ function OrderPanel({
   onPostToRoom,
   onOpenDiscount,
   onOpenSplitBill,
+  onVoidRefund,
   isRemoving,
   discountAmount,
 }: {
@@ -141,12 +177,13 @@ function OrderPanel({
   onPostToRoom: () => void
   onOpenDiscount: () => void
   onOpenSplitBill: () => void
+  onVoidRefund: () => void
   isRemoving: string | null
   discountAmount: number
 }) {
-  const { settings } = useSettingsStore()
+  const { totalRate, label: taxLabel } = useTaxRate()
   const subtotal = order?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0
-  const tax = Math.round((subtotal - discountAmount) * (settings.taxRate / 100))
+  const tax = Math.round((subtotal - discountAmount) * (totalRate / 100))
   const total = subtotal - discountAmount + tax
 
   return (
@@ -232,7 +269,7 @@ function OrderPanel({
                 </div>
               )}
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Tax ({settings.taxRate}%)</span>
+                <span className="text-muted-foreground">{taxLabel}</span>
                 <span>{formatNPR(tax)}</span>
               </div>
               <Separator />
@@ -255,6 +292,9 @@ function OrderPanel({
               <Button onClick={onOpenSplitBill} variant="outline" className="flex-1 gap-1 text-[11px] h-7">
                 <Scissors className="h-3.5 w-3.5" /> Split
               </Button>
+              <Button onClick={onVoidRefund} variant="outline" className="flex-1 gap-1 text-[11px] h-7 text-destructive hover:text-destructive border-destructive/40 hover:border-destructive">
+                <Ban className="h-3.5 w-3.5" /> Void / Refund
+              </Button>
               <Button onClick={onPay} className="flex-1 gap-1 text-[11px] h-7">
                 <CreditCard className="h-3.5 w-3.5" /> Pay
               </Button>
@@ -272,11 +312,13 @@ function MenuBrowserSheet({
   onClose,
   menuItems,
   onAddItem,
+  onLinkRecipe,
 }: {
   open: boolean
   onClose: () => void
   menuItems: MenuItem[]
   onAddItem: (item: MenuItem) => void
+  onLinkRecipe: (item: MenuItem) => void
 }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
@@ -348,11 +390,35 @@ function MenuBrowserSheet({
                       className="flex items-start gap-2 rounded-lg border p-3 text-left transition-all hover:shadow-md hover:border-primary/30"
                     >
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate">{item.name}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-medium truncate">{item.name}</p>
+                          {item.recipeId && (
+                            <ChefHat className="h-3.5 w-3.5 text-emerald-600 shrink-0" title="Recipe linked" />
+                          )}
+                        </div>
                         <p className="text-sm font-bold text-primary">{formatNPR(item.price)}</p>
+                        {item.recipe && (
+                          <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                            Cost/serving: {formatNPR(item.recipe.costPerServing ?? 0)}
+                          </p>
+                        )}
                         <AllergenBadges allergens={item.allergens} />
                       </div>
-                      <Plus className="mt-1 h-4 w-4 text-muted-foreground flex-shrink-0" />
+                      <div className="flex flex-col items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-5 w-5"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onLinkRecipe(item)
+                          }}
+                          title={item.recipeId ? 'Manage Recipe Link' : 'Link Recipe'}
+                        >
+                          <ChefHat className={cn('h-3 w-3', item.recipeId ? 'text-emerald-600' : 'text-muted-foreground/40')} />
+                        </Button>
+                        <Plus className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -507,6 +573,81 @@ function VoidDialog({
           <Button variant="outline" onClick={() => { setReason(''); onClose() }}>Cancel</Button>
           <Button variant="destructive" onClick={() => { onConfirm(reason); setReason(''); onClose() }} disabled={!reason.trim()}>
             Void Item
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── Void/Refund Order Dialog ───────────────────────────────────────
+function VoidRefundDialog({
+  open,
+  onClose,
+  onConfirm,
+  orderId,
+}: {
+  open: boolean
+  onClose: () => void
+  onConfirm: (action: 'void' | 'refund', reason: string) => void
+  orderId: string | null
+}) {
+  const [action, setAction] = useState<'void' | 'refund'>('void')
+  const [reason, setReason] = useState('')
+
+  const handleClose = () => {
+    setAction('void')
+    setReason('')
+    onClose()
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose() }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Void / Refund Order
+          </DialogTitle>
+          <DialogDescription>
+            Order {orderId ? `#${orderId.slice(-8)}` : ''} — This action cannot be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <RadioGroup value={action} onValueChange={(v) => setAction(v as 'void' | 'refund')} className="space-y-2">
+            <div className="flex items-start space-x-2 rounded-lg border p-3 cursor-pointer has-[[data-state=checked]]:border-destructive has-[[data-state=checked]]:bg-red-50 dark:has-[[data-state=checked]]:bg-red-950/30">
+              <RadioGroupItem value="void" id="void" className="mt-0.5" />
+              <Label htmlFor="void" className="cursor-pointer">
+                <span className="font-medium flex items-center gap-1"><Ban className="h-3.5 w-3.5" /> Void (Cancel, no refund)</span>
+                <span className="text-xs text-muted-foreground block mt-0.5">Cancel the order and restore stock. No payment reversal.</span>
+              </Label>
+            </div>
+            <div className="flex items-start space-x-2 rounded-lg border p-3 cursor-pointer has-[[data-state=checked]]:border-amber-500 has-[[data-state=checked]]:bg-amber-50 dark:has-[[data-state=checked]]:bg-amber-950/30">
+              <RadioGroupItem value="refund" id="refund" className="mt-0.5" />
+              <Label htmlFor="refund" className="cursor-pointer">
+                <span className="font-medium flex items-center gap-1"><RotateCcw className="h-3.5 w-3.5" /> Refund (Return payment)</span>
+                <span className="text-xs text-muted-foreground block mt-0.5">Restore stock and reverse payment. Room charges will be credited.</span>
+              </Label>
+            </div>
+          </RadioGroup>
+          <div>
+            <Label className="text-sm font-medium">Reason (required)</Label>
+            <Textarea
+              placeholder="Enter reason for void/refund..."
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className="mt-1.5 min-h-[80px]"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={handleClose}>Cancel</Button>
+          <Button
+            variant="destructive"
+            onClick={() => { onConfirm(action, reason.trim()); handleClose() }}
+            disabled={!reason.trim()}
+          >
+            {action === 'void' ? 'Void Order' : 'Refund Order'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -880,6 +1021,150 @@ function SplitBillDialog({
   )
 }
 
+// ─── Link Recipe Dialog ──────────────────────────────────────────────
+function LinkRecipeDialog({
+  open,
+  onClose,
+  menuItem,
+  onLinked,
+}: {
+  open: boolean
+  onClose: () => void
+  menuItem: MenuItem | null
+  onLinked: () => void
+}) {
+  const [recipes, setRecipes] = useState<{ id: string; name: string; category?: string | null; servings: number; totalCost: number; costPerServing: number }[]>([])
+  const [loading, setLoading] = useState(false)
+  const [linking, setLinking] = useState(false)
+
+  React.useEffect(() => {
+    if (open) {
+      setLoading(true)
+      apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'get_recipes' }),
+      }).then((data: { recipes: typeof recipes }) => {
+        setRecipes(data.recipes || [])
+      }).catch(() => {
+        toast.error('Failed to load recipes')
+      }).finally(() => setLoading(false))
+    }
+  }, [open])
+
+  const handleLink = async (recipeId: string) => {
+    if (!menuItem) return
+    setLinking(true)
+    try {
+      await apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'link_recipe', menuItemId: menuItem.id, recipeId }),
+      })
+      toast.success('Recipe linked successfully')
+      onLinked()
+      onClose()
+    } catch {
+      toast.error('Failed to link recipe')
+    } finally {
+      setLinking(false)
+    }
+  }
+
+  const handleUnlink = async () => {
+    if (!menuItem) return
+    setLinking(true)
+    try {
+      await apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'link_recipe', menuItemId: menuItem.id, recipeId: null }),
+      })
+      toast.success('Recipe unlinked')
+      onLinked()
+      onClose()
+    } catch {
+      toast.error('Failed to unlink recipe')
+    } finally {
+      setLinking(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="sm:max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ChefHat className="h-4 w-4 text-emerald-600" />
+            Link Recipe
+          </DialogTitle>
+          <DialogDescription>
+            {menuItem ? `Link a recipe to "${menuItem.name}" for cost calculation` : ''}
+          </DialogDescription>
+        </DialogHeader>
+
+        {menuItem?.recipeId && (
+          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">Currently linked:</p>
+                <p className="text-sm font-semibold">{menuItem.recipe?.name || menuItem.recipeId}</p>
+                {menuItem.recipe?.costPerServing != null && (
+                  <p className="text-xs text-muted-foreground">Cost/serving: {formatNPR(menuItem.recipe.costPerServing)}</p>
+                )}
+              </div>
+              <Button variant="outline" size="sm" onClick={handleUnlink} disabled={linking} className="text-destructive hover:text-destructive">
+                Unlink
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">Available Recipes</p>
+          {loading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-12" />
+              ))}
+            </div>
+          ) : recipes.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-4 text-center">No active recipes found. Create recipes in Inventory → Recipes / BOM.</p>
+          ) : (
+            <div className="space-y-1.5 max-h-[300px] overflow-y-auto">
+              {recipes.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => handleLink(r.id)}
+                  disabled={linking}
+                  className={cn(
+                    'w-full flex items-center justify-between rounded-lg border p-3 text-left transition-all hover:shadow-sm hover:border-emerald-300',
+                    menuItem?.recipeId === r.id && 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20',
+                  )}
+                >
+                  <div>
+                    <p className="text-sm font-medium">{r.name}</p>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {r.category && <Badge variant="outline" className="text-[9px] px-1 py-0">{r.category}</Badge>}
+                      <span>{r.servings} servings</span>
+                      <span>Cost/serving: {formatNPR(r.costPerServing)}</span>
+                    </div>
+                  </div>
+                  {menuItem?.recipeId === r.id ? (
+                    <Badge className="text-[9px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300">Linked</Badge>
+                  ) : (
+                    <ChefHat className="h-4 w-4 text-muted-foreground" />
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 // ─── Main RestaurantView ────────────────────────────────────────────
 export default function RestaurantView() {
   const { data, isLoading } = usePosData('restaurant')
@@ -888,6 +1173,7 @@ export default function RestaurantView() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [voidDialog, setVoidDialog] = useState<{ open: boolean; itemName: string; itemId: string }>({ open: false, itemName: '', itemId: '' })
+  const [voidRefundOpen, setVoidRefundOpen] = useState(false)
   const [postToRoomOpen, setPostToRoomOpen] = useState(false)
   const [discountOpen, setDiscountOpen] = useState(false)
   const [splitBillOpen, setSplitBillOpen] = useState(false)
@@ -1029,10 +1315,29 @@ export default function RestaurantView() {
     })
   }
 
-  const { settings } = useSettingsStore()
+  const { totalRate } = useTaxRate()
   const subtotal = currentOrder?.items.reduce((s, i) => s + i.price * i.quantity, 0) ?? 0
-  const tax = Math.round((subtotal - discountAmount) * (settings.taxRate / 100))
+  const tax = Math.round((subtotal - discountAmount) * (totalRate / 100))
   const total = subtotal - discountAmount + tax
+
+  // ── Void/Refund Order Mutation ──────────────────────────────
+  const voidRefundMutation = useMutation({
+    mutationFn: async (params: { action: 'void' | 'refund'; reason: string }) => {
+      return apiFetch(`/api/pos/${currentOrder!.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: params.action, reason: params.reason }),
+      })
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      toast.success(variables.action === 'void' ? 'Order voided successfully' : 'Order refunded successfully')
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to void/refund order')
+    },
+  })
 
   if (isLoading || !data) {
     return (
@@ -1090,6 +1395,7 @@ export default function RestaurantView() {
           onPostToRoom={() => setPostToRoomOpen(true)}
           onOpenDiscount={() => setDiscountOpen(true)}
           onOpenSplitBill={() => setSplitBillOpen(true)}
+          onVoidRefund={() => setVoidRefundOpen(true)}
           isRemoving={isRemoving}
           discountAmount={discountAmount}
         />
@@ -1101,6 +1407,10 @@ export default function RestaurantView() {
         onClose={() => setMenuOpen(false)}
         menuItems={menuItems}
         onAddItem={handleAddItem}
+        onLinkRecipe={(item) => {
+          setSelectedMenuItem(item)
+          setLinkRecipeOpen(true)
+        }}
       />
 
       {/* Payment Dialog */}
@@ -1117,6 +1427,14 @@ export default function RestaurantView() {
         onClose={() => setVoidDialog({ ...voidDialog, open: false })}
         onConfirm={handleConfirmVoid}
         itemName={voidDialog.itemName}
+      />
+
+      {/* Void/Refund Order Dialog */}
+      <VoidRefundDialog
+        open={voidRefundOpen}
+        onClose={() => setVoidRefundOpen(false)}
+        onConfirm={(action, reason) => voidRefundMutation.mutate({ action, reason })}
+        orderId={currentOrder?.id ?? null}
       />
 
       {/* Post to Room Dialog */}

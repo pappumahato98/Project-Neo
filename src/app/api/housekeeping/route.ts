@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
 
       const existingTask = await db.hkTask.findUnique({
         where: { id },
-        include: { room: { select: { id: true, number: true } } },
+        include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
 
@@ -210,6 +210,14 @@ export async function POST(request: NextRequest) {
           completedTime: new Date(),
         },
       })
+
+      // ── Auto-sync room status to inspected (if not occupied) ──
+      if (existingTask.room.status !== 'occupied') {
+        await db.room.update({
+          where: { id: existingTask.room.id },
+          data: { status: 'inspected' },
+        })
+      }
 
       // Create audit record
       await db.hkInspectionAudit.create({
@@ -234,7 +242,7 @@ export async function POST(request: NextRequest) {
 
       const existingTask = await db.hkTask.findUnique({
         where: { id },
-        include: { room: { select: { id: true, number: true } } },
+        include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
 
@@ -247,6 +255,18 @@ export async function POST(request: NextRequest) {
         where: { id },
         data: updateData,
       })
+
+      // ── Auto-sync room status based on forced HK task change ──
+      if (status && existingTask.room.status !== 'occupied') {
+        let newRoomStatus: string | null = null
+        if (status === 'in_progress') newRoomStatus = 'cleaning'
+        else if (status === 'cleaned') newRoomStatus = 'vacant_clean'
+        else if (status === 'inspected') newRoomStatus = 'inspected'
+
+        if (newRoomStatus && existingTask.room.status !== newRoomStatus) {
+          await db.room.update({ where: { id: existingTask.room.id }, data: { status: newRoomStatus } })
+        }
+      }
 
       // Create audit record for forced action
       await db.hkInspectionAudit.create({
@@ -279,6 +299,23 @@ export async function POST(request: NextRequest) {
         data: updateData,
       })
 
+      // ── Auto-sync room status based on HK task completion ──
+      // When HK marks a task as cleaned/inspected/in_progress, update the room
+      // status accordingly (but only if the room is NOT currently occupied).
+      if (status && task.roomId) {
+        const room = await db.room.findUnique({ where: { id: task.roomId }, select: { id: true, status: true } })
+        if (room && room.status !== 'occupied') {
+          let newRoomStatus: string | null = null
+          if (status === 'in_progress') newRoomStatus = 'cleaning'
+          else if (status === 'cleaned') newRoomStatus = 'vacant_clean'
+          else if (status === 'inspected') newRoomStatus = 'inspected'
+
+          if (newRoomStatus && room.status !== newRoomStatus) {
+            await db.room.update({ where: { id: room.id }, data: { status: newRoomStatus } })
+          }
+        }
+      }
+
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 
@@ -289,6 +326,22 @@ export async function POST(request: NextRequest) {
         where: { id },
         data: { status },
       })
+
+      // ── Auto-sync room status for legacy fallback too ──
+      if (task.roomId) {
+        const room = await db.room.findUnique({ where: { id: task.roomId }, select: { id: true, status: true } })
+        if (room && room.status !== 'occupied') {
+          let newRoomStatus: string | null = null
+          if (status === 'in_progress') newRoomStatus = 'cleaning'
+          else if (status === 'cleaned') newRoomStatus = 'vacant_clean'
+          else if (status === 'inspected') newRoomStatus = 'inspected'
+
+          if (newRoomStatus && room.status !== newRoomStatus) {
+            await db.room.update({ where: { id: room.id }, data: { status: newRoomStatus } })
+          }
+        }
+      }
+
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 

@@ -60,9 +60,49 @@ export async function GET(req: NextRequest) {
       if (res.roomId) reservationMap.set(res.roomId, res)
     }
 
-    // Status map
+    // ─── Reconcile room statuses with actual reservation state ────
+    // A room should ONLY be 'occupied' if there's an active checked_in reservation.
+    // After checkout, room should be 'vacant_dirty' (needs housekeeping).
+    const roomsToUpdate: { id: string; status: string }[] = []
+
+    for (const room of rooms) {
+      const hasActiveGuest = reservationMap.has(room.id)
+
+      if (room.status === 'occupied' && !hasActiveGuest) {
+        // Room marked occupied but no checked-in guest → needs cleaning
+        roomsToUpdate.push({ id: room.id, status: 'vacant_dirty' })
+      } else if (
+        room.status !== 'occupied' &&
+        room.status !== 'out_of_order' &&
+        room.status !== 'out_of_inventory' &&
+        hasActiveGuest
+      ) {
+        // Room not occupied but has checked-in guest → mark occupied
+        roomsToUpdate.push({ id: room.id, status: 'occupied' })
+      }
+    }
+
+    // Apply reconciled statuses in batch (only if discrepancies found)
+    if (roomsToUpdate.length > 0) {
+      console.log(`[rooms:reconcile] Fixing ${roomsToUpdate.length} stale room status(es)`)
+      await Promise.all(
+        roomsToUpdate.map(r =>
+          db.room.update({ where: { id: r.id }, data: { status: r.status } })
+        )
+      )
+    }
+
+    // Apply reconciled statuses to the in-memory data too
+    for (const update of roomsToUpdate) {
+      const room = rooms.find(r => r.id === update.id)
+      if (room) room.status = update.status
+    }
+
+    // Re-compute status breakdown after reconciliation
     const statusMap: Record<string, number> = {}
-    for (const item of statusBreakdown) statusMap[item.status] = item._count.status
+    for (const room of rooms) {
+      statusMap[room.status] = (statusMap[room.status] || 0) + 1
+    }
 
     // Floor + wing lists
     const floors = [...new Set(rooms.map(r => r.floor))].sort()

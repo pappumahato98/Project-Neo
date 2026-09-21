@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     const fiscalYear = searchParams.get('fiscalYear')
     const department = searchParams.get('department')
     const status = searchParams.get('status')
+    const wantSummary = searchParams.get('summary') === 'true'
 
     const data = await getOrSet(
       `budget:list:${fiscalYear || ''}:${department || ''}:${status || ''}`,
@@ -119,6 +120,17 @@ export async function GET(request: NextRequest) {
       },
       120,
     )
+
+    // ── summary=true support ────────────────────────────────────
+    if (wantSummary) {
+      const categories = (data.budgets as Array<{ name: string; budgetedAmount: number; actualAmount: number; variance: number }>).map((b) => ({
+        name: b.name,
+        budgeted: Math.round(b.budgetedAmount * 100) / 100,
+        actual: Math.round(b.actualAmount * 100) / 100,
+        variance: Math.round(b.variance * 100) / 100,
+      }))
+      return cachedJson({ categories }, request, { tier: 'long' })
+    }
 
     return cachedJson(data, request, { tier: 'long' })
   } catch (error) {

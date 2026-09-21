@@ -16,6 +16,27 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['@prisma/client', '.prisma/client', 'bcryptjs', 'ioredis'],
   // Turbopack config (Next.js 16 default bundler)
   turbopack: {},
+  // Webpack fallback config (used with --webpack flag or next build)
+  webpack: (config, { isServer }) => {
+    config.resolve = config.resolve || {}
+    config.resolve.alias = {
+      ...config.resolve.alias,
+      // ioredis is not used (in-memory store); prevent bundling entirely
+      ioredis: false,
+    }
+    if (!isServer) {
+      config.optimization = {
+        ...config.optimization,
+        splitChunks: {
+          ...((config.optimization as Record<string, unknown>)?.splitChunks as Record<string, unknown>),
+          minSize: 20000,
+          maxAsyncRequests: 12,
+          maxInitialRequests: 4,
+        },
+      }
+    }
+    return config
+  },
   // ─── API Proxy: Vercel (frontend) → Render (backend) ────────────
   // When NEXT_PUBLIC_API_URL is set (e.g. on Vercel), all /api/* requests
   // are proxied to the backend. Cookies, auth headers, and sessions work

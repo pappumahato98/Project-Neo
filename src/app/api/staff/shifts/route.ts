@@ -1,0 +1,125 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { db } from '@/lib/db'
+
+// GET /api/staff/shifts - Get shift assignments
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url)
+    const department = searchParams.get('department')
+    const date = searchParams.get('date')
+    const shiftType = searchParams.get('shiftType')
+
+    const where: Record<string, unknown> = {}
+    if (date) where.date = date
+    if (shiftType) where.shiftType = shiftType
+
+    const shifts = await db.shiftAssignment.findMany({
+      where,
+      orderBy: { date: 'asc' },
+    })
+
+    // Filter by department if needed (requires join with employee)
+    let result = shifts
+    if (department) {
+      const deptEmployees = await db.employee.findMany({
+        where: { department },
+        select: { id: true },
+      })
+      const deptIds = new Set(deptEmployees.map((e) => e.id))
+      result = shifts.filter((s) => deptIds.has(s.employeeId))
+    }
+
+    return NextResponse.json({ shifts: result })
+  } catch (error) {
+    console.error('[staff/shifts] GET Error:', error)
+    return NextResponse.json({ error: 'Failed to fetch shifts' }, { status: 500 })
+  }
+}
+
+// POST /api/staff/shifts - Create shift assignment
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json()
+    const { employeeId, date, shiftType, startTime, endTime } = body
+
+    if (!employeeId || !date || !shiftType) {
+      return NextResponse.json(
+        { error: 'Missing required fields: employeeId, date, shiftType' },
+        { status: 400 }
+      )
+    }
+
+    // Check for conflicts (same employee, same date)
+    const existing = await db.shiftAssignment.findFirst({
+      where: { employeeId, date },
+    })
+
+    if (existing) {
+      return NextResponse.json(
+        { error: 'Employee already has a shift assigned for this date', conflict: existing },
+        { status: 409 }
+      )
+    }
+
+    const shift = await db.shiftAssignment.create({
+      data: {
+        employeeId,
+        date,
+        shiftType,
+      },
+    })
+
+    return NextResponse.json({ shift }, { status: 201 })
+  } catch (error) {
+    console.error('[staff/shifts] POST Error:', error)
+    return NextResponse.json({ error: 'Failed to create shift' }, { status: 500 })
+  }
+}
+
+// PUT /api/staff/shifts - Update shift assignment
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json()
+    const { id, shiftType, startTime, endTime, status, employeeId } = body
+
+    if (!id) {
+      return NextResponse.json({ error: 'Missing shift ID' }, { status: 400 })
+    }
+
+    const updateData: Record<string, unknown> = {}
+    if (shiftType) updateData.shiftType = shiftType
+    if (startTime) updateData.startTime = startTime
+    if (endTime) updateData.endTime = endTime
+    if (status) updateData.status = status
+    if (employeeId) updateData.employeeId = employeeId
+
+    const shift = await db.shiftAssignment.update({
+      where: { id },
+      data: updateData,
+    })
+
+    return NextResponse.json({ shift })
+  } catch (error) {
+    console.error('[staff/shifts] PUT Error:', error)
+    return NextResponse.json({ error: 'Failed to update shift' }, { status: 500 })
+  }
+}
+
+// DELETE /api/staff/shifts - Remove shift assignment
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url)
+    const id = searchParams.get('id')
+
+    if (!id) {
+      return NextResponse.json({ error: 'Missing shift ID' }, { status: 400 })
+    }
+
+    await db.shiftAssignment.delete({ where: { id } })
+
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    console.error('[staff/shifts] DELETE Error:', error)
+    return NextResponse.json({ error: 'Failed to delete shift' }, { status: 500 })
+  }
+}

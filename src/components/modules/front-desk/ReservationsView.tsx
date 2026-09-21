@@ -41,7 +41,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { formatCurrency, formatDate, formatDateShort, formatDateTime, getTodayString, nightsBetween } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
-import { useNavigationStore, useSettingsStore, useFrontDeskContextStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { useNavigationStore, useSettingsStore, usePropertyStore, useFrontDeskContextStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -237,6 +237,7 @@ export function ReservationsView() {
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
+  const { activeProperty } = usePropertyStore()
   const { setPrefillReservationId, setShowNewReservation } = useFrontDeskContextStore()
   const [statusFilter, setStatusFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -962,9 +963,40 @@ export function ReservationsView() {
           </DialogContent>
         </Dialog>
 
-      {/* Filters — sticky */}
+      {/* Filters / Bulk Action Bar — sticky */}
       <div className="sticky top-0 z-20 bg-background/70 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/50 border-b shadow-sm">
         <div className="py-1.5 px-1">
+          {selectedIds.size > 0 ? (
+            /* ─── Bulk Action Bar (moved here when selection active) ─── */
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">{selectedIds.size} selected</span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="text-xs h-7"
+                  onClick={() => {
+                    const cancellable = Array.from(selectedIds).filter((id) => {
+                      const r = reservations.find((res) => res.id === id)
+                      return r && canCancel(r.status)
+                    })
+                    if (cancellable.length === 0) {
+                      toast.info('No cancellable reservations selected')
+                      return
+                    }
+                    bulkCancelMutation.mutate(cancellable)
+                  }}
+                  disabled={bulkCancelMutation.isPending}
+                >
+                  <XCircle className="size-3.5 mr-1.5" />
+                  {bulkCancelMutation.isPending ? 'Cancelling...' : 'Cancel Booking'}
+                </Button>
+                <Button size="sm" variant="outline" className="text-xs h-7" onClick={() => setSelectedIds(new Set())}>
+                  Deselect All
+                </Button>
+              </div>
+            </div>
+          ) : (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
             {/* Search — wide with bold circle X clear */}
             <div className="relative flex-1 sm:max-w-[360px]">
@@ -1121,6 +1153,7 @@ export function ReservationsView() {
               <span className="hidden sm:inline">Room Board</span>
             </Button>
           </div>
+          )}
         </div>
       </div>
 
@@ -1304,37 +1337,7 @@ export function ReservationsView() {
         </CardContent>
       </Card>
 
-      {/* ─── Bulk Action Bar ───────────────────────────────────────── */}
-      {selectedIds.size > 0 && (
-        <div className="mt-2 flex items-center justify-between rounded-lg border bg-background p-3 shadow-lg">
-          <span className="text-sm font-medium">{selectedIds.size} selected</span>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="destructive"
-              className="text-xs"
-              onClick={() => {
-                const cancellable = Array.from(selectedIds).filter((id) => {
-                  const r = reservations.find((res) => res.id === id)
-                  return r && canCancel(r.status)
-                })
-                if (cancellable.length === 0) {
-                  toast.info('No cancellable reservations selected')
-                  return
-                }
-                bulkCancelMutation.mutate(cancellable)
-              }}
-              disabled={bulkCancelMutation.isPending}
-            >
-              <XCircle className="size-3.5 mr-1.5" />
-              {bulkCancelMutation.isPending ? 'Cancelling...' : 'Cancel Booking'}
-            </Button>
-            <Button size="sm" variant="outline" className="text-xs" onClick={() => setSelectedIds(new Set())}>
-              Deselect All
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* Bulk Action Bar is now rendered in the sticky filter bar above when selection is active */}
 
       {/* ─── Reservation Detail Dialog ──────────────────────────────── */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
@@ -1913,7 +1916,7 @@ export function ReservationsView() {
               <div className="text-center border-b pb-4 mb-4">
                 <div className="flex items-center justify-center gap-2">
                   <Hotel className="size-6" />
-                  <h3 className="text-xl font-bold tracking-wide">{settings.hotelName}</h3>
+                  <h3 className="text-xl font-bold tracking-wide">{activeProperty.name}</h3>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">Luxury Hospitality &bull; Premium Experience</p>
               </div>
@@ -2018,7 +2021,7 @@ export function ReservationsView() {
                   Booked on {formatDate(selectedReservation.createdAt)}
                 </p>
                 <p className="text-[10px] text-muted-foreground mt-1">
-                  Thank you for choosing {settings.hotelName}. We look forward to your stay.
+                  Thank you for choosing {activeProperty.name}. We look forward to your stay.
                 </p>
               </div>
             </div>

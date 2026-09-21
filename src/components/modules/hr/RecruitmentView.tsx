@@ -21,10 +21,11 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Plus, Briefcase, Clock, Users, Calendar, Eye, UserCheck } from 'lucide-react'
+import { Plus, Briefcase, Clock, Users, Calendar, Eye, UserCheck, Search, AlertTriangle, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatDateShort } from '@/lib/format'
+import { formatDateShort, toDateOnly } from '@/lib/format'
 import { formatNPR } from '@/lib/utils'
+import { exportToExcel } from '@/lib/export-excel'
 
 interface Application {
   id: string
@@ -101,6 +102,7 @@ export function RecruitmentView() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [appDialogOpen, setAppDialogOpen] = useState(false)
   const [selectedPosting, setSelectedPosting] = useState<Posting | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
 
   // Form state
   const [formPosition, setFormPosition] = useState('')
@@ -190,6 +192,43 @@ export function RecruitmentView() {
     setAppDialogOpen(true)
   }
 
+  // Application status update mutation
+  const updateAppMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => apiFetch('/api/recruitment/applications', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, status }),
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['recruitment'] })
+      queryClient.invalidateQueries({ queryKey: ['recruitment-applications'] })
+      toast.success('Application status updated')
+    },
+    onError: () => toast.error('Failed to update application status'),
+  })
+
+  // Filter postings by search
+  const filteredPostings = useMemo(() => {
+    if (!searchQuery) return postings
+    const q = searchQuery.toLowerCase()
+    return postings.filter((p) =>
+      p.position.toLowerCase().includes(q) ||
+      p.department.toLowerCase().includes(q),
+    )
+  }, [postings, searchQuery])
+
+  // Export postings
+  const handleExport = async () => {
+    if (postings.length === 0) { toast.error('No postings to export'); return }
+    const headers = ['Position', 'Department', 'Type', 'Status', 'Applicants', 'Screening', 'Interview', 'Offers', 'Salary Min', 'Salary Max', 'Deadline']
+    const rows = postings.map((p) => [
+      p.position, p.department, p.employmentType, p.status,
+      p.appliedCount, p.screeningCount, p.interviewCount, p.offerCount,
+      p.salaryMin ?? '', p.salaryMax ?? '', p.deadline ?? '',
+    ])
+    await exportToExcel(headers, rows, 'job-postings', { title: 'Job Postings Report' })
+    toast.success('Postings exported as Excel')
+  }
+
   if (isLoading) {
     return (
       <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
@@ -219,7 +258,16 @@ export function RecruitmentView() {
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Recruitment</h1>
           <p className="text-xs text-muted-foreground">Manage job openings and track applicant pipeline</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative min-w-[150px] max-w-xs">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              placeholder="Search positions..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 h-7 text-[11px]"
+            />
+          </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button size="sm" className="h-7 text-xs">
@@ -310,6 +358,9 @@ export function RecruitmentView() {
               <option key={s} value={s}>{s}</option>
             ))}
           </select>
+          <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={handleExport} disabled={postings.length === 0}>
+            <Download className="h-3.5 w-3.5" /> Export
+          </Button>
         </div>
       </div>
 
@@ -367,12 +418,12 @@ export function RecruitmentView() {
 
       {/* Job Cards Grid */}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {postings.length === 0 ? (
+        {filteredPostings.length === 0 ? (
           <Card className="col-span-full">
             <CardContent className="py-8 text-center text-xs text-muted-foreground">No job postings found</CardContent>
           </Card>
         ) : (
-          postings.map((job) => {
+          filteredPostings.map((job) => {
             const maxPipeline = Math.max(job.appliedCount, job.screeningCount, job.interviewCount, job.offerCount)
             return (
               <Card key={job.id} className="flex flex-col">
@@ -424,6 +475,30 @@ export function RecruitmentView() {
                       {job.salaryMax && formatNPR(job.salaryMax)}
                     </p>
                   )}
+
+                  {/* Deadline warning */}
+                  {job.deadline && job.status === 'Open' && (() => {
+                    const deadlineDate = new Date(job.deadline)
+                    const now = new Date()
+                    const daysLeft = Math.ceil((deadlineDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+                    if (daysLeft < 0) {
+                      return (
+                        <div className="flex items-center gap-1 text-red-600 text-xs">
+                          <AlertTriangle className="h-3 w-3" />
+                          <span>Overdue by {Math.abs(daysLeft)} days</span>
+                        </div>
+                      )
+                    }
+                    if (daysLeft <= 7) {
+                      return (
+                        <div className="flex items-center gap-1 text-amber-600 text-xs">
+                          <Clock className="h-3 w-3" />
+                          <span>{daysLeft} day{daysLeft !== 1 && 's'} left to apply</span>
+                        </div>
+                      )
+                    }
+                    return null
+                  })()}
 
                   {/* Pipeline Progress */}
                   {job.status !== 'Draft' && maxPipeline > 0 && (
@@ -483,14 +558,22 @@ export function RecruitmentView() {
                       {app.applicantEmail || app.applicantPhone || '—'}
                     </TableCell>
                     <TableCell className="text-center">
-                      <Badge variant="outline" className={cn(
-                        'text-[10px]',
-                        app.status === 'Hired' ? 'bg-emerald-100 text-emerald-700 border-emerald-200' :
-                        app.status === 'Rejected' ? 'bg-red-100 text-red-700 border-red-200' :
-                        app.status === 'Offer' ? 'bg-amber-100 text-amber-700 border-amber-200' :
-                        app.status === 'Interview' ? 'bg-violet-100 text-violet-700 border-violet-200' :
-                        'bg-sky-100 text-sky-700 border-sky-200'
-                      )}>{app.status}</Badge>
+                      <Select
+                        value={app.status}
+                        onValueChange={(val) => updateAppMutation.mutate({ id: app.id, status: val })}
+                      >
+                        <SelectTrigger className="h-6 w-[90px] text-[10px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Applied" className="text-[10px]">Applied</SelectItem>
+                          <SelectItem value="Screening" className="text-[10px]">Screening</SelectItem>
+                          <SelectItem value="Interview" className="text-[10px]">Interview</SelectItem>
+                          <SelectItem value="Offer" className="text-[10px]">Offer</SelectItem>
+                          <SelectItem value="Hired" className="text-[10px]">Hired</SelectItem>
+                          <SelectItem value="Rejected" className="text-[10px]">Rejected</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{formatDateShort(app.appliedAt)}</TableCell>
                   </TableRow>

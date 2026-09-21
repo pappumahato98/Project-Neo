@@ -14,7 +14,7 @@ import { Separator } from '@/components/ui/separator'
 import {
   DollarSign, TrendingUp, TrendingDown, Wallet, FileText,
   AlertTriangle, Clock, ArrowUpRight, ArrowDownRight,
-  BarChart3, Receipt, CreditCard, BookOpen,
+  BarChart3, Receipt, CreditCard, BookOpen, CheckCircle2,
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
@@ -56,12 +56,25 @@ interface AgingBucket {
   total: number
 }
 
+interface JournalEntryLine {
+  id: string
+  accountId: string
+  account: { code: string; name: string; type: string }
+  debit: number
+  credit: number
+  narration?: string
+}
+
 interface JournalEntry {
   id: string
   date: string
   description: string
-  amount: number
-  type: 'debit' | 'credit'
+  reference?: string | null
+  status: string
+  sourceModule?: string | null
+  lines: JournalEntryLine[]
+  totalDebit?: number
+  totalCredit?: number
 }
 
 interface AccountsData {
@@ -85,6 +98,20 @@ interface CashFlowData {
 
 interface DashboardData {
   recentTransactions: JournalEntry[]
+}
+
+interface SyncStatus {
+  chartOfAccountsInitialized: boolean
+  accountCount: number
+  syncStats: {
+    front_desk: number
+    pos: number
+    payroll: number
+    inventory: number
+    events: number
+    total: number
+  }
+  lastAutoPost: string | null
 }
 
 // ── Quick Actions Config ─────────────────────────────────────
@@ -116,6 +143,7 @@ export function FinancialDashboardView() {
   } = useQuery<AccountsData>({
     queryKey: ['accounts-dashboard'],
     queryFn: () => apiFetch('/api/accounts?summary=true'),
+    retry: 1,
   })
 
   // Fetch budget comparison
@@ -127,6 +155,7 @@ export function FinancialDashboardView() {
   } = useQuery<BudgetData>({
     queryKey: ['budget-dashboard'],
     queryFn: () => apiFetch('/api/budget?summary=true'),
+    retry: 1,
   })
 
   // Fetch invoices / AR/AP aging
@@ -162,9 +191,18 @@ export function FinancialDashboardView() {
     queryFn: () => apiFetch('/api/accounts?recent=true&limit=10'),
   })
 
+  // Fetch sync status
+  const {
+    data: syncStatusData,
+  } = useQuery<SyncStatus>({
+    queryKey: ['accounting-sync-status'],
+    queryFn: () => apiFetch('/api/accounting/sync-status'),
+  })
+
   // Combined loading / error
   const isLoading = accountsLoading || budgetLoading || invoicesLoading || cashFlowLoading || dashboardLoading
-  const error = accountsError || budgetError || invoicesError || cashFlowError || dashboardError
+  // Only show full-page error for critical accounts query; other queries fail gracefully
+  const error = accountsError
   const refetch = () => {
     refetchAccounts()
     refetchBudget()
@@ -173,7 +211,16 @@ export function FinancialDashboardView() {
     refetchDashboard()
   }
 
-  const summary = accountsData?.summary
+  const summary = accountsData?.summary || {
+    cashPosition: 0,
+    totalRevenueMTD: 0,
+    totalExpensesMTD: 0,
+    netProfit: 0,
+    accountsReceivable: 0,
+    accountsPayable: 0,
+    pendingInvoices: 0,
+    overdueAmount: 0,
+  }
 
   // Compute max absolute cash flow for bar widths
   const maxCashFlowAbs = useMemo(() => {
@@ -225,6 +272,52 @@ export function FinancialDashboardView() {
       {/* Error State */}
       {error && !isLoading && (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load financial data" />
+      )}
+
+      {/* Sync Status Banner */}
+      {syncStatusData && !syncStatusData.chartOfAccountsInitialized && !isLoading && (
+        <Card className="p-3 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-medium text-amber-800 dark:text-amber-200">Chart of Accounts Not Initialized</p>
+              <p className="text-[10px] text-amber-700 dark:text-amber-300">Cross-module sync (POS, Front Desk, Payroll, Inventory → Accounting) requires accounts. Click "Initialize" below or run the seed.</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-[10px] shrink-0 border-amber-400 dark:border-amber-600"
+              onClick={async () => {
+                try { await apiFetch('/api/accounting/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' } }) } catch {}
+                refetch()
+              }}
+            >
+              Initialize
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Sync Stats (when initialized) */}
+      {syncStatusData?.chartOfAccountsInitialized && syncStatusData.syncStats && (
+        <Card className="p-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 p-1">
+              <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <span className="text-[10px] text-muted-foreground">Synced entries:</span>
+            {Object.entries(syncStatusData.syncStats)
+              .filter(([k]) => k !== 'total')
+              .map(([module, count]) => (
+                <Badge key={module} variant="outline" className="text-[10px]">
+                  {module === 'front_desk' ? 'Front Desk' : module === 'pos' ? 'POS' : module.charAt(0).toUpperCase() + module.slice(1)}: {count as number}
+                </Badge>
+              ))}
+            <Badge variant="secondary" className="text-[10px] ml-auto">
+              Total: {syncStatusData.syncStats.total}
+            </Badge>
+          </div>
+        </Card>
       )}
 
       {/* ── KPI Cards Row 1 ──────────────────────────────────── */}
@@ -498,6 +591,7 @@ export function FinancialDashboardView() {
             <div className="text-center py-6">
               <FileText className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
               <p className="text-xs text-muted-foreground">No recent transactions</p>
+              <p className="text-[10px] text-muted-foreground/70 mt-1">Transactions from POS, Front Desk, Payroll &amp; Inventory will appear here</p>
             </div>
           ) : (
             <div className="max-h-64 overflow-y-auto">
@@ -506,25 +600,41 @@ export function FinancialDashboardView() {
                   <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableHead className="text-xs h-7">Date</TableHead>
                     <TableHead className="text-xs h-7">Description</TableHead>
-                    <TableHead className="text-xs h-7 text-right">Amount</TableHead>
-                    <TableHead className="text-xs h-7">Type</TableHead>
+                    <TableHead className="text-xs h-7 text-right">Debit</TableHead>
+                    <TableHead className="text-xs h-7 text-right">Credit</TableHead>
+                    <TableHead className="text-xs h-7">Source</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {dashboardData.recentTransactions.map((entry) => (
-                    <TableRow key={entry.id} className="text-xs">
-                      <TableCell className="py-1.5 text-muted-foreground whitespace-nowrap">{formatDateShort(entry.date)}</TableCell>
-                      <TableCell className="py-1.5 font-medium truncate max-w-[200px]">{entry.description}</TableCell>
-                      <TableCell className={cn('py-1.5 text-right font-medium', entry.type === 'debit' ? 'text-red-600' : 'text-green-600')}>
-                        {entry.type === 'debit' ? '-' : '+'}{formatNPR(entry.amount)}
-                      </TableCell>
-                      <TableCell className="py-1.5">
-                        <Badge variant="outline" className={cn('text-[10px]', entry.type === 'debit' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800' : 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950 dark:text-green-300 dark:border-green-800')}>
-                          {entry.type === 'debit' ? 'Dr' : 'Cr'}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {dashboardData.recentTransactions.map((entry) => {
+                    const totalDebit = entry.lines?.reduce((s, l) => s + (l.debit || 0), 0) ?? 0
+                    const totalCredit = entry.lines?.reduce((s, l) => s + (l.credit || 0), 0) ?? 0
+                    const sourceLabel = entry.sourceModule
+                      ? entry.sourceModule === 'front_desk' ? 'Front Desk'
+                        : entry.sourceModule === 'pos' ? 'POS'
+                        : entry.sourceModule === 'payroll' ? 'Payroll'
+                        : entry.sourceModule === 'inventory' ? 'Inventory'
+                        : entry.sourceModule === 'events' ? 'Events'
+                        : entry.sourceModule
+                      : 'Manual'
+                    return (
+                      <TableRow key={entry.id} className="text-xs">
+                        <TableCell className="py-1.5 text-muted-foreground whitespace-nowrap">{formatDateShort(entry.date)}</TableCell>
+                        <TableCell className="py-1.5 font-medium truncate max-w-[200px]">{entry.description}</TableCell>
+                        <TableCell className="py-1.5 text-right font-medium text-red-600">
+                          {totalDebit > 0 ? formatNPR(totalDebit) : '—'}
+                        </TableCell>
+                        <TableCell className="py-1.5 text-right font-medium text-green-600">
+                          {totalCredit > 0 ? formatNPR(totalCredit) : '—'}
+                        </TableCell>
+                        <TableCell className="py-1.5">
+                          <Badge variant="outline" className="text-[10px]">
+                            {sourceLabel}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
                 </TableBody>
               </Table>
             </div>

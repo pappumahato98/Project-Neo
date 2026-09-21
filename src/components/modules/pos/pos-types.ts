@@ -16,6 +16,14 @@ export interface MenuItem {
   category: string
   allergens?: string[]
   available: boolean
+  recipeId?: string | null
+  recipe?: {
+    id: string
+    name: string
+    servings: number
+    costPerServing?: number
+    totalCost?: number
+  } | null
 }
 
 export interface OrderItem {

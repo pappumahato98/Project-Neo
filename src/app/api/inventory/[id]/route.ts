@@ -49,6 +49,7 @@ export async function PATCH(
     if (body.location !== undefined) data.location = body.location
     if (body.minStock !== undefined) data.minStock = body.minStock
     if (body.maxStock !== undefined) data.maxStock = body.maxStock
+    if (body.barcode !== undefined) data.barcode = body.barcode || null
     if (body.active !== undefined) data.active = body.active
 
     const item = await withRetry(() =>

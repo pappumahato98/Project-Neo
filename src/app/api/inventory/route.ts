@@ -12,10 +12,25 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const category = searchParams.get('category')
+    const barcode = searchParams.get('barcode')
+    const scan = searchParams.get('scan')
 
+    // Scan mode: look up single item by barcode
+    if (scan) {
+      const item = await db.inventoryItem.findUnique({
+        where: { barcode: scan },
+      })
+      if (!item) {
+        return cachedJson({ item: null, found: false }, request, { tier: 'short' })
+      }
+      return cachedJson({ item, found: true }, request, { tier: 'short' })
+    }
+
+    // Barcode search: filter by barcode
     const where: Prisma.InventoryItemWhereInput = {}
 
     if (category) where.category = category
+    if (barcode) where.barcode = barcode
 
     const items = await db.inventoryItem.findMany({
       where,
@@ -67,6 +82,7 @@ export async function POST(request: NextRequest) {
           location: body.location || null,
           minStock: body.minStock || 0,
           maxStock: body.maxStock || 0,
+          barcode: body.barcode || null,
           active: body.active !== false,
         },
       }),
