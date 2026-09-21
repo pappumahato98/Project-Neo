@@ -1180,3 +1180,32 @@ Stage Summary:
 - property-selector-dialog.tsx: Removed "Continuing with [property name]" text below the button
 - middleware.ts: Removed (deprecated), keeping proxy.ts (Next.js 16 convention)
 - .env: Added JWT_SECRET for auth functionality
+---
+Task ID: 5-8
+Agent: Main Agent
+Task: Implement real-time SSE webhook notifications for staff-wise RBAC and push to GitHub
+
+Work Log:
+- Created in-memory Permission Event Bus (src/lib/permission-event-bus.ts) for broadcasting permission change events
+- Created SSE endpoint (/api/admin/staff-permissions/events/route.ts) for real-time event streaming with replay support
+- Updated staff-permissions PUT handler to emit events through the event bus after saving permissions
+- Updated staff-permissions DELETE handler to emit events after resetting permissions
+- Rewrote RolesPermissionsView.tsx with SSE client integration:
+  - EventSource connection to SSE endpoint
+  - Auto-reconnect on disconnect (5-second retry)
+  - Real-time webhook event log populated from SSE events
+  - Wifi/WifiOff connection status indicators
+  - Auto-refresh permissions when another admin modifies the selected user
+  - Toast notifications for real-time permission changes
+  - Enhanced permission stats display
+  - Webhook ON/OFF toggle controlling SSE connection
+- Ran lint check: 0 errors, only pre-existing warnings
+- Verified with Agent Browser: all elements present and functional (Staff Selector, Permission Matrix, Role Overview, SSE indicator, Webhook toggle, Event log)
+- Committed and pushed to GitHub
+
+Stage Summary:
+- Real-time SSE webhook notifications fully implemented
+- Staff-wise RBAC with per-user permissions working
+- SSE endpoint streams permission change events to all connected clients
+- Auto-reconnect logic handles connection drops
+- All changes pushed to GitHub (commit e4ad913)
