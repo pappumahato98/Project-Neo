@@ -19,7 +19,7 @@ import {
   Shield, Users, Key, Eye, Lock,
   CheckCircle, XCircle, Save, Search, RotateCcw,
   Zap, Webhook, UserCheck, AlertTriangle,
-  ChevronDown, X,
+  ChevronDown, X, Wifi, WifiOff,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -47,6 +47,22 @@ interface StaffPermissionsResponse {
 }
 
 type PermLevel = 'full' | 'view' | 'none'
+
+// ── SSE Event Type (matches server-side PermissionChangeEvent) ──
+interface PermissionSSEEvent {
+  id: string
+  type: 'permission_update' | 'permission_reset' | 'role_change'
+  userId: string
+  userName: string
+  userEmail: string
+  userRole: string
+  changedBy: string
+  changedByName: string
+  feature?: string
+  oldLevel?: string
+  newLevel?: string
+  timestamp: string
+}
 
 // ── Role Definitions ─────────────────────────────────────────
 const ROLES = [
@@ -81,18 +97,14 @@ const PermIcon = ({ level, size = 'sm' }: { level: PermLevel; size?: 'sm' | 'lg'
 
 const NEXT_PERM: Record<PermLevel, PermLevel> = { full: 'view', view: 'none', none: 'full' }
 
-const PERM_LABEL: Record<PermLevel, string> = { full: 'Full Access', view: 'View Only', none: 'No Access' }
-
-// ── Webhook Event Log ────────────────────────────────────────
+// ── Webhook Event Log (from SSE) ──────────────────────────────
 interface WebhookEvent {
   id: string
   timestamp: Date
   type: 'permission_update' | 'permission_reset' | 'role_change'
   userId: string
   userName: string
-  feature?: string
-  oldLevel?: PermLevel
-  newLevel?: PermLevel
+  changedByName: string
   status: 'sent' | 'pending' | 'failed'
 }
 
@@ -110,13 +122,16 @@ export function RolesPermissionsView() {
   const [editedPermissions, setEditedPermissions] = useState<Record<string, PermLevel> | null>(null)
   const [hasChanges, setHasChanges] = useState(false)
 
-  // Webhook events log
+  // Webhook events log (populated by SSE)
   const [webhookEvents, setWebhookEvents] = useState<WebhookEvent[]>([])
   const [webhookEnabled, setWebhookEnabled] = useState(true)
 
-  // Real-time sync indicator
+  // Real-time SSE connection state
+  const [sseConnected, setSseConnected] = useState(false)
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
+  const eventSourceRef = useRef<EventSource | null>(null)
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ── Fetch all users ──────────────────────────────────────
   const { data: usersData, isLoading: usersLoading } = useQuery({
@@ -125,7 +140,7 @@ export function RolesPermissionsView() {
     retry: 1,
   })
 
-  const allUsers = usersData?.users ?? []
+  const allUsers = useMemo(() => usersData?.users ?? [], [usersData?.users])
   const roleBreakdown = usersData?.counts.roleBreakdown ?? {}
 
   // ── Fetch selected staff's permissions ───────────────────
@@ -154,16 +169,11 @@ export function RolesPermissionsView() {
       })
     },
     onSuccess: (_data, variables) => {
-      toast.success(`Permissions saved for staff member`)
+      toast.success('Permissions saved for staff member')
       setHasChanges(false)
       qc.invalidateQueries({ queryKey: ['staff-permissions', variables.userId] })
       qc.invalidateQueries({ queryKey: ['staff-permissions'] })
       setLastSyncTime(new Date())
-
-      // Fire webhook event
-      if (webhookEnabled) {
-        fireWebhookEvent('permission_update', variables.userId)
-      }
     },
     onError: () => toast.error('Failed to save permissions'),
   })
@@ -183,34 +193,108 @@ export function RolesPermissionsView() {
       qc.invalidateQueries({ queryKey: ['staff-permissions', userId] })
       qc.invalidateQueries({ queryKey: ['staff-permissions'] })
       setLastSyncTime(new Date())
-
-      if (webhookEnabled) {
-        fireWebhookEvent('permission_reset', userId)
-      }
     },
     onError: () => toast.error('Failed to reset permissions'),
   })
 
-  // ── Webhook event handler ────────────────────────────────
-  const fireWebhookEvent = useCallback((type: WebhookEvent['type'], userId: string) => {
-    const user = allUsers.find(u => u.id === userId)
-    const event: WebhookEvent = {
-      id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      timestamp: new Date(),
-      type,
-      userId,
-      userName: user ? `${user.firstName} ${user.lastName}` : 'Unknown',
-      status: 'sent',
+  // ── SSE Connection for Real-time Permission Events ──────
+  const connectSSE = useCallback(() => {
+    if (eventSourceRef.current) {
+      // Already connected
+      return
     }
 
-    setWebhookEvents(prev => [event, ...prev].slice(0, 50))
-    setIsSyncing(true)
-    setTimeout(() => setIsSyncing(false), 2000)
+    try {
+      const es = new EventSource('/api/admin/staff-permissions/events')
+      eventSourceRef.current = es
 
-    // In production, this would POST to the configured webhook URL
-    // For now, we log it as a real-time event
-    console.log(`[Webhook] ${type} for user ${userId}`, event)
-  }, [allUsers, webhookEnabled])
+      es.addEventListener('connected', () => {
+        setSseConnected(true)
+        console.info('[StaffPermissions] SSE connected')
+      })
+
+      es.addEventListener('permission-change', (e) => {
+        try {
+          const event: PermissionSSEEvent = JSON.parse(e.data)
+
+          // Add to webhook event log
+          const webhookEvent: WebhookEvent = {
+            id: event.id,
+            timestamp: new Date(event.timestamp),
+            type: event.type,
+            userId: event.userId,
+            userName: event.userName,
+            changedByName: event.changedByName,
+            status: 'sent',
+          }
+
+          setWebhookEvents(prev => [webhookEvent, ...prev].slice(0, 50))
+          setIsSyncing(true)
+          setLastSyncTime(new Date())
+          setTimeout(() => setIsSyncing(false), 2000)
+
+          // If the event is about the currently selected user, refresh their permissions
+          if (selectedUserId === event.userId) {
+            qc.invalidateQueries({ queryKey: ['staff-permissions', event.userId] })
+            toast.info(`Permissions updated by ${event.changedByName}`, {
+              description: event.type === 'permission_reset'
+                ? `${event.userName}'s permissions were reset to role defaults`
+                : `${event.userName}'s permissions were modified`,
+              duration: 4000,
+            })
+          }
+
+          console.info(`[StaffPermissions] Real-time event: ${event.type} for ${event.userName} by ${event.changedByName}`)
+        } catch (err) {
+          console.error('[StaffPermissions] SSE parse error:', err)
+        }
+      })
+
+      es.onerror = () => {
+        setSseConnected(false)
+        es.close()
+        eventSourceRef.current = null
+
+        // Auto-reconnect after 5 seconds
+        if (webhookEnabled) {
+          reconnectTimeoutRef.current = setTimeout(() => {
+            // Re-connect by triggering a state change
+            setSseConnected(false)
+          }, 5000)
+        }
+      }
+    } catch (err) {
+      console.error('[StaffPermissions] SSE connection error:', err)
+      setSseConnected(false)
+    }
+  }, [selectedUserId, qc, webhookEnabled])
+
+  // Connect to SSE on mount, disconnect on unmount
+  useEffect(() => {
+    if (webhookEnabled) {
+      connectSSE()
+    }
+
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close()
+        eventSourceRef.current = null
+      }
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current)
+        reconnectTimeoutRef.current = null
+      }
+      setSseConnected(false)
+    }
+  }, [webhookEnabled, connectSSE])
+
+  // Auto-reconnect effect when SSE disconnects and webhookEnabled
+  useEffect(() => {
+    if (webhookEnabled && !sseConnected && !eventSourceRef.current) {
+      const timer = setTimeout(() => connectSSE(), 5000)
+      return () => clearTimeout(timer)
+    }
+  }, [webhookEnabled, sseConnected, connectSSE])
 
   // ── Permission cycling ───────────────────────────────────
   const cyclePermission = (feature: string) => {
@@ -269,6 +353,18 @@ export function RolesPermissionsView() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  // Summary stats for the selected user
+  const permStats = useMemo(() => {
+    if (!editedPermissions) return { full: 0, view: 0, none: 0, total: 0 }
+    let full = 0, view = 0, none = 0
+    for (const level of Object.values(editedPermissions)) {
+      if (level === 'full') full++
+      else if (level === 'view') view++
+      else none++
+    }
+    return { full, view, none, total: full + view + none }
+  }, [editedPermissions])
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       {/* Header */}
@@ -283,28 +379,37 @@ export function RolesPermissionsView() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          {/* Real-time sync indicator */}
+          {/* Real-time SSE connection indicator */}
           <div className={cn(
             'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-all',
-            isSyncing
+            sseConnected
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
               : 'bg-slate-50 text-slate-500 border-slate-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800',
           )}>
+            {sseConnected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
             <span className={cn(
               'size-1.5 rounded-full',
-              isSyncing ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400',
+              sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400',
             )} />
-            <Zap className="size-3" />
-            {isSyncing ? 'Syncing...' : lastSyncTime ? `Synced ${Math.round((Date.now() - lastSyncTime.getTime()) / 1000)}s ago` : 'Real-time'}
+            {sseConnected
+              ? isSyncing ? 'Syncing...' : lastSyncTime ? `Live · ${Math.round((Date.now() - lastSyncTime.getTime()) / 1000)}s ago` : 'Live'
+              : 'Offline'}
           </div>
+
           {/* Webhook toggle */}
           <Button
             variant={webhookEnabled ? 'default' : 'outline'}
             size="sm"
             className="gap-1.5 text-xs"
             onClick={() => {
-              setWebhookEnabled(!webhookEnabled)
-              toast.info(webhookEnabled ? 'Webhook notifications disabled' : 'Webhook notifications enabled')
+              const newState = !webhookEnabled
+              setWebhookEnabled(newState)
+              if (!newState && eventSourceRef.current) {
+                eventSourceRef.current.close()
+                eventSourceRef.current = null
+                setSseConnected(false)
+              }
+              toast.info(newState ? 'Real-time webhook notifications enabled' : 'Real-time webhook notifications disabled')
             }}
           >
             <Webhook className="size-3.5" />
@@ -375,7 +480,7 @@ export function RolesPermissionsView() {
                       return acc
                     }, {})
                   ).map(([roleId, users]) => {
-                    const roleDef = ROLE_MAP[roleId] ?? ROLE_MAP.staff
+                    const roleDef = ROLE_MAP[roleId as keyof typeof ROLE_MAP] ?? ROLE_MAP.staff
                     return (
                       <div key={roleId}>
                         <div className="sticky top-0 z-10 flex items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -450,6 +555,23 @@ export function RolesPermissionsView() {
                   {selectedUser.email} · {selectedUser.department || 'No dept'} · {selectedUser.position || 'No position'}
                 </div>
               </div>
+              {/* Permission summary stats */}
+              {editedPermissions && (
+                <div className="hidden sm:flex items-center gap-3 text-xs">
+                  <span className="flex items-center gap-1">
+                    <CheckCircle className="size-3 text-emerald-500" />
+                    {permStats.full} full
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Eye className="size-3 text-amber-500" />
+                    {permStats.view} view
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <XCircle className="size-3 text-slate-400" />
+                    {permStats.none} none
+                  </span>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 {overrideCount > 0 && (
                   <Badge variant="outline" className="text-xs border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">
@@ -631,18 +753,36 @@ export function RolesPermissionsView() {
         </span>
       </div>
 
-      {/* ── Webhook Event Log (Real-time) ──────────────────── */}
-      {webhookEvents.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Webhook className="size-4 text-violet-600" />
-              Real-time Permission Events
-              <Badge variant="outline" className="text-xs">{webhookEvents.length}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ScrollArea className="max-h-48">
+      {/* ── Webhook Event Log (Real-time from SSE) ─────────── */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Webhook className="size-4 text-violet-600" />
+            Real-time Permission Events
+            <Badge variant="outline" className="text-xs">{webhookEvents.length}</Badge>
+            {sseConnected && (
+              <Badge className="text-[9px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
+                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse mr-1" />
+                SSE Live
+              </Badge>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {webhookEvents.length === 0 ? (
+            <div className="flex flex-col items-center py-8 text-center">
+              <Zap className="size-8 text-muted-foreground/20 mb-2" />
+              <p className="text-sm text-muted-foreground">
+                {sseConnected
+                  ? 'Connected. Permission change events will appear here in real-time.'
+                  : 'Waiting for SSE connection...'}
+              </p>
+              <p className="text-xs text-muted-foreground/60 mt-1">
+                When any admin updates staff permissions, the event will stream here instantly.
+              </p>
+            </div>
+          ) : (
+            <ScrollArea className="max-h-64">
               <div className="space-y-1.5">
                 {webhookEvents.map((evt) => (
                   <div
@@ -664,6 +804,7 @@ export function RolesPermissionsView() {
                       <span className="text-muted-foreground">
                         {evt.type === 'permission_update' ? ' — permissions updated' : ' — permissions reset to role defaults'}
                       </span>
+                      <span className="text-muted-foreground"> by {evt.changedByName}</span>
                     </span>
                     <span className={cn(
                       'ml-auto shrink-0 font-medium',
@@ -675,9 +816,9 @@ export function RolesPermissionsView() {
                 ))}
               </div>
             </ScrollArea>
-          </CardContent>
-        </Card>
-      )}
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

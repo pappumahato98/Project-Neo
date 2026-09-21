@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, getOrSet } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { emitPermissionEvent } from '@/lib/permission-event-bus'
 
 // ─── Default Role-Based Permissions ─────────────────────────────
 // Maps each role to a feature → permission-level grid.
@@ -382,6 +383,20 @@ export async function PUT(request: NextRequest) {
       },
     }).catch(() => {})
 
+    // Emit real-time event to all connected SSE clients
+    const changedByName = `${auth.user.firstName} ${auth.user.lastName}`.trim()
+    emitPermissionEvent({
+      id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      type: 'permission_update',
+      userId: user.id,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
+      userEmail: user.email,
+      userRole: user.role,
+      changedBy: auth.user.userId,
+      changedByName,
+      timestamp: new Date().toISOString(),
+    })
+
     // Build the full response with effective permissions
     const roleId = user.role
     const rolePermissions = DEFAULT_PERMISSIONS[roleId] ?? DEFAULT_PERMISSIONS.staff ?? {}
@@ -451,6 +466,20 @@ export async function DELETE(request: NextRequest) {
         details: `Reset custom permissions for user ${user.email} (${user.role}) back to role defaults. Removed ${deleted.count} override(s).`,
       },
     }).catch(() => {})
+
+    // Emit real-time event to all connected SSE clients
+    const resetChangedByName = `${auth.user.firstName} ${auth.user.lastName}`.trim()
+    emitPermissionEvent({
+      id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      type: 'permission_reset',
+      userId: user.id,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
+      userEmail: user.email,
+      userRole: user.role,
+      changedBy: auth.user.userId,
+      changedByName: resetChangedByName,
+      timestamp: new Date().toISOString(),
+    })
 
     // Return the user's role-default permissions (no more overrides)
     const roleId = user.role
