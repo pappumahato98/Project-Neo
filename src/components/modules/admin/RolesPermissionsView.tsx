@@ -68,7 +68,7 @@ interface PermissionSSEEvent {
 const ROLES = [
   { id: 'admin', label: 'Administrator', color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400', iconBg: 'bg-red-100 dark:bg-red-900/30', iconColor: 'text-red-600' },
   { id: 'gm', label: 'General Manager', color: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400', iconBg: 'bg-purple-100 dark:bg-purple-900/30', iconColor: 'text-purple-600' },
-  { id: 'manager', label: 'Manager', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400', iconBg: 'bg-blue-100 dark:bg-blue-900/30', iconColor: 'text-blue-600' },
+  { id: 'manager', label: 'Manager', color: 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400', iconBg: 'bg-teal-100 dark:bg-teal-900/30', iconColor: 'text-teal-600' },
   { id: 'supervisor', label: 'Supervisor', color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400', iconBg: 'bg-amber-100 dark:bg-amber-900/30', iconColor: 'text-amber-600' },
   { id: 'staff', label: 'Staff', color: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400', iconBg: 'bg-slate-100 dark:bg-slate-900/30', iconColor: 'text-slate-600' },
 ] as const
@@ -131,7 +131,7 @@ export function RolesPermissionsView() {
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null)
   const [isSyncing, setIsSyncing] = useState(false)
   const eventSourceRef = useRef<EventSource | null>(null)
-  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const sseReconnAttemptRef = useRef(0) // reconnection attempt counter
 
   // ── Fetch all users ──────────────────────────────────────
   const { data: usersData, isLoading: usersLoading } = useQuery({
@@ -198,18 +198,36 @@ export function RolesPermissionsView() {
   })
 
   // ── SSE Connection for Real-time Permission Events ──────
-  const connectSSE = useCallback(() => {
-    if (eventSourceRef.current) {
-      // Already connected
+  // EventSource doesn't support custom headers, so we pass
+  // the access token as a query parameter for authentication.
+  const connectSSE = useCallback(async () => {
+    // Don't try if already connected or if too many attempts
+    if (eventSourceRef.current) return
+    if (sseReconnAttemptRef.current > 5) {
+      console.info('[StaffPermissions] Max SSE reconnect attempts reached — stopping')
       return
     }
 
     try {
-      const es = new EventSource('/api/admin/staff-permissions/events')
+      // Get the access token for SSE auth (EventSource can't send headers)
+      let sseUrl = '/api/admin/staff-permissions/events'
+      try {
+        const { getAccessToken } = await import('@/lib/supabase/client')
+        const token = getAccessToken()
+        if (token) {
+          sseUrl += `?token=${encodeURIComponent(token)}`
+        }
+      } catch {
+        // Token not available — connect without auth (will fail if auth required)
+      }
+
+      sseReconnAttemptRef.current++
+      const es = new EventSource(sseUrl)
       eventSourceRef.current = es
 
       es.addEventListener('connected', () => {
         setSseConnected(true)
+        sseReconnAttemptRef.current = 0 // Reset on successful connect
         console.info('[StaffPermissions] SSE connected')
       })
 
@@ -217,7 +235,6 @@ export function RolesPermissionsView() {
         try {
           const event: PermissionSSEEvent = JSON.parse(e.data)
 
-          // Add to webhook event log
           const webhookEvent: WebhookEvent = {
             id: event.id,
             timestamp: new Date(event.timestamp),
@@ -243,8 +260,6 @@ export function RolesPermissionsView() {
               duration: 4000,
             })
           }
-
-          console.info(`[StaffPermissions] Real-time event: ${event.type} for ${event.userName} by ${event.changedByName}`)
         } catch (err) {
           console.error('[StaffPermissions] SSE parse error:', err)
         }
@@ -255,12 +270,14 @@ export function RolesPermissionsView() {
         es.close()
         eventSourceRef.current = null
 
-        // Auto-reconnect after 5 seconds
-        if (webhookEnabled) {
-          reconnectTimeoutRef.current = setTimeout(() => {
-            // Re-connect by triggering a state change
-            setSseConnected(false)
-          }, 5000)
+        // Auto-reconnect with exponential backoff (max 5 attempts)
+        if (webhookEnabled && sseReconnAttemptRef.current <= 5) {
+          const delay = Math.min(1000 * Math.pow(2, sseReconnAttemptRef.current), 30000)
+          setTimeout(() => {
+            if (webhookEnabled && !eventSourceRef.current) {
+              connectSSE()
+            }
+          }, delay)
         }
       }
     } catch (err) {
@@ -272,7 +289,9 @@ export function RolesPermissionsView() {
   // Connect to SSE on mount, disconnect on unmount
   useEffect(() => {
     if (webhookEnabled) {
-      connectSSE()
+      // Small delay to let auth cookies settle
+      const timer = setTimeout(() => connectSSE(), 1000)
+      return () => clearTimeout(timer)
     }
 
     return () => {
@@ -280,21 +299,19 @@ export function RolesPermissionsView() {
         eventSourceRef.current.close()
         eventSourceRef.current = null
       }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current)
-        reconnectTimeoutRef.current = null
-      }
       setSseConnected(false)
     }
   }, [webhookEnabled, connectSSE])
 
-  // Auto-reconnect effect when SSE disconnects and webhookEnabled
+  // Cleanup on unmount
   useEffect(() => {
-    if (webhookEnabled && !sseConnected && !eventSourceRef.current) {
-      const timer = setTimeout(() => connectSSE(), 5000)
-      return () => clearTimeout(timer)
+    return () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close()
+        eventSourceRef.current = null
+      }
     }
-  }, [webhookEnabled, sseConnected, connectSSE])
+  }, [])
 
   // ── Permission cycling ───────────────────────────────────
   const cyclePermission = (feature: string) => {
@@ -330,6 +347,9 @@ export function RolesPermissionsView() {
 
   const selectedUser = allUsers.find(u => u.id === selectedUserId)
   const selectedRole = selectedUser ? ROLE_MAP[selectedUser.role as keyof typeof ROLE_MAP] : null
+
+  // Whether the selected user has custom overrides (null = no overrides, object = has overrides)
+  const hasCustomOverrides = permsData?.customPermissions != null && permsData.customPermissions !== undefined
 
   // Count custom overrides vs role defaults
   const overrideCount = useMemo(() => {
@@ -367,18 +387,18 @@ export function RolesPermissionsView() {
 
   return (
     <div className="space-y-6 p-4 md:p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+      {/* Header — responsive wrap */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex size-10 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-900/30">
             <Shield className="size-5 text-amber-600" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Staff Permissions</h1>
-            <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Staff Permissions</h1>
+            <p className="text-xs sm:text-sm text-muted-foreground">Manage per-staff role-based access control</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Real-time SSE connection indicator */}
           <div className={cn(
             'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-all',
@@ -391,9 +411,7 @@ export function RolesPermissionsView() {
               'size-1.5 rounded-full',
               sseConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400',
             )} />
-            {sseConnected
-              ? isSyncing ? 'Syncing...' : lastSyncTime ? `Live · ${Math.round((Date.now() - lastSyncTime.getTime()) / 1000)}s ago` : 'Live'
-              : 'Offline'}
+            {sseConnected ? 'Live' : 'Offline'}
           </div>
 
           {/* Webhook toggle */}
@@ -409,6 +427,9 @@ export function RolesPermissionsView() {
                 eventSourceRef.current = null
                 setSseConnected(false)
               }
+              if (newState) {
+                sseReconnAttemptRef.current = 0
+              }
               toast.info(newState ? 'Real-time webhook notifications enabled' : 'Real-time webhook notifications disabled')
             }}
           >
@@ -419,10 +440,11 @@ export function RolesPermissionsView() {
             <Button
               onClick={() => saveMutation.mutate({ userId: selectedUserId, permissions: editedPermissions! })}
               disabled={saveMutation.isPending}
+              size="sm"
               className="gap-1.5"
             >
               {saveMutation.isPending ? <RotateCcw className="size-4 animate-spin" /> : <Save className="size-4" />}
-              Save Changes
+              Save
             </Button>
           )}
         </div>
@@ -434,7 +456,7 @@ export function RolesPermissionsView() {
           <CardTitle className="flex items-center gap-2 text-base">
             <UserCheck className="size-4 text-sky-600" />
             Staff Selector
-            <Badge variant="outline" className="text-xs">{allUsers.length} staff members</Badge>
+            <Badge variant="outline" className="text-xs">{allUsers.length} staff</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -444,7 +466,7 @@ export function RolesPermissionsView() {
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search staff by name, email, role, or department..."
+                  placeholder="Search staff by name, email, role..."
                   value={searchQuery}
                   onChange={(e) => { setSearchQuery(e.target.value); setShowStaffDropdown(true) }}
                   onFocus={() => setShowStaffDropdown(true)}
@@ -514,7 +536,7 @@ export function RolesPermissionsView() {
                                 <span className="text-sm font-medium truncate">{u.firstName} {u.lastName}</span>
                                 <span className={cn('size-1.5 rounded-full shrink-0', u.active ? 'bg-emerald-500' : 'bg-slate-400')} />
                               </div>
-                              <div className="text-xs text-muted-foreground truncate">{u.email} · {u.department || 'General'}</div>
+                              <div className="text-xs text-muted-foreground truncate">{u.email}</div>
                             </div>
                             <ChevronDown className="size-4 text-muted-foreground/50 shrink-0 -rotate-90" />
                           </button>
@@ -527,58 +549,61 @@ export function RolesPermissionsView() {
             )}
           </div>
 
-          {/* Selected staff member info bar */}
+          {/* Selected staff member info bar — responsive layout */}
           {selectedUser && (
-            <div className="mt-3 flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
-              <Avatar className="size-10 shrink-0">
-                <AvatarFallback className={cn(
-                  'text-xs font-semibold',
-                  selectedUser.active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300' : 'bg-slate-100 text-slate-500',
-                )}>
-                  {selectedUser.firstName.charAt(0)}{selectedUser.lastName.charAt(0)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">{selectedUser.firstName} {selectedUser.lastName}</span>
-                  <Badge className={cn('text-[10px]', selectedRole?.color ?? 'bg-slate-100 text-slate-700')}>
-                    {selectedUser.role}
-                  </Badge>
-                  {permsData?.customPermissions !== null && (
-                    <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">
-                      <AlertTriangle className="size-2.5 mr-0.5" />
-                      Custom Override
+            <div className="mt-3 rounded-lg border bg-muted/30 p-3">
+              <div className="flex items-start gap-3">
+                <Avatar className="size-10 shrink-0">
+                  <AvatarFallback className={cn(
+                    'text-xs font-semibold',
+                    selectedUser.active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300' : 'bg-slate-100 text-slate-500',
+                  )}>
+                    {selectedUser.firstName.charAt(0)}{selectedUser.lastName.charAt(0)}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{selectedUser.firstName} {selectedUser.lastName}</span>
+                    <Badge className={cn('text-[10px]', selectedRole?.color ?? 'bg-slate-100 text-slate-700')}>
+                      {selectedUser.role}
                     </Badge>
+                    {hasCustomOverrides && (
+                      <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="size-2.5 mr-0.5" />
+                        Custom
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {selectedUser.email} · {selectedUser.department || 'No dept'}
+                  </div>
+                  {/* Permission summary stats — always visible */}
+                  {editedPermissions && (
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <CheckCircle className="size-3 text-emerald-500" />
+                        {permStats.full} full
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Eye className="size-3 text-amber-500" />
+                        {permStats.view} view
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <XCircle className="size-3 text-slate-400" />
+                        {permStats.none} none
+                      </span>
+                    </div>
                   )}
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  {selectedUser.email} · {selectedUser.department || 'No dept'} · {selectedUser.position || 'No position'}
-                </div>
               </div>
-              {/* Permission summary stats */}
-              {editedPermissions && (
-                <div className="hidden sm:flex items-center gap-3 text-xs">
-                  <span className="flex items-center gap-1">
-                    <CheckCircle className="size-3 text-emerald-500" />
-                    {permStats.full} full
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Eye className="size-3 text-amber-500" />
-                    {permStats.view} view
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <XCircle className="size-3 text-slate-400" />
-                    {permStats.none} none
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center gap-2">
+              {/* Action buttons — full width row */}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 {overrideCount > 0 && (
                   <Badge variant="outline" className="text-xs border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">
                     {overrideCount} override{overrideCount !== 1 ? 's' : ''}
                   </Badge>
                 )}
-                {permsData?.customPermissions !== null && (
+                {hasCustomOverrides && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -599,7 +624,7 @@ export function RolesPermissionsView() {
       {/* ── Role Overview Cards (compact, read-only) ────────── */}
       <div>
         <h3 className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wider">Role Overview</h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
           {ROLES.map((role) => {
             const count = roleBreakdown[role.id] ?? 0
             return (
@@ -628,12 +653,12 @@ export function RolesPermissionsView() {
       {selectedUserId ? (
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center justify-between">
+            <CardTitle className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-base">
                 <Key className="size-4 text-amber-600" />
                 Permission Matrix
                 <span className="text-xs font-normal text-muted-foreground">
-                  (Click to cycle: full → view → none)
+                  (Click to cycle)
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -659,10 +684,10 @@ export function RolesPermissionsView() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="sticky left-0 z-10 min-w-[160px] bg-background text-xs">Feature</TableHead>
-                      <TableHead className="min-w-[100px] text-center text-xs">Role Default</TableHead>
-                      <TableHead className="min-w-[100px] text-center text-xs bg-primary/5">Effective</TableHead>
-                      <TableHead className="min-w-[80px] text-center text-xs">Override?</TableHead>
+                      <TableHead className="sticky left-0 z-10 min-w-[140px] bg-background text-xs">Feature</TableHead>
+                      <TableHead className="min-w-[80px] text-center text-xs">Role Default</TableHead>
+                      <TableHead className="min-w-[80px] text-center text-xs bg-primary/5">Effective</TableHead>
+                      <TableHead className="min-w-[60px] text-center text-xs">Override?</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -736,16 +761,16 @@ export function RolesPermissionsView() {
       )}
 
       {/* ── Legend ──────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-4 text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
         <span className="text-muted-foreground">Legend:</span>
         <span className="flex items-center gap-1.5">
-          <CheckCircle className="size-4 text-emerald-500" /> Full Access
+          <CheckCircle className="size-4 text-emerald-500" /> Full
         </span>
         <span className="flex items-center gap-1.5">
-          <Eye className="size-4 text-amber-500" /> View Only
+          <Eye className="size-4 text-amber-500" /> View
         </span>
         <span className="flex items-center gap-1.5">
-          <XCircle className="size-4 text-slate-300 dark:text-slate-600" /> No Access
+          <XCircle className="size-4 text-slate-300 dark:text-slate-600" /> None
         </span>
         <Separator orientation="vertical" className="h-4" />
         <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400">
@@ -758,27 +783,26 @@ export function RolesPermissionsView() {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <Webhook className="size-4 text-violet-600" />
-            Real-time Permission Events
+            Real-time Events
             <Badge variant="outline" className="text-xs">{webhookEvents.length}</Badge>
             {sseConnected && (
               <Badge className="text-[9px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
                 <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse mr-1" />
-                SSE Live
+                Live
               </Badge>
             )}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {webhookEvents.length === 0 ? (
-            <div className="flex flex-col items-center py-8 text-center">
+            <div className="flex flex-col items-center py-6 text-center">
               <Zap className="size-8 text-muted-foreground/20 mb-2" />
               <p className="text-sm text-muted-foreground">
                 {sseConnected
-                  ? 'Connected. Permission change events will appear here in real-time.'
-                  : 'Waiting for SSE connection...'}
-              </p>
-              <p className="text-xs text-muted-foreground/60 mt-1">
-                When any admin updates staff permissions, the event will stream here instantly.
+                  ? 'Connected — permission changes will appear here in real-time.'
+                  : webhookEnabled
+                    ? 'Connecting to event stream...'
+                    : 'Webhook notifications are disabled.'}
               </p>
             </div>
           ) : (
@@ -802,7 +826,7 @@ export function RolesPermissionsView() {
                     <span className="truncate">
                       <span className="font-medium">{evt.userName}</span>
                       <span className="text-muted-foreground">
-                        {evt.type === 'permission_update' ? ' — permissions updated' : ' — permissions reset to role defaults'}
+                        {evt.type === 'permission_update' ? ' — updated' : ' — reset'}
                       </span>
                       <span className="text-muted-foreground"> by {evt.changedByName}</span>
                     </span>
