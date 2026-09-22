@@ -1236,3 +1236,25 @@ Stage Summary:
 - SSE auth now works with EventSource via query parameter
 - Reconnection logic is robust with exponential backoff and attempt limits
 - Pushed to GitHub
+---
+Task ID: 1
+Agent: Main Agent
+Task: Fix Staff Permissions page - dropdown not showing staff names & remove Role Overview section
+
+Work Log:
+- Analyzed user's uploaded screenshot using VLM to identify two issues:
+  1. Upper red circle: Staff search dropdown - when typing, staff names not visible (only "STAFF" header shows)
+  2. Lower red circle: Role Overview section should be removed
+- Read RolesPermissionsView.tsx (849 lines) and identified root cause:
+  - The Card component from shadcn/ui has `overflow-hidden` by default (in card.tsx line 10)
+  - The absolutely positioned dropdown (z-30, max-h-72) extends beyond the Card's bounds
+  - The overflow-hidden clips the dropdown, hiding staff member names below the role header
+- Applied fix: Added `overflow-visible` class to Staff Selector Card to override default overflow-hidden
+- Applied fix: Removed entire Role Overview section (lines 624-650) per user request
+- Verified lint passes with 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- Fixed dropdown visibility by adding `overflow-visible` to `<Card className="overflow-visible">`
+- Removed Role Overview section entirely
+- Changes pushed to GitHub (commit 2737cf8)
