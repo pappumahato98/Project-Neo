@@ -451,7 +451,7 @@ export function RolesPermissionsView() {
       </div>
 
       {/* ── Staff Selector ──────────────────────────────────── */}
-      <Card>
+      <Card className="overflow-visible">
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <UserCheck className="size-4 text-sky-600" />
@@ -620,34 +620,6 @@ export function RolesPermissionsView() {
           )}
         </CardContent>
       </Card>
-
-      {/* ── Role Overview Cards (compact, read-only) ────────── */}
-      <div>
-        <h3 className="text-sm font-semibold text-muted-foreground mb-2 uppercase tracking-wider">Role Overview</h3>
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-          {ROLES.map((role) => {
-            const count = roleBreakdown[role.id] ?? 0
-            return (
-              <div
-                key={role.id}
-                className="flex items-center gap-2.5 rounded-lg border bg-card p-3"
-              >
-                <div className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', role.iconBg)}>
-                  {role.id === 'admin' ? <Shield className={cn('size-4', role.iconColor)} /> :
-                   role.id === 'gm' ? <Key className={cn('size-4', role.iconColor)} /> :
-                   role.id === 'manager' ? <Users className={cn('size-4', role.iconColor)} /> :
-                   <Lock className={cn('size-4', role.iconColor)} />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold truncate">{role.label}</p>
-                  <p className="text-[10px] text-muted-foreground">{count} user{count !== 1 ? 's' : ''}</p>
-                </div>
-                <Badge className={cn('text-[9px] shrink-0', role.color)}>{role.id}</Badge>
-              </div>
-            )
-          })}
-        </div>
-      </div>
 
       {/* ── Staff Permission Matrix ────────────────────────── */}
       {selectedUserId ? (
