@@ -6,17 +6,60 @@
  * Clients connect to this endpoint and receive a stream of
  * Server-Sent Events whenever staff permissions are updated or reset.
  * Includes a brief replay of recent events on connect.
+ *
+ * Auth: Since EventSource cannot send custom headers, this endpoint
+ * supports authentication via:
+ *   1. Authorization: Bearer <token> header (standard)
+ *   2. ?token=<access_token> query parameter (for EventSource)
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { onPermissionEvent, getRecentPermissionEvents, getListenerCount } from '@/lib/permission-event-bus'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { verifyAccessToken } from '@/lib/auth/token'
 
 export const dynamic = 'force-dynamic'
 
+async function authenticateSSE(request: NextRequest): Promise<{ userId: string; email: string; role: string; firstName: string; lastName: string } | null> {
+  // Try Authorization header first
+  const authHeader = request.headers.get('authorization')
+  let token: string | null = null
+
+  if (authHeader?.startsWith('Bearer ')) {
+    token = authHeader.substring(7).trim()
+  }
+
+  // Fallback: token in query parameter (for EventSource which can't send headers)
+  if (!token) {
+    token = request.nextUrl.searchParams.get('token')
+  }
+
+  if (!token) return null
+
+  try {
+    const payload = await verifyAccessToken(token)
+    if (!payload) return null
+
+    // Check role
+    const role = (payload as Record<string, unknown>).role as string
+    if (!role || !['admin', 'gm'].includes(role)) return null
+
+    return {
+      userId: (payload as Record<string, unknown>).sub as string,
+      email: (payload as Record<string, unknown>).email as string,
+      role,
+      firstName: (payload as Record<string, unknown>).firstName as string ?? '',
+      lastName: (payload as Record<string, unknown>).lastName as string ?? '',
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request, ['admin'])
-  if (auth instanceof NextResponse) return auth
+  const user = await authenticateSSE(request)
+  if (!user) {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+  }
 
   // Create a TransformStream for SSE
   const encoder = new TextEncoder()
