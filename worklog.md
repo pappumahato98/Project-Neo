@@ -1209,3 +1209,30 @@ Stage Summary:
 - SSE endpoint streams permission change events to all connected clients
 - Auto-reconnect logic handles connection drops
 - All changes pushed to GitHub (commit e4ad913)
+---
+Task ID: fix-staff-perms-page
+Agent: Main Agent
+Task: Fix Staff Permissions page not working with hidden areas
+
+Work Log:
+- Identified multiple issues causing the page to appear broken with hidden areas
+- Fixed responsive layout: header now wraps on mobile (flex-col → sm:flex-row)
+- Fixed permission stats that were hidden on mobile (was `hidden sm:flex`, now always visible)
+- Fixed `customPermissions !== null` bug: when permsData is undefined, `undefined !== null` is true, causing badges/buttons to show before data loaded
+- Added proper `hasCustomOverrides` boolean check to prevent UI flicker
+- Fixed Role Overview grid to always show 2 columns minimum on mobile
+- Fixed SSE authentication: EventSource cannot send Authorization headers, added support for `?token=` query parameter in SSE endpoint
+- Added exponential backoff for SSE reconnection (1s, 2s, 4s, 8s, 16s, max 30s)
+- Added max 5 reconnection attempts to prevent infinite retry loops
+- Reduced table column min-widths for better mobile fit
+- Simplified event log text for compact mobile display
+- Removed conflicting middleware.ts file
+- Fixed JWT_SECRET in .env
+- All lint checks pass: 0 errors
+- Committed and pushed to GitHub (commit 09bf710)
+
+Stage Summary:
+- All layout/hidden area issues fixed
+- SSE auth now works with EventSource via query parameter
+- Reconnection logic is robust with exponential backoff and attempt limits
+- Pushed to GitHub
