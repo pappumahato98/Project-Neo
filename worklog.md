@@ -1258,3 +1258,32 @@ Stage Summary:
 - Fixed dropdown visibility by adding `overflow-visible` to `<Card className="overflow-visible">`
 - Removed Role Overview section entirely
 - Changes pushed to GitHub (commit 2737cf8)
+---
+Task ID: 2
+Agent: Main Agent
+Task: Fix Staff Permissions page - show all 20 staff from both AuthUser and Employee tables
+
+Work Log:
+- Investigated user report: "20 staffs directory but properly not showing or there others staff missing"
+- Found root cause: Staff Permissions page only fetched from /api/auth/users (AuthUser table = 5 records)
+- Staff Directory uses /api/employees (Employee table = 20 records after seeding)
+- Employee table had 0 records (seed hadn't been run) - re-seeded database
+- Added EmployeeRecord and EmployeesResponse types to component
+- Added useQuery to fetch from /api/employees alongside /api/auth/users
+- Created unified merged list: AuthUser records (has login) + Employee records (directory-only, deduplicated by email)
+- Added hasLoginAccount and authUserId fields to StaffUser type
+- Updated dropdown to show "No login" badge for directory-only staff
+- Updated selected user info bar with "No login" badge
+- Added "No Login Account" card when selecting staff without login account
+- Changed loading state to use usersLoadingMerged (both queries)
+- Updated roleBreakdown calculation to include directory-only employees
+- Re-seeded database with 20 Employee records
+- Lint passes with 0 errors
+- Pushed to GitHub (commit ee4d4fa)
+
+Stage Summary:
+- Staff Selector now shows all 25 staff members (5 with login accounts + 20 from directory)
+- After deduplication by email, ~20 unique staff appear in the dropdown
+- Directory-only staff show "No login" badge
+- Selecting a directory-only staff member shows "No Login Account" info card
+- Only staff with login accounts can have their permissions managed
