@@ -28,12 +28,33 @@ interface StaffUser {
   id: string; email: string; firstName: string; lastName: string
   role: string; department: string; position: string; active: boolean
   avatarUrl?: string
+  hasLoginAccount?: boolean  // true = AuthUser (can log in), false = Employee-only (directory entry)
+  authUserId?: string        // links to AuthUser.id for permission management
 }
 
 interface UsersResponse {
   users: StaffUser[]
   total: number
   counts: { active: number; inactive: number; roleBreakdown: Record<string, number> }
+}
+
+interface EmployeeRecord {
+  id: string
+  firstName: string
+  lastName: string
+  email?: string
+  phone?: string
+  department: string
+  position: string
+  role: string
+  status: string
+  avatarUrl?: string
+  hireDate?: string
+}
+
+interface EmployeesResponse {
+  employees: EmployeeRecord[]
+  total: number
 }
 
 interface StaffPermissionsResponse {
@@ -133,15 +154,63 @@ export function RolesPermissionsView() {
   const eventSourceRef = useRef<EventSource | null>(null)
   const sseReconnAttemptRef = useRef(0) // reconnection attempt counter
 
-  // ── Fetch all users ──────────────────────────────────────
+  // ── Fetch AuthUser accounts (login users) ──────────────
   const { data: usersData, isLoading: usersLoading } = useQuery({
     queryKey: ['admin', 'users-roles'],
     queryFn: () => apiFetch<UsersResponse>('/api/auth/users?pageSize=100'),
     retry: 1,
   })
 
-  const allUsers = useMemo(() => usersData?.users ?? [], [usersData?.users])
-  const roleBreakdown = usersData?.counts.roleBreakdown ?? {}
+  // ── Fetch Employee directory (all staff) ───────────────
+  const { data: employeesData, isLoading: employeesLoading } = useQuery({
+    queryKey: ['admin', 'employees-directory'],
+    queryFn: () => apiFetch<EmployeesResponse>('/api/employees'),
+    retry: 1,
+  })
+
+  // ── Merge AuthUser + Employee into unified staff list ─
+  // Priority: AuthUser records (have login) are the source of truth.
+  // Employee records without a matching AuthUser are added as
+  // directory-only entries (no login account).
+  const allUsers = useMemo(() => {
+    const authUsers: StaffUser[] = (usersData?.users ?? []).map(u => ({
+      ...u,
+      hasLoginAccount: true,
+      authUserId: u.id,
+    }))
+
+    const authEmails = new Set(authUsers.map(u => u.email.toLowerCase()))
+
+    const directoryOnly: StaffUser[] = (employeesData?.employees ?? [])
+      .filter(e => e.status === 'active' && e.email && !authEmails.has(e.email.toLowerCase()))
+      .map(e => ({
+        id: e.id,
+        email: e.email ?? '',
+        firstName: e.firstName,
+        lastName: e.lastName,
+        role: e.role || 'staff',
+        department: e.department,
+        position: e.position,
+        active: e.status === 'active',
+        avatarUrl: e.avatarUrl,
+        hasLoginAccount: false,
+        authUserId: undefined,
+      }))
+
+    return [...authUsers, ...directoryOnly]
+  }, [usersData?.users, employeesData?.employees])
+
+  const usersLoadingMerged = usersLoading || employeesLoading
+  const roleBreakdown = useMemo(() => {
+    const rb = { ...(usersData?.counts.roleBreakdown ?? {}) }
+    // Add directory-only employees to role breakdown
+    for (const u of allUsers) {
+      if (!u.hasLoginAccount) {
+        rb[u.role] = (rb[u.role] ?? 0) + 1
+      }
+    }
+    return rb
+  }, [usersData?.counts.roleBreakdown, allUsers])
 
   // ── Fetch selected staff's permissions ───────────────────
   const { data: permsData, isLoading: permsLoading } = useQuery({
@@ -486,7 +555,7 @@ export function RolesPermissionsView() {
             {/* Dropdown list */}
             {showStaffDropdown && (
               <div className="absolute z-30 mt-1 w-full rounded-lg border bg-popover shadow-lg max-h-72 overflow-y-auto">
-                {usersLoading ? (
+                {usersLoadingMerged ? (
                   <div className="p-4 space-y-2">
                     {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
                   </div>
@@ -518,7 +587,7 @@ export function RolesPermissionsView() {
                               selectedUserId === u.id && 'bg-primary/5',
                             )}
                             onClick={() => {
-                              setSelectedUserId(u.id)
+                              setSelectedUserId(u.hasLoginAccount ? u.authUserId! : u.id)
                               setSearchQuery(`${u.firstName} ${u.lastName}`)
                               setShowStaffDropdown(false)
                             }}
@@ -532,11 +601,14 @@ export function RolesPermissionsView() {
                               </AvatarFallback>
                             </Avatar>
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5">
                                 <span className="text-sm font-medium truncate">{u.firstName} {u.lastName}</span>
                                 <span className={cn('size-1.5 rounded-full shrink-0', u.active ? 'bg-emerald-500' : 'bg-slate-400')} />
+                                {!u.hasLoginAccount && (
+                                  <Badge variant="outline" className="text-[9px] px-1 py-0 border-amber-300 text-amber-600 dark:border-amber-700 dark:text-amber-400 shrink-0">No login</Badge>
+                                )}
                               </div>
-                              <div className="text-xs text-muted-foreground truncate">{u.email}</div>
+                              <div className="text-xs text-muted-foreground truncate">{u.email || u.department}</div>
                             </div>
                             <ChevronDown className="size-4 text-muted-foreground/50 shrink-0 -rotate-90" />
                           </button>
@@ -567,10 +639,15 @@ export function RolesPermissionsView() {
                     <Badge className={cn('text-[10px]', selectedRole?.color ?? 'bg-slate-100 text-slate-700')}>
                       {selectedUser.role}
                     </Badge>
-                    {hasCustomOverrides && (
+                    {selectedUser.hasLoginAccount && hasCustomOverrides && (
                       <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">
                         <AlertTriangle className="size-2.5 mr-0.5" />
                         Custom
+                      </Badge>
+                    )}
+                    {!selectedUser.hasLoginAccount && (
+                      <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-600 dark:border-amber-700 dark:text-amber-400">
+                        No login
                       </Badge>
                     )}
                   </div>
@@ -622,7 +699,17 @@ export function RolesPermissionsView() {
       </Card>
 
       {/* ── Staff Permission Matrix ────────────────────────── */}
-      {selectedUserId ? (
+      {selectedUserId && !selectedUser?.hasLoginAccount ? (
+        <Card className="border-dashed border-amber-300 dark:border-amber-700">
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <AlertTriangle className="size-10 text-amber-500 mb-3" />
+            <h3 className="text-lg font-semibold text-amber-700 dark:text-amber-400">No Login Account</h3>
+            <p className="text-sm text-muted-foreground mt-1 max-w-md">
+              {selectedUser?.firstName} {selectedUser?.lastName} is in the staff directory but does not have a system login account. Create a login account for this staff member to manage their permissions.
+            </p>
+          </CardContent>
+        </Card>
+      ) : selectedUserId ? (
         <Card>
           <CardHeader>
             <CardTitle className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
