@@ -5,6 +5,7 @@ import { getOrSet, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postNightAuditSummary } from '@/lib/accounting/auto-post'
 import { getHotelNow, getHotelStartOfDay, DEFAULT_TIMEZONE } from '@/lib/timezone'
+import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
 
 // ─── Hotel timezone helpers (replaces manual offset math) ──────
 function getNepalNow(): Date { return getHotelNow() }
@@ -500,7 +501,7 @@ export async function POST(request: NextRequest) {
       const nepalToday = getNepalToday()
       const nepalTomorrow = getNepalTomorrow()
 
-      const [inHouseReservations, todayTransactions, allRooms, property] = await withPoolRetry(() => Promise.all([
+      const [inHouseReservations, todayTransactions, allRooms, property, arrivalsCount, departuresCount] = await withPoolRetry(() => Promise.all([
         db.reservation.findMany({
           where: {
             status: 'checked_in',
@@ -515,6 +516,19 @@ export async function POST(request: NextRequest) {
         }),
         db.room.findMany({ select: { status: true } }),
         db.property.findFirst({ select: { totalRooms: true } }),
+        // Compute arrivals & departures counts locally (fix scope bug)
+        db.reservation.count({
+          where: {
+            checkIn: { gte: nepalToday, lt: nepalTomorrow },
+            status: { in: ['confirmed', 'checked_in'] },
+          },
+        }),
+        db.reservation.count({
+          where: {
+            checkOut: { gte: nepalToday, lt: nepalTomorrow },
+            status: { in: ['checked_in', 'checked_out'] },
+          },
+        }),
       ]))
 
       const totalRooms = property?.totalRooms ?? allRooms.length
@@ -544,8 +558,8 @@ export async function POST(request: NextRequest) {
           occupancy: data?.occupancy ?? occupancyPct,
           totalRooms,
           occupiedRooms,
-          arrivals: todayArrivals,
-          departures: todayDepartures,
+          arrivals: arrivalsCount,
+          departures: departuresCount,
           adr: data?.adr ?? calculatedAdr,
           revpar: data?.revpar ?? calculatedRevpar,
         },
@@ -565,15 +579,271 @@ export async function POST(request: NextRequest) {
         postedBy,
       }).catch(() => {})
 
-      return NextResponse.json({ success: true, audit }, { headers: clearCacheHeaders() })
+      // ── Auto-post pending room charges for all in-house reservations ───
+      const inHouseWithFolio = await db.reservation.findMany({
+        where: {
+          status: 'checked_in',
+          checkIn: { lt: nepalTomorrow },
+          checkOut: { gt: nepalToday },
+        },
+        include: {
+          room: { select: { id: true, number: true } },
+          folios: { select: { id: true } },
+          guest: { select: { firstName: true, lastName: true } },
+        },
+      })
+
+      const autoPostResults: Array<{ reservationId: string; postedCount: number; totalAmount: number }> = []
+
+      for (const res of inHouseWithFolio) {
+        if (!res.room || res.folios.length === 0 || res.roomRate <= 0) continue
+        try {
+          const result = await autoPostRoomRates({
+            reservationId: res.id,
+            folioId: res.folios[0].id,
+            roomId: res.room.id,
+            roomNumber: res.room.number,
+            roomRate: res.roomRate,
+            checkIn: res.checkIn,
+            checkOut: res.checkOut,
+            postedBy,
+            upToDate: nepalToday, // only post up to today
+            guestName: res.guest
+              ? `${res.guest.firstName} ${res.guest.lastName}`.trim()
+              : undefined,
+          })
+          if (result.postedCount > 0) {
+            autoPostResults.push({
+              reservationId: res.id,
+              postedCount: result.postedCount,
+              totalAmount: result.totalAmount,
+            })
+          }
+        } catch (autoPostErr) {
+          console.error(`[night-audit] Auto-post failed for reservation ${res.id}:`, autoPostErr)
+        }
+      }
+
+      afterMutation('operations')
+
+      return NextResponse.json({
+        success: true,
+        audit,
+        autoPosted: autoPostResults,
+        autoPostedSummary: {
+          reservationsPosted: autoPostResults.length,
+          totalNightsPosted: autoPostResults.reduce((s, r) => s + r.postedCount, 0),
+          totalAmountPosted: autoPostResults.reduce((s, r) => s + r.totalAmount, 0),
+        },
+      }, { headers: clearCacheHeaders() })
     }
 
     if (action === 'close-day') {
-      return NextResponse.json({ success: true, message: 'Day closed successfully' }, { headers: clearCacheHeaders() })
+      // ── Close day: run night audit (auto-post all pending charges + create audit record) ──
+      const nepalToday = getNepalToday()
+      const nepalTomorrow = getNepalTomorrow()
+      const postedBy = data?.closedBy || `${auth.user.firstName} ${auth.user.lastName}`
+
+      // 1. Auto-post pending room charges for all in-house reservations
+      const inHouseReservations = await db.reservation.findMany({
+        where: {
+          status: 'checked_in',
+          checkIn: { lt: nepalTomorrow },
+          checkOut: { gt: nepalToday },
+        },
+        include: {
+          room: { select: { id: true, number: true } },
+          folios: { select: { id: true } },
+          guest: { select: { firstName: true, lastName: true } },
+        },
+      })
+
+      const autoPostResults: Array<{ reservationId: string; postedCount: number; totalAmount: number }> = []
+      for (const res of inHouseReservations) {
+        if (!res.room || res.folios.length === 0 || res.roomRate <= 0) continue
+        try {
+          const result = await autoPostRoomRates({
+            reservationId: res.id,
+            folioId: res.folios[0].id,
+            roomId: res.room.id,
+            roomNumber: res.room.number,
+            roomRate: res.roomRate,
+            checkIn: res.checkIn,
+            checkOut: res.checkOut,
+            postedBy,
+            upToDate: nepalToday,
+            guestName: res.guest
+              ? `${res.guest.firstName} ${res.guest.lastName}`.trim()
+              : undefined,
+          })
+          if (result.postedCount > 0) {
+            autoPostResults.push({
+              reservationId: res.id,
+              postedCount: result.postedCount,
+              totalAmount: result.totalAmount,
+            })
+          }
+        } catch (autoPostErr) {
+          console.error(`[close-day] Auto-post failed for reservation ${res.id}:`, autoPostErr)
+        }
+      }
+
+      // 2. Compute revenue/occupancy for the audit record
+      const [todayTransactions, allRooms, property] = await withPoolRetry(() => Promise.all([
+        db.folioTransaction.findMany({
+          where: { createdAt: { gte: nepalToday, lt: nepalTomorrow } },
+          select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
+        }),
+        db.room.findMany({ select: { status: true } }),
+        db.property.findFirst({ select: { totalRooms: true } }),
+      ]))
+
+      const totalRooms = property?.totalRooms ?? allRooms.length
+      const occupiedRooms = allRooms.filter((r) => r.status === 'occupied').length
+      const occupancyPct = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0
+      const roomRevenue = inHouseReservations.reduce((sum, r) => sum + r.roomRate, 0)
+      const fbRevenue = todayTransactions.filter((t) => t.transactionType === 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
+      const otherRevenue = todayTransactions.filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
+      const totalRev = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0)
+      const totalTax = todayTransactions.reduce((sum, t) => sum + t.taxAmount, 0)
+      const calculatedAdr = occupiedRooms > 0 ? Math.round(roomRevenue / occupiedRooms) : 0
+      const calculatedRevpar = Math.round(calculatedAdr * (occupancyPct / 100))
+
+      // 3. Create the night audit record
+      const audit = await db.nightAudit.create({
+        data: {
+          businessDate: new Date(),
+          status: 'completed',
+          startedBy: postedBy,
+          completedBy: postedBy,
+          startedAt: new Date(),
+          completedAt: new Date(),
+          roomRevenue,
+          fAndBRevenue: fbRevenue,
+          otherRevenue,
+          totalRevenue: totalRev,
+          totalTax,
+          occupancy: occupancyPct,
+          totalRooms,
+          occupiedRooms,
+          arrivals: inHouseReservations.length,
+          departures: 0,
+          adr: calculatedAdr,
+          revpar: calculatedRevpar,
+          notes: 'Auto-created by day close',
+        },
+      })
+
+      // 4. Post night audit summary to accounting journal (fire-and-forget)
+      postNightAuditSummary({
+        roomRevenue,
+        fbRevenue,
+        otherRevenue,
+        taxCollected: totalTax,
+        postedBy,
+      }).catch(() => {})
+
+      afterMutation('operations')
+
+      return NextResponse.json({
+        success: true,
+        message: 'Day closed successfully',
+        audit,
+        autoPosted: autoPostResults,
+        autoPostedSummary: {
+          reservationsPosted: autoPostResults.length,
+          totalNightsPosted: autoPostResults.reduce((s, r) => s + r.postedCount, 0),
+          totalAmountPosted: autoPostResults.reduce((s, r) => s + r.totalAmount, 0),
+        },
+      }, { headers: clearCacheHeaders() })
     }
 
     if (action === 'close-shift') {
-      return NextResponse.json({ success: true, message: 'Shift closed successfully' }, { headers: clearCacheHeaders() })
+      // ── Close shift: record the shift close timestamp ──
+      const shiftId = data?.shiftId as string | undefined
+      const closingFloat = data?.closingFloat as number | undefined
+      const closedBy = data?.closedBy || `${auth.user.firstName} ${auth.user.lastName}`
+
+      if (shiftId) {
+        // Close a specific cashier shift
+        const shift = await db.cashierShift.findUnique({ where: { id: shiftId } })
+        if (!shift) {
+          return cachedError('Shift not found', 404)
+        }
+        if (shift.status === 'closed') {
+          return cachedError('Shift is already closed', 400)
+        }
+
+        // Calculate totals from today's payments for this shift
+        const shiftPayments = await db.folioPayment.findMany({
+          where: {
+            createdAt: { gte: shift.startDate, lt: new Date() },
+            status: 'completed',
+          },
+          select: { amount: true, paymentMethod: true },
+        })
+
+        const totalPayments = shiftPayments.reduce((sum, p) => sum + p.amount, 0)
+        const variance = closingFloat != null
+          ? shift.openingFloat + totalPayments - 0 - (closingFloat ?? 0)
+          : null
+
+        await db.cashierShift.update({
+          where: { id: shiftId },
+          data: {
+            status: 'closed',
+            endDate: new Date(),
+            closingFloat: closingFloat ?? null,
+            totalPayments,
+            totalRefunds: 0,
+            variance,
+            transactionCount: shiftPayments.length,
+          },
+        })
+      } else {
+        // Close any open shift
+        const openShift = await db.cashierShift.findFirst({
+          where: { status: 'open' },
+          orderBy: { sessionNo: 'desc' },
+        })
+
+        if (openShift) {
+          const shiftPayments = await db.folioPayment.findMany({
+            where: {
+              createdAt: { gte: openShift.startDate, lt: new Date() },
+              status: 'completed',
+            },
+            select: { amount: true },
+          })
+
+          const totalPayments = shiftPayments.reduce((sum, p) => sum + p.amount, 0)
+          const variance = closingFloat != null
+            ? openShift.openingFloat + totalPayments - 0 - (closingFloat ?? 0)
+            : null
+
+          await db.cashierShift.update({
+            where: { id: openShift.id },
+            data: {
+              status: 'closed',
+              endDate: new Date(),
+              closingFloat: closingFloat ?? null,
+              totalPayments,
+              totalRefunds: 0,
+              variance,
+              transactionCount: shiftPayments.length,
+            },
+          })
+        }
+      }
+
+      afterMutation('operations')
+
+      return NextResponse.json({
+        success: true,
+        message: 'Shift closed successfully',
+        closedAt: new Date().toISOString(),
+        closedBy,
+      }, { headers: clearCacheHeaders() })
     }
 
     if (action === 'acknowledge-handover') {

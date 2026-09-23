@@ -3,6 +3,7 @@ import { db, withRetry } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
 
 // POST /api/reservations/[id]/check-in — Enhanced check-in endpoint
 export async function POST(
@@ -138,6 +139,37 @@ export async function POST(
         },
       })
     })
+
+    // 6. Auto-post room rates to the folio (after check-in completes)
+    if (
+      reservation.guestId &&
+      reservation.roomId &&
+      reservation.room &&
+      reservation.roomRate > 0 &&
+      updatedReservation.folios.length > 0
+    ) {
+      const folio = updatedReservation.folios[0]
+      const guestName = reservation.guest
+        ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
+        : undefined
+
+      try {
+        await autoPostRoomRates({
+          reservationId: id,
+          folioId: folio.id,
+          roomId: reservation.roomId,
+          roomNumber: reservation.room.number,
+          roomRate: reservation.roomRate,
+          checkIn: reservation.checkIn,
+          checkOut: reservation.checkOut,
+          postedBy: checkedInBy || 'System',
+          guestName,
+        })
+      } catch (autoPostErr) {
+        // Log but don't fail the check-in if auto-post fails
+        console.error('[check-in] Auto-post room rates failed:', autoPostErr)
+      }
+    }
 
     afterMutation('reservations')
     return NextResponse.json({ reservation: updatedReservation }, { headers: clearCacheHeaders() })
