@@ -82,7 +82,8 @@ export async function GET(req: NextRequest) {
         current = addDays(current, 1)
       }
 
-      if (pendingNights.length > 0) {
+      // Include if there are pending nights (today/past) OR future nights (for force-post tab)
+      if (pendingNights.length > 0 || futureNights.length > 0) {
         pendingList.push({
           reservationId: res.id,
           confirmationNo: res.confirmationNo,

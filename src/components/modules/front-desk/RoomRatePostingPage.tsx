@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useCallback, useMemo, useRef } from 'react'
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { format, parseISO } from 'date-fns'
@@ -106,13 +106,13 @@ interface PostedListResponse {
 
 // ─── Filter Tab Type ────────────────────────────────────────────────────
 
-type FilterTab = 'all' | 'pending' | 'posted' | 'urgent'
+type FilterTab = 'all' | 'pending' | 'posted' | 'force'
 
 const FILTER_TABS: { key: FilterTab; label: string; icon: React.ReactNode }[] = [
   { key: 'all', label: 'All', icon: <BarChart3 className="size-3.5" /> },
   { key: 'pending', label: 'Pending', icon: <Clock className="size-3.5" /> },
   { key: 'posted', label: 'Posted', icon: <CheckCircle className="size-3.5" /> },
-  { key: 'urgent', label: 'Urgent', icon: <AlertTriangle className="size-3.5" /> },
+  { key: 'force', label: 'Force Post', icon: <Zap className="size-3.5" /> },
 ]
 
 // ─── Component ──────────────────────────────────────────────────────────
@@ -172,9 +172,10 @@ export function RoomRatePostingPage() {
 
   // ── Post single reservation's pending nights ────────────────────
   const postMutation = useMutation({
-    mutationFn: async ({ reservationId, dates, customRate }: { reservationId: string; dates: string[]; customRate?: number }) => {
+    mutationFn: async ({ reservationId, dates, customRate, forcePost }: { reservationId: string; dates: string[]; customRate?: number; forcePost?: boolean }) => {
       const body: Record<string, unknown> = { reservationId, dates }
       if (customRate && customRate > 0) body.customRate = customRate
+      if (forcePost) body.forcePost = true
       return apiFetch('/api/room-rate-posting', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -285,22 +286,28 @@ export function RoomRatePostingPage() {
 
   // Tab counts
   const tabCounts = useMemo(() => {
-    const urgent = pendingReservations.filter((r) => r.pendingNights.length >= 3).length
+    // "Force Post" = reservations that have future unposted nights (dates after today)
+    const forcePost = pendingReservations.filter((r) => r.futureNights.length > 0).length
+    // "Pending" = reservations that have past/today unposted nights
+    const pendingOnly = pendingReservations.filter((r) => r.pendingNights.length > 0).length
     const validPosted = postedData?.stats.totalPosted ?? 0
     return {
       all: pendingReservations.length + validPosted,
-      pending: pendingReservations.length,
+      pending: pendingOnly,
       posted: validPosted,
-      urgent,
+      force: forcePost,
     }
   }, [pendingReservations, postedData?.stats.totalPosted])
 
-  // Filtered pending reservations (for pending/urgent/all tabs)
+  // Filtered pending reservations (for pending/force/all tabs)
   const filteredPendingReservations = useMemo(() => {
     let list = [...pendingReservations]
 
     // Tab-based filter
-    if (activeTab === 'urgent') list = list.filter((r) => r.pendingNights.length >= 3)
+    if (activeTab === 'force') {
+      // "Force Post" tab: only reservations with future unposted nights (dates after today)
+      list = list.filter((r) => r.futureNights.length > 0)
+    }
 
     // Search (name, room, conf#)
     if (search) {
@@ -401,8 +408,18 @@ export function RoomRatePostingPage() {
   const isWorking = postMutation.isPending || bulkPostMutation.isPending || postSelectedMutation.isPending || voidMutation.isPending
 
   // ── Handlers ─────────────────────────────────────────────────────
-  const handleSearch = useCallback(() => setSearch(searchInput), [searchInput])
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => { if (e.key === 'Enter') handleSearch() }, [handleSearch])
+  // Auto-search after 3 characters with debounce (no Enter key needed)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.length >= 3 ? searchInput : '')
+    }, 300) // 300ms debounce
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    // Allow Enter to also trigger immediate search
+    if (e.key === 'Enter') setSearch(searchInput)
+  }, [searchInput])
 
   const clearFilters = useCallback(() => {
     setSearchInput(''); setSearch(''); setDateFilter(''); setCalendarOpen(false)
@@ -411,8 +428,10 @@ export function RoomRatePostingPage() {
   const handlePostReservation = useCallback(() => {
     if (!postTarget) return
     const customRate = rateOverride ? parseFloat(rateOverride) : undefined
-    postMutation.mutate({ reservationId: postTarget.reservationId, dates: postTarget.pendingNights, customRate })
-  }, [postTarget, rateOverride, postMutation])
+    // If on Force Post tab, post future nights; otherwise post pending nights (today/past)
+    const datesToPost = activeTab === 'force' ? postTarget.futureNights : postTarget.pendingNights
+    postMutation.mutate({ reservationId: postTarget.reservationId, dates: datesToPost, customRate, forcePost: activeTab === 'force' })
+  }, [postTarget, rateOverride, postMutation, activeTab])
 
   const handleBulkPost = useCallback(() => bulkPostMutation.mutate(), [bulkPostMutation])
 
@@ -630,7 +649,7 @@ export function RoomRatePostingPage() {
                   className={cn(
                     'h-5 min-w-[20px] px-1.5 text-[10px] font-semibold tabular-nums',
                     isActive && tab.key === 'pending' && 'bg-amber-600',
-                    isActive && tab.key === 'urgent' && 'bg-red-600',
+                    isActive && tab.key === 'force' && 'bg-orange-600',
                     isActive && tab.key === 'posted' && 'bg-emerald-600',
                   )}
                 >
@@ -647,7 +666,7 @@ export function RoomRatePostingPage() {
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search guest, room, conf#..."
+              placeholder="Search 3+ chars..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -721,8 +740,8 @@ export function RoomRatePostingPage() {
         </div>
       </div>
 
-      {/* ═══════════════ BATCH ACTIONS BAR (pending/urgent tabs only) ═══════════════ */}
-      {(activeTab === 'pending' || activeTab === 'urgent') && !isLoading && filteredPendingReservations.length > 0 && (
+      {/* ═══════════════ BATCH ACTIONS BAR (pending/force tabs only) ═══════════════ */}
+      {(activeTab === 'pending' || activeTab === 'force') && !isLoading && filteredPendingReservations.length > 0 && (
         <Card className="py-1.5 px-3">
           <div className="flex items-center justify-between text-xs gap-3 flex-wrap">
             <div className="flex items-center gap-4">
@@ -849,8 +868,8 @@ export function RoomRatePostingPage() {
         ) : filteredPendingReservations.length === 0 ? (
           <EmptyState
             icon={<CheckCircle className="size-12 text-emerald-400" />}
-            title={hasActiveFilters ? 'No Matches Found' : activeTab === 'urgent' ? 'No Urgent Postings' : 'All Caught Up!'}
-            description={hasActiveFilters ? 'No pending room charges match your current filters.' : activeTab === 'urgent' ? 'No reservations with 3+ pending nights.' : 'No pending room charges to post. All in-house guests are up to date.'}
+            title={hasActiveFilters ? 'No Matches Found' : activeTab === 'force' ? 'No Future Unposted Dates' : 'All Caught Up!'}
+            description={hasActiveFilters ? 'No pending room charges match your current filters.' : activeTab === 'force' ? 'No reservations with future unposted nights to force-post.' : 'No pending room charges to post. All in-house guests are up to date.'}
           />
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
@@ -901,8 +920,8 @@ export function RoomRatePostingPage() {
       <Dialog open={postConfirmOpen} onOpenChange={setPostConfirmOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-emerald-600" /> Post Room Charges</DialogTitle>
-            <DialogDescription>Post all pending room charges for this reservation to the guest folio.</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">{activeTab === 'force' ? <Zap className="size-5 text-orange-600" /> : <Zap className="size-5 text-emerald-600" />} {activeTab === 'force' ? 'Force Post Room Charges' : 'Post Room Charges'}</DialogTitle>
+            <DialogDescription>{activeTab === 'force' ? 'Force-post future room charges for this reservation to the guest folio.' : 'Post all pending room charges for this reservation to the guest folio.'}</DialogDescription>
           </DialogHeader>
           {postTarget && (
             <div className="space-y-4 py-2">
@@ -931,14 +950,14 @@ export function RoomRatePostingPage() {
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Total Amount</span>
-                <span className="text-base font-bold tabular-nums">{formatNPR(postTarget.pendingAmount, { noSuffix: true })}</span>
+                <span className="text-base font-bold tabular-nums">{formatNPR(activeTab === 'force' ? postTarget.futureNights.length * postTarget.roomRate : postTarget.pendingAmount, { noSuffix: true })}</span>
               </div>
               <div>
                 <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1"><ShieldCheck className="size-3" /> Override Rate (optional)</Label>
                 <Input type="number" value={rateOverride} onChange={(e) => setRateOverride(e.target.value)} placeholder={`Default: ${formatNPR(postTarget.roomRate, { noSuffix: true })}`} className="mt-1.5 h-9 text-sm" min={0} />
                 <p className="text-[10px] text-muted-foreground mt-1">Leave empty to use the default room rate</p>
               </div>
-              <div className="text-[10px] text-muted-foreground">Nights to post: <span className="font-mono">{postTarget.pendingNights.join(', ')}</span></div>
+              <div className="text-[10px] text-muted-foreground">Nights to post: <span className="font-mono">{(activeTab === 'force' ? postTarget.futureNights : postTarget.pendingNights).join(', ')}</span></div>
               {!postTarget.room && (
                 <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                   <AlertCircle className="size-4 shrink-0" /> <span>No room assigned. Charges cannot be posted.</span>
@@ -948,8 +967,8 @@ export function RoomRatePostingPage() {
           )}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => { setPostConfirmOpen(false); setRateOverride('') }} className="gap-1.5"><X className="size-3.5" /> Cancel</Button>
-            <Button onClick={handlePostReservation} disabled={postMutation.isPending || !postTarget?.room} className="gap-1.5 bg-emerald-600 hover:bg-emerald-700">
-              {postMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle className="size-3.5" />} Post Charges
+            <Button onClick={handlePostReservation} disabled={postMutation.isPending || !postTarget?.room} className={cn("gap-1.5", activeTab === 'force' ? "bg-orange-600 hover:bg-orange-700" : "bg-emerald-600 hover:bg-emerald-700")}>
+              {postMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle className="size-3.5" />} {activeTab === 'force' ? 'Force Post' : 'Post Charges'}
             </Button>
           </DialogFooter>
         </DialogContent>
