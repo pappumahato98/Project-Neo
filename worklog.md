@@ -1404,3 +1404,38 @@ Stage Summary:
   2. Search + date picker relocated to right side of filter tabs — done in previous session
   3. Excessive gap above table header — reduced `space-y-3` → `space-y-1.5`
   4. All tab deduplication logic — done in previous session (postedDateKeys set, filter zero-rate posted, filter already-posted pending)
+
+---
+Task ID: 6
+Agent: main
+Task: 3 enhancements to Rate Posting page per user request
+
+Work Log:
+- Task 1: Renamed 'Urgent' tab to 'Force Post' with orange badge color
+  - Updated FilterTab type from 'urgent' to 'force'
+  - Changed tab label to "Force Post" with Zap icon
+  - Force Post tab now filters reservations with futureNights.length > 0
+  - Pending tab counts only reservations with pendingNights.length > 0
+  - Post confirm dialog shows "Force Post Room Charges" with orange styling when on force tab
+  - handlePostReservation sends futureNights instead of pendingNights when on force tab
+  - postMutation accepts forcePost boolean flag
+  - Updated pending API to include reservations with future nights too
+- Task 2: Search auto-triggers after 3+ characters with 300ms debounce
+  - Replaced handleSearch + Enter key with useEffect debounce
+  - setSearch triggers when searchInput.length >= 3, clears search if < 3
+  - Enter key still triggers immediate search as fallback
+  - Placeholder updated to "Search 3+ chars..."
+- Task 3: Tax settings impact across all modules
+  - Integrated calculateNepaliBill from nepali-rules.ts into room-rate-posting route
+  - Added tourismTax per-night reading from system settings
+  - Added gstEnabled reading from system settings
+  - Tourism fee now included in totalAmount calculation
+  - Added "Tourism Fee" folio transaction per night when tourismTax > 0
+  - Updated room-rate-auto-post.ts with same tax logic (tourism fee)
+  - Both POST route and auto-post lib now use NEPAL_TAX_CONFIG.serviceChargeRate as default fallback
+
+Stage Summary:
+- All 3 tasks completed and pushed to GitHub (commit 26d0b2b)
+- Force Post tab replaces Urgent tab with proper future-date posting logic
+- Search is now auto-triggered (3+ chars, debounced) — no Enter key required
+- Tax calculations now include tourism fee from settings, applied consistently across all posting routes
