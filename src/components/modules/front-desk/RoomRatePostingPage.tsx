@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useCallback, useMemo } from 'react'
+import React, { useState, useCallback, useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { format, parseISO } from 'date-fns'
@@ -11,7 +11,7 @@ import {
   MoreHorizontal, Download, FileSpreadsheet,
   ListChecks, Wallet, Moon, ArrowRight, ShieldCheck,
   Building2, FileText, UserCircle, Receipt, CreditCard,
-  Eye, Filter, CalendarIcon,
+  Eye, Filter, CalendarIcon, AlertTriangle, Ban,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -66,14 +66,53 @@ interface PendingResponse {
   summary: { totalReservations: number; totalPendingNights: number; totalPendingAmount: number }
 }
 
-// ─── Constants ──────────────────────────────────────────────────────────
+/** A posted rate posting record from the list API */
+interface PostedRateRecord {
+  id: string
+  reservationId: string
+  postingDate: string
+  roomRate: number
+  taxAmount: number
+  serviceCharge: number
+  totalAmount: number
+  status: 'posted' | 'voided' | 'adjusted'
+  postedBy: string
+  createdAt: string
+  reservation: {
+    id: string
+    confirmationNo: string
+    status: string
+    checkIn: string
+    checkOut: string
+    roomRate: number
+    guest: { id: string; firstName: string; lastName: string } | null
+    room: { id: string; number: string; type: { name: string } | null } | null
+  }
+  folio: { id: string; balance: number; status: string } | null
+}
 
-type PostingType = 'all' | 'no-room' | 'urgent'
+interface PostedListResponse {
+  postings: PostedRateRecord[]
+  pagination: { page: number; limit: number; total: number; totalPages: number }
+  stats: {
+    totalPosted: number
+    postedToday: number
+    totalRevenue: number
+    todayRevenue: number
+    inHouseReservations: number
+    voidedCount: number
+  }
+}
 
-const POSTING_TYPE_OPTIONS: { value: PostingType; label: string }[] = [
-  { value: 'all', label: 'All Pending' },
-  { value: 'no-room', label: 'No Room' },
-  { value: 'urgent', label: 'Urgent (3+)' },
+// ─── Filter Tab Type ────────────────────────────────────────────────────
+
+type FilterTab = 'all' | 'pending' | 'posted' | 'urgent'
+
+const FILTER_TABS: { key: FilterTab; label: string; icon: React.ReactNode }[] = [
+  { key: 'all', label: 'All', icon: <BarChart3 className="size-3.5" /> },
+  { key: 'pending', label: 'Pending', icon: <Clock className="size-3.5" /> },
+  { key: 'posted', label: 'Posted', icon: <CheckCircle className="size-3.5" /> },
+  { key: 'urgent', label: 'Urgent', icon: <AlertTriangle className="size-3.5" /> },
 ]
 
 // ─── Component ──────────────────────────────────────────────────────────
@@ -86,7 +125,7 @@ export function RoomRatePostingPage() {
   // State
   const [search, setSearch] = useState('')
   const [searchInput, setSearchInput] = useState('')
-  const [postingType, setPostingType] = useState<PostingType>('all')
+  const [activeTab, setActiveTab] = useState<FilterTab>('pending')
   const [dateFilter, setDateFilter] = useState('')
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
@@ -99,11 +138,37 @@ export function RoomRatePostingPage() {
   const [rateOverride, setRateOverride] = useState('')
   const [showQuickActions, setShowQuickActions] = useState(false)
 
+  // Void dialog
+  const [voidDialogOpen, setVoidDialogOpen] = useState(false)
+  const [voidTarget, setVoidTarget] = useState<PostedRateRecord | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+
   // ── Fetch pending reservations ───────────────────────────────────
-  const { data: pendingData, isLoading, refetch } = useQuery({
+  const { data: pendingData, isLoading: pendingLoading, refetch: refetchPending } = useQuery({
     queryKey: ['rate-posting-pending'],
     queryFn: () => apiFetch<PendingResponse>('/api/room-rate-posting/pending'),
   })
+
+  // ── Fetch posted rate postings (for All & Posted tabs) ──────────
+  const { data: postedData, isLoading: postedLoading, refetch: refetchPosted } = useQuery({
+    queryKey: ['rate-posting-list', 'posted'],
+    queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=posted&limit=200'),
+    enabled: activeTab === 'posted' || activeTab === 'all',
+  })
+
+  // ── Fetch voided postings ────────────────────────────────────────
+  const { data: voidedData, isLoading: voidedLoading } = useQuery({
+    queryKey: ['rate-posting-list', 'voided'],
+    queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=voided&limit=100'),
+    enabled: activeTab === 'all',
+  })
+
+  const isLoading = pendingLoading || (activeTab === 'posted' && postedLoading) || (activeTab === 'all' && (postedLoading || voidedLoading))
+
+  const refetch = useCallback(() => {
+    refetchPending()
+    if (activeTab === 'posted' || activeTab === 'all') refetchPosted()
+  }, [refetchPending, refetchPosted, activeTab])
 
   // ── Post single reservation's pending nights ────────────────────
   const postMutation = useMutation({
@@ -120,6 +185,7 @@ export function RoomRatePostingPage() {
       toast.success('Pending charges posted successfully')
       invalidate.afterFolioChange(queryClient)
       queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
       setPostConfirmOpen(false)
       setPostTarget(null)
       setRateOverride('')
@@ -158,6 +224,7 @@ export function RoomRatePostingPage() {
       else toast.success(`${ok} reservation(s) posted successfully`)
       invalidate.afterFolioChange(queryClient)
       queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
       setSelectedIds(new Set())
     },
     onError: (error) => toast.error(error.message || 'Batch post failed'),
@@ -177,6 +244,7 @@ export function RoomRatePostingPage() {
       toast.success(result?.message || 'Bulk post completed')
       invalidate.afterFolioChange(queryClient)
       queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
       setBulkPostOpen(false)
     },
     onError: (error) => {
@@ -185,16 +253,53 @@ export function RoomRatePostingPage() {
     },
   })
 
+  // ── Void a posting ──────────────────────────────────────────────
+  const voidMutation = useMutation({
+    mutationFn: async ({ postingId, reason }: { postingId: string; reason: string }) => {
+      return apiFetch(`/api/room-rate-posting/${postingId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voidedBy: 'current-user', voidReason: reason }),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Rate posting voided successfully')
+      invalidate.afterFolioChange(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
+      setVoidDialogOpen(false)
+      setVoidTarget(null)
+      setVoidReason('')
+    },
+    onError: (error) => {
+      toast.error(error.message || 'Failed to void posting')
+      setVoidDialogOpen(false)
+    },
+  })
+
   // ── Derived data ────────────────────────────────────────────────
   const pendingSummary = pendingData?.summary
-  const pendingReservations = pendingData?.pendingReservations || []
+  const pendingReservations = useMemo(() => pendingData?.pendingReservations ?? [], [pendingData?.pendingReservations])
+  const postedRecords = useMemo(() => postedData?.postings ?? [], [postedData?.postings])
+  const voidedRecords = useMemo(() => voidedData?.postings ?? [], [voidedData?.postings])
 
+  // Tab counts
+  const tabCounts = useMemo(() => {
+    const urgent = pendingReservations.filter((r) => r.pendingNights.length >= 3).length
+    return {
+      all: pendingReservations.length + (postedData?.stats.totalPosted ?? 0),
+      pending: pendingReservations.length,
+      posted: postedData?.stats.totalPosted ?? 0,
+      urgent,
+    }
+  }, [pendingReservations, postedData?.stats.totalPosted])
+
+  // Filtered pending reservations (for pending/urgent/all tabs)
   const filteredPendingReservations = useMemo(() => {
     let list = [...pendingReservations]
 
-    // Posting type filter
-    if (postingType === 'no-room') list = list.filter((r) => !r.room)
-    else if (postingType === 'urgent') list = list.filter((r) => r.pendingNights.length >= 3)
+    // Tab-based filter
+    if (activeTab === 'urgent') list = list.filter((r) => r.pendingNights.length >= 3)
 
     // Search (name, room, conf#)
     if (search) {
@@ -215,7 +320,51 @@ export function RoomRatePostingPage() {
     // Sort by room number ascending
     list.sort((a, b) => (a.room?.number || '').localeCompare(b.room?.number || '', undefined, { numeric: true }))
     return list
-  }, [pendingReservations, search, postingType, dateFilter])
+  }, [pendingReservations, search, activeTab, dateFilter])
+
+  // Filtered posted records (for posted/all tabs)
+  const filteredPostedRecords = useMemo(() => {
+    let list = [...postedRecords]
+
+    // Search
+    if (search) {
+      const s = search.toLowerCase()
+      list = list.filter((r) =>
+        r.reservation?.guest?.firstName?.toLowerCase().includes(s) ||
+        r.reservation?.guest?.lastName?.toLowerCase().includes(s) ||
+        r.reservation?.confirmationNo?.toLowerCase().includes(s) ||
+        r.reservation?.room?.number?.toLowerCase().includes(s)
+      )
+    }
+
+    // Date filter
+    if (dateFilter) {
+      list = list.filter((r) => {
+        const d = new Date(r.postingDate)
+        const y = d.getFullYear()
+        const m = String(d.getMonth() + 1).padStart(2, '0')
+        const day = String(d.getDate()).padStart(2, '0')
+        return `${y}-${m}-${day}` === dateFilter
+      })
+    }
+
+    return list
+  }, [postedRecords, search, dateFilter])
+
+  // Combined all-tab data
+  const allTabData = useMemo(() => {
+    const pendingItems = filteredPendingReservations.map((r) => ({
+      type: 'pending' as const,
+      id: r.reservationId,
+      data: r,
+    }))
+    const postedItems = filteredPostedRecords.map((r) => ({
+      type: 'posted' as const,
+      id: r.id,
+      data: r,
+    }))
+    return [...pendingItems, ...postedItems]
+  }, [filteredPendingReservations, filteredPostedRecords])
 
   const pendingStats = useMemo(() => {
     const noRoom = filteredPendingReservations.filter((r) => !r.room).length
@@ -228,14 +377,14 @@ export function RoomRatePostingPage() {
     return { noRoom, avgRate, totalFolioBalance, totalPendingNights, totalPendingAmount }
   }, [filteredPendingReservations])
 
-  const isWorking = postMutation.isPending || bulkPostMutation.isPending || postSelectedMutation.isPending
+  const isWorking = postMutation.isPending || bulkPostMutation.isPending || postSelectedMutation.isPending || voidMutation.isPending
 
   // ── Handlers ─────────────────────────────────────────────────────
   const handleSearch = useCallback(() => setSearch(searchInput), [searchInput])
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => { if (e.key === 'Enter') handleSearch() }, [handleSearch])
 
   const clearFilters = useCallback(() => {
-    setSearchInput(''); setSearch(''); setPostingType('all'); setDateFilter(''); setCalendarOpen(false)
+    setSearchInput(''); setSearch(''); setDateFilter(''); setCalendarOpen(false)
   }, [])
 
   const handlePostReservation = useCallback(() => {
@@ -289,28 +438,70 @@ export function RoomRatePostingPage() {
     toast.info('Viewing guest profile')
   }, [navigateTo])
 
+  const handleViewFolioForPosted = useCallback((rec: PostedRateRecord) => {
+    if (rec.reservation.guest && rec.reservation.room && rec.folio) {
+      setFolioContext({
+        reservationId: rec.reservationId,
+        guestId: rec.reservation.guest.id,
+        guestName: `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}`,
+        roomNumber: rec.reservation.room.number,
+        confirmationNo: rec.reservation.confirmationNo,
+        folioId: rec.folio.id,
+      })
+      navigateTo('front-desk', 'folio')
+    }
+  }, [navigateTo, setFolioContext])
+
+  const handleVoidPosting = useCallback((rec: PostedRateRecord) => {
+    setVoidTarget(rec)
+    setVoidDialogOpen(true)
+  }, [])
+
+  const confirmVoid = useCallback(() => {
+    if (!voidTarget || !voidReason.trim()) return
+    voidMutation.mutate({ postingId: voidTarget.id, reason: voidReason.trim() })
+  }, [voidTarget, voidReason, voidMutation])
+
   // ── Export Excel ──────────────────────────────────────────────────
   const handleExport = useCallback(async () => {
-    const rows = filteredPendingReservations.map((r) => [
-      r.room?.number || '',
-      r.guest ? `${r.guest.firstName} ${r.guest.lastName}` : '',
-      formatDate(r.checkIn),
-      formatDate(r.checkOut),
-      r.roomRate,
-      r.pendingNights.length,
-      r.postedNights.length,
-      r.futureNights.length,
-      r.pendingAmount,
-      r.folio?.balance || 0,
-      r.confirmationNo,
-    ])
-    if (rows.length === 0) { toast.info('No data to export'); return }
-    const headers = ['Room', 'Guest', 'Check-In', 'Check-Out', 'Rate/Night', 'Pending Nights', 'Posted Nights', 'Future Nights', 'Pending Amount', 'Folio Balance', 'Confirmation #']
-    await exportToExcel(headers, rows, `rate-posting-${new Date().toISOString().split('T')[0]}`)
-    toast.success(`Exported ${rows.length} records`)
-  }, [filteredPendingReservations])
+    if (activeTab === 'posted') {
+      const rows = filteredPostedRecords.map((r) => [
+        r.reservation.room?.number || '',
+        r.reservation.guest ? `${r.reservation.guest.firstName} ${r.reservation.guest.lastName}` : '',
+        formatDate(r.postingDate),
+        formatNPR(r.roomRate, { noSuffix: true }),
+        formatNPR(r.taxAmount, { noSuffix: true }),
+        formatNPR(r.serviceCharge, { noSuffix: true }),
+        formatNPR(r.totalAmount, { noSuffix: true }),
+        r.status,
+        r.reservation.confirmationNo,
+      ])
+      if (rows.length === 0) { toast.info('No data to export'); return }
+      const headers = ['Room', 'Guest', 'Posting Date', 'Room Rate', 'Tax', 'Service Charge', 'Total', 'Status', 'Confirmation #']
+      await exportToExcel(headers, rows, `posted-rates-${new Date().toISOString().split('T')[0]}`)
+      toast.success(`Exported ${rows.length} records`)
+    } else {
+      const rows = filteredPendingReservations.map((r) => [
+        r.room?.number || '',
+        r.guest ? `${r.guest.firstName} ${r.guest.lastName}` : '',
+        formatDate(r.checkIn),
+        formatDate(r.checkOut),
+        r.roomRate,
+        r.pendingNights.length,
+        r.postedNights.length,
+        r.futureNights.length,
+        r.pendingAmount,
+        r.folio?.balance || 0,
+        r.confirmationNo,
+      ])
+      if (rows.length === 0) { toast.info('No data to export'); return }
+      const headers = ['Room', 'Guest', 'Check-In', 'Check-Out', 'Rate/Night', 'Pending Nights', 'Posted Nights', 'Future Nights', 'Pending Amount', 'Folio Balance', 'Confirmation #']
+      await exportToExcel(headers, rows, `rate-posting-${new Date().toISOString().split('T')[0]}`)
+      toast.success(`Exported ${rows.length} records`)
+    }
+  }, [activeTab, filteredPendingReservations, filteredPostedRecords])
 
-  const hasActiveFilters = search || postingType !== 'all' || dateFilter
+  const hasActiveFilters = search || dateFilter
 
   // ── Render ───────────────────────────────────────────────────────
   return (
@@ -393,19 +584,84 @@ export function RoomRatePostingPage() {
         </div>
       </div>
 
-      {/* ═══════════════ STAT CARDS ═══════════════ */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <StatCard icon={<Clock className="size-4 text-amber-600" />} label="Pending" value={String(pendingSummary?.totalReservations ?? 0)} sublabel={`${pendingSummary?.totalPendingNights ?? 0} nights`} bgClass="bg-amber-50 border-amber-200" />
-        <StatCard icon={<Wallet className="size-4 text-emerald-600" />} label="Pending Amount" value={pendingSummary ? formatCurrency(pendingSummary.totalPendingAmount) : formatNPR(0)} sublabel="Total charges" bgClass="bg-emerald-50 border-emerald-200" />
-        <StatCard icon={<Users className="size-4 text-blue-600" />} label="In-House" value={String(filteredPendingReservations.length)} sublabel="With pending" bgClass="bg-blue-50 border-blue-200" />
-        <StatCard icon={<BarChart3 className="size-4 text-violet-600" />} label="Avg Rate/Night" value={pendingStats.avgRate > 0 ? formatCurrency(pendingStats.avgRate) : formatNPR(0)} sublabel="Of pending" bgClass="bg-violet-50 border-violet-200" />
-        <StatCard icon={<Building2 className="size-4 text-sky-600" />} label="Folio Balance" value={pendingStats.totalFolioBalance > 0 ? formatCurrency(pendingStats.totalFolioBalance) : formatNPR(0)} sublabel="Combined balance" bgClass="bg-sky-50 border-sky-200" />
-        <StatCard icon={<AlertCircle className="size-4 text-red-600" />} label="Issues" value={String(pendingStats.noRoom)} sublabel={pendingStats.noRoom > 0 ? 'No room assigned' : 'All assigned'} bgClass="bg-red-50 border-red-200" />
+      {/* ═══════════════ FILTER TABS ═══════════════ */}
+      <div className="flex items-center gap-1 rounded-lg border bg-muted/30 p-1">
+        {FILTER_TABS.map((tab) => {
+          const count = tabCounts[tab.key]
+          const isActive = activeTab === tab.key
+          return (
+            <button
+              key={tab.key}
+              onClick={() => { setActiveTab(tab.key); setSelectedIds(new Set()); setExpandedRow(null) }}
+              className={cn(
+                'flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all',
+                isActive
+                  ? 'bg-background shadow-sm text-foreground'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
+              )}
+            >
+              {tab.icon}
+              {tab.label}
+              <Badge
+                variant={isActive ? 'default' : 'secondary'}
+                className={cn(
+                  'h-5 min-w-[20px] px-1.5 text-[10px] font-semibold tabular-nums',
+                  isActive && tab.key === 'pending' && 'bg-amber-600',
+                  isActive && tab.key === 'urgent' && 'bg-red-600',
+                  isActive && tab.key === 'posted' && 'bg-emerald-600',
+                )}
+              >
+                {count}
+              </Badge>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* ═══════════════ COMPACT SUMMARY BAR ═══════════════ */}
+      <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
+        {activeTab === 'pending' || activeTab === 'urgent' ? (
+          <>
+            <span><strong className="text-foreground">{pendingSummary?.totalReservations ?? 0}</strong> reservations</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span><strong className="text-amber-600">{pendingStats.totalPendingNights}</strong> pending nights</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span className="font-semibold tabular-nums text-foreground">{formatNPR(pendingStats.totalPendingAmount, { noSuffix: true })}</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>Avg rate: <strong className="text-foreground">{formatNPR(pendingStats.avgRate, { noSuffix: true })}</strong></span>
+            {pendingStats.noRoom > 0 && (
+              <>
+                <Separator orientation="vertical" className="h-3" />
+                <span className="text-red-600 flex items-center gap-1"><AlertCircle className="size-3" /> {pendingStats.noRoom} no room</span>
+              </>
+            )}
+          </>
+        ) : activeTab === 'posted' ? (
+          <>
+            <span><strong className="text-foreground">{postedData?.stats.totalPosted ?? 0}</strong> posted</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>Today: <strong className="text-emerald-600">{postedData?.stats.postedToday ?? 0}</strong></span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>Revenue: <strong className="text-foreground">{formatNPR(postedData?.stats.totalRevenue ?? 0, { noSuffix: true })}</strong></span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>Today: <strong className="text-emerald-600">{formatNPR(postedData?.stats.todayRevenue ?? 0, { noSuffix: true })}</strong></span>
+          </>
+        ) : (
+          <>
+            <span><strong className="text-foreground">{pendingReservations.length}</strong> pending</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span><strong className="text-emerald-600">{postedData?.stats.totalPosted ?? 0}</strong> posted</span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>In-house: <strong className="text-foreground">{postedData?.stats.inHouseReservations ?? 0}</strong></span>
+            <Separator orientation="vertical" className="h-3" />
+            <span>Revenue: <strong className="text-foreground">{formatNPR(postedData?.stats.totalRevenue ?? 0, { noSuffix: true })}</strong></span>
+          </>
+        )}
       </div>
 
       {/* ═══════════════ FILTER BAR ═══════════════ */}
       <div className="flex items-center gap-2 flex-wrap">
-        {/* Search box — searches by name, room, conf# */}
+        {/* Search box */}
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
           <Input
@@ -423,27 +679,6 @@ export function RoomRatePostingPage() {
               <X className="size-3.5" />
             </button>
           )}
-        </div>
-
-        {/* Posting type toggle buttons */}
-        <div className="flex items-center rounded-lg border bg-muted/40 p-0.5 gap-0.5">
-          {POSTING_TYPE_OPTIONS.map((opt) => (
-            <Button
-              key={opt.value}
-              variant="ghost"
-              size="sm"
-              onClick={() => setPostingType(opt.value)}
-              className={cn(
-                'h-8 text-xs px-3 rounded-md transition-all',
-                postingType === opt.value
-                  ? 'bg-background shadow-sm font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Filter className="size-3 mr-1.5" />
-              {opt.label}
-            </Button>
-          ))}
         </div>
 
         {/* Calendar date picker */}
@@ -503,8 +738,8 @@ export function RoomRatePostingPage() {
         )}
       </div>
 
-      {/* ═══════════════ BATCH ACTIONS BAR ═══════════════ */}
-      {!isLoading && filteredPendingReservations.length > 0 && (
+      {/* ═══════════════ BATCH ACTIONS BAR (pending/urgent tabs only) ═══════════════ */}
+      {(activeTab === 'pending' || activeTab === 'urgent') && !isLoading && filteredPendingReservations.length > 0 && (
         <Card className="py-2 px-4">
           <div className="flex items-center justify-between text-xs gap-3 flex-wrap">
             <div className="flex items-center gap-4">
@@ -514,7 +749,7 @@ export function RoomRatePostingPage() {
               </label>
               <Separator orientation="vertical" className="h-4" />
               <span className="text-muted-foreground"><span className="font-semibold text-amber-600">{pendingStats.totalPendingNights}</span> pending nights</span>
-              <span className="font-semibold tabular-nums">{formatCurrency(pendingStats.totalPendingAmount)}</span>
+              <span className="font-semibold tabular-nums">{formatNPR(pendingStats.totalPendingAmount, { noSuffix: true })}</span>
             </div>
             <div className="flex items-center gap-2">
               {selectedIds.size > 0 && (
@@ -530,64 +765,160 @@ export function RoomRatePostingPage() {
         </Card>
       )}
 
-      {/* ═══════════════ PENDING TABLE ═══════════════ */}
-      {isLoading ? (
-        <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
-      ) : filteredPendingReservations.length === 0 ? (
-        <EmptyState
-          icon={<CheckCircle className="size-12 text-emerald-400" />}
-          title={hasActiveFilters ? 'No Matches Found' : 'All Caught Up!'}
-          description={hasActiveFilters ? 'No pending room charges match your current filters.' : 'No pending room charges to post. All in-house guests are up to date.'}
-        />
+      {/* ═══════════════ CONTENT AREA ═══════════════ */}
+      {activeTab === 'posted' ? (
+        // ─── POSTED TAB ─────────────────────────────────────
+        isLoading ? (
+          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
+        ) : filteredPostedRecords.length === 0 ? (
+          <EmptyState
+            icon={<CheckCircle className="size-12 text-emerald-400" />}
+            title={hasActiveFilters ? 'No Matches Found' : 'No Posted Records'}
+            description={hasActiveFilters ? 'No posted rate postings match your filters.' : 'No room rate postings have been recorded yet.'}
+          />
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
+                  <TableRow>
+                    <TableHead className="text-xs">Room</TableHead>
+                    <TableHead className="text-xs">Guest</TableHead>
+                    <TableHead className="text-xs">Posting Date</TableHead>
+                    <TableHead className="text-xs text-right">Room Rate</TableHead>
+                    <TableHead className="text-xs text-right">Tax</TableHead>
+                    <TableHead className="text-xs text-right">Svc Charge</TableHead>
+                    <TableHead className="text-xs text-right">Total</TableHead>
+                    <TableHead className="text-xs text-center">Status</TableHead>
+                    <TableHead className="text-xs text-right w-[80px]">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredPostedRecords.map((rec) => (
+                    <PostedRow
+                      key={rec.id}
+                      record={rec}
+                      onViewFolio={() => handleViewFolioForPosted(rec)}
+                      onVoid={() => handleVoidPosting(rec)}
+                      isVoiding={voidMutation.isPending && voidMutation.variables?.postingId === rec.id}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        )
+      ) : activeTab === 'all' ? (
+        // ─── ALL TAB ────────────────────────────────────────
+        isLoading ? (
+          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
+        ) : allTabData.length === 0 ? (
+          <EmptyState
+            icon={<BarChart3 className="size-12 text-muted-300" />}
+            title={hasActiveFilters ? 'No Matches Found' : 'No Rate Posting Data'}
+            description={hasActiveFilters ? 'No records match your filters.' : 'No pending or posted rate postings found.'}
+          />
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
+                  <TableRow>
+                    <TableHead className="text-xs">Type</TableHead>
+                    <TableHead className="text-xs">Room</TableHead>
+                    <TableHead className="text-xs">Guest</TableHead>
+                    <TableHead className="text-xs">Date/Stay</TableHead>
+                    <TableHead className="text-xs text-right">Rate</TableHead>
+                    <TableHead className="text-xs text-right">Amount</TableHead>
+                    <TableHead className="text-xs text-center">Status</TableHead>
+                    <TableHead className="text-xs text-right w-[80px]">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {allTabData.map((item) => (
+                    item.type === 'pending' ? (
+                      <AllPendingRow
+                        key={`p-${item.id}`}
+                        reservation={item.data}
+                        onPost={() => { setPostTarget(item.data); setPostConfirmOpen(true); setRateOverride('') }}
+                        onViewFolio={() => handleViewFolio(item.data)}
+                        isPosting={postMutation.isPending && postMutation.variables?.reservationId === item.data.reservationId}
+                      />
+                    ) : (
+                      <AllPostedRow
+                        key={`r-${item.id}`}
+                        record={item.data}
+                        onViewFolio={() => handleViewFolioForPosted(item.data)}
+                        onVoid={() => handleVoidPosting(item.data)}
+                        isVoiding={voidMutation.isPending && voidMutation.variables?.postingId === item.data.id}
+                      />
+                    )
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        )
       ) : (
-        <Card className="overflow-hidden">
-          <div className="max-h-[calc(100vh-340px)] overflow-y-auto">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
-                <TableRow>
-                  <TableHead className="text-xs w-[36px] p-1.5">
-                    <Checkbox checked={selectedIds.size === filteredPendingReservations.length && filteredPendingReservations.length > 0} onCheckedChange={toggleSelectAll} className="size-3.5" />
-                  </TableHead>
-                  <TableHead className="text-xs w-[32px]"></TableHead>
-                  <TableHead className="text-xs">Room</TableHead>
-                  <TableHead className="text-xs">Guest</TableHead>
-                  <TableHead className="text-xs">Stay</TableHead>
-                  <TableHead className="text-xs text-right">Rate/Night</TableHead>
-                  <TableHead className="text-xs text-center">Pend</TableHead>
-                  <TableHead className="text-xs text-center">Post</TableHead>
-                  <TableHead className="text-xs text-center">Futr</TableHead>
-                  <TableHead className="text-xs text-right">Pending Amt</TableHead>
-                  <TableHead className="text-xs text-center">Folio</TableHead>
-                  <TableHead className="text-xs text-right w-[80px]">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredPendingReservations.map((res) => (
-                  <PendingRow
-                    key={res.reservationId}
-                    reservation={res}
-                    isExpanded={expandedRow === res.reservationId}
-                    isSelected={selectedIds.has(res.reservationId)}
-                    onToggle={() => toggleExpand(res.reservationId)}
-                    onSelect={() => toggleSelect(res.reservationId)}
-                    onPost={() => { setPostTarget(res); setPostConfirmOpen(true); setRateOverride('') }}
-                    onViewFolio={() => handleViewFolio(res)}
-                    onViewReservation={() => handleViewReservation(res)}
-                    onViewGuest={() => handleViewGuest(res)}
-                    isPosting={postMutation.isPending && postMutation.variables?.reservationId === res.reservationId}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
+        // ─── PENDING / URGENT TAB ──────────────────────────
+        isLoading ? (
+          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
+        ) : filteredPendingReservations.length === 0 ? (
+          <EmptyState
+            icon={<CheckCircle className="size-12 text-emerald-400" />}
+            title={hasActiveFilters ? 'No Matches Found' : activeTab === 'urgent' ? 'No Urgent Postings' : 'All Caught Up!'}
+            description={hasActiveFilters ? 'No pending room charges match your current filters.' : activeTab === 'urgent' ? 'No reservations with 3+ pending nights.' : 'No pending room charges to post. All in-house guests are up to date.'}
+          />
+        ) : (
+          <Card className="overflow-hidden">
+            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
+                  <TableRow>
+                    <TableHead className="text-xs w-[36px] p-1.5">
+                      <Checkbox checked={selectedIds.size === filteredPendingReservations.length && filteredPendingReservations.length > 0} onCheckedChange={toggleSelectAll} className="size-3.5" />
+                    </TableHead>
+                    <TableHead className="text-xs w-[32px]"></TableHead>
+                    <TableHead className="text-xs">Room</TableHead>
+                    <TableHead className="text-xs">Guest</TableHead>
+                    <TableHead className="text-xs">Stay</TableHead>
+                    <TableHead className="text-xs text-right">Rate/Night</TableHead>
+                    <TableHead className="text-xs text-center">Pend</TableHead>
+                    <TableHead className="text-xs text-center">Post</TableHead>
+                    <TableHead className="text-xs text-center">Futr</TableHead>
+                    <TableHead className="text-xs text-right">Pending Amt</TableHead>
+                    <TableHead className="text-xs text-center">Folio</TableHead>
+                    <TableHead className="text-xs text-right w-[80px]">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredPendingReservations.map((res) => (
+                    <PendingRow
+                      key={res.reservationId}
+                      reservation={res}
+                      isExpanded={expandedRow === res.reservationId}
+                      isSelected={selectedIds.has(res.reservationId)}
+                      onToggle={() => toggleExpand(res.reservationId)}
+                      onSelect={() => toggleSelect(res.reservationId)}
+                      onPost={() => { setPostTarget(res); setPostConfirmOpen(true); setRateOverride('') }}
+                      onViewFolio={() => handleViewFolio(res)}
+                      onViewReservation={() => handleViewReservation(res)}
+                      onViewGuest={() => handleViewGuest(res)}
+                      isPosting={postMutation.isPending && postMutation.variables?.reservationId === res.reservationId}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        )
       )}
 
       {/* ═══════════════ POST CONFIRM DIALOG ═══════════════ */}
       <Dialog open={postConfirmOpen} onOpenChange={setPostConfirmOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-emerald-600" /> Reserve Posting</DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><Zap className="size-5 text-emerald-600" /> Post Room Charges</DialogTitle>
             <DialogDescription>Post all pending room charges for this reservation to the guest folio.</DialogDescription>
           </DialogHeader>
           {postTarget && (
@@ -617,11 +948,11 @@ export function RoomRatePostingPage() {
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Total Amount</span>
-                <span className="text-base font-bold tabular-nums">{formatCurrency(postTarget.pendingAmount)}</span>
+                <span className="text-base font-bold tabular-nums">{formatNPR(postTarget.pendingAmount, { noSuffix: true })}</span>
               </div>
               <div>
                 <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1"><ShieldCheck className="size-3" /> Override Rate (optional)</Label>
-                <Input type="number" value={rateOverride} onChange={(e) => setRateOverride(e.target.value)} placeholder={`Default: ${formatCurrency(postTarget.roomRate)}`} className="mt-1.5 h-9 text-sm" min={0} />
+                <Input type="number" value={rateOverride} onChange={(e) => setRateOverride(e.target.value)} placeholder={`Default: ${formatNPR(postTarget.roomRate, { noSuffix: true })}`} className="mt-1.5 h-9 text-sm" min={0} />
                 <p className="text-[10px] text-muted-foreground mt-1">Leave empty to use the default room rate</p>
               </div>
               <div className="text-[10px] text-muted-foreground">Nights to post: <span className="font-mono">{postTarget.pendingNights.join(', ')}</span></div>
@@ -659,7 +990,7 @@ export function RoomRatePostingPage() {
                 <p className="text-[10px] text-muted-foreground mt-0.5">Nights</p>
               </div>
               <div className="rounded-md border bg-emerald-50 p-3 text-center">
-                <p className="text-2xl font-bold text-emerald-700">{pendingSummary ? formatCurrency(pendingSummary.totalPendingAmount) : formatNPR(0)}</p>
+                <p className="text-2xl font-bold text-emerald-700">{pendingSummary ? formatNPR(pendingSummary.totalPendingAmount, { noSuffix: true }) : 'Rs. 0'}</p>
                 <p className="text-[10px] text-muted-foreground mt-0.5">Total</p>
               </div>
             </div>
@@ -686,29 +1017,49 @@ export function RoomRatePostingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ═══════════════ VOID POSTING DIALOG ═══════════════ */}
+      <Dialog open={voidDialogOpen} onOpenChange={setVoidDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-600"><Ban className="size-5" /> Void Rate Posting</DialogTitle>
+            <DialogDescription>Void this rate posting. The corresponding folio transaction will be zeroed out.</DialogDescription>
+          </DialogHeader>
+          {voidTarget && (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg border bg-red-50/50 p-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <DetailItem label="Room" value={voidTarget.reservation.room?.number || '—'} />
+                  <DetailItem label="Guest" value={voidTarget.reservation.guest ? `${voidTarget.reservation.guest.firstName} ${voidTarget.reservation.guest.lastName}` : '—'} />
+                  <DetailItem label="Posting Date" value={formatDate(voidTarget.postingDate)} />
+                  <DetailItem label="Amount" value={formatNPR(voidTarget.totalAmount, { noSuffix: true })} className="text-red-600" />
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs font-medium text-muted-foreground">Void Reason (required)</Label>
+                <Input
+                  value={voidReason}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  placeholder="Enter reason for voiding..."
+                  className="mt-1.5 h-9 text-sm"
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => { setVoidDialogOpen(false); setVoidReason('') }} className="gap-1.5"><X className="size-3.5" /> Cancel</Button>
+            <Button onClick={confirmVoid} disabled={voidMutation.isPending || !voidReason.trim()} className="gap-1.5 bg-red-600 hover:bg-red-700">
+              {voidMutation.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Ban className="size-3.5" />} Void Posting
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
     </TooltipProvider>
   )
 }
 
 // ─── Sub-components ─────────────────────────────────────────────────────
-
-function StatCard({ icon, label, value, sublabel, bgClass }: { icon: React.ReactNode; label: string; value: string; sublabel: string; bgClass: string }) {
-  return (
-    <Card className={cn('py-3', bgClass)}>
-      <CardContent className="px-4">
-        <div className="flex items-start justify-between">
-          <div className="space-y-0.5 min-w-0">
-            <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">{label}</p>
-            <p className="text-lg font-bold tabular-nums truncate" title={value}>{value}</p>
-            <p className="text-[10px] text-muted-foreground truncate">{sublabel}</p>
-          </div>
-          <div className="p-1.5 rounded-lg bg-background/60 shrink-0">{icon}</div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
 
 function DetailItem({ label, value, className }: { label: string; value: string; className?: string }) {
   return (
@@ -727,6 +1078,7 @@ function EmptyState({ icon, title, description }: { icon: React.ReactNode; title
   )
 }
 
+/** ─── Pending Row (with double-click to open dropdown) ─── */
 function PendingRow({
   reservation: res, isExpanded, isSelected, onToggle, onSelect, onPost,
   onViewFolio, onViewReservation, onViewGuest, isPosting,
@@ -737,6 +1089,7 @@ function PendingRow({
   isPosting: boolean
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
+  const dropdownTriggerRef = useRef<HTMLButtonElement>(null)
   const guestName = res.guest ? `${res.guest.firstName} ${res.guest.lastName}` : '—'
   const hasRoom = !!res.room
 
@@ -745,11 +1098,18 @@ function PendingRow({
     onToggle()
   }, [onToggle])
 
+  // Double-click opens the action dropdown
+  const handleDoubleClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    setDropdownOpen(true)
+  }, [])
+
   return (
     <>
       <TableRow
         className={cn('cursor-pointer hover:bg-muted/50 transition-colors', isExpanded && 'bg-muted/30', !hasRoom && 'opacity-60', isSelected && 'bg-emerald-50/50')}
         onClick={onToggle}
+        onDoubleClick={handleDoubleClick}
       >
         <TableCell className="p-1.5" onClick={(e) => e.stopPropagation()}>
           <Checkbox checked={isSelected} onCheckedChange={onSelect} className="size-3.5" />
@@ -769,7 +1129,7 @@ function PendingRow({
           <span className="hidden sm:inline">{formatDate(res.checkIn)} <ArrowRight className="size-2.5 inline" /> {formatDate(res.checkOut)}</span>
           <span className="sm:hidden">{formatDate(res.checkIn)}</span>
         </TableCell>
-        <TableCell className="text-xs text-right font-mono tabular-nums" onClick={(e) => e.stopPropagation()}>{formatCurrency(res.roomRate)}</TableCell>
+        <TableCell className="text-xs text-right font-mono tabular-nums" onClick={(e) => e.stopPropagation()}>{formatNPR(res.roomRate, { noSuffix: true })}</TableCell>
         <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
           <Badge variant="destructive" className="h-5 text-[10px] font-semibold px-1.5">{res.pendingNights.length}</Badge>
         </TableCell>
@@ -779,25 +1139,25 @@ function PendingRow({
         <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
           {res.futureNights.length > 0 ? <Badge variant="outline" className="h-5 text-[10px] px-1.5 text-muted-foreground">{res.futureNights.length}</Badge> : <span className="text-muted-foreground">0</span>}
         </TableCell>
-        <TableCell className="text-xs text-right font-semibold tabular-nums text-amber-600" onClick={(e) => e.stopPropagation()}>{formatCurrency(res.pendingAmount)}</TableCell>
+        <TableCell className="text-xs text-right font-semibold tabular-nums text-amber-600" onClick={(e) => e.stopPropagation()}>{formatNPR(res.pendingAmount, { noSuffix: true })}</TableCell>
         <TableCell className="text-center text-[10px] tabular-nums" onClick={(e) => e.stopPropagation()}>
           {res.folio ? (
             <Tooltip><TooltipTrigger asChild>
-              <span className={cn('font-medium', (res.folio.balance ?? 0) > 0 ? 'text-amber-600' : 'text-emerald-600')}>{formatCurrency(res.folio.balance)}</span>
+              <span className={cn('font-medium', (res.folio.balance ?? 0) > 0 ? 'text-amber-600' : 'text-emerald-600')}>{formatNPR(res.folio.balance, { noSuffix: true })}</span>
             </TooltipTrigger><TooltipContent>Folio Balance</TooltipContent></Tooltip>
           ) : <span className="text-muted-foreground">—</span>}
         </TableCell>
         <TableCell className="text-right p-1.5" onClick={(e) => e.stopPropagation()}>
           <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" className="h-7 w-7" disabled={isPosting}><MoreHorizontal className="size-4" /></Button>
+              <Button ref={dropdownTriggerRef} size="icon" variant="ghost" className="h-7 w-7" disabled={isPosting}><MoreHorizontal className="size-4" /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel className="text-xs">Room {res.room?.number || '—'} — {guestName}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => { setDropdownOpen(false); onPost() }} disabled={!hasRoom || isPosting} className="gap-2.5 py-2 text-emerald-700 focus:text-emerald-700">
                 {isPosting ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4" />}
-                <div><p className="font-medium text-sm">Reserve Posting</p><p className="text-[10px] text-muted-foreground">Post {res.pendingNights.length} pending night(s) to folio</p></div>
+                <div><p className="font-medium text-sm">Post Charges</p><p className="text-[10px] text-muted-foreground">Post {res.pendingNights.length} pending night(s) to folio</p></div>
               </DropdownMenuItem>
               <DropdownMenuItem onClick={handleShowDetails} className="gap-2.5 py-2">
                 <Eye className="size-4 text-blue-600" />
@@ -861,8 +1221,8 @@ function PendingRow({
                   <div className="flex justify-between"><span className="text-muted-foreground">Room Type</span><span className="font-medium">{res.room?.type?.name || '—'}</span></div>
                   <div className="flex justify-between"><span className="text-muted-foreground">Total Nights</span><span className="font-medium">{res.totalNights}</span></div>
                   <Separator />
-                  <div className="flex justify-between"><span className="text-muted-foreground">Folio Balance</span><span className={cn('font-semibold tabular-nums', (res.folio?.balance ?? 0) > 0 ? 'text-amber-600' : 'text-emerald-600')}>{res.folio ? formatCurrency(res.folio.balance) : '—'}</span></div>
-                  <div className="flex justify-between"><span className="text-muted-foreground">Pending Amount</span><span className="font-semibold tabular-nums text-amber-600">{formatCurrency(res.pendingAmount)}</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Folio Balance</span><span className={cn('font-semibold tabular-nums', (res.folio?.balance ?? 0) > 0 ? 'text-amber-600' : 'text-emerald-600')}>{res.folio ? formatNPR(res.folio.balance, { noSuffix: true }) : '—'}</span></div>
+                  <div className="flex justify-between"><span className="text-muted-foreground">Pending Amount</span><span className="font-semibold tabular-nums text-amber-600">{formatNPR(res.pendingAmount, { noSuffix: true })}</span></div>
                 </div>
                 <Button size="sm" variant="outline" className="w-full h-7 text-[10px] gap-1 mt-2" onClick={onPost} disabled={isPosting || !hasRoom}>
                   {isPosting ? <Loader2 className="size-3 animate-spin" /> : <Zap className="size-3" />} Post {res.pendingNights.length} Night(s)
@@ -873,5 +1233,178 @@ function PendingRow({
         </TableRow>
       )}
     </>
+  )
+}
+
+/** ─── Posted Row (for Posted tab) ─── */
+function PostedRow({
+  record: rec, onViewFolio, onVoid, isVoiding,
+}: {
+  record: PostedRateRecord
+  onViewFolio: () => void
+  onVoid: () => void
+  isVoiding: boolean
+}) {
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+  const guestName = rec.reservation.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
+
+  const handleDoubleClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    setDropdownOpen(true)
+  }, [])
+
+  return (
+    <TableRow
+      className="cursor-pointer hover:bg-muted/50 transition-colors"
+      onDoubleClick={handleDoubleClick}
+    >
+      <TableCell className="text-xs font-semibold">
+        {rec.reservation.room ? (
+          <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{rec.reservation.room.number}</span>
+        ) : '—'}
+      </TableCell>
+      <TableCell className="text-xs font-medium truncate max-w-[120px]" title={guestName}>{guestName}</TableCell>
+      <TableCell className="text-xs text-muted-foreground">{formatDate(rec.postingDate)}</TableCell>
+      <TableCell className="text-xs text-right font-mono tabular-nums">{formatNPR(rec.roomRate, { noSuffix: true })}</TableCell>
+      <TableCell className="text-xs text-right font-mono tabular-nums text-muted-foreground">{formatNPR(rec.taxAmount, { noSuffix: true })}</TableCell>
+      <TableCell className="text-xs text-right font-mono tabular-nums text-muted-foreground">{formatNPR(rec.serviceCharge, { noSuffix: true })}</TableCell>
+      <TableCell className="text-xs text-right font-semibold tabular-nums">{formatNPR(rec.totalAmount, { noSuffix: true })}</TableCell>
+      <TableCell className="text-center">
+        <Badge variant="secondary" className="h-5 text-[10px] px-1.5 bg-emerald-50 text-emerald-700 border-emerald-200">Posted</Badge>
+      </TableCell>
+      <TableCell className="text-right p-1.5" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-7 w-7"><MoreHorizontal className="size-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuLabel className="text-xs">{formatDate(rec.postingDate)} — {guestName}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onViewFolio() }} className="gap-2.5 py-2">
+              <Receipt className="size-4 text-violet-600" />
+              <div><p className="text-sm">View Folio</p></div>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onVoid() }} disabled={isVoiding} className="gap-2.5 py-2 text-red-600 focus:text-red-600">
+              {isVoiding ? <Loader2 className="size-4 animate-spin" /> : <Ban className="size-4" />}
+              <div><p className="font-medium text-sm">Void Posting</p><p className="text-[10px] text-muted-foreground">Reverse this rate posting</p></div>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
+  )
+}
+
+/** ─── All Tab - Pending Row ─── */
+function AllPendingRow({
+  reservation: res, onPost, onViewFolio, isPosting,
+}: {
+  reservation: PendingReservation
+  onPost: () => void
+  onViewFolio: () => void
+  isPosting: boolean
+}) {
+  const guestName = res.guest ? `${res.guest.firstName} ${res.guest.lastName}` : '—'
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+
+  const handleDoubleClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    setDropdownOpen(true)
+  }, [])
+
+  return (
+    <TableRow
+      className="cursor-pointer hover:bg-muted/50 transition-colors"
+      onDoubleClick={handleDoubleClick}
+    >
+      <TableCell>
+        <Badge variant="destructive" className="h-5 text-[10px] px-1.5">Pending</Badge>
+      </TableCell>
+      <TableCell className="text-xs font-semibold">
+        {res.room ? <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{res.room.number}</span> : '—'}
+      </TableCell>
+      <TableCell className="text-xs font-medium truncate max-w-[100px]" title={guestName}>{guestName}</TableCell>
+      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+        {formatDate(res.checkIn)} <ArrowRight className="size-2.5 inline" /> {formatDate(res.checkOut)}
+      </TableCell>
+      <TableCell className="text-xs text-right font-mono tabular-nums">{formatNPR(res.roomRate, { noSuffix: true })}</TableCell>
+      <TableCell className="text-xs text-right font-semibold tabular-nums text-amber-600">{formatNPR(res.pendingAmount, { noSuffix: true })}</TableCell>
+      <TableCell className="text-center">
+        <Badge variant="outline" className="h-5 text-[10px] px-1.5 text-amber-600 border-amber-200">{res.pendingNights.length} nights</Badge>
+      </TableCell>
+      <TableCell className="text-right p-1.5" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-7 w-7"><MoreHorizontal className="size-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onPost() }} disabled={isPosting || !res.room} className="gap-2 py-2">
+              {isPosting ? <Loader2 className="size-4 animate-spin" /> : <Zap className="size-4 text-emerald-600" />}
+              <span className="text-sm">Post Charges</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onViewFolio() }} className="gap-2 py-2">
+              <Receipt className="size-4 text-violet-600" />
+              <span className="text-sm">View Folio</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
+  )
+}
+
+/** ─── All Tab - Posted Row ─── */
+function AllPostedRow({
+  record: rec, onViewFolio, onVoid, isVoiding,
+}: {
+  record: PostedRateRecord
+  onViewFolio: () => void
+  onVoid: () => void
+  isVoiding: boolean
+}) {
+  const guestName = rec.reservation.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
+  const [dropdownOpen, setDropdownOpen] = useState(false)
+
+  const handleDoubleClick = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    setDropdownOpen(true)
+  }, [])
+
+  return (
+    <TableRow
+      className="cursor-pointer hover:bg-muted/50 transition-colors"
+      onDoubleClick={handleDoubleClick}
+    >
+      <TableCell>
+        <Badge variant="secondary" className="h-5 text-[10px] px-1.5 bg-emerald-50 text-emerald-700 border-emerald-200">Posted</Badge>
+      </TableCell>
+      <TableCell className="text-xs font-semibold">
+        {rec.reservation.room ? <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{rec.reservation.room.number}</span> : '—'}
+      </TableCell>
+      <TableCell className="text-xs font-medium truncate max-w-[100px]" title={guestName}>{guestName}</TableCell>
+      <TableCell className="text-xs text-muted-foreground">{formatDate(rec.postingDate)}</TableCell>
+      <TableCell className="text-xs text-right font-mono tabular-nums">{formatNPR(rec.roomRate, { noSuffix: true })}</TableCell>
+      <TableCell className="text-xs text-right font-semibold tabular-nums">{formatNPR(rec.totalAmount, { noSuffix: true })}</TableCell>
+      <TableCell className="text-center">
+        <Badge variant="secondary" className="h-5 text-[10px] px-1.5">Completed</Badge>
+      </TableCell>
+      <TableCell className="text-right p-1.5" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenu open={dropdownOpen} onOpenChange={setDropdownOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-7 w-7"><MoreHorizontal className="size-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onViewFolio() }} className="gap-2 py-2">
+              <Receipt className="size-4 text-violet-600" />
+              <span className="text-sm">View Folio</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { setDropdownOpen(false); onVoid() }} disabled={isVoiding} className="gap-2 py-2 text-red-600 focus:text-red-600">
+              {isVoiding ? <Loader2 className="size-4 animate-spin" /> : <Ban className="size-4" />}
+              <span className="text-sm">Void</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
   )
 }
