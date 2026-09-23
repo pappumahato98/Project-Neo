@@ -173,6 +173,7 @@ const INITIAL_FORM: NewReservationForm = {
   source: 'direct',
   guaranteed: false,
   notes: '',
+  roomRate: 5000,
 }
 
 // ─── Debounce hook ────────────────────────────────────────────────────
@@ -390,7 +391,8 @@ export function ReservationsView() {
   }, [form.checkIn, form.checkOut])
 
   const currentRate = selectedRoomType?.baseRate ?? 5000
-  const estimatedTotal = nights * currentRate
+  const effectiveRate = form.roomRate || currentRate
+  const estimatedTotal = nights * effectiveRate
 
   // ─── Mutations ───────────────────────────────────────────────────────
 
@@ -422,7 +424,7 @@ export function ReservationsView() {
           checkOut: formData.checkOut,
           adults: formData.adults,
           children: formData.children,
-          roomRate: roomType?.baseRate ?? 5000,
+          roomRate: formData.roomRate || roomType?.baseRate || 5000,
           specialRequests: formData.specialRequests || undefined,
           source: formData.source,
           guaranteed: formData.guaranteed,
@@ -819,7 +821,10 @@ export function ReservationsView() {
                     <Label>Room Type</Label>
                     <Select
                       value={form.roomTypeId}
-                      onValueChange={(v) => setForm({ ...form, roomTypeId: v })}
+                      onValueChange={(v) => {
+                        const rt = ROOM_TYPES.find((r) => r.id === v)
+                        setForm({ ...form, roomTypeId: v, roomRate: rt?.baseRate ?? 5000 })
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="Select room type" />
@@ -834,10 +839,15 @@ export function ReservationsView() {
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label>Rate / Night</Label>
-                    <div className="flex items-center h-9 px-3 rounded-md border bg-muted/50 text-sm font-medium">
-                      {formatCurrency(currentRate)}
-                    </div>
+                    <Label>Rate / Night (Rs.)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={form.roomRate || currentRate}
+                      onChange={(e) => setForm({ ...form, roomRate: parseFloat(e.target.value) || 0 })}
+                      placeholder={formatCurrency(currentRate)}
+                    />
+                    <p className="text-[10px] text-muted-foreground">Default: {formatCurrency(currentRate)} from room type</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -880,7 +890,7 @@ export function ReservationsView() {
                 </div>
                 {nights > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    {nights} night{nights > 1 ? 's' : ''} &bull; Rate: {formatCurrency(currentRate)}/night &bull; Estimated Total: {formatCurrency(estimatedTotal)}
+                    {nights} night{nights > 1 ? 's' : ''} &bull; Rate: {formatCurrency(effectiveRate)}/night &bull; Estimated Total: {formatCurrency(estimatedTotal)}
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-3">
@@ -1595,6 +1605,23 @@ export function ReservationsView() {
                   {editNights} night{editNights > 1 ? 's' : ''} &bull; {formatCurrency(editForm.roomRate)}/night &bull; Total: {formatCurrency(editTotal)}
                 </p>
               )}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Rate / Night (Rs.)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={editForm.roomRate}
+                    onChange={(e) => setEditForm({ ...editForm, roomRate: parseFloat(e.target.value) || 0 })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Estimated Total</Label>
+                  <div className="flex items-center h-9 px-3 rounded-md border bg-muted/50 text-sm font-medium">
+                    {formatCurrency(editTotal)}
+                  </div>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label>Adults</Label>
