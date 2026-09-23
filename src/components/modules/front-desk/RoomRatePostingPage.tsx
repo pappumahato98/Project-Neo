@@ -527,7 +527,7 @@ export function RoomRatePostingPage() {
   // ── Render ───────────────────────────────────────────────────────
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="space-y-3">
+    <div className="space-y-1.5">
       {/* ═══════════════ HEADER ═══════════════ */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
