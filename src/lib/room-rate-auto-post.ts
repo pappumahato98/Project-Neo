@@ -15,6 +15,7 @@ import { db } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
+import { NEPAL_TAX_CONFIG } from '@/lib/nepali-rules'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -128,10 +129,11 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     guestName,
   } = params
 
-  // 1. Read tax and service charge from system settings
+  // 1. Read tax, service charge, tourism tax from system settings
   const s = await getSettingsMap()
   const taxRate = (s.taxRate as number) ?? NEPAL_VAT_RATE
-  const serviceChargeRate = (s.serviceCharge as number) ?? 0
+  const serviceChargeRate = (s.serviceCharge as number) ?? NEPAL_TAX_CONFIG.serviceChargeRate
+  const tourismTaxPerNight = (s.tourismTax as number) ?? 0  // Flat NPR per night
 
   // 2. Calculate all expected posting dates (checkIn to checkOut-1)
   const checkInDate = new Date(checkIn)
@@ -208,7 +210,8 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
   for (const postingDate of newDates) {
     const taxAmount = roomRate * (taxRate / 100)
     const serviceCharge = roomRate * (serviceChargeRate / 100)
-    const totalAmount = roomRate + taxAmount + serviceCharge
+    const tourismFee = tourismTaxPerNight  // Flat per-night tourism fee from settings
+    const totalAmount = roomRate + taxAmount + serviceCharge + tourismFee
     const dateStr = formatDateShort(postingDate)
 
     const tempRef = `tmp-${toDateOnly(postingDate)}-${Math.random().toString(36).slice(2, 9)}`
@@ -249,6 +252,20 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
         totalAmount: Math.round(serviceCharge * 100) / 100,
         quantity: 1,
         reference: `${tempRef}-sc`,
+        postedBy,
+      })
+    }
+
+    if (tourismFee > 0) {
+      transactionsData.push({
+        folioId,
+        transactionType: 'room',
+        description: `Tourism Fee - ${roomNumber} - ${dateStr}`,
+        amount: Math.round(tourismFee * 100) / 100,
+        taxAmount: 0,
+        totalAmount: Math.round(tourismFee * 100) / 100,
+        quantity: 1,
+        reference: `${tempRef}-tf`,
         postedBy,
       })
     }

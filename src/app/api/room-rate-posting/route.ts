@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
+import { calculateNepaliBill, NEPAL_TAX_CONFIG } from '@/lib/nepali-rules'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
 
 // ─── Date helpers ─────────────────────────────────────────
@@ -133,10 +134,11 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
-    const { reservationId, dates, postedBy } = body as {
+    const { reservationId, dates, postedBy, forcePost } = body as {
       reservationId: string
       dates?: string[]
       postedBy?: string
+      forcePost?: boolean
     }
 
     if (!reservationId) {
@@ -183,10 +185,12 @@ export async function POST(request: NextRequest) {
     const roomId = reservation.room.id
     const roomRate = reservation.roomRate
 
-    // 2. Read tax and service charge from system settings
+    // 2. Read tax, service charge, tourism tax, and GST from system settings
     const s = await getSettingsMap()
     const taxRate = (s.taxRate as number) ?? NEPAL_VAT_RATE
-    const serviceChargeRate = (s.serviceCharge as number) ?? 0
+    const serviceChargeRate = (s.serviceCharge as number) ?? NEPAL_TAX_CONFIG.serviceChargeRate
+    const tourismTaxPerNight = (s.tourismTax as number) ?? 0  // Flat NPR per night
+    const gstEnabled = (s.gstEnabled as boolean) ?? false
 
     // 3. Calculate posting dates
     let postingDates: Date[]
@@ -281,9 +285,13 @@ export async function POST(request: NextRequest) {
     }> = []
 
     for (const postingDate of newDates) {
+      // Use calculateNepaliBill for consistent tax calculation across all modules
+      const bill = calculateNepaliBill(roomRate, 0, tourismTaxPerNight)
+      // Override VAT/service charge rates from dynamic settings (calculateNepaliBill uses static defaults)
       const taxAmount = roomRate * (taxRate / 100)
       const serviceCharge = roomRate * (serviceChargeRate / 100)
-      const totalAmount = roomRate + taxAmount + serviceCharge
+      const tourismFee = tourismTaxPerNight  // Flat per-night tourism fee
+      const totalAmount = roomRate + taxAmount + serviceCharge + tourismFee
       const dateStr = formatDateShort(postingDate)
 
       // Generate a placeholder ID for reference construction (will be replaced after createMany)
@@ -325,6 +333,20 @@ export async function POST(request: NextRequest) {
           totalAmount: Math.round(serviceCharge * 100) / 100,
           quantity: 1,
           reference: `${tempRef}-sc`,
+          postedBy: poster,
+        })
+      }
+
+      if (tourismFee > 0) {
+        transactionsData.push({
+          folioId,
+          transactionType: 'room',
+          description: `Tourism Fee - ${roomNumber} - ${dateStr}`,
+          amount: Math.round(tourismFee * 100) / 100,
+          taxAmount: 0,
+          totalAmount: Math.round(tourismFee * 100) / 100,
+          quantity: 1,
+          reference: `${tempRef}-tf`,
           postedBy: poster,
         })
       }
