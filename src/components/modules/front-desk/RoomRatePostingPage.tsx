@@ -286,10 +286,11 @@ export function RoomRatePostingPage() {
   // Tab counts
   const tabCounts = useMemo(() => {
     const urgent = pendingReservations.filter((r) => r.pendingNights.length >= 3).length
+    const validPosted = postedData?.stats.totalPosted ?? 0
     return {
-      all: pendingReservations.length + (postedData?.stats.totalPosted ?? 0),
+      all: pendingReservations.length + validPosted,
       pending: pendingReservations.length,
-      posted: postedData?.stats.totalPosted ?? 0,
+      posted: validPosted,
       urgent,
     }
   }, [pendingReservations, postedData?.stats.totalPosted])
@@ -351,18 +352,38 @@ export function RoomRatePostingPage() {
     return list
   }, [postedRecords, search, dateFilter])
 
-  // Combined all-tab data
+  // Combined all-tab data — deduplicated: same room+date should not show both pending & posted
   const allTabData = useMemo(() => {
-    const pendingItems = filteredPendingReservations.map((r) => ({
-      type: 'pending' as const,
-      id: r.reservationId,
-      data: r,
-    }))
-    const postedItems = filteredPostedRecords.map((r) => ({
-      type: 'posted' as const,
-      id: r.id,
-      data: r,
-    }))
+    // Build a set of (reservationId + postingDate) for already-posted records
+    const postedDateKeys = new Set<string>()
+    for (const rec of filteredPostedRecords) {
+      const d = new Date(rec.postingDate)
+      const key = `${rec.reservationId}:${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      postedDateKeys.add(key)
+    }
+
+    // Only include pending reservations that still have truly unposted nights
+    const pendingItems = filteredPendingReservations
+      .filter((r) => {
+        // Keep if there are pending nights not already in posted records
+        const hasTrulyPending = r.pendingNights.some((date) => !postedDateKeys.has(`${r.reservationId}:${date}`))
+        return hasTrulyPending
+      })
+      .map((r) => ({
+        type: 'pending' as const,
+        id: r.reservationId,
+        data: r,
+      }))
+
+    // Only include posted records that have a valid room rate (> 0)
+    const postedItems = filteredPostedRecords
+      .filter((r) => r.roomRate > 0)
+      .map((r) => ({
+        type: 'posted' as const,
+        id: r.id,
+        data: r,
+      }))
+
     return [...pendingItems, ...postedItems]
   }, [filteredPendingReservations, filteredPostedRecords])
 
@@ -506,7 +527,7 @@ export function RoomRatePostingPage() {
   // ── Render ───────────────────────────────────────────────────────
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* ═══════════════ HEADER ═══════════════ */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -584,163 +605,125 @@ export function RoomRatePostingPage() {
         </div>
       </div>
 
-      {/* ═══════════════ FILTER TABS ═══════════════ */}
-      <div className="flex items-center gap-1 rounded-lg border bg-muted/30 p-1">
-        {FILTER_TABS.map((tab) => {
-          const count = tabCounts[tab.key]
-          const isActive = activeTab === tab.key
-          return (
-            <button
-              key={tab.key}
-              onClick={() => { setActiveTab(tab.key); setSelectedIds(new Set()); setExpandedRow(null) }}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all',
-                isActive
-                  ? 'bg-background shadow-sm text-foreground'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
-              )}
-            >
-              {tab.icon}
-              {tab.label}
-              <Badge
-                variant={isActive ? 'default' : 'secondary'}
+      {/* ═══════════════ FILTER TABS + SEARCH (merged row) ═══════════════ */}
+      <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-1">
+        {/* Left: Tab buttons */}
+        <div className="flex items-center gap-0.5">
+          {FILTER_TABS.map((tab) => {
+            const count = tabCounts[tab.key]
+            const isActive = activeTab === tab.key
+            return (
+              <button
+                key={tab.key}
+                onClick={() => { setActiveTab(tab.key); setSelectedIds(new Set()); setExpandedRow(null) }}
                 className={cn(
-                  'h-5 min-w-[20px] px-1.5 text-[10px] font-semibold tabular-nums',
-                  isActive && tab.key === 'pending' && 'bg-amber-600',
-                  isActive && tab.key === 'urgent' && 'bg-red-600',
-                  isActive && tab.key === 'posted' && 'bg-emerald-600',
+                  'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all',
+                  isActive
+                    ? 'bg-background shadow-sm text-foreground'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
                 )}
               >
-                {count}
-              </Badge>
-            </button>
-          )
-        })}
-      </div>
-
-      {/* ═══════════════ COMPACT SUMMARY BAR ═══════════════ */}
-      <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
-        {activeTab === 'pending' || activeTab === 'urgent' ? (
-          <>
-            <span><strong className="text-foreground">{pendingSummary?.totalReservations ?? 0}</strong> reservations</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span><strong className="text-amber-600">{pendingStats.totalPendingNights}</strong> pending nights</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span className="font-semibold tabular-nums text-foreground">{formatNPR(pendingStats.totalPendingAmount, { noSuffix: true })}</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>Avg rate: <strong className="text-foreground">{formatNPR(pendingStats.avgRate, { noSuffix: true })}</strong></span>
-            {pendingStats.noRoom > 0 && (
-              <>
-                <Separator orientation="vertical" className="h-3" />
-                <span className="text-red-600 flex items-center gap-1"><AlertCircle className="size-3" /> {pendingStats.noRoom} no room</span>
-              </>
-            )}
-          </>
-        ) : activeTab === 'posted' ? (
-          <>
-            <span><strong className="text-foreground">{postedData?.stats.totalPosted ?? 0}</strong> posted</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>Today: <strong className="text-emerald-600">{postedData?.stats.postedToday ?? 0}</strong></span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>Revenue: <strong className="text-foreground">{formatNPR(postedData?.stats.totalRevenue ?? 0, { noSuffix: true })}</strong></span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>Today: <strong className="text-emerald-600">{formatNPR(postedData?.stats.todayRevenue ?? 0, { noSuffix: true })}</strong></span>
-          </>
-        ) : (
-          <>
-            <span><strong className="text-foreground">{pendingReservations.length}</strong> pending</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span><strong className="text-emerald-600">{postedData?.stats.totalPosted ?? 0}</strong> posted</span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>In-house: <strong className="text-foreground">{postedData?.stats.inHouseReservations ?? 0}</strong></span>
-            <Separator orientation="vertical" className="h-3" />
-            <span>Revenue: <strong className="text-foreground">{formatNPR(postedData?.stats.totalRevenue ?? 0, { noSuffix: true })}</strong></span>
-          </>
-        )}
-      </div>
-
-      {/* ═══════════════ FILTER BAR ═══════════════ */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {/* Search box */}
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-          <Input
-            placeholder="Search guest, room, conf#..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            className="h-9 w-[330px] pl-8 pr-8 text-sm bg-background border-border/80"
-          />
-          {search && (
-            <button
-              onClick={() => { setSearchInput(''); setSearch('') }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-sm text-muted-foreground hover:text-foreground transition-colors"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
+                {tab.icon}
+                {tab.label}
+                <Badge
+                  variant={isActive ? 'default' : 'secondary'}
+                  className={cn(
+                    'h-5 min-w-[20px] px-1.5 text-[10px] font-semibold tabular-nums',
+                    isActive && tab.key === 'pending' && 'bg-amber-600',
+                    isActive && tab.key === 'urgent' && 'bg-red-600',
+                    isActive && tab.key === 'posted' && 'bg-emerald-600',
+                  )}
+                >
+                  {count}
+                </Badge>
+              </button>
+            )
+          })}
         </div>
 
-        {/* Calendar date picker */}
-        <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              className={cn(
-                'h-9 gap-2 text-sm font-normal justify-start border-border/80',
-                dateFilter ? 'text-foreground' : 'text-muted-foreground'
-              )}
-            >
-              <CalendarIcon className="size-4 text-muted-foreground" />
-              {dateFilter ? (
-                <span className="font-medium">{format(parseISO(dateFilter), 'dd MMM yyyy')}</span>
-              ) : (
-                <span>Pick a date</span>
-              )}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <Calendar
-              mode="single"
-              selected={dateFilter ? parseISO(dateFilter) : undefined}
-              onSelect={(day) => {
-                if (day) {
-                  const y = day.getFullYear()
-                  const m = String(day.getMonth() + 1).padStart(2, '0')
-                  const d = String(day.getDate()).padStart(2, '0')
-                  setDateFilter(`${y}-${m}-${d}`)
-                } else {
-                  setDateFilter('')
-                }
-                setCalendarOpen(false)
-              }}
-              initialFocus
+        {/* Right: Search + Date picker */}
+        <div className="flex items-center gap-2 ml-auto">
+          {/* Search box */}
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search guest, room, conf#..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              className="h-8 w-[220px] pl-8 pr-8 text-xs bg-background border-border/80"
             />
-            {dateFilter && (
-              <div className="border-t px-3 py-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="w-full h-7 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
-                  onClick={() => { setDateFilter(''); setCalendarOpen(false) }}
-                >
-                  <X className="size-3" /> Clear date
-                </Button>
-              </div>
+            {search && (
+              <button
+                onClick={() => { setSearchInput(''); setSearch('') }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-sm text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X className="size-3" />
+              </button>
             )}
-          </PopoverContent>
-        </Popover>
+          </div>
 
-        {hasActiveFilters && (
-          <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 text-xs text-muted-foreground gap-1.5 hover:text-foreground">
-            <X className="size-3.5" /> Clear All
-          </Button>
-        )}
+          {/* Calendar date picker */}
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className={cn(
+                  'h-8 gap-1.5 text-xs font-normal justify-start border-border/80',
+                  dateFilter ? 'text-foreground' : 'text-muted-foreground'
+                )}
+              >
+                <CalendarIcon className="size-3.5 text-muted-foreground" />
+                {dateFilter ? (
+                  <span className="font-medium">{format(parseISO(dateFilter), 'dd MMM')}</span>
+                ) : (
+                  <span>Date</span>
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="end">
+              <Calendar
+                mode="single"
+                selected={dateFilter ? parseISO(dateFilter) : undefined}
+                onSelect={(day) => {
+                  if (day) {
+                    const y = day.getFullYear()
+                    const m = String(day.getMonth() + 1).padStart(2, '0')
+                    const d = String(day.getDate()).padStart(2, '0')
+                    setDateFilter(`${y}-${m}-${d}`)
+                  } else {
+                    setDateFilter('')
+                  }
+                  setCalendarOpen(false)
+                }}
+                initialFocus
+              />
+              {dateFilter && (
+                <div className="border-t px-3 py-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-full h-7 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => { setDateFilter(''); setCalendarOpen(false) }}
+                  >
+                    <X className="size-3" /> Clear date
+                  </Button>
+                </div>
+              )}
+            </PopoverContent>
+          </Popover>
+
+          {hasActiveFilters && (
+            <Button variant="ghost" size="sm" onClick={clearFilters} className="h-8 text-xs text-muted-foreground gap-1 hover:text-foreground">
+              <X className="size-3" /> Clear
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* ═══════════════ BATCH ACTIONS BAR (pending/urgent tabs only) ═══════════════ */}
       {(activeTab === 'pending' || activeTab === 'urgent') && !isLoading && filteredPendingReservations.length > 0 && (
-        <Card className="py-2 px-4">
+        <Card className="py-1.5 px-3">
           <div className="flex items-center justify-between text-xs gap-3 flex-wrap">
             <div className="flex items-center gap-4">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -769,16 +752,16 @@ export function RoomRatePostingPage() {
       {activeTab === 'posted' ? (
         // ─── POSTED TAB ─────────────────────────────────────
         isLoading ? (
-          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
-        ) : filteredPostedRecords.length === 0 ? (
+          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+        ) : filteredPostedRecords.filter((r) => r.roomRate > 0).length === 0 ? (
           <EmptyState
             icon={<CheckCircle className="size-12 text-emerald-400" />}
             title={hasActiveFilters ? 'No Matches Found' : 'No Posted Records'}
             description={hasActiveFilters ? 'No posted rate postings match your filters.' : 'No room rate postings have been recorded yet.'}
           />
         ) : (
-          <Card className="overflow-hidden">
-            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+          <Card className="overflow-hidden border-0 p-0 shadow-none">
+            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
@@ -794,7 +777,7 @@ export function RoomRatePostingPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredPostedRecords.map((rec) => (
+                  {filteredPostedRecords.filter((r) => r.roomRate > 0).map((rec) => (
                     <PostedRow
                       key={rec.id}
                       record={rec}
@@ -811,7 +794,7 @@ export function RoomRatePostingPage() {
       ) : activeTab === 'all' ? (
         // ─── ALL TAB ────────────────────────────────────────
         isLoading ? (
-          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
+          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : allTabData.length === 0 ? (
           <EmptyState
             icon={<BarChart3 className="size-12 text-muted-300" />}
@@ -819,8 +802,8 @@ export function RoomRatePostingPage() {
             description={hasActiveFilters ? 'No records match your filters.' : 'No pending or posted rate postings found.'}
           />
         ) : (
-          <Card className="overflow-hidden">
-            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+          <Card className="overflow-hidden border-0 p-0 shadow-none">
+            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
@@ -862,7 +845,7 @@ export function RoomRatePostingPage() {
       ) : (
         // ─── PENDING / URGENT TAB ──────────────────────────
         isLoading ? (
-          <Card><CardContent className="p-4 space-y-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</CardContent></Card>
+          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         ) : filteredPendingReservations.length === 0 ? (
           <EmptyState
             icon={<CheckCircle className="size-12 text-emerald-400" />}
@@ -870,8 +853,8 @@ export function RoomRatePostingPage() {
             description={hasActiveFilters ? 'No pending room charges match your current filters.' : activeTab === 'urgent' ? 'No reservations with 3+ pending nights.' : 'No pending room charges to post. All in-house guests are up to date.'}
           />
         ) : (
-          <Card className="overflow-hidden">
-            <div className="max-h-[calc(100vh-280px)] overflow-y-auto">
+          <Card className="overflow-hidden border-0 p-0 shadow-none">
+            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
