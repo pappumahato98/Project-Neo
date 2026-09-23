@@ -1356,3 +1356,33 @@ Stage Summary:
 - Void posting functionality added with dialog
 - Lint: 0 errors, 125 warnings (none from our file)
 - Dev server compiled successfully (200 status)
+---
+Task ID: 2
+Agent: Main Agent
+Task: Fix Rate Posting page UI per screenshot annotations - remove summary bar, relocate search to filter tabs, remove table gap, fix All tab dedup logic
+
+Work Log:
+- Analyzed new screenshot with VLM to identify exact elements for yellow/black/green markers
+- YELLOW: Summary statistics bar ("1 pending 3 posted In-house: 1 Revenue: Rs. 0") - REMOVED entirely
+- BLACK: Search input + date picker - RELOCATED to right side of filter tabs row using ml-auto
+- GREEN: Table header upper gap - REMOVED by changing Card to border-0 p-0 shadow-none, and reducing space-y-4 to space-y-3
+- Fixed All tab logic: Added deduplication so same room+date doesn't show both unposted and posted
+  - Built a Set of (reservationId + postingDate) keys from posted records
+  - Filtered pending items to only those with truly unposted nights (not already in posted set)
+  - Filtered posted items to exclude records with roomRate = 0 (no rate = no posting)
+- Made filter tabs more compact (px-3 py-1.5 instead of px-4 py-2)
+- Search input made compact (h-8, w-[220px], text-xs)
+- Date picker made compact (h-8, text-xs, shows "Date" instead of "Pick a date")
+- Skeleton loaders changed from Card+CardContent to simple div with p-2
+- Batch actions bar padding reduced (py-1.5 px-3)
+- All table max-heights changed from calc(100vh-280px) to calc(100vh-220px)
+- Lint: 0 errors, 125 warnings
+- Pushed to GitHub: c53817b
+
+Stage Summary:
+- Yellow summary bar: REMOVED
+- Search/date picker: Relocated to right side of filter tabs (single row now)
+- Table gap: Removed (border-0 p-0 shadow-none cards, tighter spacing)
+- All tab dedup logic: Fixed - same room+date no longer shows both pending and posted
+- Zero-rate postings filtered out from Posted and All tabs
+- Committed and pushed to GitHub
