@@ -3,6 +3,7 @@ import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
 
 // ─── Generate unique 8-char alphanumeric confirmation number ───
 async function generateConfirmationNo(): Promise<string> {
@@ -447,6 +448,37 @@ export async function POST(request: NextRequest) {
         },
       })
     })
+
+    // ── Auto-post room rates to the folio after check-in ────
+    if (
+      reservation &&
+      guestIdToUse &&
+      roomRate > 0 &&
+      reservation.folios &&
+      reservation.folios.length > 0
+    ) {
+      const folio = reservation.folios[0]
+      const guestName = reservation.guest
+        ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
+        : undefined
+
+      try {
+        await autoPostRoomRates({
+          reservationId: reservationIdToUse,
+          folioId: folio.id,
+          roomId,
+          roomNumber: room.number,
+          roomRate,
+          checkIn: checkInDate,
+          checkOut: checkOutDate,
+          postedBy: checkedInBy || 'System',
+          guestName,
+        })
+      } catch (autoPostErr) {
+        // Log but don't fail the check-in if auto-post fails
+        console.error('[check-in] Auto-post room rates failed:', autoPostErr)
+      }
+    }
 
     // Invalidate caches for rooms, reservations, dashboard
     afterMutation('check-in')

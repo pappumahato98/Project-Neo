@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
+import { postRoomRevenue } from '@/lib/accounting/auto-post'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -118,6 +119,7 @@ export async function POST(request: NextRequest) {
           include: {
             room: { select: { id: true, number: true } },
             folios: { select: { id: true, guestId: true } },
+            guest: { select: { firstName: true, lastName: true } },
           },
         })
 
@@ -221,6 +223,22 @@ export async function POST(request: NextRequest) {
 
         await recalcFolioBalance(folioId)
         await recalcReservationTotals(reservationId)
+
+        // Auto-post room revenue to accounting journal (fire-and-forget)
+        const totalNewAmount = posted * roomRate
+        const totalNewTax = posted * roomRate * (taxRate / 100)
+        const guestName = reservation.guest
+          ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
+          : `Reservation ${reservationId.slice(0, 8)}`
+        postRoomRevenue({
+          folioId,
+          reservationId,
+          guestName,
+          amount: totalNewAmount,
+          taxAmount: totalNewTax,
+          description: `Room charges for ${posted} night(s) — ${roomNumber}`,
+          postedBy: poster,
+        }).catch((err) => console.error('[bulk-post] Room revenue posting failed:', err))
 
         results.push({
           reservationId,
