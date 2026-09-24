@@ -1625,3 +1625,31 @@ Stage Summary:
 - User override management with Save/Reset buttons
 - Uses existing API endpoints (no new routes needed)
 - All TypeScript errors fixed, code compiles correctly
+---
+Task ID: 1
+Agent: main
+Task: Redesign UserManagementView with Staff Permissions pattern
+
+Work Log:
+- Analyzed reference image (pasted_image_1790071809425.png) using VLM - identified "Staff Permissions" design pattern
+- Read current UserManagementView.tsx (664 lines) - compact toolbar + table + dialogs
+- Rewrote component JSX to match reference design:
+  1. Added page header with amber Shield icon + "Staff Permissions" title + subtitle
+  2. Added Role Overview section with horizontal scrollable role cards (Shield/KeyRound/Users/Settings/Lock icons)
+  3. Role cards are clickable to filter by role, show user counts from API data
+  4. Added ROLE_BADGE_COLORS, ROLE_ICON_COLORS, ROLE_DISPLAY, ROLE_DESCRIPTIONS constants
+  5. Replaced Select dropdown for status filter with inline pill/tabs (All/Active/Inactive with counts)
+  6. Improved table header with sky-500 blue background and white text
+  7. Added role icon next to role badge in table rows
+  8. Added hover effect on action buttons (opacity-0 group-hover:opacity-100)
+  9. Added ring-1 ring-border to avatars
+  10. Preserved all existing dialogs, mutations, state, and handlers
+- Fixed typo in DEPARTMENTS.map callback
+- Ran lint: 0 errors, 125 warnings (pre-existing)
+
+Stage Summary:
+- UserManagementView.tsx completely redesigned with Staff Permissions pattern
+- New role overview cards section with interactive role filtering
+- Improved search bar and status filter pills
+- Blue-themed table header for visual distinction
+- Could not browser-verify due to OOM kills in sandbox environment

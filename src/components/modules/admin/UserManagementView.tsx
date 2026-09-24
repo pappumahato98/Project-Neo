@@ -24,9 +24,9 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import {
-  Search, Users, Plus, Pencil, Trash2, Key, MoreVertical,
+  Search, Users, Plus, Pencil, Trash2, Key, KeyRound, MoreVertical,
   UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
-  Mail,
+  Mail, Shield, Settings, Lock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -75,6 +75,38 @@ const ROLE_COLORS: Record<string, string> = {
   manager: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
   supervisor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
   staff: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400',
+}
+
+const ROLE_BADGE_COLORS: Record<string, string> = {
+  admin: 'bg-red-500/15 text-red-600 dark:bg-red-500/20 dark:text-red-400',
+  gm: 'bg-purple-500/15 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
+  manager: 'bg-sky-500/15 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400',
+  supervisor: 'bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400',
+  staff: 'bg-slate-500/15 text-slate-600 dark:bg-slate-500/20 dark:text-slate-400',
+}
+
+const ROLE_ICON_COLORS: Record<string, string> = {
+  admin: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
+  gm: 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400',
+  manager: 'bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400',
+  supervisor: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
+  staff: 'bg-slate-100 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400',
+}
+
+const ROLE_DISPLAY: Record<string, string> = {
+  admin: 'Administrator',
+  gm: 'General Manager',
+  manager: 'Manager',
+  supervisor: 'Supervisor',
+  staff: 'Staff',
+}
+
+const ROLE_DESCRIPTIONS: Record<string, string> = {
+  admin: 'Full system access',
+  gm: 'Near-full access',
+  manager: 'Department-level management',
+  supervisor: 'Shift-level access',
+  staff: 'Basic access',
 }
 
 // ── Component ────────────────────────────────────────────────
@@ -217,47 +249,139 @@ export function UserManagementView() {
   const getInitials = (first: string, last: string) =>
     `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
 
+  // Role icon renderer
+  const getRoleIcon = (role: string, className?: string) => {
+    const iconClass = className ?? 'size-4'
+    switch (role) {
+      case 'admin': return <Shield className={iconClass} />
+      case 'gm': return <KeyRound className={iconClass} />
+      case 'manager': return <Users className={iconClass} />
+      case 'supervisor': return <Settings className={iconClass} />
+      case 'staff': return <Lock className={iconClass} />
+      default: return <Users className={iconClass} />
+    }
+  }
+
+  // Role breakdown from API data
+  const roleBreakdown = data?.counts.roleBreakdown ?? {}
+  const activeCount = data?.counts.active ?? 0
+  const inactiveCount = data?.counts.inactive ?? 0
+
   return (
-    <div className="space-y-2 p-3 md:p-4">
-      {/* Compact toolbar: search + filters + add button */}
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search by name or email..."
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-            className="pl-9"
-          />
+    <div className="space-y-4 p-4 md:p-5">
+      {/* ── Page Header ── */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/30">
+            <Shield className="size-5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold leading-tight">Staff Permissions</h2>
+            <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
+          </div>
         </div>
-        <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v === 'all' ? '' : v); setPage(1) }}>
-          <SelectTrigger className="w-full sm:w-[140px]">
-            <SelectValue placeholder="All Roles" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Roles</SelectItem>
-            {ROLES.map((r) => (
-              <SelectItem key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === 'all' ? '' : v); setPage(1) }}>
-          <SelectTrigger className="w-full sm:w-[140px]">
-            <SelectValue placeholder="All Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="inactive">Inactive</SelectItem>
-          </SelectContent>
-        </Select>
         <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
           <Plus className="size-3.5" /> Add User
         </Button>
       </div>
 
-      {/* Data Table */}
-      <Card className="py-0">
+      {/* ── Role Overview Cards ── */}
+      <div>
+        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Role Overview
+        </p>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {ROLES.map((role) => {
+            const count = roleBreakdown[role] ?? 0
+            const isSelected = roleFilter === role
+            return (
+              <button
+                key={role}
+                onClick={() => {
+                  setRoleFilter(isSelected ? '' : role)
+                  setPage(1)
+                }}
+                className={cn(
+                  'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
+                  'min-w-[160px] shrink-0',
+                  isSelected
+                    ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
+                    : 'border-border bg-card hover:bg-muted/50'
+                )}
+              >
+                <div className={cn(
+                  'flex size-8 items-center justify-center rounded-md',
+                  ROLE_ICON_COLORS[role]
+                )}>
+                  {getRoleIcon(role)}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className="text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {count} {count === 1 ? 'user' : 'users'}
+                  </p>
+                </div>
+                <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
+                  {role}
+                </Badge>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* ── Search & Status Filter ── */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Search staff by name, email, role..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+            className="pl-9"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => { setStatusFilter(''); setPage(1) }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+              !statusFilter
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+            )}
+          >
+            <Users className="size-3" /> All
+          </button>
+          <button
+            onClick={() => { setStatusFilter('active'); setPage(1) }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+              statusFilter === 'active'
+                ? 'bg-emerald-600 text-white'
+                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+            )}
+          >
+            <CheckCircle className="size-3" /> Active
+            <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{activeCount}</span>
+          </button>
+          <button
+            onClick={() => { setStatusFilter('inactive'); setPage(1) }}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+              statusFilter === 'inactive'
+                ? 'bg-red-600 text-white'
+                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+            )}
+          >
+            <XCircle className="size-3" /> Inactive
+            <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{inactiveCount}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── Data Table ── */}
+      <Card className="overflow-hidden py-0">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="space-y-2 p-4">
@@ -282,24 +406,24 @@ export function UserManagementView() {
             <ScrollArea>
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-xs">User</TableHead>
-                    <TableHead className="hidden text-xs md:table-cell">Email</TableHead>
-                    <TableHead className="text-xs">Role</TableHead>
-                    <TableHead className="hidden text-xs lg:table-cell">Department</TableHead>
-                    <TableHead className="text-xs">Status</TableHead>
-                    <TableHead className="hidden text-xs lg:table-cell">Last Login</TableHead>
-                    <TableHead className="w-10 text-xs">Actions</TableHead>
+                  <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80">
+                    <TableHead className="text-xs font-semibold text-white">User</TableHead>
+                    <TableHead className="hidden text-xs font-semibold text-white md:table-cell">Email</TableHead>
+                    <TableHead className="text-xs font-semibold text-white">Role</TableHead>
+                    <TableHead className="hidden text-xs font-semibold text-white lg:table-cell">Department</TableHead>
+                    <TableHead className="text-xs font-semibold text-white">Status</TableHead>
+                    <TableHead className="hidden text-xs font-semibold text-white lg:table-cell">Last Login</TableHead>
+                    <TableHead className="w-10 text-xs font-semibold text-white">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.users.map((user) => (
-                    <TableRow key={user.id}>
+                    <TableRow key={user.id} className="group">
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Avatar className="size-8">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar className="size-9 ring-1 ring-border">
                             <AvatarImage src={user.avatarUrl ?? undefined} />
-                            <AvatarFallback className="text-[10px]">
+                            <AvatarFallback className="text-[10px] font-medium">
                               {getInitials(user.firstName, user.lastName)}
                             </AvatarFallback>
                           </Avatar>
@@ -314,25 +438,33 @@ export function UserManagementView() {
                         </div>
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        <span className="flex items-center gap-1 text-sm text-muted-foreground">
-                          <Mail className="size-3" /> {user.email}
+                        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                          <Mail className="size-3 text-muted-foreground/60" /> {user.email}
                         </span>
                       </TableCell>
                       <TableCell>
-                        <Badge className={cn('text-[10px]', ROLE_COLORS[user.role] ?? ROLE_COLORS.staff)}>
-                          {user.role}
-                        </Badge>
+                        <div className="flex items-center gap-1.5">
+                          <div className={cn(
+                            'flex size-5 items-center justify-center rounded',
+                            ROLE_ICON_COLORS[user.role] ?? ROLE_ICON_COLORS.staff
+                          )}>
+                            {getRoleIcon(user.role, 'size-3')}
+                          </div>
+                          <Badge className={cn('text-[10px]', ROLE_COLORS[user.role] ?? ROLE_COLORS.staff)}>
+                            {user.role}
+                          </Badge>
+                        </div>
                       </TableCell>
                       <TableCell className="hidden text-sm text-muted-foreground lg:table-cell">
                         {user.department}
                       </TableCell>
                       <TableCell>
                         {user.active ? (
-                          <Badge variant="outline" className="gap-1 border-emerald-300 text-[10px] text-emerald-600 dark:border-emerald-700">
+                          <Badge variant="outline" className="gap-1 border-emerald-300 text-[10px] text-emerald-600 dark:border-emerald-700 dark:text-emerald-400">
                             <CheckCircle className="size-3" /> Active
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="gap-1 border-red-300 text-[10px] text-red-600 dark:border-red-700">
+                          <Badge variant="outline" className="gap-1 border-red-300 text-[10px] text-red-600 dark:border-red-700 dark:text-red-400">
                             <XCircle className="size-3" /> Inactive
                           </Badge>
                         )}
@@ -345,7 +477,7 @@ export function UserManagementView() {
                       <TableCell>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-7">
+                            <Button variant="ghost" size="icon" className="size-7 opacity-0 group-hover:opacity-100 transition-opacity">
                               <MoreVertical className="size-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -376,7 +508,7 @@ export function UserManagementView() {
         </CardContent>
       </Card>
 
-      {/* Pagination */}
+      {/* ── Pagination ── */}
       {data && data.totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
