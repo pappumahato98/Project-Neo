@@ -1,7 +1,7 @@
 'use client'
 
 import React, { Suspense, useState, useEffect, ComponentType } from 'react'
-import { LayoutDashboard, Loader2 } from 'lucide-react'
+import { LayoutDashboard, Loader2, Lock, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
@@ -9,6 +9,7 @@ import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/sidebar-nav'
 import { AppHeader } from '@/components/layout/header'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
+import { usePermissions } from '@/hooks/use-permissions'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -126,9 +127,44 @@ function DynamicModule({ moduleId }: { moduleId: string }) {
   )
 }
 
+// ─── Access Denied Component ──
+function AccessDenied({ moduleId }: { moduleId: string }) {
+  const navItem = NAV_ITEMS.find((item) => item.id === moduleId)
+  const label = navItem?.label ?? moduleId
+
+  return (
+    <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="flex size-16 items-center justify-center rounded-2xl bg-red-50 dark:bg-red-950/30">
+          <ShieldAlert className="size-8 text-red-500" />
+        </div>
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Access Denied</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {label} module
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-sm text-red-500">
+          <Lock className="size-4" />
+          <span>You don&apos;t have permission to access this module</span>
+        </div>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Contact your system administrator to request access, or navigate to a different module using the sidebar.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 // ─── Main Content Router ──
 function MainContent() {
   const { activeModule, activeSubModule } = useNavigationStore()
+  const { canAccessModule } = usePermissions()
+
+  // Check if the user has permission to access the active module
+  if (!canAccessModule(activeModule)) {
+    return <AccessDenied moduleId={activeModule} />
+  }
 
   if (MODULE_IMPORTS[activeModule]) {
     return <DynamicModule key={activeModule} moduleId={activeModule} />

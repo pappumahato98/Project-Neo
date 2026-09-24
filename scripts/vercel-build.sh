@@ -51,7 +51,7 @@ echo ""
 
 # ── Step 3: Push schema to database ───────────────────────────
 echo "▶ Pushing Prisma schema to Postgres (creating tables)..."
-bunx prisma db push --accept-data-loss
+bunx prisma db push
 echo "✓ Schema pushed"
 echo ""
 

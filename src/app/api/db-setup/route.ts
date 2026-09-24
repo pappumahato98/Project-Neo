@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     // ── Step 1: Push schema to database ──
     log('Step 1/4: Syncing schema (prisma db push)...')
     try {
-      const pushOutput = execSync('npx prisma db push --accept-data-loss 2>&1', {
+      const pushOutput = execSync('npx prisma db push 2>&1', {
         timeout: 90_000,
         encoding: 'utf-8',
         env: { ...process.env },

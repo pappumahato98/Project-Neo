@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { getAvatarUrl } from '@/lib/avatar-utils'
 import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore } from '@/lib/store'
 import { NAV_ITEMS, type NavItem } from '@/lib/navigation'
+import { filterNavItemsByRole } from '@/lib/permissions'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Collapsible,
@@ -273,6 +274,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { user } = useAuthStore()
   const { toggleSidebar, state: sidebarState } = useSidebar()
 
+  // Filter navigation items based on the user's role
+  const role = user?.role ?? 'staff'
+  const filteredNavItems = filterNavItemsByRole(NAV_ITEMS, role)
+
   const starRating = settings.starRating || 5
 
   return (
@@ -329,7 +334,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {NAV_ITEMS.map((item) => (
+                {filteredNavItems.map((item) => (
                   <NavGroup key={item.id} item={item} />
                 ))}
               </SidebarMenu>

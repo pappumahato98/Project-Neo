@@ -32,35 +32,56 @@ async function main() {
     console.log('📦 ensure-db: database file missing — will create schema')
   }
 
-  // ── Step 3: Always run prisma db push (idempotent) ──────────
-  //   This is safe even if the DB already exists — it only
-  //   creates/alters tables to match the schema.
-  console.log('⏳ ensure-db: syncing prisma schema...')
-  try {
-    execSync('npx prisma db push --accept-data-loss 2>&1', {
-      cwd: process.cwd(),
-      stdio: 'pipe',
-      timeout: 30000,
-    })
-    console.log('✅ ensure-db: schema synced')
-  } catch (err: any) {
-    console.log('⚠️  ensure-db: prisma db push output (non-fatal):', err.stdout?.toString())
-    // Non-fatal — the DB might already be in sync
+  // ── Step 3: Run prisma db push ONLY if database file doesn't exist ──
+  if (!dbFileExists) {
+    console.log('⏳ ensure-db: syncing prisma schema (new database)...')
+    try {
+      execSync('npx prisma db push 2>&1', {
+        cwd: process.cwd(),
+        stdio: 'pipe',
+        timeout: 30000,
+      })
+      console.log('✅ ensure-db: schema synced')
+    } catch (err: any) {
+      console.log('⚠️  ensure-db: prisma db push output (non-fatal):', err.stdout?.toString())
+    }
+  } else {
+    console.log('✅ ensure-db: database file exists — skipping schema push')
   }
 
-  // ── Step 4: Always run seed ────────────────────────────────
-  //   The seed is fully idempotent: it checks each section (property,
-  //   rooms, guests, etc.) and skips if data exists. It also detects
-  //   stale reservation dates and auto-refreshes them.
-  //   Running it on every startup adds ~1-2s when data exists.
+  // ── Step 4: Run seed ONLY if database appears empty ──────────
+  //   The seed itself is now idempotent (checks authUser.count),
+  //   but we also guard here to avoid the overhead entirely.
+  console.log('⏳ ensure-db: checking if seed is needed...')
   try {
-    execSync('npx tsx prisma/seed.ts 2>&1', {
+    const seedCheck = execSync('npx tsx -e "const{db}=require(\'./src/lib/db\');db.authUser.count().then(c=>{console.log(c);process.exit(0)})" 2>&1', {
       cwd: process.cwd(),
-      stdio: 'inherit',
-      timeout: 60000,
+      stdio: 'pipe',
+      timeout: 15000,
     })
+    const count = parseInt(seedCheck.toString().trim(), 10)
+    if (isNaN(count) || count === 0) {
+      console.log('⏳ ensure-db: database empty — running seed...')
+      execSync('npx tsx prisma/seed.ts 2>&1', {
+        cwd: process.cwd(),
+        stdio: 'inherit',
+        timeout: 60000,
+      })
+    } else {
+      console.log(`✅ ensure-db: database has ${count} users — skipping seed`)
+    }
   } catch {
-    // Non-fatal
+    // If count check fails, try running seed anyway (safe since it's idempotent)
+    console.log('⏳ ensure-db: could not check user count — running seed (idempotent)...')
+    try {
+      execSync('npx tsx prisma/seed.ts 2>&1', {
+        cwd: process.cwd(),
+        stdio: 'inherit',
+        timeout: 60000,
+      })
+    } catch {
+      // Non-fatal
+    }
   }
 
   console.log('🚀 ensure-db: database initialization complete\n')

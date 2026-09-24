@@ -52,8 +52,31 @@ function getCacheRule(pathname: string): { maxAge: number; swr: number } {
   return DEFAULT_API_CACHE
 }
 
+// ── Public API routes that don't require auth ─────────────────────────────
+const PUBLIC_API_ROUTES = [
+  '/api/auth/login',
+  '/api/auth/refresh',
+  '/api/ping',
+  '/api/health',
+  '/api/config/realtime',
+]
+
+function isPublicApiRoute(pathname: string): boolean {
+  return PUBLIC_API_ROUTES.some(route => pathname === route || pathname.startsWith(route + '/'))
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  // ── Auth gate: protect all non-public API routes ─────────────────────────
+  // Ensures a Bearer token is present at the edge before reaching the handler.
+  // Individual routes still do their own requireAuth() for payload verification.
+  if (pathname.startsWith('/api/') && !isPublicApiRoute(pathname)) {
+    const authHeader = request.headers.get('authorization')
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+    }
+  }
 
   // For API GET requests, add Cache-Control headers
   if (pathname.startsWith('/api/') && request.method === 'GET') {
