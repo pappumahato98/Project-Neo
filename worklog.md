@@ -1685,3 +1685,36 @@ Stage Summary:
 - UserManagementView now matches reference Staff Permissions layout
 - Staff Selector card, status indicators, solid role badges, circular icons all added
 - Commit aaab9a3 pushed to origin/main
+---
+Task ID: 1
+Agent: main
+Task: Redesign RolesPermissionsView with per-staff CRUD toggle permission matrix
+
+Work Log:
+- Analyzed user's detailed requirements for RBAC page redesign
+- Read existing RolesPermissionsView.tsx (709 lines) and permissions.ts
+- Completely rewrote RolesPermissionsView with new design:
+  1. Page header: Shield icon + "Staff Permissions" + "Manage Per Staff Role-Based Access Control (RBAC)"
+  2. Staff Members section: Card with "Staff Members" label, total count badge, search input, horizontal staff member cards with avatar/name/role badge, admin shield indicator
+  3. Permission Matrix section (only shown when staff selected):
+     - Toolbar with "Permission Matrix" title, Save/Reset buttons
+     - Search row: "Filter by Modules or Pages" search + CRUD toggle headers (Create, Modify, Read, Delete)
+     - Module rows with collapsible dropdowns, category-level bulk CRUD toggles
+     - Feature rows with 4 individual CRUD toggle buttons each
+     - Admin protection: toggles disabled with amber warning if admin access change attempted
+     - Custom override indicators (blue "Custom" badges)
+     - Legend bar at bottom
+- Created CRUD permission model (CrudPermissions interface with create/modify/read/delete booleans)
+- Added permissionLevelToCrud() and crudToPermissionLevel() mapping functions
+- Added handleCrudToggle() for individual feature toggles
+- Added handleCategoryToggleAll() for bulk category toggles
+- Admin user protection with warning banner
+- Fixed hooks rule violation (useMemo inside map callback → plain computation)
+- Lint: 0 errors, 0 warnings on both files
+- Committed and pushed to GitHub
+
+Stage Summary:
+- RolesPermissionsView completely redesigned with per-staff CRUD toggle matrix
+- Matches user's 3-section layout requirements
+- Admin protection implemented with warning
+- Commit adcc195 pushed to origin/main
