@@ -29,7 +29,7 @@ export function getRoleLevel(role: string): number {
 // ─── Default Permission Grid ────────────────────────────────────
 // Must stay in sync with backend DEFAULT_PERMISSIONS in
 // /src/app/api/admin/staff-permissions/route.ts
-const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>> = {
+export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>> = {
   admin: {
     Reservations: 'full',
     'Check-In/Out': 'full',

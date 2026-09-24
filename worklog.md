@@ -1561,3 +1561,38 @@ Stage Summary:
 - Page now has: breadcrumb for context + compact toolbar row + data table
 - Much more screen space available for the actual user data
 - All changes in /home/z/my-project/src/components/modules/admin/UserManagementView.tsx
+
+---
+Task ID: 3
+Agent: rbac-redesign
+Task: Redesign the Roles & Permissions (RBAC) page with a professional permission matrix grid
+
+Work Log:
+- Read existing RolesPermissionsView.tsx (908 lines) and permissions.ts to understand current structure
+- Analyzed existing API routes: GET/PUT/DELETE /api/admin/staff-permissions and GET /api/auth/users
+- Exported DEFAULT_PERMISSIONS from @/lib/permissions.ts (was previously module-private)
+- Completely rewrote RolesPermissionsView.tsx with professional RBAC permission matrix design:
+  - Permission Matrix Grid as the main feature (25 features × 5 roles)
+  - Features grouped by 8 categories (Front Desk, Rooms, Housekeeping, POS, Accounting, HR & Payroll, Reports, Admin)
+  - Collapsible category headers with expand/collapse toggle
+  - Color-coded permission cells: green (full/Check icon), amber (view/Eye icon), gray (none/X icon)
+  - Sticky table header with role badges in distinct colors per role
+  - Horizontal scroll support for smaller screens (min-w-[680px])
+  - User-Specific Overrides section below the matrix:
+    - User selector dropdown sorted by role hierarchy
+    - Blue dot indicator for users with custom overrides
+    - Override matrix showing Role Default vs Effective columns per feature
+    - Click-to-cycle cells (none → view → full → none) for editing overrides
+    - Custom override highlighting (blue ring + animated dot) for cells that differ from role default
+    - Rows with overrides highlighted with blue-50/30 background
+  - Save/Reset buttons with loading states and proper mutation handling
+  - "Users with Custom Overrides" summary list when no user is selected
+  - Compact toolbar with legend showing all permission level indicators
+  - Badge showing feature×role count
+  - Uses existing API endpoints (no new routes created)
+  - Uses TanStack Query for data fetching with proper cache invalidation
+  - All lint checks pass with zero errors/warnings
+
+Files Modified:
+- /home/z/my-project/src/lib/permissions.ts (exported DEFAULT_PERMISSIONS)
+- /home/z/my-project/src/components/modules/admin/RolesPermissionsView.tsx (complete rewrite)
