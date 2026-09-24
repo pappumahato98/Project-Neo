@@ -1596,3 +1596,32 @@ Work Log:
 Files Modified:
 - /home/z/my-project/src/lib/permissions.ts (exported DEFAULT_PERMISSIONS)
 - /home/z/my-project/src/components/modules/admin/RolesPermissionsView.tsx (complete rewrite)
+
+---
+Task ID: 5
+Agent: main
+Task: Redesign Roles & Permissions (RBAC) page with professional permission matrix grid
+
+Work Log:
+- Analyzed reference RBAC.jpeg (file not yet uploaded, proceeding with best practices)
+- Examined existing RolesPermissionsView.tsx (908 lines), permissions.ts, and staff-permissions API
+- Delegated to full-stack-developer subagent to build new RBAC page
+- Subagent created complete permission matrix grid with:
+  - 25 features × 5 roles matrix with color-coded cells (green=full, amber=view, gray=none)
+  - 8 category groups with collapsible headers
+  - Click-to-cycle permission cells (none → view → full → none)
+  - User-specific override section with Save/Reset functionality
+  - Custom override highlighting (blue ring + pulse dot)
+- Fixed export issue: changed `export default` to `export function` for named import in AdminModule
+- Fixed apiFetch usage: subagent used Response API (res.ok, res.json()) but apiFetch returns parsed data directly
+- TypeScript compilation passes with zero errors
+- Server compiles and serves the page (verified with curl 200 responses)
+- OOM kills server after multiple compilations (known 3.9GB container constraint)
+- Committed changes
+
+Stage Summary:
+- RolesPermissionsView.tsx completely redesigned (908 → 731 lines)
+- Professional permission matrix grid with 25 features × 5 roles
+- User override management with Save/Reset buttons
+- Uses existing API endpoints (no new routes needed)
+- All TypeScript errors fixed, code compiles correctly
