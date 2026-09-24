@@ -1517,3 +1517,28 @@ Stage Summary:
 - Layout efficiency: rated 7.5/10 (balanced, professional-grade density)
 - All 5 users still display correctly in the table
 - Lint passes with 0 errors
+
+---
+Task ID: 4
+Agent: main
+Task: Remove excess area/space from User Management page (upper table area and overall layout)
+
+Work Log:
+- Examined UserManagementView.tsx component structure and identified spacing issues
+- Found Card component has default py-6 (24px vertical padding) — major source of wasted space above table
+- Found outer container had space-y-3 (12px gap) + p-4 md:p-5 — too loose
+- Found ScrollArea had max-h-[600px] constraint creating empty space below table with few rows
+- Used VLM to analyze the page screenshot — confirmed excessive white space above/between table sections
+- Applied fixes:
+  1. Outer container: space-y-3 p-4 md:p-5 → space-y-2 p-3 md:p-4 (tighter gap + padding)
+  2. Header section: gap-2 → gap-1.5 (tighter between title and filters)
+  3. Filters row: gap-2 → gap-1.5 (tighter between filter inputs)
+  4. Card: Added className="py-0" to override default py-6 (removes 24px top/bottom padding)
+  5. ScrollArea: Removed max-h-[600px] constraint (no empty space below table)
+- Verified with VLM — layout rated ✅ GOOD, compact, efficient, no excess white space
+
+Stage Summary:
+- UserManagementView.tsx spacing significantly improved
+- Upper table area no longer has excessive padding/margin
+- Overall layout is now compact and professional-grade
+- All changes are in /home/z/my-project/src/components/modules/admin/UserManagementView.tsx

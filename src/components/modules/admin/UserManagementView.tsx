@@ -218,9 +218,9 @@ export function UserManagementView() {
     `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
 
   return (
-    <div className="space-y-3 p-4 md:p-5">
+    <div className="space-y-2 p-3 md:p-4">
       {/* Header with inline stats */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-lg bg-pink-100 dark:bg-pink-900/30">
             <Users className="size-4 text-pink-600" />
@@ -258,7 +258,7 @@ export function UserManagementView() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-1.5 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -292,7 +292,7 @@ export function UserManagementView() {
       </div>
 
       {/* Data Table */}
-      <Card>
+      <Card className="py-0">
         <CardContent className="p-0">
           {isLoading ? (
             <div className="space-y-2 p-4">
@@ -314,7 +314,7 @@ export function UserManagementView() {
               <p className="text-sm text-muted-foreground">No users found</p>
             </div>
           ) : (
-            <ScrollArea className="max-h-[600px]">
+            <ScrollArea>
               <Table>
                 <TableHeader>
                   <TableRow>
