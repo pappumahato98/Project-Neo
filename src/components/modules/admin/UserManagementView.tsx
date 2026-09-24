@@ -218,60 +218,47 @@ export function UserManagementView() {
     `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
 
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-3 p-4 md:p-5">
+      {/* Header with inline stats */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-pink-100 dark:bg-pink-900/30">
-            <Users className="size-5 text-pink-600" />
+          <div className="flex size-9 items-center justify-center rounded-lg bg-pink-100 dark:bg-pink-900/30">
+            <Users className="size-4 text-pink-600" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">User Management</h1>
-            <p className="text-sm text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight">User Management</h1>
+              {data && (
+                <div className="flex items-center gap-1.5">
+                  <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
+                    <UserCheck className="size-3 text-emerald-600" />
+                    {data.counts.active} Active
+                  </Badge>
+                  {data.counts.inactive > 0 && (
+                    <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
+                      <UserX className="size-3 text-red-500" />
+                      {data.counts.inactive} Inactive
+                    </Badge>
+                  )}
+                  <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
+                    <Shield className="size-3 text-violet-600" />
+                    {Object.keys(data.counts.roleBreakdown).length} Roles
+                  </Badge>
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
               {data ? `${data.total} total users` : 'Loading...'}
             </p>
           </div>
         </div>
-        <Button onClick={() => setShowAddDialog(true)} className="gap-1.5">
-          <Plus className="size-4" /> Add User
+        <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5">
+          <Plus className="size-3.5" /> Add User
         </Button>
       </div>
 
-      {/* Stats Cards */}
-      {data && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Card>
-            <CardContent className="flex items-center gap-3 p-3">
-              <UserCheck className="size-5 text-emerald-600" />
-              <div>
-                <p className="text-xs text-muted-foreground">Active</p>
-                <p className="text-lg font-bold text-emerald-600">{data.counts.active}</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-3 p-3">
-              <UserX className="size-5 text-red-600" />
-              <div>
-                <p className="text-xs text-muted-foreground">Inactive</p>
-                <p className="text-lg font-bold text-red-600">{data.counts.inactive}</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center gap-3 p-3">
-              <Shield className="size-5 text-violet-600" />
-              <div>
-                <p className="text-xs text-muted-foreground">Roles</p>
-                <p className="text-lg font-bold text-violet-600">{Object.keys(data.counts.roleBreakdown).length}</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input

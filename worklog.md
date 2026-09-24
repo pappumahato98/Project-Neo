@@ -1495,3 +1495,25 @@ Stage Summary:
 - "Failed to load users" resolved - API returns 200 OK
 - GM users can now view users (matching permission grid) but cannot create/modify
 - Lint passes with 0 errors
+---
+Task ID: spacing-fix
+Agent: main
+Task: Remove excessive area & space from User Management page
+
+Work Log:
+- Analyzed screenshot with VLM to identify spacing issues
+- Found: Stats Cards row took ~120-140px for just 3 numbers, excessive space-y-6 gaps (24px), large container padding
+- Collapsed Stats Cards into inline badges next to the title header
+- Reduced space-y-6 → space-y-3 (saved ~36px between sections)
+- Reduced container padding from p-4 md:p-6 → p-4 md:p-5
+- Reduced header icon from size-10 → size-9, title from text-2xl → text-xl
+- Reduced filter row gap from gap-3 → gap-2
+- Made "Add User" button size="sm" for compact header
+- Stats now show as compact Badge pills: "5 Active", "4 Roles" (inactive only shown when > 0)
+
+Stage Summary:
+- Vertical space saved: ~60-80px (stats cards row eliminated)
+- Gap between title and table: reduced from ~120-140px to ~60-80px
+- Layout efficiency: rated 7.5/10 (balanced, professional-grade density)
+- All 5 users still display correctly in the table
+- Lint passes with 0 errors
