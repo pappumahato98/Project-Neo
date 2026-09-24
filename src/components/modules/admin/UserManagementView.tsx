@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,7 +26,7 @@ import { Separator } from '@/components/ui/separator'
 import {
   Search, Users, Plus, Pencil, Trash2, Key, MoreVertical,
   UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
-  Mail, Shield,
+  Mail,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -219,46 +219,8 @@ export function UserManagementView() {
 
   return (
     <div className="space-y-2 p-3 md:p-4">
-      {/* Header with inline stats */}
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-lg bg-pink-100 dark:bg-pink-900/30">
-            <Users className="size-4 text-pink-600" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight">User Management</h1>
-              {data && (
-                <div className="flex items-center gap-1.5">
-                  <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
-                    <UserCheck className="size-3 text-emerald-600" />
-                    {data.counts.active} Active
-                  </Badge>
-                  {data.counts.inactive > 0 && (
-                    <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
-                      <UserX className="size-3 text-red-500" />
-                      {data.counts.inactive} Inactive
-                    </Badge>
-                  )}
-                  <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] font-medium">
-                    <Shield className="size-3 text-violet-600" />
-                    {Object.keys(data.counts.roleBreakdown).length} Roles
-                  </Badge>
-                </div>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {data ? `${data.total} total users` : 'Loading...'}
-            </p>
-          </div>
-        </div>
-        <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5">
-          <Plus className="size-3.5" /> Add User
-        </Button>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-col gap-1.5 sm:flex-row">
+      {/* Compact toolbar: search + filters + add button */}
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -269,7 +231,7 @@ export function UserManagementView() {
           />
         </div>
         <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v === 'all' ? '' : v); setPage(1) }}>
-          <SelectTrigger className="w-full sm:w-[160px]">
+          <SelectTrigger className="w-full sm:w-[140px]">
             <SelectValue placeholder="All Roles" />
           </SelectTrigger>
           <SelectContent>
@@ -280,7 +242,7 @@ export function UserManagementView() {
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === 'all' ? '' : v); setPage(1) }}>
-          <SelectTrigger className="w-full sm:w-[160px]">
+          <SelectTrigger className="w-full sm:w-[140px]">
             <SelectValue placeholder="All Status" />
           </SelectTrigger>
           <SelectContent>
@@ -289,6 +251,9 @@ export function UserManagementView() {
             <SelectItem value="inactive">Inactive</SelectItem>
           </SelectContent>
         </Select>
+        <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
+          <Plus className="size-3.5" /> Add User
+        </Button>
       </div>
 
       {/* Data Table */}
