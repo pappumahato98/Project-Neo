@@ -149,7 +149,7 @@ echo ""
 
 # ── Push Prisma schema to Postgres ───────────────────────────────────
 echo -e "${BOLD}━━━ Pushing Prisma schema to Postgres ━━━━━━━━━━━━━━━━━━━━━${RESET}"
-if npx prisma db push --accept-data-loss 2>&1; then
+if npx prisma db push 2>&1; then
   echo -e "  ${GREEN}✓ Schema synced (tables + indexes)${RESET}"
 else
   echo -e "  ${RED}✗ Schema push failed. Check your DATABASE_URL and DB password.${RESET}"

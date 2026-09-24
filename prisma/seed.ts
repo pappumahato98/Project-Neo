@@ -11,14 +11,15 @@ function pick<T>(arr: T[]): T { return arr[Math.floor(Math.random() * arr.length
 function randFloat(min: number, max: number): number { return Math.round((Math.random() * (max - min) + min) * 100) / 100 }
 
 async function main() {
-  console.log('🌱 Seeding Meridian Hotel PMS...')
-
-  // Clear all tables
-  const tablenames = await db.$queryRaw`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
-  for (const t of tablenames as { name: string }[]) {
-    await db.$executeRawUnsafe(`DELETE FROM "${t.name}"`)
+  // Idempotent seed: Skip if database already has data (unless SEED_FORCE=1)
+  if (!process.env.SEED_FORCE) {
+    const existingUserCount = await db.authUser.count()
+    if (existingUserCount > 0) {
+      console.log('⏭️  Database already has data — skipping seed (set SEED_FORCE=1 to force)')
+      return
+    }
   }
-  console.log('  ✅ Cleared tables')
+  console.log('🌱 Seeding Meridian Hotel PMS...')
 
   // ─── 1. Auth Users ────────────────────────────────────────
   const adminId = 'admin-001'

@@ -89,7 +89,7 @@ step "Pushing Prisma schema to Turso"
 
 # Use the Turso URL temporarily for schema push
 export DATABASE_URL="$TURSO_URL"
-npx prisma db push --accept-data-loss 2>&1
+npx prisma db push 2>&1
 info "Schema pushed to Turso"
 
 # ─── 5. SEED THE DATABASE ──────────────────────────────

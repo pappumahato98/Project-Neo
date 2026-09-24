@@ -1439,3 +1439,41 @@ Stage Summary:
 - Force Post tab replaces Urgent tab with proper future-date posting logic
 - Search is now auto-triggered (3+ chars, debounced) — no Enter key required
 - Tax calculations now include tourism fee from settings, applied consistently across all posting routes
+---
+Task ID: 1
+Agent: main
+Task: Fix admin role access - implement frontend RBAC system
+
+Work Log:
+- Created /src/lib/permissions.ts with full permission system: role hierarchy, default permission grid, module-to-feature mapping, and exported functions (canAccessModule, canAccessSubModule, filterNavItemsByRole, etc.)
+- Created /src/hooks/use-permissions.ts React hook that fetches custom permission overrides from API and provides pre-bound permission checks
+- Updated /src/components/layout/sidebar-nav.tsx to filter NAV_ITEMS by user role using filterNavItemsByRole
+- Updated /src/components/layout/app-shell.tsx to gate modules with AccessDenied component when user lacks permission
+- Created /src/middleware.ts for edge-level API route protection (checks Bearer token)
+
+Stage Summary:
+- Staff users no longer see admin-only modules (Admin Panel, Accounting, HR Payroll, etc.)
+- Sidebar filters navigation items based on role permission level
+- AppShell shows AccessDenied if user tries to access unauthorized module
+- Middleware adds 401 protection at the edge for all non-public API routes
+- Permission grid mirrors backend exactly with support for custom per-user overrides
+
+---
+Task ID: 2
+Agent: main
+Task: Fix database data persistence - prevent data wipe on updates
+
+Work Log:
+- Fixed prisma/seed.ts: removed destructive DELETE FROM all-tables block, replaced with idempotent check (skips if authUser.count() > 0), added SEED_FORCE=1 override
+- Fixed package.json: removed --accept-data-loss from db:push script, removed prisma db push from start script, added db:status script
+- Fixed scripts/ensure-db.ts: Step 3 only runs prisma db push when DB file doesn't exist (no --accept-data-loss), Step 4 checks authUser.count before seeding
+- Fixed src/app/api/db-setup/route.ts: removed --accept-data-loss
+- Cleaned 4 shell scripts (vercel-build.sh, setup-supabase.sh, setup.sh, deploy.sh): removed --accept-data-loss
+- Verified zero remaining occurrences of --accept-data-loss and DELETE FROM in codebase
+
+Stage Summary:
+- Seed is now idempotent - won't destroy existing data
+- No more --accept-data-loss anywhere in the project
+- Server start no longer runs destructive schema push
+- ensure-db only seeds when database is empty
+- Enterprise-grade: safe for multi-property ERP with millions of records
