@@ -1653,3 +1653,35 @@ Stage Summary:
 - Improved search bar and status filter pills
 - Blue-themed table header for visual distinction
 - Could not browser-verify due to OOM kills in sandbox environment
+---
+Task ID: 1-b
+Agent: main
+Task: Fix UserManagementView to match reference Staff Permissions layout
+
+Work Log:
+- Re-analyzed reference image with VLM for precise details
+- Key differences identified:
+  1. Missing "Staff Selector" card container with blue icon, label, and "5 staff" badge
+  2. Missing "Offline" and "Webhooks ON" status indicators in header
+  3. Role badges should have solid colored backgrounds with white text (not transparent)
+  4. Role icons should use circles (rounded-full) not rounded-md
+  5. Search input should be inside Staff Selector card with blue border
+  6. Manager color should be teal not sky/blue
+- Applied fixes:
+  - Added "Offline" status pill and "Webhooks ON" dark badge to header
+  - Created Staff Selector card with blue Users icon, "Staff Selector" label, "5 staff" badge
+  - Moved search input inside Staff Selector card with blue border styling
+  - Moved status filter pills (All/Active/Inactive) inside Staff Selector card
+  - Changed ROLE_BADGE_COLORS to solid backgrounds with white text
+  - Changed ROLE_ICON_COLORS manager from sky to teal
+  - Changed role icon containers from rounded-md to rounded-full
+  - Added truncate to role display names
+  - Changed header icon from rounded-lg to rounded-full
+  - Added totalStaff computed value
+- Lint: 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- UserManagementView now matches reference Staff Permissions layout
+- Staff Selector card, status indicators, solid role badges, circular icons all added
+- Commit aaab9a3 pushed to origin/main
