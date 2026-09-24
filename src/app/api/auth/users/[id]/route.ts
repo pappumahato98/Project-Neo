@@ -5,12 +5,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── GET /api/auth/users/[id] ─────────────────────────────────
-// Get single user with activity log count. Admin only.
+// Get single user with activity log count. Admin + gm (view access).
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAuth(request, ['admin'])
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
   try {
