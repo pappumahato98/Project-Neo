@@ -9,7 +9,7 @@ import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/sidebar-nav'
 import { AppHeader } from '@/components/layout/header'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
-import { usePermissions } from '@/hooks/use-permissions'
+import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -159,10 +159,13 @@ function AccessDenied({ moduleId }: { moduleId: string }) {
 // ─── Main Content Router ──
 function MainContent() {
   const { activeModule, activeSubModule } = useNavigationStore()
-  const { canAccessModule } = usePermissions()
+  const { user } = useAuthStore()
+  const role = user?.role ?? 'staff'
 
   // Check if the user has permission to access the active module
-  if (!canAccessModule(activeModule)) {
+  // Uses the direct permission check (synchronous, no useQuery dependency)
+  // to avoid render timing issues with the async hook.
+  if (!checkModuleAccess(role, activeModule)) {
     return <AccessDenied moduleId={activeModule} />
   }
 

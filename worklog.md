@@ -1477,3 +1477,21 @@ Stage Summary:
 - Server start no longer runs destructive schema push
 - ensure-db only seeds when database is empty
 - Enterprise-grade: safe for multi-property ERP with millions of records
+---
+Task ID: 1-fix
+Agent: main
+Task: Fix "Failed to load users" and "Access Denied" bugs in admin panel
+
+Work Log:
+- Identified root cause: usePermissions hook with useQuery caused render timing issue - admin user was shown "Access Denied" for Admin Panel
+- Fixed MainContent in app-shell.tsx: replaced usePermissions() hook with direct canAccessModule() function using user role from authStore (synchronous, no async dependency)
+- Fixed /api/auth/users GET route: changed requireAuth from ['admin'] to ['admin', 'gm'] - GM users have 'view' permission for User Management
+- Fixed /api/auth/users/[id] GET route: same change - GM can view individual users
+- POST/PUT/DELETE routes remain admin-only for user creation/modification
+- Verified: Admin Panel loads correctly, Users page shows all 5 users, no errors
+
+Stage Summary:
+- "Access Denied" bug fixed - admin users can access all modules
+- "Failed to load users" resolved - API returns 200 OK
+- GM users can now view users (matching permission grid) but cannot create/modify
+- Lint passes with 0 errors

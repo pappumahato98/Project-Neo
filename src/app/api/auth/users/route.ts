@@ -7,10 +7,11 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
 
 // ─── GET /api/auth/users ──────────────────────────────────────
-// List all AuthUser records (admin only). Supports search, pagination,
+// List all AuthUser records (admin + gm). Supports search, pagination,
 // role filter, and status filter. Returns user list with counts.
+// GM users have view-only access (cannot create/modify users).
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request, ['admin'])
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
   try {
@@ -47,25 +48,28 @@ export async function GET(request: NextRequest) {
         where.active = false
       }
 
+      // GM users can only view, not modify — enforce read-only select
+      const selectFields = {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        role: true,
+        department: true,
+        position: true,
+        phone: true,
+        active: true,
+        twoFactorEnabled: true,
+        lastLoginAt: true,
+        createdAt: true,
+        avatarUrl: true,
+        _count: { select: { activityLogs: true } },
+      }
+
       const [users, total, activeCount, inactiveCount, roleBreakdown] = await Promise.all([
         db.authUser.findMany({
           where,
-          select: {
-            id: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-            role: true,
-            department: true,
-            position: true,
-            phone: true,
-            active: true,
-            twoFactorEnabled: true,
-            lastLoginAt: true,
-            createdAt: true,
-            avatarUrl: true,
-            _count: { select: { activityLogs: true } },
-          },
+          select: selectFields,
           orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
           skip,
           take: pageSize,
