@@ -1542,3 +1542,22 @@ Stage Summary:
 - Upper table area no longer has excessive padding/margin
 - Overall layout is now compact and professional-grade
 - All changes are in /home/z/my-project/src/components/modules/admin/UserManagementView.tsx
+
+---
+Task ID: 4b
+Agent: main
+Task: Remove the red/pink coloured header area above User Management table
+
+Work Log:
+- User clarified that the "red coloured area" refers to the header section with pink Users icon (bg-pink-100), "User Management" title, stats badges, and subtitle
+- Removed entire header section (icon + title + Active/Roles badges + "5 total users" subtitle)
+- Merged "Add User" button into the filter row alongside search, role filter, and status filter
+- Result: Single compact toolbar row (Search + All Roles + All Status + Add User) directly above the table
+- Cleaned up unused imports: CardHeader, CardTitle, Shield icon
+- Verified with VLM — layout rated "Excellent" for information density and compactness
+
+Stage Summary:
+- Removed pink/red icon header area that was taking up space above the table
+- Page now has: breadcrumb for context + compact toolbar row + data table
+- Much more screen space available for the actual user data
+- All changes in /home/z/my-project/src/components/modules/admin/UserManagementView.tsx
