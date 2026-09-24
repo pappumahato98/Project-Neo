@@ -78,17 +78,17 @@ const ROLE_COLORS: Record<string, string> = {
 }
 
 const ROLE_BADGE_COLORS: Record<string, string> = {
-  admin: 'bg-red-500/15 text-red-600 dark:bg-red-500/20 dark:text-red-400',
-  gm: 'bg-purple-500/15 text-purple-600 dark:bg-purple-500/20 dark:text-purple-400',
-  manager: 'bg-sky-500/15 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400',
-  supervisor: 'bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400',
-  staff: 'bg-slate-500/15 text-slate-600 dark:bg-slate-500/20 dark:text-slate-400',
+  admin: 'bg-red-500 text-white dark:bg-red-600',
+  gm: 'bg-purple-500 text-white dark:bg-purple-600',
+  manager: 'bg-teal-500 text-white dark:bg-teal-600',
+  supervisor: 'bg-amber-500 text-white dark:bg-amber-600',
+  staff: 'bg-slate-500 text-white dark:bg-slate-600',
 }
 
 const ROLE_ICON_COLORS: Record<string, string> = {
   admin: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
   gm: 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400',
-  manager: 'bg-sky-100 text-sky-600 dark:bg-sky-900/30 dark:text-sky-400',
+  manager: 'bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400',
   supervisor: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
   staff: 'bg-slate-100 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400',
 }
@@ -267,12 +267,15 @@ export function UserManagementView() {
   const activeCount = data?.counts.active ?? 0
   const inactiveCount = data?.counts.inactive ?? 0
 
+  // Total staff count
+  const totalStaff = data?.total ?? 0
+
   return (
     <div className="space-y-4 p-4 md:p-5">
       {/* ── Page Header ── */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/30">
+          <div className="flex size-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
             <Shield className="size-5 text-amber-600 dark:text-amber-400" />
           </div>
           <div>
@@ -280,68 +283,40 @@ export function UserManagementView() {
             <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
           </div>
         </div>
-        <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
-          <Plus className="size-3.5" /> Add User
-        </Button>
-      </div>
-
-      {/* ── Role Overview Cards ── */}
-      <div>
-        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          Role Overview
-        </p>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {ROLES.map((role) => {
-            const count = roleBreakdown[role] ?? 0
-            const isSelected = roleFilter === role
-            return (
-              <button
-                key={role}
-                onClick={() => {
-                  setRoleFilter(isSelected ? '' : role)
-                  setPage(1)
-                }}
-                className={cn(
-                  'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
-                  'min-w-[160px] shrink-0',
-                  isSelected
-                    ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
-                    : 'border-border bg-card hover:bg-muted/50'
-                )}
-              >
-                <div className={cn(
-                  'flex size-8 items-center justify-center rounded-md',
-                  ROLE_ICON_COLORS[role]
-                )}>
-                  {getRoleIcon(role)}
-                </div>
-                <div className="flex-1 text-left">
-                  <p className="text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {count} {count === 1 ? 'user' : 'users'}
-                  </p>
-                </div>
-                <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
-                  {role}
-                </Badge>
-              </button>
-            )
-          })}
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="gap-1.5 border-border px-2.5 py-1 text-xs">
+            <span className="size-1.5 rounded-full bg-blue-500" /> Offline
+          </Badge>
+          <Badge className="gap-1.5 bg-neutral-900 px-2.5 py-1 text-xs text-white dark:bg-neutral-800">
+            <Key className="size-3" /> Webhooks ON
+          </Badge>
+          <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
+            <Plus className="size-3.5" /> Add User
+          </Button>
         </div>
       </div>
 
-      {/* ── Search & Status Filter ── */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      {/* ── Staff Selector Card ── */}
+      <div className="rounded-lg border bg-card p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <div className="flex size-6 items-center justify-center rounded bg-blue-100 dark:bg-blue-900/30">
+            <Users className="size-3.5 text-blue-600 dark:text-blue-400" />
+          </div>
+          <span className="text-sm font-semibold">Staff Selector</span>
+          <Badge variant="secondary" className="text-xs">
+            {totalStaff} staff
+          </Badge>
+        </div>
+        <div className="relative">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search staff by name, email, role..."
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-            className="pl-9"
+            className="border-blue-400 pl-9 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 dark:border-blue-600"
           />
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="mt-3 flex items-center gap-1.5">
           <button
             onClick={() => { setStatusFilter(''); setPage(1) }}
             className={cn(
@@ -377,6 +352,51 @@ export function UserManagementView() {
             <XCircle className="size-3" /> Inactive
             <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{inactiveCount}</span>
           </button>
+        </div>
+      </div>
+
+      {/* ── Role Overview Cards ── */}
+      <div>
+        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          Role Overview
+        </p>
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {ROLES.map((role) => {
+            const count = roleBreakdown[role] ?? 0
+            const isSelected = roleFilter === role
+            return (
+              <button
+                key={role}
+                onClick={() => {
+                  setRoleFilter(isSelected ? '' : role)
+                  setPage(1)
+                }}
+                className={cn(
+                  'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
+                  'min-w-[170px] shrink-0',
+                  isSelected
+                    ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
+                    : 'border-border bg-card hover:bg-muted/50'
+                )}
+              >
+                <div className={cn(
+                  'flex size-8 items-center justify-center rounded-full',
+                  ROLE_ICON_COLORS[role]
+                )}>
+                  {getRoleIcon(role)}
+                </div>
+                <div className="flex-1 text-left">
+                  <p className="truncate text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {count} {count === 1 ? 'user' : 'users'}
+                  </p>
+                </div>
+                <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
+                  {role}
+                </Badge>
+              </button>
+            )
+          })}
         </div>
       </div>
 
