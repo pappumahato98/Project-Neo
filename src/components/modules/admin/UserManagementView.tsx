@@ -24,7 +24,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Separator } from '@/components/ui/separator'
 import {
-  Search, Users, Plus, Pencil, Trash2, Key, KeyRound, MoreVertical,
+  Search, Users, Plus, Pencil, Key, KeyRound, MoreVertical,
   UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
   Mail, Shield, Settings, Lock, X,
 } from 'lucide-react'
@@ -155,6 +155,8 @@ export function UserManagementView() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['admin', 'users', queryParams],
     queryFn: () => apiFetch<UsersResponse>(`/api/auth/users?${queryParams}`),
+    retry: 2,
+    staleTime: 15_000,
   })
 
   // Create user mutation
@@ -273,29 +275,34 @@ export function UserManagementView() {
   return (
     <div className="space-y-3 p-4 md:p-5">
       {/* ── Page Header ── */}
-      <div className="flex items-center gap-3">
-        <div className="flex size-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
-          <Shield className="size-5 text-amber-600 dark:text-amber-400" />
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
+            <Shield className="size-5 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold leading-tight">Staff Permissions</h2>
+            <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-lg font-semibold leading-tight">Staff Permissions</h2>
-          <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
-        </div>
+        <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
+          <Plus className="size-3.5" /> Add User
+        </Button>
       </div>
 
-      {/* ── Staff Selector Card ── */}
+      {/* ── User Staffs Card ── */}
       <div className="rounded-lg border bg-card p-4">
         <div className="mb-3 flex items-center gap-2">
           <div className="flex size-6 items-center justify-center rounded bg-blue-100 dark:bg-blue-900/30">
             <Users className="size-3.5 text-blue-600 dark:text-blue-400" />
           </div>
-          <span className="text-sm font-semibold">Staff Selector</span>
+          <span className="text-sm font-semibold">User Staffs</span>
           <Badge variant="secondary" className="text-xs">
             {totalStaff} staff
           </Badge>
         </div>
 
-        {/* Search row with Add User on right */}
+        {/* Search row with status pills on right */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -315,48 +322,43 @@ export function UserManagementView() {
               </button>
             )}
           </div>
-          <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
-            <Plus className="size-3.5" /> Add User
-          </Button>
-        </div>
 
-        {/* Status filter pills */}
-        <div className="mt-3 flex items-center gap-1.5">
-          <button
-            onClick={() => { setStatusFilter(''); setPage(1) }}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-              !statusFilter
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80'
-            )}
-          >
-            <Users className="size-3" /> All
-          </button>
-          <button
-            onClick={() => { setStatusFilter('active'); setPage(1) }}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-              statusFilter === 'active'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80'
-            )}
-          >
-            <CheckCircle className="size-3" /> Active
-            <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{activeCount}</span>
-          </button>
-          <button
-            onClick={() => { setStatusFilter('inactive'); setPage(1) }}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-              statusFilter === 'inactive'
-                ? 'bg-red-600 text-white'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80'
-            )}
-          >
-            <XCircle className="size-3" /> Inactive
-            <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{inactiveCount}</span>
-          </button>
+          {/* Status filter pills (All / Active / Inactive with counts) */}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => { setStatusFilter(''); setPage(1) }}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                !statusFilter
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              )}
+            >
+              All <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{totalStaff}</span>
+            </button>
+            <button
+              onClick={() => { setStatusFilter('active'); setPage(1) }}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                statusFilter === 'active'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              )}
+            >
+              Active <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{activeCount}</span>
+            </button>
+            <button
+              onClick={() => { setStatusFilter('inactive'); setPage(1) }}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                statusFilter === 'inactive'
+                  ? 'bg-red-600 text-white'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              )}
+            >
+              Inactive <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{inactiveCount}</span>
+            </button>
+          </div>
         </div>
 
         {/* ── Role Overview Cards (below search) ── */}

@@ -77,11 +77,18 @@ export async function getOrSet<T>(
 }
 
 /**
- * Manually invalidate a cache key (useful after mutations).
+ * Manually invalidate a cache key or prefix (useful after mutations).
+ * If a key ends with ':', it's treated as a prefix and all matching keys are deleted.
  */
 export function invalidateCache(key: string | string[]): void {
   const keys = Array.isArray(key) ? key : [key]
-  for (const k of keys) store.delete(k)
+  for (const k of keys) {
+    // Prefix-based invalidation: delete all keys starting with the prefix
+    const prefix = k.endsWith(':') ? k : k + ':'
+    for (const sk of store.keys()) {
+      if (sk === k || sk.startsWith(prefix)) store.delete(sk)
+    }
+  }
 }
 
 /**

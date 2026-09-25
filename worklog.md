@@ -1745,3 +1745,30 @@ Stage Summary:
 - Search has X Clear red button and Add User on the right
 - 20 staff users in seed data across 8 departments
 - Commit 3c485c6 pushed to origin/main
+
+---
+Task ID: 1
+Agent: main
+Task: Fix User Management page - Add User button position, User Staffs rename, backend data loading
+
+Work Log:
+- Moved "Add User" button from search row to page header (right side, next to title)
+- Renamed "Staff Selector" card to "User Staffs"
+- Relocated All/Active/Inactive status filter pills with counts from below search to alongside search input (right side)
+- Added "All" pill with totalStaff count (previously only Active/Inactive had counts)
+- Fixed DATABASE_URL mismatch: .env had `file:/home/z/my-project/db/custom.db` but dev script used `file:./dev.db`
+- Updated .env to `DATABASE_URL=file:./dev.db` for consistency with dev script
+- Re-seeded database with 22 users across all roles (admin:1, gm:1, manager:3, supervisor:3, staff:14)
+- Reduced API cache TTL from 60s to 15s for user list queries
+- Added `invalidateCache(['auth-users'])` after POST, PATCH, DELETE user mutations for immediate cache busting
+- Enhanced `invalidateCache()` in cache.ts to support prefix-based invalidation (e.g., 'auth-users' matches 'auth-users:list:*')
+- Added retry:2 and staleTime:15_000 to useQuery for better error resilience
+- Removed unused Trash2 icon import
+
+Stage Summary:
+- Add User button restored to page header (right side)
+- Card renamed from "Staff Selector" to "User Staffs"
+- Status pills (All/Active/Inactive with counts) now alongside search input
+- Backend fully fixed: DATABASE_URL consistency, cache invalidation, 22 users returned correctly
+- API verified: Total: 22, Users: 22, Counts: {active: 22, inactive: 0, roleBreakdown: {admin: 1, gm: 1, manager: 3, staff: 14, supervisor: 3}}
+- Lint: 0 errors

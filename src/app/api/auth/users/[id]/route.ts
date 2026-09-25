@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { afterMutation } from '@/lib/cache'
+import { afterMutation, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
@@ -92,6 +92,8 @@ export async function PATCH(
       data,
     })
 
+    // Invalidate all auth-users cache entries so list refreshes immediately
+    invalidateCache(['auth-users'])
     afterMutation('settings')
 
     // Log the update
@@ -149,6 +151,8 @@ export async function DELETE(
       data: { active: false },
     })
 
+    // Invalidate all auth-users cache entries so list refreshes immediately
+    invalidateCache(['auth-users'])
     afterMutation('settings')
 
     // Log the deactivation
