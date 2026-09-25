@@ -36,6 +36,23 @@ async function main() {
     { id: staffId, email: 'staff@meridian.com', firstName: 'Hari', lastName: 'Bahadur', role: 'staff', department: 'Front Desk', position: 'Receptionist', active: true },
     { id: 'staff-002', email: 'ram@meridian.com', firstName: 'Ram', lastName: 'Kumar', role: 'staff', department: 'Housekeeping', position: 'HK Supervisor', active: true },
     { id: 'staff-003', email: 'anita@meridian.com', firstName: 'Anita', lastName: 'Gurung', role: 'manager', department: 'F&B', position: 'F&B Manager', active: true },
+    { id: 'staff-004', email: 'prakash@meridian.com', firstName: 'Prakash', lastName: 'Rai', role: 'supervisor', department: 'Front Desk', position: 'FD Supervisor', active: true },
+    { id: 'staff-005', email: 'maya@meridian.com', firstName: 'Maya', lastName: 'Jha', role: 'staff', department: 'Front Desk', position: 'Night Auditor', active: true },
+    { id: 'staff-006', email: 'dipak@meridian.com', firstName: 'Dipak', lastName: 'Maharjan', role: 'staff', department: 'Housekeeping', position: 'Room Attendant', active: true },
+    { id: 'staff-007', email: 'sunita@meridian.com', firstName: 'Sunita', lastName: 'Ranjit', role: 'staff', department: 'Housekeeping', position: 'Laundry Attendant', active: true },
+    { id: 'staff-008', email: 'bijay@meridian.com', firstName: 'Bijay', lastName: 'Shrestha', role: 'manager', department: 'Housekeeping', position: 'HK Manager', active: true },
+    { id: 'staff-009', email: 'kriti@meridian.com', firstName: 'Kriti', lastName: 'Basnet', role: 'staff', department: 'F&B', position: 'Waitress', active: true },
+    { id: 'staff-010', email: 'suresh@meridian.com', firstName: 'Suresh', lastName: 'Tamang', role: 'staff', department: 'F&B', position: 'Chef', active: true },
+    { id: 'staff-011', email: 'nisha@meridian.com', firstName: 'Nisha', lastName: 'Adhikari', role: 'supervisor', department: 'F&B', position: 'F&B Supervisor', active: true },
+    { id: 'staff-012', email: 'ramesh@meridian.com', firstName: 'Ramesh', lastName: 'Karki', role: 'staff', department: 'Accounting', position: 'Accountant', active: true },
+    { id: 'staff-013', email: 'gita@meridian.com', firstName: 'Gita', lastName: 'Poudel', role: 'staff', department: 'Accounting', position: 'Cashier', active: true },
+    { id: 'staff-014', email: 'arjun@meridian.com', firstName: 'Arjun', lastName: 'Lama', role: 'staff', department: 'Maintenance', position: 'Technician', active: true },
+    { id: 'staff-015', email: 'kalpana@meridian.com', firstName: 'Kalpana', lastName: 'Dahal', role: 'staff', department: 'Front Desk', position: 'Bell Desk', active: true },
+    { id: 'staff-016', email: 'manish@meridian.com', firstName: 'Manish', lastName: 'Newar', role: 'staff', department: 'Security', position: 'Security Guard', active: true },
+    { id: 'staff-017', email: 'pema@meridian.com', firstName: 'Pema', lastName: 'Sherpa', role: 'supervisor', department: 'Front Desk', position: 'Concierge', active: true },
+    { id: 'staff-018', email: 'sandhya@meridian.com', firstName: 'Sandhya', lastName: 'Khadka', role: 'staff', department: 'Spa & Wellness', position: 'Spa Therapist', active: true },
+    { id: 'staff-019', email: 'dilip@meridian.com', firstName: 'Dilip', lastName: 'Malla', role: 'staff', department: 'Sales & Marketing', position: 'Sales Executive', active: true },
+    { id: 'staff-020', email: 'laxmi@meridian.com', firstName: 'Laxmi', lastName: 'Thapa', role: 'manager', department: 'Sales & Marketing', position: 'Sales Manager', active: true },
   ]})
   console.log('  ✅ Auth users')
 
