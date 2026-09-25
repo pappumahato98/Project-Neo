@@ -26,7 +26,7 @@ import { Separator } from '@/components/ui/separator'
 import {
   Search, Users, Plus, Pencil, Trash2, Key, KeyRound, MoreVertical,
   UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
-  Mail, Shield, Settings, Lock,
+  Mail, Shield, Settings, Lock, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -118,7 +118,7 @@ export function UserManagementView() {
   const [roleFilter, setRoleFilter] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [page, setPage] = useState(1)
-  const pageSize = 10
+  const pageSize = 50
 
   // Dialog state
   const [showAddDialog, setShowAddDialog] = useState(false)
@@ -271,28 +271,15 @@ export function UserManagementView() {
   const totalStaff = data?.total ?? 0
 
   return (
-    <div className="space-y-4 p-4 md:p-5">
+    <div className="space-y-3 p-4 md:p-5">
       {/* ── Page Header ── */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
-            <Shield className="size-5 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold leading-tight">Staff Permissions</h2>
-            <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
-          </div>
+      <div className="flex items-center gap-3">
+        <div className="flex size-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
+          <Shield className="size-5 text-amber-600 dark:text-amber-400" />
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 border-border px-2.5 py-1 text-xs">
-            <span className="size-1.5 rounded-full bg-blue-500" /> Offline
-          </Badge>
-          <Badge className="gap-1.5 bg-neutral-900 px-2.5 py-1 text-xs text-white dark:bg-neutral-800">
-            <Key className="size-3" /> Webhooks ON
-          </Badge>
-          <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
-            <Plus className="size-3.5" /> Add User
-          </Button>
+        <div>
+          <h2 className="text-lg font-semibold leading-tight">Staff Permissions</h2>
+          <p className="text-sm text-muted-foreground">Manage per-staff role-based access control</p>
         </div>
       </div>
 
@@ -307,15 +294,33 @@ export function UserManagementView() {
             {totalStaff} staff
           </Badge>
         </div>
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search staff by name, email, role..."
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-            className="border-blue-400 pl-9 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 dark:border-blue-600"
-          />
+
+        {/* Search row with Add User on right */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search staff by name, email, role..."
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+              className="border-blue-400 pl-9 pr-16 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 dark:border-blue-600"
+            />
+            {/* X Clear button inside search */}
+            {search && (
+              <button
+                onClick={() => { setSearch(''); setPage(1) }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 text-xs font-medium text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+              >
+                <X className="size-3" /> Clear
+              </button>
+            )}
+          </div>
+          <Button onClick={() => setShowAddDialog(true)} size="sm" className="gap-1.5 whitespace-nowrap">
+            <Plus className="size-3.5" /> Add User
+          </Button>
         </div>
+
+        {/* Status filter pills */}
         <div className="mt-3 flex items-center gap-1.5">
           <button
             onClick={() => { setStatusFilter(''); setPage(1) }}
@@ -353,50 +358,50 @@ export function UserManagementView() {
             <span className="ml-0.5 rounded bg-white/20 px-1 text-[10px]">{inactiveCount}</span>
           </button>
         </div>
-      </div>
 
-      {/* ── Role Overview Cards ── */}
-      <div>
-        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          Role Overview
-        </p>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {ROLES.map((role) => {
-            const count = roleBreakdown[role] ?? 0
-            const isSelected = roleFilter === role
-            return (
-              <button
-                key={role}
-                onClick={() => {
-                  setRoleFilter(isSelected ? '' : role)
-                  setPage(1)
-                }}
-                className={cn(
-                  'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
-                  'min-w-[170px] shrink-0',
-                  isSelected
-                    ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
-                    : 'border-border bg-card hover:bg-muted/50'
-                )}
-              >
-                <div className={cn(
-                  'flex size-8 items-center justify-center rounded-full',
-                  ROLE_ICON_COLORS[role]
-                )}>
-                  {getRoleIcon(role)}
-                </div>
-                <div className="flex-1 text-left">
-                  <p className="truncate text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {count} {count === 1 ? 'user' : 'users'}
-                  </p>
-                </div>
-                <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
-                  {role}
-                </Badge>
-              </button>
-            )
-          })}
+        {/* ── Role Overview Cards (below search) ── */}
+        <div className="mt-3">
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Role Overview
+          </p>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {ROLES.map((role) => {
+              const count = roleBreakdown[role] ?? 0
+              const isSelected = roleFilter === role
+              return (
+                <button
+                  key={role}
+                  onClick={() => {
+                    setRoleFilter(isSelected ? '' : role)
+                    setPage(1)
+                  }}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
+                    'min-w-[170px] shrink-0',
+                    isSelected
+                      ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
+                      : 'border-border bg-background hover:bg-muted/50'
+                  )}
+                >
+                  <div className={cn(
+                    'flex size-8 items-center justify-center rounded-full',
+                    ROLE_ICON_COLORS[role]
+                  )}>
+                    {getRoleIcon(role)}
+                  </div>
+                  <div className="flex-1 text-left">
+                    <p className="truncate text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {count} {count === 1 ? 'user' : 'users'}
+                    </p>
+                  </div>
+                  <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
+                    {role}
+                  </Badge>
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 
@@ -423,10 +428,10 @@ export function UserManagementView() {
               <p className="text-sm text-muted-foreground">No users found</p>
             </div>
           ) : (
-            <ScrollArea>
+            <ScrollArea className="max-h-[500px]">
               <Table>
                 <TableHeader>
-                  <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80">
+                  <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80 sticky top-0 z-10">
                     <TableHead className="text-xs font-semibold text-white">User</TableHead>
                     <TableHead className="hidden text-xs font-semibold text-white md:table-cell">Email</TableHead>
                     <TableHead className="text-xs font-semibold text-white">Role</TableHead>
