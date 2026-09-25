@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { afterMutation, getOrSet } from '@/lib/cache'
+import { afterMutation, getOrSet, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
         totalPages: Math.ceil(total / pageSize),
         counts: { active: activeCount, inactive: inactiveCount, roleBreakdown: roleMap },
       }
-    }, 60000)
+    }, 15_000)  // 15s TTL — user list changes frequently
 
     return cachedJson(data, request, { tier: 'medium' })
   } catch (error) {
@@ -146,6 +146,8 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    // Invalidate all auth-users cache entries so list refreshes immediately
+    invalidateCache(['auth-users'])
     afterMutation('settings')
 
     // Log the creation
