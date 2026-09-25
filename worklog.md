@@ -1718,3 +1718,30 @@ Stage Summary:
 - Matches user's 3-section layout requirements
 - Admin protection implemented with warning
 - Commit adcc195 pushed to origin/main
+---
+Task ID: 1
+Agent: main
+Task: Fix UserManagement layout per reference image - 6 changes
+
+Work Log:
+- Applied user's 6 requested changes:
+  1. Removed "Offline" and "Webhooks ON" badges from header (red circled part)
+  2. Relocated "Add User" button to right side of search row (yellow circled part)
+  3. Added "✕ Clear" red button inside search input (appears when text is entered)
+  4. Moved Role Overview cards below search box, inside Staff Selector card (black circled part)
+  5. Fixed scrolling table - added max-h-[500px] to ScrollArea, sticky header row
+  6. Fixed staff count - added 15 more staff users to seed (now 20 total)
+- Increased pageSize from 10 to 50
+- Added X icon import from lucide-react
+- Changed outer spacing from space-y-4 to space-y-3 for tighter layout
+- Header simplified - no right-side badges, just icon + title
+- Re-seeded database with 20 staff users across all roles and departments
+- Lint: 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- All 6 user changes applied successfully
+- Role Overview now inside Staff Selector card below search
+- Search has X Clear red button and Add User on the right
+- 20 staff users in seed data across 8 departments
+- Commit 3c485c6 pushed to origin/main
