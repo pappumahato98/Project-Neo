@@ -86,7 +86,7 @@ export interface KVStore {
   subscribe(channel: string, handler: (message: string) => void): Promise<void>
 
   /** Unsubscribe from a channel. */
-  unsubscribe(channel: string): Promise<void>
+  unsubscribe(channel: string, handler?: (message: string) => void): Promise<void>
 
   /** Ping the store. Returns true if healthy. */
   ping(): Promise<boolean>
@@ -142,7 +142,7 @@ class MemoryStore implements KVStore {
     this.clean(key)
     const entry = this.data.get(key)
     const val = entry ? parseInt(entry.value, 10) + 1 : 1
-    this.data.set(key, { value: String(val), expiresAt: entry?.expiresAt })
+    this.data.set(key, { value: String(val), expiresAt: entry?.expiresAt ?? null })
     return val
   }
 
@@ -248,8 +248,12 @@ class MemoryStore implements KVStore {
     subs.add(handler)
   }
 
-  async unsubscribe(channel: string, handler: (message: string) => void): Promise<void> {
-    this.subscribers.get(channel)?.delete(handler)
+  async unsubscribe(channel: string, handler?: (message: string) => void): Promise<void> {
+    if (handler) {
+      this.subscribers.get(channel)?.delete(handler)
+    } else {
+      this.subscribers.delete(channel)
+    }
   }
 
   async ping(): Promise<boolean> {
@@ -411,7 +415,7 @@ class RedisStore implements KVStore {
     })
   }
 
-  async unsubscribe(channel: string): Promise<void> {
+  async unsubscribe(channel: string, handler?: (message: string) => void): Promise<void> {
     this.subscriber.unsubscribe(channel)
   }
 
@@ -472,6 +476,7 @@ export async function getStore(): Promise<KVStore> {
 
 async function createStoreAsync(): Promise<KVStore> {
   const redisUrl = process.env.REDIS_URL
+  if (!redisUrl) return new MemoryStore()
 
   // Validate URL format
   if (!redisUrl.startsWith('redis://') && !redisUrl.startsWith('rediss://')) {

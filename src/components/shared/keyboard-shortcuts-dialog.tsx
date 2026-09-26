@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import {
   Command, Search, SidebarOpen, Keyboard, X,
   LayoutDashboard, CalendarDays, BedDouble, Users, ChevronDown,
-  ArrowRight, Escape,
+  ArrowRight,
 } from 'lucide-react'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,

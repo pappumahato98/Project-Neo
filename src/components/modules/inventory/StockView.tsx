@@ -111,7 +111,7 @@ export function StockView() {
     queryFn: () => fetchInventory(filterCategory || undefined),
   })
 
-  const filteredItems = data?.items?.filter((item: InventoryItem) => {
+  const filteredItems = (data as any)?.items?.filter((item: InventoryItem) => {
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     return item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q) || item.supplier?.toLowerCase().includes(q)
@@ -225,7 +225,7 @@ export function StockView() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-[11px]">
-            {data?.total ?? 0} items
+            {(data as any)?.total ?? 0} items
           </Badge>
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -243,7 +243,7 @@ export function StockView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Total Items</p>
-              <p className="text-lg font-bold">{data?.total ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.total ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -254,7 +254,7 @@ export function StockView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Low Stock</p>
-              <p className="text-lg font-bold text-red-600">{data?.lowStockItems?.length ?? '—'}</p>
+              <p className="text-lg font-bold text-red-600">{(data as any)?.lowStockItems?.length ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -276,14 +276,14 @@ export function StockView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Categories</p>
-              <p className="text-lg font-bold">{data?.categories?.length ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.categories?.length ?? '—'}</p>
             </div>
           </div>
         </Card>
       </div>
 
       {/* Low Stock Alert */}
-      {data?.lowStockItems?.length > 0 && (
+      {(data as any)?.lowStockItems?.length > 0 && (
         <Card className="border-red-200 dark:border-red-900">
           <CardContent className="p-2">
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
@@ -363,7 +363,7 @@ export function StockView() {
             className={cn('h-7 rounded-md border bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
           >
             <option value="">All Categories</option>
-            {data?.categories?.map((cat: string) => (
+            {(data as any)?.categories?.map((cat: string) => (
               <option key={cat} value={cat}>{cat}</option>
             ))}
           </select>

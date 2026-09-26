@@ -62,7 +62,7 @@ export const qk = {
  */
 function softInvalidate(qc: QueryClient, keys: readonly (readonly [string, ...unknown[]])[]) {
   for (const k of keys) {
-    qc.invalidateQueries({ queryKey: k as unknown[], refetchType: 'none' })
+    qc.invalidateQueries({ queryKey: k as any, refetchType: 'none' })
   }
 }
 
@@ -72,7 +72,7 @@ function softInvalidate(qc: QueryClient, keys: readonly (readonly [string, ...un
  */
 function activeRefetch(qc: QueryClient, keys: readonly (readonly [string, ...unknown[]])[]) {
   for (const k of keys) {
-    qc.invalidateQueries({ queryKey: k as unknown[], refetchType: 'active' })
+    qc.invalidateQueries({ queryKey: k as any, refetchType: 'active' })
   }
 }
 

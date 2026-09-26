@@ -119,7 +119,7 @@ export function VendorsView() {
     queryFn: fetchVendors,
   })
 
-  const filteredVendors = data?.vendors?.filter((v: Vendor) => {
+  const filteredVendors = (data as any)?.vendors?.filter((v: Vendor) => {
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     return v.name.toLowerCase().includes(q) || v.category.toLowerCase().includes(q) || v.contact?.toLowerCase().includes(q)
@@ -216,7 +216,7 @@ export function VendorsView() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-[11px]">
-            {data?.active ?? 0} active
+            {(data as any)?.active ?? 0} active
           </Badge>
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -232,7 +232,7 @@ export function VendorsView() {
             <Truck className="h-5 w-5 text-muted-foreground" />
             <div>
               <p className="text-xs text-muted-foreground">Total Vendors</p>
-              <p className="text-lg font-bold">{data?.total ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.total ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -242,7 +242,7 @@ export function VendorsView() {
             <div>
               <p className="text-xs text-muted-foreground">Avg Rating</p>
               <p className="text-lg font-bold">
-                {data?.vendors
+                {(data as any)?.vendors
                   ? (data.vendors.reduce((s: number, v: Vendor) => s + v.rating, 0) / data.vendors.length).toFixed(1)
                   : '—'}
               </p>
@@ -255,7 +255,7 @@ export function VendorsView() {
             <div>
               <p className="text-xs text-muted-foreground">Total Orders</p>
               <p className="text-lg font-bold">
-                {data?.vendors?.reduce((s: number, v: Vendor) => s + v.totalOrders, 0) ?? '—'}
+                {(data as any)?.vendors?.reduce((s: number, v: Vendor) => s + v.totalOrders, 0) ?? '—'}
               </p>
             </div>
           </div>

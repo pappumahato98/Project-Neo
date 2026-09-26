@@ -17,6 +17,7 @@ export interface NavItem {
 export interface NavChild {
   id: string
   label: string
+  icon?: React.ComponentType<{ className?: string }>
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -279,8 +280,6 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ]
 
-// ─── Extra Sub-Module Labels ─────────────────────────────────
-// Internal sub-modules that exist in the app but aren't in the sidebar NAV_ITEMS children
 export const EXTRA_SUB_MODULE_LABELS: Record<string, Record<string, string>> = {
   'front-desk': {
     'check-in-process': 'Check-In Process',
@@ -290,10 +289,6 @@ export const EXTRA_SUB_MODULE_LABELS: Record<string, Record<string, string>> = {
   },
 }
 
-/**
- * Resolve the display label for a sub-module within a given module.
- * Checks NAV_ITEMS children first, then falls back to EXTRA_SUB_MODULE_LABELS.
- */
 export function getSubModuleLabel(moduleId: string, subModuleId: string): string | null {
   const navItem = NAV_ITEMS.find(n => n.id === moduleId)
   const fromNav = navItem?.children?.find(c => c.id === subModuleId)
@@ -302,9 +297,6 @@ export function getSubModuleLabel(moduleId: string, subModuleId: string): string
   return fromExtra ?? null
 }
 
-/**
- * Get the default sub-module for a given module (first child or null).
- */
 export function getDefaultSubModule(moduleId: string): string | null {
   const navItem = NAV_ITEMS.find(n => n.id === moduleId)
   return navItem?.children?.[0]?.id ?? null

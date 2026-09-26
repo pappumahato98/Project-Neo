@@ -79,7 +79,7 @@ export function DepartmentsView() {
 
   // Build departments from employees
   const departments: DepartmentData[] = (() => {
-    if (!data?.employees) return []
+    if (!(data as any)?.employees) return []
     const map = new Map<string, Employee[]>()
     for (const emp of data.employees as Employee[]) {
       const dept = emp.department || 'Unassigned'
@@ -108,7 +108,7 @@ export function DepartmentsView() {
   })()
 
   const totalDepts = departments.length
-  const totalStaff = data?.employees?.length ?? 0
+  const totalStaff = (data as any)?.employees?.length ?? 0
   const totalSalary = departments.reduce((sum, d) => sum + d.totalSalary, 0)
   const avgSalary = totalStaff > 0 ? Math.round(totalSalary / totalStaff) : 0
 

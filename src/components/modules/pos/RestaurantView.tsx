@@ -393,7 +393,7 @@ function MenuBrowserSheet({
                         <div className="flex items-center gap-1.5">
                           <p className="text-sm font-medium truncate">{item.name}</p>
                           {item.recipeId && (
-                            <ChefHat className="h-3.5 w-3.5 text-emerald-600 shrink-0" title="Recipe linked" />
+                            <span title="Recipe linked"><ChefHat className="h-3.5 w-3.5 text-emerald-600 shrink-0" /></span>
                           )}
                         </div>
                         <p className="text-sm font-bold text-primary">{formatNPR(item.price)}</p>
@@ -526,7 +526,7 @@ function PaymentDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={!orderId || closeMutation.isPending} onClick={() => closeMutation.mutate()}>
+          <Button disabled={!orderId || closeMutation.isPending} onClick={() => closeMutation.mutate(undefined)}>
             {closeMutation.isPending && (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent mr-1.5" />
             )}
@@ -1194,7 +1194,7 @@ export default function RestaurantView() {
   // Get the first restaurant outlet ID for creating orders
   const restaurantOutletId = useMemo(() => {
     if (!data?.outlets) return ''
-    const restaurantOutlet = data.outlets.find((o: { type: string }) => o.type === 'restaurant')
+    const restaurantOutlet = (data as any).outlets.find((o: { type: string }) => o.type === 'restaurant')
     return restaurantOutlet?.id || ''
   }, [data])
 

@@ -82,7 +82,7 @@ export function PricingView() {
                       ))}
                     </TableRow>
                   ))
-                ) : data?.ratePlans?.map((plan: RatePlan) => (
+                ) : (data as any)?.ratePlans?.map((plan: RatePlan) => (
                   <TableRow key={plan.id}>
                     <TableCell className="font-medium">{plan.name}</TableCell>
                     <TableCell className="text-sm">{plan.roomType}</TableCell>
@@ -127,7 +127,7 @@ export function PricingView() {
                   <Skeleton className="h-4 w-[300px] mt-2" />
                 </div>
               ))
-            ) : data?.pricingRules?.map((rule: PricingRule) => (
+            ) : (data as any)?.pricingRules?.map((rule: PricingRule) => (
               <div key={rule.id} className="rounded-lg border p-2.5 flex items-center justify-between flex-wrap gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">

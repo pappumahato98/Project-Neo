@@ -577,7 +577,7 @@ export default function RoomServiceView() {
     toast.success(`Room service order placed for Room ${order.roomNumber}`)
 
     // Persist to POS API in background
-    createOrderMutation.mutate({
+    createOrderMutation.mutateAsync({
       reservationId: order.reservationId || '',
       serverName: order.guestName,
       items: order.items,
