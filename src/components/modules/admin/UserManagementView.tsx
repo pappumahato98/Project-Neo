@@ -14,7 +14,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -430,7 +429,7 @@ export function UserManagementView() {
               <p className="text-sm text-muted-foreground">No users found</p>
             </div>
           ) : (
-            <ScrollArea className="max-h-[500px]">
+            <div className="max-h-[500px] overflow-y-auto">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80 sticky top-0 z-10">
@@ -530,7 +529,7 @@ export function UserManagementView() {
                   ))}
                 </TableBody>
               </Table>
-            </ScrollArea>
+            </div>
           )}
         </CardContent>
       </Card>
