@@ -27,7 +27,7 @@ export function startTokenCleanup(intervalMs = 5 * 60_000): void {
   _cleanupTimer = setInterval(async () => {
     try {
       // Ensure schema sync has completed — revokedAt column may not exist yet
-      await awaitSchemaSync(15_000).catch(() => {})
+      await awaitSchemaSync().catch(() => {})
 
       const now = new Date()
       const revokedCutoff = new Date(Date.now() - 24 * 60 * 60_1000) // 24h ago

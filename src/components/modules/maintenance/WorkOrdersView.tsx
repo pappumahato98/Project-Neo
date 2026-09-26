@@ -59,7 +59,7 @@ export function WorkOrdersView() {
     ),
   })
 
-  const filteredOrders = data?.workOrders?.filter((wo: WorkOrder) => {
+  const filteredOrders = (data as any)?.workOrders?.filter((wo: WorkOrder) => {
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     return (
@@ -77,18 +77,18 @@ export function WorkOrdersView() {
           <p className="text-sm text-muted-foreground">Maintenance requests and work orders</p>
         </div>
         <Badge variant="outline" className="text-sm">
-          {data?.total ?? 0} orders
+          {(data as any)?.total ?? 0} orders
         </Badge>
       </div>
 
       {/* Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
-          { label: 'Open', value: data?.summary?.open ?? 0, color: 'text-yellow-600', bg: 'bg-yellow-100 dark:bg-yellow-950' },
-          { label: 'Assigned', value: data?.summary?.assigned ?? 0, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-950' },
-          { label: 'In Progress', value: data?.summary?.inProgress ?? 0, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-950' },
-          { label: 'Completed', value: data?.summary?.completed ?? 0, color: 'text-green-600', bg: 'bg-green-100 dark:bg-green-950' },
-          { label: 'Emergency', value: data?.summary?.emergency ?? 0, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-950' },
+          { label: 'Open', value: (data as any)?.summary?.open ?? 0, color: 'text-yellow-600', bg: 'bg-yellow-100 dark:bg-yellow-950' },
+          { label: 'Assigned', value: (data as any)?.summary?.assigned ?? 0, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-950' },
+          { label: 'In Progress', value: (data as any)?.summary?.inProgress ?? 0, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-950' },
+          { label: 'Completed', value: (data as any)?.summary?.completed ?? 0, color: 'text-green-600', bg: 'bg-green-100 dark:bg-green-950' },
+          { label: 'Emergency', value: (data as any)?.summary?.emergency ?? 0, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-950' },
         ].map((stat) => (
           <Card key={stat.label} className="p-4">
             <div className="flex items-center gap-3">

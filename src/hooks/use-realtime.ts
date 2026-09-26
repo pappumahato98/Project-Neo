@@ -45,8 +45,8 @@ const TABLE_QUERY_KEYS: Record<string, readonly (readonly [string, ...unknown[]]
   WorkOrder:     [['work-orders'], ['maintenance']],
   PosOrder:      [['pos'], ['pos-orders'], ['pos-daily-sales']],
   InventoryItem: [['inventory'], ['stock']],
-  SecurityEvent: [[]],
-  ActivityLog:   [[]],
+  SecurityEvent: [['admin', 'security', 'stats']],
+  ActivityLog:   [['admin', 'audit-log']],
   Guest:         [['guests'], ['guest-directory'], ['front-desk-dashboard']],
   Employee:      [['employees'], ['hr']],
   NightAudit:    [['dashboard'], ['operations']],
@@ -58,7 +58,7 @@ function invalidateQueriesForTable(table: string) {
   if (!keys) return
   for (const k of keys) {
     _queryClient.invalidateQueries({
-      queryKey: k as unknown[],
+      queryKey: k as any,
       refetchType: 'active',
     })
   }
@@ -101,7 +101,7 @@ const ROOM_SUB: TableSubscription = {
     return {
       category: 'room',
       severity: row.status === 'out_of_order' ? 'error' : row.status === 'occupied' ? 'info' : 'success',
-      title: `Room ${row.number || row.id} → ${formatStatus(row.status)}`,
+      title: `Room ${row.number || row.id} → ${formatStatus(String(row.status || ''))}`,
       description: `Floor ${row.floor || '?'}, ${row.wing ? `Wing ${row.wing}` : ''}`.trim(),
       showToast: row.status === 'out_of_order' || row.status === 'occupied',
       action: { module: 'rooms' },
@@ -367,10 +367,10 @@ export function useRealtimeProvider(): {
             onUpdate: sub.onUpdate
               ? (payload) => {
                   invalidateQueriesForTable(sub.table)
-                  const event = sub.onUpdate!(
-                    payload.new as Record<string, unknown>,
-                    payload.old as Record<string, unknown>
-                  )
+                  const event = sub.onUpdate!({
+                    new: payload.new as Record<string, unknown>,
+                    old: payload.old as Record<string, unknown>,
+                  })
                   if (event) handleEvent(event)
                 }
               : (sub.table in TABLE_QUERY_KEYS)
@@ -466,10 +466,10 @@ export function useRealtimeSubscription(
             ? (payload) => callbacks.onInsert!(payload.new as Record<string, unknown>)
             : undefined,
           onUpdate: callbacks.onUpdate
-            ? (payload) => callbacks.onUpdate!(
-                payload.new as Record<string, unknown>,
-                payload.old as Record<string, unknown>
-              )
+            ? (payload) => callbacks.onUpdate!({
+                new: payload.new as Record<string, unknown>,
+                old: payload.old as Record<string, unknown>,
+              })
             : undefined,
           onDelete: callbacks.onDelete
             ? (payload) => callbacks.onDelete!(payload.old as Record<string, unknown>)
@@ -563,3 +563,4 @@ export function usePresence(channelName: string = 'meridian-online'): void {
     }
   }, [isAuthenticated, user, channelName])
 }
+export { useRealtimeProvider as useRealtime }

@@ -91,7 +91,7 @@ export function subscribeToBroadcast<T = unknown>(
 
   const channel = supabase
     .channel(`broadcast-${channelName}`)
-    .on('broadcast', { event: channelName }, (payload: { type: string; payload: T; timestamp?: string }) => {
+    .on('broadcast' as any, { event: channelName }, (payload: { type: string; payload: T; timestamp?: string }) => {
       callbacks.onMessage(payload)
     })
     .subscribe()
@@ -112,7 +112,7 @@ export function sendBroadcast<T = unknown>(
   if (!supabase) return
 
   supabase.channel(`broadcast-${channelName}`).send({
-    type: 'broadcast',
+    type: 'broadcast' as const,
     event: channelName,
     payload: { type, payload, timestamp: new Date().toISOString() },
   })

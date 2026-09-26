@@ -149,7 +149,7 @@ export function OrgChartView() {
   // Non-head members for a department
   const getMembers = (dept: DepartmentGroup) => {
     if (dept.head) {
-      return dept.members.filter((m) => m.id !== dept.head.id)
+      return dept.members.filter((m) => m.id !== dept.head?.id)
     }
     return dept.members
   }
@@ -353,7 +353,7 @@ export function OrgChartView() {
                   <div className="flex items-center gap-2 text-xs mb-2">
                     <UserCircle className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="text-muted-foreground">
-                      Head: <span className="font-medium text-foreground">{dept.head.firstName} {dept.head.lastName}</span>
+                      Head: <span className="font-medium text-foreground">{dept.head?.firstName || ""} {dept.head?.lastName || ""}</span>
                     </span>
                   </div>
                 )}

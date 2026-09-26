@@ -413,11 +413,11 @@ export const useSettingsStore = create<SettingsState>()(
         if (_loaded && !force) return get().settings
         set({ _loading: true })
         try {
-          const data = await apiFetch('/api/settings')
-          set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true, _loading: false })
-          return data
+          const data = await apiFetch<Record<string, unknown>>('/api/settings')
+          if (data && typeof data === 'object') {
+            set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true, _loading: false })
+          }
         } catch (err) {
-          // 401 is expected when not authenticated — don't pollute console
           const msg = err instanceof Error ? err.message : ''
           if (!msg.includes('401') && !msg.includes('Authentication')) {
             console.error('Failed to sync settings from backend:', err)
@@ -426,19 +426,19 @@ export const useSettingsStore = create<SettingsState>()(
         set({ _loading: false })
         return get().settings
       },
-      // Push updates to backend — calls PUT and syncs store
       saveToBackend: async (updates) => {
         set((state) => ({
           settings: { ...state.settings, ...updates },
         }))
         try {
-          const data = await apiFetch('/api/settings', {
+          const data = await apiFetch<Record<string, unknown>>('/api/settings', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(updates),
           })
-          set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true })
-          return data
+          if (data && typeof data === 'object') {
+            set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true })
+          }
         } catch (err) {
           console.error('Failed to save settings to backend:', err)
         }

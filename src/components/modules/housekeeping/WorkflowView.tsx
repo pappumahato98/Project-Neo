@@ -192,7 +192,7 @@ export function WorkflowView() {
 
   // ─── Mutations ─────────────────────────────────────────
   const createMutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => apiFetch('/api/housekeeping/workflow', { method: 'POST', body }),
+    mutationFn: (body: Record<string, unknown>) => apiFetch('/api/housekeeping/workflow', { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
       setShowAddDialog(false)
@@ -204,7 +204,7 @@ export function WorkflowView() {
 
   const updateStatusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
-      apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'update-status', id, status } }),
+      apiFetch('/api/housekeeping/workflow', { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: 'update-status', id, status }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
       toast.success('Task status updated')
@@ -214,7 +214,7 @@ export function WorkflowView() {
 
   const updateMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'update', ...body } }),
+      apiFetch('/api/housekeeping/workflow', { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: 'update', ...body }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
       setShowEditDialog(false)
@@ -225,7 +225,7 @@ export function WorkflowView() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) =>
-      apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'delete', id } }),
+      apiFetch('/api/housekeeping/workflow', { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: 'delete', id }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
       setShowDeleteDialog(false)

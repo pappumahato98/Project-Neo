@@ -365,9 +365,9 @@ export function ShiftHandoverView() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 gap-2">
-              <MiniStat label="In-House" value={sections.inHouseGuests} />
-              <MiniStat label="Pending Arrivals" value={sections.arrivals.pending} />
-              <MiniStat label="Pending Deps" value={sections.departures.pending} />
+              <MiniStat label="In-House" value={String(sections.inHouseGuests)} />
+              <MiniStat label="Pending Arrivals" value={String(sections.arrivals.pending)} />
+              <MiniStat label="Pending Deps" value={String(sections.departures.pending)} />
               <MiniStat label="HK %" value={`${sections.hkTaskCompletion}%`} />
             </div>
           </CardContent>

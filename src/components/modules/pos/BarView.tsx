@@ -87,7 +87,7 @@ function TabOrderPanel({
   tab: BarTab | null
   barMenuItems: MenuItem[]
   onAddItemToTab: (menuItemId: string) => void
-  onCloseTab: () => void
+  onCloseTab: (method?: string) => void
 }) {
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -278,7 +278,7 @@ function RunningTabsList({
 }
 
 // ─── Payment Dialog ─────────────────────────────────────────────────
-function PaymentDialog({ open, onClose, total, onConfirm }: { open: boolean; onClose: () => void; total: number; onConfirm: (method: string) => void }) {
+function PaymentDialog({ open, onClose, total, onConfirm }: { open: boolean; onClose: () => void; total: number; onConfirm: (method?: string) => void }) {
   const [method, setMethod] = useState('cash')
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -459,7 +459,7 @@ export default function BarView() {
     addItemMutation.mutate({ orderId: currentTab.id, menuItemId })
   }
 
-  const handleCloseTab = (method: string) => {
+  const handleCloseTab = (method?: string) => {
     if (!currentTab) return
     closeTabMutation.mutate({ orderId: currentTab.id, paymentMethod: method })
   }
