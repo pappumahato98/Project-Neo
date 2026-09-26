@@ -311,15 +311,18 @@ export function UserManagementView() {
               onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               className="border-blue-400 pl-9 pr-16 focus-visible:border-blue-500 focus-visible:ring-blue-500/20 dark:border-blue-600"
             />
-            {/* X Clear button inside search */}
-            {search && (
-              <button
-                onClick={() => { setSearch(''); setPage(1) }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 text-xs font-medium text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
-              >
-                <X className="size-3" /> Clear
-              </button>
-            )}
+            {/* X Clear button — always visible, dim when empty, glows red when typed */}
+            <button
+              onClick={() => { if (search) { setSearch(''); setPage(1) } }}
+              className={cn(
+                'absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 text-xs font-medium transition-all duration-200',
+                search
+                  ? 'text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 scale-100'
+                  : 'text-muted-foreground/40 cursor-default scale-95'
+              )}
+            >
+              <X className="size-3" /> Clear
+            </button>
           </div>
 
           {/* Status filter pills (All / Active / Inactive with counts) */}
@@ -360,49 +363,39 @@ export function UserManagementView() {
           </div>
         </div>
 
-        {/* ── Role Overview Cards (below search) ── */}
-        <div className="mt-3">
-          <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Role Overview
-          </p>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {ROLES.map((role) => {
-              const count = roleBreakdown[role] ?? 0
-              const isSelected = roleFilter === role
-              return (
-                <button
-                  key={role}
-                  onClick={() => {
-                    setRoleFilter(isSelected ? '' : role)
-                    setPage(1)
-                  }}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-lg border p-2.5 transition-colors',
-                    'min-w-[170px] shrink-0',
-                    isSelected
-                      ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20'
-                      : 'border-border bg-background hover:bg-muted/50'
-                  )}
-                >
-                  <div className={cn(
-                    'flex size-8 items-center justify-center rounded-full',
-                    ROLE_ICON_COLORS[role]
-                  )}>
-                    {getRoleIcon(role)}
-                  </div>
-                  <div className="flex-1 text-left">
-                    <p className="truncate text-sm font-medium leading-tight">{ROLE_DISPLAY[role]}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {count} {count === 1 ? 'user' : 'users'}
-                    </p>
-                  </div>
-                  <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_BADGE_COLORS[role])}>
-                    {role}
-                  </Badge>
-                </button>
-              )
-            })}
-          </div>
+        {/* ── Role Overview — compact inline pills inside User Staffs ── */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mr-1">
+            Roles:
+          </span>
+          {ROLES.map((role) => {
+            const count = roleBreakdown[role] ?? 0
+            const isSelected = roleFilter === role
+            return (
+              <button
+                key={role}
+                onClick={() => {
+                  setRoleFilter(isSelected ? '' : role)
+                  setPage(1)
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                  isSelected
+                    ? 'ring-2 ring-primary/40 bg-primary/10 text-primary'
+                    : 'bg-muted/60 text-muted-foreground hover:bg-muted'
+                )}
+              >
+                <div className={cn('flex size-4 items-center justify-center rounded-full', ROLE_ICON_COLORS[role])}>
+                  {getRoleIcon(role, 'size-2.5')}
+                </div>
+                <span>{ROLE_DISPLAY[role]}</span>
+                <span className={cn(
+                  'rounded px-1 text-[10px] font-semibold',
+                  isSelected ? 'bg-primary/20 text-primary' : 'bg-background text-muted-foreground'
+                )}>{count}</span>
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -433,6 +426,7 @@ export function UserManagementView() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80 sticky top-0 z-10">
+                    <TableHead className="w-10 text-xs font-semibold text-white">Sn</TableHead>
                     <TableHead className="text-xs font-semibold text-white">User</TableHead>
                     <TableHead className="hidden text-xs font-semibold text-white md:table-cell">Email</TableHead>
                     <TableHead className="text-xs font-semibold text-white">Role</TableHead>
@@ -443,8 +437,11 @@ export function UserManagementView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.users.map((user) => (
+                  {data.users.map((user, idx) => (
                     <TableRow key={user.id} className="group">
+                      <TableCell className="text-xs text-muted-foreground font-medium">
+                        {(page - 1) * pageSize + idx + 1}
+                      </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2.5">
                           <Avatar className="size-9 ring-1 ring-border">
