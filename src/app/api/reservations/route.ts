@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { adToBS } from '@/lib/nepali-calendar'
 import { getOrSet, getSettingsMap, afterMutation } from '@/lib/cache'
@@ -58,7 +58,10 @@ export async function GET(request: NextRequest) {
     const checkInDate = searchParams.get('checkInDate')
     const checkOutDate = searchParams.get('checkOutDate')
 
-    const where: Prisma.ReservationWhereInput = {}
+    // ── Property isolation: scope ALL queries to the active property ──
+    const propertyId = await resolvePropertyId(request)
+
+    const where: Prisma.ReservationWhereInput = { propertyId }
 
     if (status) {
       const statusValues = status.split(',').map(s => s.trim())

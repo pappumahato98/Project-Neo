@@ -41,6 +41,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       () => getAccessToken(),
       () => useAuthStore.getState().user?.id ?? null,
       () => getCsrfToken(),
+      () => usePropertyStore.getState().activeProperty?.id ?? null,
     )
 
     // Restore access token from persisted store into the client module
@@ -64,6 +65,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       useAuthStore.setState({ _hasHydrated: true })
       // Sync settings immediately since we're already authenticated
       useSettingsStore.getState().syncFromBackend(true)
+      // Sync properties from DB and set role-based switching permission
+      const userRole = useAuthStore.getState().user?.role
+      usePropertyStore.getState().syncFromBackend(userRole)
     }
 
     // Silent background refresh — validates the session without blocking UI
@@ -87,6 +91,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
             if (data.csrfToken) setCsrfToken(data.csrfToken)
             if (data.user) {
               useAuthStore.getState().login(data.user, data.accessToken)
+              // Sync properties after refresh and update role-based switching
+              usePropertyStore.getState().syncFromBackend(data.user.role)
             }
           }
         } else {

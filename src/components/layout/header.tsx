@@ -398,7 +398,7 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
 function UserMenu() {
   const { setTheme, resolvedTheme } = useTheme()
   const { user, logout } = useAuthStore()
-  const { activeProperty, properties, setActiveProperty } = usePropertyStore()
+  const { activeProperty, properties, setActiveProperty, canSwitchProperty } = usePropertyStore()
   const { saveToBackend } = useSettingsStore()
   const { navigateTo } = useNavigationStore()
   const [mounted, setMounted] = React.useState(false)
@@ -484,7 +484,8 @@ function UserMenu() {
 
           <DropdownMenuSeparator />
 
-          {/* Property Switcher */}
+          {/* Property Switcher — only visible to admin/gm (super users) */}
+          {canSwitchProperty && properties.length > 1 && (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer">
               <Building2 className="mr-2 size-4 text-amber-600" />
@@ -509,6 +510,7 @@ function UserMenu() {
               ))}
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          )}
 
           <DropdownMenuSeparator />
 

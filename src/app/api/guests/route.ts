@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { getOrSet, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -12,7 +12,10 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')
     const vipLevel = searchParams.get('vipLevel')
 
-    const where: Prisma.GuestWhereInput = {}
+    // ── Property isolation: scope ALL queries to the active property ──
+    const propertyId = await resolvePropertyId(request)
+
+    const where: Prisma.GuestWhereInput = { propertyId }
 
     if (search) {
       // Build OR conditions — only direct fields (PgBouncer compatible)

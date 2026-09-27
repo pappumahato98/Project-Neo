@@ -8,6 +8,7 @@
 let _getToken: (() => string | null) | null = null
 let _getUserId: (() => string | null) | null = null
 let _getCsrfToken: (() => string | null) | null = null
+let _getPropertyId: (() => string | null) | null = null
 
 // Prevent concurrent refresh attempts
 let _refreshPromise: Promise<boolean> | null = null
@@ -42,15 +43,17 @@ function reset503Circuit() {
   if (_503Count > 0) _503Count = 0
 }
 
-/** Call once from client to register the token, user-id, and CSRF getters */
+/** Call once from client to register the token, user-id, CSRF, and property getters */
 export function initAuthFetch(
   getToken: () => string | null,
   getUserId?: () => string | null,
   getCsrfToken?: () => string | null,
+  getPropertyId?: () => string | null,
 ) {
   _getToken = getToken
   _getUserId = getUserId ?? null
   _getCsrfToken = getCsrfToken ?? null
+  _getPropertyId = getPropertyId ?? null
 }
 
 /**
@@ -109,7 +112,7 @@ export async function apiFetch<T = unknown>(
     throw new Error('Service temporarily unavailable. Retrying in a moment…')
   }
 
-  // Attach Bearer token, CSRF token, and x-user-id header if available
+  // Attach Bearer token, CSRF token, x-user-id header, and x-property-id header if available
   if (_getToken) {
     const token = _getToken()
     if (token) {
@@ -118,6 +121,7 @@ export async function apiFetch<T = unknown>(
         Authorization: `Bearer ${token}`,
         ...(!!_getCsrfToken && _getCsrfToken() ? { 'X-CSRF-Token': _getCsrfToken()! } : {}),
         ...(!!_getUserId ? { 'x-user-id': _getUserId() ?? '' } : {}),
+        ...(!!_getPropertyId && _getPropertyId() ? { 'x-property-id': _getPropertyId()! } : {}),
       }
     }
   }
