@@ -2092,3 +2092,33 @@ Stage Summary:
 - `canSwitchProperty` is persisted across page reloads (no more race condition)
 - Role check is case-insensitive and level-based (extensible for future roles)
 - All 4 root causes fixed
+---
+Task ID: 2
+Agent: main
+Task: Set permanent admin/property-switching access for pappumahato98@gmail.com & mypradip98@gmail.com
+
+Work Log:
+- Queried all users in DB — found 22 users, only admin@meridian.com (admin) and gm@meridian.com (gm) had switching access
+- Neither pappumahato98@gmail.com nor mypradip98@gmail.com existed in DB
+- Created both users in DB with role=admin, position="Super Administrator", password=Admin@2024
+- Added SUPER_ADMIN_EMAILS constant to 4 locations:
+  1. src/lib/store.ts — canRoleSwitchProperty() checks email first (always returns true)
+  2. src/lib/db.ts — canSwitchProperty() checks email first (always returns true)
+  3. src/lib/security/auth-helpers.ts — requireRole() bypasses all role checks for super admins
+  4. src/app/api/auth/users/[id]/route.ts — PATCH/DELETE protect super admins from downgrade/deactivation
+- Added both users to fallback-users.ts (works even if DB is unreachable)
+- Added both users to seedDefaultUsers() for fresh deployments
+- Updated providers.tsx to pass email alongside role to syncFromBackend
+- All checks are case-insensitive (email.toLowerCase())
+- Lint: 0 errors
+- Pushed to GitHub: 6410563
+
+Stage Summary:
+- 4 users can now switch properties:
+  - admin@meridian.com (admin, level 5) ✅
+  - gm@meridian.com (gm, level 4) ✅
+  - pappumahato98@gmail.com (super admin, PERMANENT access) ✅
+  - mypradip98@gmail.com (super admin, PERMANENT access) ✅
+- Super admins cannot be downgraded or deactivated via user API
+- Super admins bypass all requireRole() checks on the backend
+- Login credentials: pappumahato98@gmail.com / Admin@2024, mypradip98@gmail.com / Admin@2024
