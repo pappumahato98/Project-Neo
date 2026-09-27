@@ -65,17 +65,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
       useAuthStore.setState({ _hasHydrated: true })
       // Sync settings immediately since we're already authenticated
       useSettingsStore.getState().syncFromBackend(true)
-      // Set canSwitchProperty immediately from persisted role (no async wait)
+      // Set canSwitchProperty immediately from persisted role + email (no async wait)
       // so the property switcher appears instantly on page load.
       const userRole = useAuthStore.getState().user?.role
+      const userEmail = useAuthStore.getState().user?.email
       if (userRole) {
+        // Super admin emails always get property switching access
+        const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+        const isSuperAdmin = userEmail ? SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase()) : false
+        const ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
         usePropertyStore.getState().setCanSwitchProperty(
-          // Use the same level-based check: admin(5)/gm(4) can switch
-          ({ admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }[userRole.toLowerCase()] ?? 0) >= 4
+          isSuperAdmin || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
         )
       }
       // Sync properties from DB and set role-based switching permission
-      usePropertyStore.getState().syncFromBackend(userRole)
+      usePropertyStore.getState().syncFromBackend(userRole, userEmail)
     }
 
     // Silent background refresh — validates the session without blocking UI
@@ -100,7 +104,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             if (data.user) {
               useAuthStore.getState().login(data.user, data.accessToken)
               // Sync properties after refresh and update role-based switching
-              usePropertyStore.getState().syncFromBackend(data.user.role)
+              usePropertyStore.getState().syncFromBackend(data.user.role, data.user.email)
             }
           }
         } else {
@@ -137,11 +141,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = useAuthStore.subscribe((state, prev) => {
       if (!prev.isAuthenticated && state.isAuthenticated) {
-        // Set canSwitchProperty immediately from the logged-in user's role
+        // Set canSwitchProperty immediately from the logged-in user's role + email
         const userRole = state.user?.role
+        const userEmail = state.user?.email
         if (userRole) {
+          const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+          const isSuperAdmin = userEmail ? SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase()) : false
+          const ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
           usePropertyStore.getState().setCanSwitchProperty(
-            ({ admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }[userRole.toLowerCase()] ?? 0) >= 4
+            isSuperAdmin || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
           )
         }
         setTimeout(() => {

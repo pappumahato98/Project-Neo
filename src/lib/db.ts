@@ -279,11 +279,23 @@ export function propertyWhere(
 }
 
 /**
- * Check if a user role is allowed to switch properties.
+ * Super admin emails with PERMANENT, irrevocable property-switching access.
+ * These users always retain full admin capability regardless of role changes.
+ */
+const SUPER_ADMIN_EMAILS: Set<string> = new Set([
+  'pappumahato98@gmail.com',
+  'mypradip98@gmail.com',
+])
+
+/**
+ * Check if a user role/email is allowed to switch properties.
  * Uses role hierarchy: any role at GM level (4) or above can switch.
+ * Super admin emails always return true regardless of role.
  * Case-insensitive: 'Admin', 'ADMIN', 'admin' all match.
  */
-export function canSwitchProperty(role: string): boolean {
+export function canSwitchProperty(role: string, email?: string): boolean {
+  // Super admin emails always have property switching access
+  if (email && SUPER_ADMIN_EMAILS.has(email.toLowerCase())) return true
   const ROLE_HIERARCHY: Record<string, number> = {
     admin: 5,
     gm: 4,

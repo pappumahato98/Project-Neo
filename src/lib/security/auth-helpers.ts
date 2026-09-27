@@ -182,8 +182,21 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
   return user
 }
 
+/**
+ * Super admin emails that bypass all role checks.
+ * These users have permanent, irrevocable admin access.
+ */
+const SUPER_ADMIN_EMAILS: Set<string> = new Set([
+  'pappumahato98@gmail.com',
+  'mypradip98@gmail.com',
+])
+
 export function requireRole(...roles: string[]) {
   return async (req: NextRequest, user: AuthUser): Promise<NextResponse | null> => {
+    // Super admin emails bypass all role checks
+    if (user.email && SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) {
+      return null
+    }
     const userLevel = ROLE_HIERARCHY[user.role] ?? 0
     const requiredLevel = Math.min(...roles.map(r => ROLE_HIERARCHY[r] ?? 0))
     if (userLevel < requiredLevel) {
