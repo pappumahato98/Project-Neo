@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const query = searchParams.get('q')
 
@@ -20,6 +21,7 @@ export async function GET(request: NextRequest) {
     const [guests, rooms, reservations] = await Promise.all([
       db.guest.findMany({
         where: {
+          propertyId,
           OR: [
             { firstName: { contains: query } },
             { lastName: { contains: query } },
@@ -31,6 +33,7 @@ export async function GET(request: NextRequest) {
       }),
       db.room.findMany({
         where: {
+          propertyId,
           OR: [
             { number: { contains: query } },
           ],
@@ -40,6 +43,7 @@ export async function GET(request: NextRequest) {
       }),
       db.reservation.findMany({
         where: {
+          propertyId,
           OR: [
             { confirmationNo: { contains: query } },
           ],

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -8,11 +8,12 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date') || new Date().toISOString().split('T')[0]
     const status = searchParams.get('status')
 
-    const where: Record<string, unknown> = { date }
+    const where: Record<string, unknown> = { propertyId, date }
 
     if (status) {
       const statuses = status.split(',').map(s => s.trim())
@@ -42,6 +43,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { reservationId, roomId, roomNumber, guestName, scheduledTime, phoneExtension, notes, date } = body
 
@@ -53,6 +55,7 @@ export async function POST(request: NextRequest) {
 
     const call = await db.wakeUpCall.create({
       data: {
+        propertyId,
         reservationId: reservationId || null,
         roomId: roomId || null,
         roomNumber,

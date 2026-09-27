@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body: CheckInRequestBody = await request.json()
     const {
       source,
@@ -134,7 +135,7 @@ export async function POST(request: NextRequest) {
     // ── Resolve property ────────────────────────────────────
     const property = bodyPropertyId
       ? await db.property.findUnique({ where: { id: bodyPropertyId } })
-      : await db.property.findFirst({ where: { active: true } })
+      : await db.property.findUnique({ where: { id: propertyId } })
 
     if (!property) {
       return cachedError('No active property found', 400)
@@ -223,6 +224,7 @@ export async function POST(request: NextRequest) {
         }
         const newGuest = await db.guest.create({
           data: {
+            propertyId,
             firstName: guestData.firstName,
             lastName: guestData.lastName,
             email: guestData.email || null,
@@ -344,6 +346,7 @@ export async function POST(request: NextRequest) {
       if (!existingFolio) {
         await db.folio.create({
           data: {
+            propertyId,
             reservationId: reservationIdToUse,
             guestId: guestIdToUse,
             folioType: 'guest',

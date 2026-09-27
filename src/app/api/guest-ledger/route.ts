@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const guestId = searchParams.get('guestId')
     const from = searchParams.get('from')
@@ -38,13 +39,13 @@ export async function GET(request: NextRequest) {
       },
     })
 
-    if (!guest) {
+    if (!guest || guest.propertyId !== propertyId) {
       return cachedError('Guest not found', 404)
     }
 
     // Fetch all folios for this guest with transactions, payments, reservation & room
     const folios = await withRetry(() => db.folio.findMany({
-      where: { guestId },
+      where: { propertyId, guestId },
       include: {
         reservation: {
           select: {
@@ -244,6 +245,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { folioId, type, transactionType, description, amount, paymentMethod, reference, cardType } = body
 
@@ -268,7 +270,7 @@ export async function POST(request: NextRequest) {
       where: { id: folioId },
     })
 
-    if (!folio) {
+    if (!folio || folio.propertyId !== propertyId) {
       return cachedError('Folio not found', 404)
     }
 

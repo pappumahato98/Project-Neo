@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postRoomRevenue, postFolioCharge, postFolioSettlement } from '@/lib/accounting/auto-post'
@@ -14,6 +14,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     const folio = await db.folio.findUnique({
       where: { id },
@@ -31,7 +32,7 @@ export async function GET(
       },
     })
 
-    if (!folio) {
+    if (!folio || folio.propertyId !== propertyId) {
       return cachedError('Folio not found', 404)
     }
 
@@ -52,6 +53,7 @@ export async function POST(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { type, ...data } = body // type: 'charge' or 'payment'
 
@@ -65,7 +67,7 @@ export async function POST(
       },
     })
 
-    if (!folio) {
+    if (!folio || folio.propertyId !== propertyId) {
       return cachedError('Folio not found', 404)
     }
 
@@ -194,6 +196,7 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { type, transactionId, paymentId, reason } = body
 
@@ -205,7 +208,7 @@ export async function DELETE(
       where: { id },
     })
 
-    if (!folio) {
+    if (!folio || folio.propertyId !== propertyId) {
       return cachedError('Folio not found', 404)
     }
 
@@ -336,6 +339,7 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
 
     // Whitelist allowed fields to prevent unauthorized column manipulation
@@ -343,6 +347,12 @@ export async function PATCH(
     const updateData: Record<string, unknown> = {}
     for (const key of ALLOWED_FIELDS) {
       if (body[key] !== undefined) updateData[key] = body[key]
+    }
+
+    // Verify folio belongs to this property
+    const existing = await db.folio.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Folio not found', 404)
     }
 
     const folio = await db.folio.update({

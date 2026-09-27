@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -9,13 +9,16 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const priority = searchParams.get('priority')
     const category = searchParams.get('category')
 
-    const where: Prisma.WorkOrderWhereInput = {}
+    const where: Prisma.WorkOrderWhereInput = { propertyId }
 
     if (status) where.status = status
     if (priority) where.priority = priority
@@ -54,11 +57,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const workOrder = await withRetry(() =>
       db.workOrder.create({
-        data: {
+      data: {
+        propertyId,
           title: body.title,
           description: body.description || '',
           priority: body.priority || 'normal',

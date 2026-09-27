@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,12 +13,14 @@ export async function GET(request: NextRequest) {
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const period = searchParams.get('period')
     const assetId = searchParams.get('assetId')
 
-    const where: { period?: string; assetId?: string } = {}
+    const where: { propertyId?: string; period?: string; assetId?: string } = { propertyId }
     if (period) where.period = period
     if (assetId) where.assetId = assetId
 
@@ -85,7 +87,9 @@ export async function POST(request: NextRequest) {
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { period } = body
 
@@ -95,7 +99,7 @@ export async function POST(request: NextRequest) {
 
     // Get all active assets
     const assets = await db.fixedAsset.findMany({
-      where: { status: 'active' },
+      where: { propertyId, status: 'active' },
     })
 
     if (assets.length === 0) {
@@ -104,7 +108,7 @@ export async function POST(request: NextRequest) {
 
     // Check which assets already have depreciation for this period
     const existingEntries = await db.depreciationEntry.findMany({
-      where: { period },
+      where: { propertyId, period },
       select: { assetId: true },
     })
     const alreadyDepreciated = new Set(existingEntries.map((e) => e.assetId))
@@ -175,7 +179,8 @@ export async function POST(request: NextRequest) {
 
         // Create depreciation entry
         await tx.depreciationEntry.create({
-          data: {
+      data: {
+        propertyId,
             assetId: asset.id,
             period,
             amount: depreciationAmount,

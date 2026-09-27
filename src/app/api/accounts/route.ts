@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -86,11 +86,13 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     // ── Auto-seed chart of accounts if empty ────────────────────
-    const accountCount = await db.ledgerAccount.count()
+    const accountCount = await db.ledgerAccount.count({ where: { propertyId } })
     if (accountCount === 0) {
-      await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS, skipDuplicates: true })
+      await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })), skipDuplicates: true })
       afterMutation('accounting')
       console.info('[Accounts] Auto-seeded chart of accounts (%d accounts)', DEFAULT_CHART_OF_ACCOUNTS.length)
     }
@@ -100,7 +102,7 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get('search')?.trim() || ''
     const active = searchParams.get('active') // 'true' | 'false' | null (null = all)
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (type && VALID_TYPES.includes(type)) {
       where.type = type
     }
@@ -168,7 +170,7 @@ export async function GET(req: NextRequest) {
 
       // Cash position: sum balances of cash/bank asset accounts
       const cashAccounts = await db.ledgerAccount.findMany({
-        where: { type: 'asset', active: true, subtype: { in: ['cash', 'bank'] } },
+        where: { propertyId, type: 'asset', active: true, subtype: { in: ['cash', 'bank'] } },
         select: { id: true },
       })
       // Fallback: if no accounts with cash/bank subtype, use asset accounts with code starting with '1'
@@ -218,9 +220,9 @@ export async function GET(req: NextRequest) {
 
       // AR balance (code 1200 or subtype 'receivable')
       const arAccount = await db.ledgerAccount.findFirst({
-        where: { code: '1200', active: true },
+        where: { propertyId, code: '1200', active: true },
       }) || await db.ledgerAccount.findFirst({
-        where: { type: 'asset', subtype: 'receivable', active: true },
+        where: { propertyId, type: 'asset', subtype: 'receivable', active: true },
       })
       let accountsReceivable = 0
       if (arAccount) {
@@ -233,9 +235,9 @@ export async function GET(req: NextRequest) {
 
       // AP balance (code 2000 or subtype 'payable')
       const apAccount = await db.ledgerAccount.findFirst({
-        where: { code: '2000', active: true },
+        where: { propertyId, code: '2000', active: true },
       }) || await db.ledgerAccount.findFirst({
-        where: { type: 'liability', subtype: 'payable', active: true },
+        where: { propertyId, type: 'liability', subtype: 'payable', active: true },
       })
       let accountsPayable = 0
       if (apAccount) {
@@ -248,10 +250,11 @@ export async function GET(req: NextRequest) {
 
       // Pending/overdue invoices
       const pendingInvoices = await db.invoice.count({
-        where: { status: { notIn: ['Paid', 'Cancelled'] } },
+        where: { propertyId, status: { notIn: ['Paid', 'Cancelled'] } },
       })
       const overdueInvoices = await db.invoice.findMany({
         where: {
+          propertyId,
           dueDate: { lt: now },
           status: { notIn: ['Paid', 'Cancelled'] },
         },
@@ -277,7 +280,7 @@ export async function GET(req: NextRequest) {
     if (wantRecent) {
       const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '10', 10), 1), 100)
       const recentTransactions = await db.journalEntry.findMany({
-        where: { status: 'posted' },
+        where: { propertyId, status: 'posted' },
         include: { lines: { include: { account: true } } },
         orderBy: { date: 'desc' },
         take: limit,
@@ -298,7 +301,9 @@ export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req) // Any authenticated user can edit accounts
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     const body = await req.json()
     const { id, name, description, active, department, subtype } = body
 
@@ -335,7 +340,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req) // Any authenticated user can create accounts
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     const body = await req.json()
     const { code, name, type, description, department, subtype } = body
 
@@ -348,13 +355,14 @@ export async function POST(req: NextRequest) {
     }
 
     // Validate code uniqueness
-    const existing = await db.ledgerAccount.findUnique({ where: { code } })
+    const existing = await db.ledgerAccount.findFirst({ where: { code, propertyId } })
     if (existing) {
       return cachedError(`Account with code '${code}' already exists`, 409)
     }
 
     const account = await db.ledgerAccount.create({
       data: {
+        propertyId,
         code: code.trim(),
         name: name.trim(),
         type,

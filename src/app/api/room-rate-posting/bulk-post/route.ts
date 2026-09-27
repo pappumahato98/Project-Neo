@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { reservationIds, postAll, postedBy } = body as {
       reservationIds?: string[]
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
 
     if (postAll) {
       const inHouse = await db.reservation.findMany({
-        where: { status: 'checked_in' },
+        where: { propertyId, status: 'checked_in' },
         select: { id: true },
       })
       targetIds = inHouse.map((r) => r.id)

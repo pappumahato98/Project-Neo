@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -11,8 +11,15 @@ export async function PATCH(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
+
+    // Verify ticket belongs to property
+    const existing = await db.supportTicket.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Support ticket not found', 404)
+    }
 
     const data: Record<string, unknown> = {}
     if (body.subject) data.subject = body.subject
@@ -49,7 +56,12 @@ export async function DELETE(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
+    const existing = await db.supportTicket.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Support ticket not found', 404)
+    }
     await db.supportTicket.delete({ where: { id } })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {

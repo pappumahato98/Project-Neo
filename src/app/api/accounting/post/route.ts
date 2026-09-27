@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -48,8 +48,8 @@ interface JournalLineInput {
 /**
  * Find a LedgerAccount by code. Returns null if not found.
  */
-async function findAccountByCode(code: string) {
-  return db.ledgerAccount.findUnique({ where: { code } })
+async function findAccountByCode(code: string, propertyId: string) {
+  return db.ledgerAccount.findFirst({ where: { code, propertyId } })
 }
 
 /**
@@ -61,6 +61,7 @@ async function generateAndCreateEntry(
   action: PostAction,
   data: Record<string, unknown>,
   postedBy: string,
+  propertyId: string,
 ): Promise<{ success: boolean; entry?: unknown; error?: string }> {
   const multiplier = action === 'reverse' ? -1 : 1
   const suffix = action === 'reverse' ? ' [REVERSAL]' : ''
@@ -82,10 +83,10 @@ async function generateAndCreateEntry(
         const netAmount = amount || 0
         const tax = taxAmount || 0
 
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-        const revAcct = await findAccountByCode(ACCT.ROOM_REVENUE)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+        const revAcct = await findAccountByCode(ACCT.ROOM_REVENUE, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!cashAcct || !arAcct || !revAcct || !vatAcct) {
           const missing = [
@@ -122,10 +123,10 @@ async function generateAndCreateEntry(
         const tax = taxAmount || 0
         const total = netAmount + tax
 
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const cardAcct = await findAccountByCode(ACCT.CARD_RECEIVABLE)
-        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const cardAcct = await findAccountByCode(ACCT.CARD_RECEIVABLE, propertyId)
+        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!cashAcct || !fbAcct || !vatAcct) {
           const missing = [
@@ -161,9 +162,9 @@ async function generateAndCreateEntry(
         const deduct = deductions || 0
         const net = netPay || 0
 
-        const salaryAcct = await findAccountByCode(ACCT.SALARY_WAGES)
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const salaryAcct = await findAccountByCode(ACCT.SALARY_WAGES, propertyId)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!salaryAcct || !cashAcct) {
           const missing = [
@@ -206,8 +207,8 @@ async function generateAndCreateEntry(
         }
         const total = totalAmount || 0
 
-        const invAcct = await findAccountByCode(ACCT.INVENTORY_FOOD_COST)
-        const apAcct = await findAccountByCode(ACCT.ACCOUNTS_PAYABLE)
+        const invAcct = await findAccountByCode(ACCT.INVENTORY_FOOD_COST, propertyId)
+        const apAcct = await findAccountByCode(ACCT.ACCOUNTS_PAYABLE, propertyId)
 
         if (!invAcct || !apAcct) {
           const missing = [
@@ -238,10 +239,10 @@ async function generateAndCreateEntry(
         const tax = taxAmount || 0
         const total = netAmount + tax
 
-        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const eventsAcct = await findAccountByCode(ACCT.EVENTS_REVENUE)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const eventsAcct = await findAccountByCode(ACCT.EVENTS_REVENUE, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!arAcct || !eventsAcct || !vatAcct) {
           const missing = [
@@ -279,11 +280,11 @@ async function generateAndCreateEntry(
         const tax = taxCollected || 0
         const totalRevenue = room + fb + other
 
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE)
-        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE)
-        const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE, propertyId)
+        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE, propertyId)
+        const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!cashAcct || !roomAcct) {
           const missing = [
@@ -323,8 +324,8 @@ async function generateAndCreateEntry(
         }
         const total = amount || 0
 
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
 
         if (!cashAcct) {
           return { success: false, error: `Missing account: ${ACCT.CASH}` }
@@ -355,12 +356,12 @@ async function generateAndCreateEntry(
         const tax = taxCollected || 0
         const total = room + fb + other + tax
 
-        const cashAcct = await findAccountByCode(ACCT.CASH)
-        const cardAcct = await findAccountByCode(ACCT.CARD_RECEIVABLE)
-        const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE)
-        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE)
-        const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE)
-        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+        const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+        const cardAcct = await findAccountByCode(ACCT.CARD_RECEIVABLE, propertyId)
+        const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE, propertyId)
+        const fbAcct = await findAccountByCode(ACCT.FB_REVENUE, propertyId)
+        const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE, propertyId)
+        const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
         if (!cashAcct || !roomAcct || !fbAcct) {
           const missing = [
@@ -418,6 +419,7 @@ async function generateAndCreateEntry(
     // Create the journal entry
     const entry = await db.journalEntry.create({
       data: {
+        propertyId,
         date: new Date(),
         description,
         reference,
@@ -455,7 +457,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request) // Any authenticated user can post journal entries
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body: PostRequest = await request.json()
     const { module, action, data } = body
 
@@ -480,7 +484,7 @@ export async function POST(request: NextRequest) {
     }
 
     const postedBy = `${auth.user.firstName} ${auth.user.lastName}`
-    const result = await generateAndCreateEntry(module, action, data, postedBy)
+    const result = await generateAndCreateEntry(module, action, data, postedBy, propertyId)
 
     if (!result.success) {
       return cachedError(result.error ?? 'Auto-posting failed', 400)

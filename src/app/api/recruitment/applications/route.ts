@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,14 +10,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const postingId = searchParams.get('postingId')
     const status = searchParams.get('status')
 
     const data = await getOrSet(
-      `recruitment:applications:${postingId || ''}:${status || ''}`,
+      propertyCacheKey(`recruitment:applications:${postingId || ''}:${status || ''}`, propertyId),
       async () => {
-        const where: Prisma.JobApplicationWhereInput = {}
+        const where: Prisma.JobApplicationWhereInput = { propertyId }
 
         if (postingId) where.postingId = postingId
         if (status) where.status = status
@@ -48,6 +49,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { postingId, applicantName, applicantEmail, applicantPhone, resumeUrl, notes } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!postingId || !applicantName) {
       return cachedError('Missing required fields: postingId, applicantName', 400)
@@ -61,6 +63,7 @@ export async function POST(request: NextRequest) {
         applicantPhone: applicantPhone || null,
         resumeUrl: resumeUrl || null,
         notes: notes || null,
+        propertyId,
       },
     })
 

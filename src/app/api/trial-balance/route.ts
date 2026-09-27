@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -61,7 +61,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
@@ -85,9 +87,9 @@ export async function GET(request: NextRequest) {
     }
 
     const cacheKey = `trial-balance:report:${startDate || 'all'}:${endDate || 'all'}`
-    const data = await getOrSet(cacheKey, async (): Promise<TrialBalanceReport> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<TrialBalanceReport> => {
       // Build where clause for journal entries
-      const entryWhere: Record<string, unknown> = { status: 'posted' }
+      const entryWhere: Record<string, unknown> = { propertyId, status: 'posted' }
       if (start || end) {
         const dateFilter: Record<string, unknown> = {}
         if (start) dateFilter.gte = start
@@ -97,7 +99,7 @@ export async function GET(request: NextRequest) {
 
       // Fetch all active ledger accounts with their journal lines
       const accounts = await db.ledgerAccount.findMany({
-        where: { active: true },
+        where: { propertyId, active: true },
         include: {
           journalLines: {
             include: {

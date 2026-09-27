@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,16 +10,18 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const section = searchParams.get('section')
     const deposited = searchParams.get('deposited')
     const period = searchParams.get('period')
 
-    const data = await getOrSet(
-      `tds-deductions:list:${section || ''}:${deposited || ''}:${period || ''}`,
+    const data = await getOrSet(propertyCacheKey(`tds-deductions:list:${section || ''}:${deposited || ''}:${period || ''}`, propertyId),
       async () => {
-        const where: Prisma.TdsDeductionWhereInput = {}
+        const where: Prisma.TdsDeductionWhereInput = { propertyId }
         if (section) where.section = section
         if (deposited !== null && deposited !== '') where.deposited = deposited === 'true'
         if (period) where.period = { contains: period }
@@ -61,7 +63,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       deducteeName, panNumber, section, amount,
@@ -80,6 +85,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.tdsDeduction.create({
       data: {
+        propertyId,
         deducteeName,
         panNumber: panNumber || null,
         section,
@@ -108,13 +114,16 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, ...fields } = body
 
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.tdsDeduction.findUnique({ where: { id } })
+    const existing = await db.tdsDeduction.findUnique({ where: { id, propertyId } })
     if (!existing) return cachedError('TDS deduction not found', 404)
 
     const data: Prisma.TdsDeductionUpdateInput = {}
@@ -152,12 +161,15 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.tdsDeduction.findUnique({ where: { id } })
+    const existing = await db.tdsDeduction.findUnique({ where: { id, propertyId } })
     if (!existing) return cachedError('TDS deduction not found', 404)
     if (existing.deposited) return cachedError('Cannot delete a deposited deduction', 400)
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -11,12 +11,13 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const department = searchParams.get('department')
     const month = searchParams.get('month')
     const status = searchParams.get('status')
 
-    const where: Prisma.PayrollWhereInput = {}
+    const where: Prisma.PayrollWhereInput = { propertyId }
 
     if (department) where.department = department
     if (month) where.month = month
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const record = await db.payroll.create({
       data: {
         employeeId: body.employeeId || '',
@@ -78,6 +80,7 @@ export async function POST(request: NextRequest) {
         deductions: body.deductions || 0,
         netPay: body.netPay || 0,
         status: body.status || 'pending',
+        propertyId,
       },
     })
 

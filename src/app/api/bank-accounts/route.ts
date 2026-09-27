@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,13 +13,15 @@ export async function GET(request: NextRequest) {
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
 
     const cacheKey = `bank-accounts:list:${status || ''}`
-    const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.BankAccountWhereInput = {}
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
+      const where: Prisma.BankAccountWhereInput = { propertyId }
 
       if (status) where.status = status
 
@@ -83,7 +85,10 @@ export async function POST(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { bankName, accountNumber, accountType, currency, openingBalance, branch, ifscSwiftCode, glAccountId } = body
 
@@ -94,7 +99,8 @@ export async function POST(request: NextRequest) {
     // On creation: currentBalance = availableBalance = openingBalance
     const account = await withRetry(() =>
       db.bankAccount.create({
-        data: {
+      data: {
+        propertyId,
           bankName,
           accountNumber,
           accountType,
@@ -128,7 +134,10 @@ export async function PATCH(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, action, ...data } = body
 
@@ -137,7 +146,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify account exists
-    const existing = await db.bankAccount.findUnique({ where: { id } })
+    const existing = await db.bankAccount.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Bank account not found', 404)
     }

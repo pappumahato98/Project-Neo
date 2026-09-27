@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
@@ -9,10 +9,11 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const employeeId = searchParams.get('employeeId')
 
-    const where = employeeId ? { employeeId } : {}
+    const where = employeeId ? { propertyId, employeeId } : { propertyId }
 
     const deductions = await withRetry(() =>
       db.employeeDeduction.findMany({
@@ -43,10 +44,13 @@ export async function POST(request: NextRequest) {
       return cachedError('employeeId, name, type, and amount are required', 400)
     }
 
+    const propertyId = await resolvePropertyId(request)
+
     const deduction = await withRetry(() =>
       db.employeeDeduction.create({
         data: {
           employeeId,
+          propertyId,
           name: String(name),
           type: String(type),
           amount: Number(amount),

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -88,9 +88,11 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     // Check chart of accounts
-    const accountCount = await db.ledgerAccount.count()
+    const accountCount = await db.ledgerAccount.count({ where: { propertyId } })
     const chartOfAccountsInitialized = accountCount > 0
 
     // Count auto-posted journal entries by sourceModule
@@ -100,7 +102,7 @@ export async function GET(req: NextRequest) {
 
     for (const srcModule of sourceModules) {
       const count = await db.journalEntry.count({
-        where: { sourceModule: srcModule, status: 'posted' },
+        where: { propertyId, sourceModule: srcModule, status: 'posted' },
       })
       syncStats[srcModule] = count
       total += count
@@ -109,7 +111,7 @@ export async function GET(req: NextRequest) {
 
     // Find the most recent auto-posted journal entry
     const lastEntry = await db.journalEntry.findFirst({
-      where: { sourceModule: { not: null }, status: 'posted' },
+      where: { propertyId, sourceModule: { not: null }, status: 'posted' },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     })
@@ -142,13 +144,14 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     // Ensure chart of accounts is initialized
     const existing = await db.ledgerAccount.count()
     let seeded = 0
     if (existing === 0) {
-      const result = await db.ledgerAccount.createMany({
-        data: DEFAULT_CHART_OF_ACCOUNTS,
+      const result = await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })),
         skipDuplicates: true,
       })
       seeded = result.count
@@ -157,14 +160,14 @@ export async function POST(req: NextRequest) {
     }
 
     // Return fresh sync status
-    const accountCount = await db.ledgerAccount.count()
+    const accountCount = await db.ledgerAccount.count({ where: { propertyId } })
     const sourceModules = ['front_desk', 'pos', 'payroll', 'inventory', 'events'] as const
     const syncStats: Record<string, number> = {}
     let total = 0
 
     for (const srcModule of sourceModules) {
       const count = await db.journalEntry.count({
-        where: { sourceModule: srcModule, status: 'posted' },
+        where: { propertyId, sourceModule: srcModule, status: 'posted' },
       })
       syncStats[srcModule] = count
       total += count
@@ -172,7 +175,7 @@ export async function POST(req: NextRequest) {
     syncStats.total = total
 
     const lastEntry = await db.journalEntry.findFirst({
-      where: { sourceModule: { not: null }, status: 'posted' },
+      where: { propertyId, sourceModule: { not: null }, status: 'posted' },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     })

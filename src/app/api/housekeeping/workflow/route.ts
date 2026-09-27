@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -8,7 +8,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const priority = searchParams.get('priority')
@@ -17,7 +19,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')
     const roomId = searchParams.get('roomId')
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (status) where.status = status
     if (priority) where.priority = priority
     if (category) where.category = category
@@ -67,7 +69,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { action } = body
 
@@ -77,7 +81,8 @@ export async function POST(request: NextRequest) {
       if (!title) return cachedError('Title is required', 400)
 
       const item = await db.hkWorkFlow.create({
-        data: {
+      data: {
+        propertyId,
           title,
           description: description || null,
           priority: priority || 'low',

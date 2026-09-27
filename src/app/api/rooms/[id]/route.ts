@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -12,6 +12,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const room = await db.room.findUnique({
       where: { id },
       include: {
@@ -29,7 +30,7 @@ export async function GET(
         },
       },
     })
-    if (!room) {
+    if (!room || room.propertyId !== propertyId) {
       return cachedError('Room not found', 404)
     }
     return cachedJson({ room }, request, { tier: 'medium' })
@@ -62,11 +63,12 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { status, notes, force } = body
 
     const room = await db.room.findUnique({ where: { id } })
-    if (!room) {
+    if (!room || room.propertyId !== propertyId) {
       return cachedError('Room not found', 404)
     }
 
@@ -185,9 +187,10 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     const room = await db.room.findUnique({ where: { id } })
-    if (!room) {
+    if (!room || room.propertyId !== propertyId) {
       return cachedError('Room not found', 404)
     }
 

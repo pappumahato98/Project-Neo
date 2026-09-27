@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, getSettingsMap } from '@/lib/cache'
+import { db, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, getSettingsMap, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
-    const result = await getOrSet('front-desk:dashboard', async () => {
+    const propertyId = await resolvePropertyId(req)
+    const result = await getOrSet(propertyCacheKey('front-desk:dashboard', propertyId), async () => {
     // ── Reconcile room statuses before computing dashboard ──
     // This ensures the dashboard always shows accurate room state
     try {
       const [allRooms, activeReservations] = await Promise.all([
-        db.room.findMany({ select: { id: true, status: true } }),
+        db.room.findMany({ where: { propertyId }, select: { id: true, status: true } }),
         db.reservation.findMany({
-          where: { status: 'checked_in' },
+          where: { propertyId, status: 'checked_in' },
           select: { roomId: true },
         }),
       ])
@@ -64,51 +65,55 @@ export async function GET(req: NextRequest) {
       hkStatusBreakdown,
     ] = await withPoolRetry(() => Promise.all([
       getSettingsMap(),
-      db.room.count(),
+      db.room.count({ where: { propertyId } }),
       db.reservation.count({
         where: {
+          propertyId,
           checkIn: { gte: today, lt: nextDay },
           status: { notIn: ['cancelled', 'checked_out', 'no_show'] },
         },
       }),
       db.reservation.count({
         where: {
+          propertyId,
           checkOut: { gte: today, lt: nextDay },
           status: { in: ['confirmed', 'checked_in'] },
         },
       }),
-      db.reservation.count({ where: { status: 'checked_in' } }),
+      db.reservation.count({ where: { propertyId, status: 'checked_in' } }),
       db.room.groupBy({
         by: ['status'],
+        where: { propertyId },
         _count: { status: true },
       }),
       // Overbooking detection via groupBy
       db.reservation.groupBy({
         by: ['roomId'],
-        where: { status: 'checked_in', roomId: { not: null } },
+        where: { propertyId, status: 'checked_in', roomId: { not: null } },
         _count: { roomId: true },
         having: { roomId: { _count: { gt: 1 } } },
       }),
       // Timeline: recent check-ins
       db.reservation.findMany({
-        where: { status: 'checked_in', updatedAt: { gte: today } },
+        where: { propertyId, status: 'checked_in', updatedAt: { gte: today } },
         include: { guest: { select: { firstName: true, lastName: true } }, room: { select: { number: true } } },
         orderBy: { updatedAt: 'desc' }, take: 10,
       }),
       // Timeline: recent check-outs
       db.reservation.findMany({
-        where: { status: 'checked_out', updatedAt: { gte: today } },
+        where: { propertyId, status: 'checked_out', updatedAt: { gte: today } },
         include: { guest: { select: { firstName: true, lastName: true } }, room: { select: { number: true } } },
         orderBy: { updatedAt: 'desc' }, take: 10,
       }),
       // Timeline: room moves
       db.roomMoveLog.findMany({
-        where: { createdAt: { gte: today } },
+        where: { propertyId, createdAt: { gte: today } },
         orderBy: { createdAt: 'desc' }, take: 10,
       }),
       // Upcoming arrivals (next 5 expected today)
       db.reservation.findMany({
         where: {
+          propertyId,
           checkIn: { gte: today, lt: nextDay },
           status: { in: ['confirmed', 'tentative'] },
         },
@@ -120,22 +125,23 @@ export async function GET(req: NextRequest) {
       }),
       // Today's folio transactions
       db.folioTransaction.findMany({
-        where: { createdAt: { gte: today, lt: nextDay } },
+        where: { folio: { propertyId }, createdAt: { gte: today, lt: nextDay } },
         select: { totalAmount: true },
       }),
       // Today's folio payments
       db.folioPayment.findMany({
-        where: { createdAt: { gte: today, lt: nextDay } },
+        where: { folio: { propertyId }, createdAt: { gte: today, lt: nextDay } },
         select: { amount: true },
       }),
       // Checked-in reservations for ADR calculation
       db.reservation.findMany({
-        where: { status: 'checked_in' },
+        where: { propertyId, status: 'checked_in' },
         select: { roomRate: true },
       }),
       // Due out tomorrow
       db.reservation.count({
         where: {
+          propertyId,
           checkOut: { gte: nextDay, lt: dayAfter },
           status: { in: ['confirmed', 'checked_in'] },
         },
@@ -143,7 +149,7 @@ export async function GET(req: NextRequest) {
       // Housekeeping status breakdown
       db.room.groupBy({
         by: ['status'],
-        where: { status: { in: ['vacant_dirty', 'cleaning', 'inspected'] } },
+        where: { propertyId, status: { in: ['vacant_dirty', 'cleaning', 'inspected'] } },
         _count: { status: true },
       }),
     ]))

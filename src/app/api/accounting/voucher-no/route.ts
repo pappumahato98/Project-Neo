@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -19,7 +19,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     const { searchParams } = req.nextUrl
     const voucherType = searchParams.get('voucherType') || 'Journal'
     const fiscalYear = searchParams.get('fiscalYear') || '2082/83'
@@ -33,6 +35,7 @@ export async function GET(req: NextRequest) {
     const pattern = `${prefix}-${fyShort}-`
     const existingEntries = await db.journalEntry.findMany({
       where: {
+        propertyId,
         voucherNo: { startsWith: pattern },
       },
       select: { voucherNo: true },

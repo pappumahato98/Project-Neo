@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -17,8 +17,10 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req) // Any authenticated user can initialize accounting
   if (auth instanceof NextResponse) return auth
 
-  try {
-    const existing = await db.ledgerAccount.count()
+    const propertyId = await resolvePropertyId(req)
+
+    try {
+    const existing = await db.ledgerAccount.count({ where: { propertyId } })
     if (existing > 0) {
       return NextResponse.json({ message: `Accounting already initialized (${existing} accounts exist)`, count: existing }, { headers: clearCacheHeaders() })
     }
@@ -95,7 +97,7 @@ export async function POST(req: NextRequest) {
       { code: '5900', name: 'Travel & Entertainment', type: 'expense', subtype: 'admin', description: 'Staff travel and business entertainment' },
     ]
 
-    const created = await db.ledgerAccount.createMany({ data: accounts, skipDuplicates: true })
+    const created = await db.ledgerAccount.createMany({ data: accounts.map(a => ({ ...a, propertyId })), skipDuplicates: true })
     afterMutation('accounting')
 
     return NextResponse.json({

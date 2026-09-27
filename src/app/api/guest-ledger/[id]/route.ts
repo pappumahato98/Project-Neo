@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -13,6 +13,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     // Try finding as a transaction first
     const transaction = await db.folioTransaction.findUnique({
@@ -33,6 +34,9 @@ export async function GET(
     })
 
     if (transaction) {
+      if (transaction.folio.propertyId !== propertyId) {
+        return cachedError('Transaction not found', 404)
+      }
       return cachedJson({
         id: transaction.id,
         type: 'charge',
@@ -72,6 +76,9 @@ export async function GET(
     })
 
     if (payment) {
+      if (payment.folio.propertyId !== propertyId) {
+        return cachedError('Payment not found', 404)
+      }
       return cachedJson({
         id: payment.id,
         type: 'payment',
@@ -110,6 +117,7 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     // Try finding as a transaction first
     const transaction = await db.folioTransaction.findUnique({
@@ -117,6 +125,11 @@ export async function DELETE(
     })
 
     if (transaction) {
+      // Verify property ownership via folio
+      const folio = await db.folio.findUnique({ where: { id: transaction.folioId }, select: { propertyId: true } })
+      if (!folio || folio.propertyId !== propertyId) {
+        return cachedError('Transaction not found', 404)
+      }
       // Soft void: set amounts to 0, append [VOIDED] to description
       const updated = await db.folioTransaction.update({
         where: { id },
@@ -163,6 +176,11 @@ export async function DELETE(
     })
 
     if (payment) {
+      // Verify property ownership via folio
+      const folio = await db.folio.findUnique({ where: { id: payment.folioId }, select: { propertyId: true } })
+      if (!folio || folio.propertyId !== propertyId) {
+        return cachedError('Payment not found', 404)
+      }
       // Soft void: set amount to 0, append [VOIDED] to reference
       const updated = await db.folioPayment.update({
         where: { id },

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
-import { afterMutation, getOrSet } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -238,13 +238,14 @@ function parseValue(raw: string, type: string): unknown {
 }
 
 // ─── Seed Default Settings ──────────────────────────────────────
-async function seedDefaults() {
-  const existing = await db.systemSetting.findMany({ select: { key: true } })
+async function seedDefaults(propertyId: string) {
+  const existing = await db.systemSetting.findMany({ where: { propertyId }, select: { key: true } })
   const existingKeys = new Set(existing.map(s => s.key))
 
   const data = Object.entries(DEFAULT_SETTINGS)
     .filter(([key]) => !existingKeys.has(key))
     .map(([key, value]) => ({
+      propertyId,
       category: KEY_CATEGORY_MAP[key] || 'general',
       key,
       value: serializeValue(value),
@@ -263,10 +264,12 @@ export async function GET(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
   try {
-    const result = await getOrSet('settings:all', async () => {
-      const count = await db.systemSetting.count()
-      if (count === 0) await seedDefaults()
-      const settings = await db.systemSetting.findMany()
+    // ── Property isolation: scope settings to the active property ──
+    const propertyId = await resolvePropertyId(req)
+    const result = await getOrSet(propertyCacheKey('settings:all', propertyId), async () => {
+      const count = await db.systemSetting.count({ where: { propertyId } })
+      if (count === 0) await seedDefaults(propertyId)
+      const settings = await db.systemSetting.findMany({ where: { propertyId } })
       const map: Record<string, unknown> = {}
       for (const s of settings) {
         map[s.key] = parseValue(s.value, s.type)
@@ -288,6 +291,9 @@ export async function PUT(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    // ── Property isolation ──
+    const propertyId = await resolvePropertyId(request)
+
     const body: Record<string, unknown> = await request.json()
 
     const entries = Object.entries(body)
@@ -306,6 +312,7 @@ export async function PUT(request: NextRequest) {
             updatedAt: new Date(),
           },
           create: {
+            propertyId,
             category,
             key,
             value: serialized,
@@ -319,7 +326,7 @@ export async function PUT(request: NextRequest) {
     afterMutation('settings')
 
     // Return full settings after update
-    const settings = await db.systemSetting.findMany()
+    const settings = await db.systemSetting.findMany({ where: { propertyId } })
 
     const result: Record<string, unknown> = {}
     for (const s of settings) {

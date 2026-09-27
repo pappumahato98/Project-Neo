@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,15 +10,16 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const category = searchParams.get('category')
     const department = searchParams.get('department')
 
     const data = await getOrSet(
-      `training:sessions:${status || ''}:${category || ''}:${department || ''}`,
+      propertyCacheKey(`training:sessions:${status || ''}:${category || ''}:${department || ''}`, propertyId),
       async () => {
-        const where: Prisma.TrainingSessionWhereInput = {}
+        const where: Prisma.TrainingSessionWhereInput = { propertyId }
 
         if (status) where.status = status
         if (category) where.category = category
@@ -34,13 +35,13 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allSessions = await db.trainingSession.findMany({ take: 1000 })
+        const allSessions = await db.trainingSession.findMany({ where: { propertyId }, take: 1000 })
         const upcoming = allSessions.filter((s) => s.status === 'Upcoming').length
         const inProgress = allSessions.filter((s) => s.status === 'In Progress').length
         const completed = allSessions.filter((s) => s.status === 'Completed').length
         const totalSessions = allSessions.length
 
-        const allEnrollments = await db.trainingEnrollment.findMany({ take: 5000 })
+        const allEnrollments = await db.trainingEnrollment.findMany({ where: { session: { propertyId } }, take: 5000 })
         const totalEnrolled = allEnrollments.length
 
         const byCategory: Record<string, number> = {}
@@ -75,6 +76,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { courseName, instructor, date, duration, maxCapacity, category, status, description, location, department } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!courseName || !instructor || !date || !duration || !maxCapacity || !category) {
       return cachedError(
@@ -95,6 +97,7 @@ export async function POST(request: NextRequest) {
         description: description || null,
         location: location || null,
         department: department || null,
+        propertyId,
       },
     })
 

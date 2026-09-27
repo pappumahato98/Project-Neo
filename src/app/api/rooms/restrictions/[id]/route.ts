@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { clearCacheHeaders } from '@/lib/api-response'
@@ -12,9 +12,10 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     const restriction = await db.roomRestriction.findUnique({ where: { id } })
-    if (!restriction) {
+    if (!restriction || restriction.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Restriction not found' }, { status: 404 })
     }
 

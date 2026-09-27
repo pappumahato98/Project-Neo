@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getSettingsMap, getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getSettingsMap, getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
@@ -153,10 +153,11 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+  const propertyId = await resolvePropertyId(request)
   const { searchParams } = new URL(request.url)
   const section = searchParams.get('section') ?? 'all'
 
-  const cacheKey = `pos:data:${section}`
+  const cacheKey = propertyCacheKey(`pos:data:${section}`, propertyId)
 
   const data = await getOrSet(cacheKey, async () => {
   const result: Record<string, unknown> = {}
@@ -174,7 +175,7 @@ export async function GET(request: NextRequest) {
     },
   }
   const allOutlets = await db.outlet.findMany({
-    where: { active: true },
+    where: { propertyId, active: true },
     include: { menuItems: menuItemsInclude },
     orderBy: { name: 'asc' },
   })
@@ -218,7 +219,7 @@ export async function GET(request: NextRequest) {
 
     // Active orders for restaurant outlets
     const activeOrders = await db.posOrder.findMany({
-      where: { outletId: { in: restaurantOutletIds }, status: { notIn: ['closed', 'voided'] } },
+      where: { propertyId, outletId: { in: restaurantOutletIds }, status: { notIn: ['closed', 'voided'] } },
       include: { items: { include: { menuItem: { select: { name: true, category: true } } } }, outlet: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
     })
@@ -243,7 +244,7 @@ export async function GET(request: NextRequest) {
     // Build virtual table layout from DB orders
     // Find all table numbers ever used for restaurant outlets
     const allRestaurantOrders = await db.posOrder.findMany({
-      where: { outletId: { in: restaurantOutletIds }, tableNumber: { not: null } },
+      where: { propertyId, outletId: { in: restaurantOutletIds }, tableNumber: { not: null } },
       select: { tableNumber: true },
       distinct: ['tableNumber'],
       orderBy: { tableNumber: 'asc' },
@@ -270,7 +271,7 @@ export async function GET(request: NextRequest) {
 
     // Guest reservations (in-house guests)
     const guestReservations = await db.reservation.findMany({
-      where: { status: 'checked_in' },
+      where: { propertyId, status: 'checked_in' },
       include: {
         guest: { select: { firstName: true, lastName: true } },
         room: { select: { number: true } },
@@ -320,7 +321,7 @@ export async function GET(request: NextRequest) {
 
     // Active bar orders represent occupied stools
     const activeBarOrders = await db.posOrder.findMany({
-      where: { outletId: { in: barOutletIds }, status: { notIn: ['closed', 'voided'] } },
+      where: { propertyId, outletId: { in: barOutletIds }, status: { notIn: ['closed', 'voided'] } },
       include: {
         items: { include: { menuItem: { select: { name: true } } } },
       },
@@ -329,7 +330,7 @@ export async function GET(request: NextRequest) {
 
     // Determine stool count from all historical bar orders with tableNumber
     const allBarOrders = await db.posOrder.findMany({
-      where: { outletId: { in: barOutletIds }, tableNumber: { not: null } },
+      where: { propertyId, outletId: { in: barOutletIds }, tableNumber: { not: null } },
       select: { tableNumber: true },
       distinct: ['tableNumber'],
       orderBy: { tableNumber: 'asc' },
@@ -409,7 +410,7 @@ export async function GET(request: NextRequest) {
 
     // Therapists from Employee records in Spa department
     const therapists = await db.employee.findMany({
-      where: { department: { contains: 'Spa' }, status: 'active' },
+      where: { propertyId, department: { contains: 'Spa' }, status: 'active' },
       orderBy: { firstName: 'asc' },
     })
     const formattedTherapists: Therapist[] = therapists.map((e) => ({
@@ -422,6 +423,7 @@ export async function GET(request: NextRequest) {
     // Spa appointments from active PosOrders for spa outlets
     const activeSpaOrders = await db.posOrder.findMany({
       where: {
+        propertyId,
         outletId: { in: spaOutletIds },
         status: { in: ['open', 'in_progress'] },
       },
@@ -483,7 +485,7 @@ export async function GET(request: NextRequest) {
     // Get active orders for meeting room items to determine status
     const meetingRoomOrderIds = new Set<string>()
     const activeBizOrders = await db.posOrder.findMany({
-      where: { outletId: { in: bizCenterOutletIds }, status: { notIn: ['closed', 'voided'] } },
+      where: { propertyId, outletId: { in: bizCenterOutletIds }, status: { notIn: ['closed', 'voided'] } },
       include: { items: { select: { menuItemId: true } } },
     })
     for (const order of activeBizOrders) {
@@ -511,7 +513,7 @@ export async function GET(request: NextRequest) {
       .filter((id): id is string => id != null)
     const rentalReservations = rentalReservationIds.length > 0
       ? await db.reservation.findMany({
-          where: { id: { in: rentalReservationIds } },
+          where: { propertyId, id: { in: rentalReservationIds } },
           include: {
             guest: { select: { firstName: true, lastName: true } },
             room: { select: { number: true } },
@@ -558,6 +560,7 @@ export async function GET(request: NextRequest) {
       where: {
         status: { in: ['pending', 'preparing', 'ready'] },
         order: {
+          propertyId,
           outletId: { in: fAndBOutletIds },
           status: { notIn: ['closed', 'voided'] },
         },
@@ -622,7 +625,7 @@ export async function GET(request: NextRequest) {
     const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
 
     // Build where clause
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (dateFilter) {
       const filterDate = new Date(dateFilter)
       const filterStart = new Date(filterDate.getFullYear(), filterDate.getMonth(), filterDate.getDate())
@@ -670,7 +673,7 @@ export async function GET(request: NextRequest) {
 
     // Stats (always for today)
     const allTodayOrders = await db.posOrder.findMany({
-      where: { createdAt: { gte: todayStart } },
+      where: { propertyId, createdAt: { gte: todayStart } },
     })
     const todayClosed = allTodayOrders.filter((o) => o.status === 'closed')
     const todayRevenue = todayClosed.reduce((s, o) => s + o.totalAmount, 0)
@@ -738,6 +741,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     // ─── Fetch system settings ─────────────────────────────
     const sMap = await getSettingsMap()
     const taxRateDecimal = ((sMap.taxRate as number) || NEPAL_VAT_RATE) / 100
@@ -748,6 +752,7 @@ export async function POST(request: NextRequest) {
     if (action === 'create_order') {
       const order = await db.posOrder.create({
         data: {
+          propertyId,
           outletId: outletId || '',
           tableNumber: tableNumber || null,
           guestCount: guestCount || 1,
@@ -1101,7 +1106,7 @@ export async function POST(request: NextRequest) {
     if (action === 'get_recipes') {
       // Fetch available recipes for linking
       const recipes = await db.recipe.findMany({
-        where: { isActive: true },
+        where: { propertyId, isActive: true },
         include: { ingredients: { include: { inventoryItem: true } } },
         orderBy: { name: 'asc' },
       })

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,9 +10,11 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     // Banquet orders are stored as JSON in Event notes
     // First try to load from DB Events with banquet order data
     const events = await db.event.findMany({
+      where: { propertyId },
       orderBy: { startDate: 'asc' },
       take: 50,
     })
@@ -116,8 +118,12 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json()
     const { eventId, status, items, orderDate } = body
 
+    const propertyId = await resolvePropertyId(request)
     const existing = await db.event.findUnique({ where: { id: eventId } })
     if (!existing) {
+      return cachedError('Event not found', 404)
+    }
+    if (existing.propertyId !== propertyId) {
       return cachedError('Event not found', 404)
     }
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -16,6 +16,7 @@ export async function POST(
   if (auth instanceof NextResponse) return auth
   try {
     const { id: sourceFolioId } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { transactionIds, folioType, description } = body as {
       transactionIds: string[]
@@ -54,7 +55,7 @@ export async function POST(
       },
     })
 
-    if (!sourceFolio) {
+    if (!sourceFolio || sourceFolio.propertyId !== propertyId) {
       return cachedError('Source folio not found', 404)
     }
 
@@ -69,6 +70,7 @@ export async function POST(
     // ── Create the target folio ─────────────────────────────────
     const targetFolio = await db.folio.create({
       data: {
+        propertyId,
         reservationId: sourceFolio.reservationId,
         guestId: sourceFolio.guestId,
         folioType,

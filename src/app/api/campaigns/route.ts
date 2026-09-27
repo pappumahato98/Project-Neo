@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -11,14 +11,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const type = searchParams.get('type')
 
     const data = await getOrSet(
-      `campaigns:list:${status || ''}:${type || ''}`,
+      propertyCacheKey(`campaigns:list:${status || ''}:${type || ''}`, propertyId),
       async () => {
-        const where: Prisma.CampaignWhereInput = {}
+        const where: Prisma.CampaignWhereInput = { propertyId }
         if (status) where.status = status
         if (type) where.type = type
 
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const {
       name, type, status, segment, subject, content,
       startDate, endDate, sentCount, openCount, clickCount,
@@ -104,6 +106,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.campaign.create({
       data: {
+        propertyId,
         name,
         type: type || 'email',
         status: status || 'draft',
@@ -145,6 +148,9 @@ export async function PATCH(request: NextRequest) {
 
     const existing = await db.campaign.findUnique({ where: { id } })
     if (!existing) return cachedError('Campaign not found', 404)
+
+    const propertyId = await resolvePropertyId(request)
+    if (existing.propertyId !== propertyId) return cachedError('Campaign not found', 404)
 
     const data: Prisma.CampaignUpdateInput = {}
 
@@ -198,8 +204,10 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
+    const propertyId = await resolvePropertyId(request)
     const existing = await db.campaign.findUnique({ where: { id } })
     if (!existing) return cachedError('Campaign not found', 404)
+    if (existing.propertyId !== propertyId) return cachedError('Campaign not found', 404)
 
     await db.campaign.delete({ where: { id } })
     afterMutation('campaigns')

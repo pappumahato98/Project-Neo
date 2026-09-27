@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -14,14 +14,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const date = searchParams.get('date')
     const competitorName = searchParams.get('competitorName')
 
     const data = await getOrSet(
-      `competitors:list:${date || ''}:${competitorName || ''}`,
+      propertyCacheKey(`competitors:list:${date || ''}:${competitorName || ''}`, propertyId),
       async () => {
-        const where: Prisma.CompetitorRateWhereInput = {}
+        const where: Prisma.CompetitorRateWhereInput = { propertyId }
         if (date) where.date = date
         if (competitorName) where.competitorName = competitorName
 
@@ -87,6 +88,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const { competitorName, roomType, date, rate, currency, source, occupancyPct } = body
 
     if (!competitorName || !roomType || !date) {
@@ -120,6 +122,7 @@ export async function POST(request: NextRequest) {
           : null,
       },
       create: {
+        propertyId,
         competitorName,
         roomType,
         date,
@@ -148,12 +151,14 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
     const existing = await db.competitorRate.findUnique({ where: { id } })
     if (!existing) return cachedError('Competitor rate not found', 404)
+    if (existing.propertyId !== propertyId) return cachedError('Competitor rate not found', 404)
 
     await db.competitorRate.delete({ where: { id } })
     afterMutation('revenue')

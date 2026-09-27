@@ -438,11 +438,14 @@ function UserMenu() {
 
   const handlePropertySwitch = (propertyId: string) => {
     const property = properties.find((p) => p.id === propertyId)
-    if (property) {
+    if (property && property.id !== activeProperty.id) {
       setActiveProperty(property)
       // Sync settings store so the Settings form shows the correct property name
       saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
-      toast.success(`Switched to ${property.name}`)
+      toast.success(`Switched to ${property.name}`, {
+        description: 'All data is now scoped to this property.',
+        duration: 3000,
+      })
     }
   }
 
@@ -634,7 +637,7 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
 // ─── AppHeader ────────────────────────────────────────────────────────
 export function AppHeader() {
   const { setSearchOpen, activeModule, activeSubModule } = useNavigationStore()
-  const { activeProperty } = usePropertyStore()
+  const { activeProperty, canSwitchProperty } = usePropertyStore()
   const { preferences } = usePreferencesStore()
   const { user } = useAuthStore()
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
@@ -693,6 +696,21 @@ export function AppHeader() {
             <span className="sr-only">Search</span>
           </Button>
         )}
+
+        {/* Property Badge — shows current property, clickable for super users */}
+        <div className="hidden sm:flex items-center gap-1.5">
+          <Badge
+            variant="outline"
+            className={cn(
+              'gap-1.5 px-2 py-0.5 text-xs font-medium border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300',
+              canSwitchProperty && 'cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors'
+            )}
+          >
+            <Building2 className="size-3" />
+            <span className="max-w-[120px] truncate">{activeProperty.name}</span>
+            <span className="text-amber-500/60 font-mono text-[10px]">{activeProperty.code}</span>
+          </Badge>
+        </div>
 
         {/* Realtime Notifications */}
         <NotificationBell />

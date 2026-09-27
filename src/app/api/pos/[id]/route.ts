@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -15,6 +15,7 @@ export async function GET(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const order = await db.posOrder.findUnique({
       where: { id },
@@ -24,6 +25,9 @@ export async function GET(
       },
     })
     if (!order) {
+      return cachedError('Order not found', 404)
+    }
+    if (order.propertyId !== propertyId) {
       return cachedError('Order not found', 404)
     }
     return cachedJson({ order }, request, { tier: 'medium' })
@@ -43,6 +47,7 @@ export async function PATCH(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
     const { action, reason } = body
@@ -58,6 +63,9 @@ export async function PATCH(
         include: { items: { include: { menuItem: true } } },
       })
       if (!existingOrder) {
+        return cachedError('Order not found', 404)
+      }
+      if (existingOrder.propertyId !== propertyId) {
         return cachedError('Order not found', 404)
       }
       if (existingOrder.status === 'voided') {
@@ -121,6 +129,9 @@ export async function PATCH(
         include: { items: { include: { menuItem: true } } },
       })
       if (!existingOrder) {
+        return cachedError('Order not found', 404)
+      }
+      if (existingOrder.propertyId !== propertyId) {
         return cachedError('Order not found', 404)
       }
       if (existingOrder.status !== 'closed' && existingOrder.paymentStatus !== 'paid') {

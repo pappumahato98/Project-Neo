@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -34,14 +34,15 @@ export async function GET(request: NextRequest) {
   if (dbErr) return dbErr
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const month = searchParams.get('month')       // YYYY-MM
     const department = searchParams.get('department')
     const status = searchParams.get('status')
 
-    const cacheKey = `overtime:list:${month || ''}:${department || ''}:${status || ''}`
+    const cacheKey = propertyCacheKey(`overtime:list:${month || ''}:${department || ''}:${status || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.OvertimeEntryWhereInput = {}
+      const where: Prisma.OvertimeEntryWhereInput = { propertyId }
 
       if (month) where.date = { startsWith: month }
       if (status) where.status = status
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
       // Enrich with employee data (no FK relation in schema — manual lookup)
       const employeeIds = [...new Set(entries.map((e) => e.employeeId))]
       const employees = await db.employee.findMany({
-        where: { id: { in: employeeIds } },
+        where: { id: { in: employeeIds }, propertyId },
         select: { id: true, firstName: true, lastName: true, department: true, salary: true },
       })
       const employeeMap = new Map(employees.map((e) => [e.id, e]))
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { employeeId, date, startTime, endTime, otType, reason } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!employeeId || !date || !startTime || !endTime || !otType) {
       return cachedError('Missing required fields: employeeId, date, startTime, endTime, otType', 400)
@@ -163,6 +165,7 @@ export async function POST(request: NextRequest) {
           otAmount: Math.round(otAmount * 100) / 100,
           reason: reason || null,
           status: 'pending',
+          propertyId,
         },
       }),
     )

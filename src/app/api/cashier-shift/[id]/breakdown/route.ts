@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 // Payment method labels for display
 const METHOD_LABELS: Record<string, string> = {
@@ -30,11 +30,13 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
 
     // Get the shift to know the time window
     const shift = await db.cashierShift.findUnique({ where: { id } })
     if (!shift) return cachedError('Shift not found', 404)
+    if (shift.propertyId !== propertyId) return cachedError('Shift not found', 404)
 
     const startDate = shift.startDate
     const endDate = shift.endDate ?? new Date()

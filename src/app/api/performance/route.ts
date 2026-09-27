@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,15 +10,16 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const department = searchParams.get('department')
     const reviewPeriod = searchParams.get('reviewPeriod')
 
     const data = await getOrSet(
-      `performance:reviews:${status || ''}:${department || ''}:${reviewPeriod || ''}`,
+      propertyCacheKey(`performance:reviews:${status || ''}:${department || ''}:${reviewPeriod || ''}`, propertyId),
       async () => {
-        const where: Prisma.PerformanceReviewWhereInput = {}
+        const where: Prisma.PerformanceReviewWhereInput = { propertyId }
 
         if (status) where.status = status
         if (department) where.department = department
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allReviews = await db.performanceReview.findMany({ take: 1000 })
+        const allReviews = await db.performanceReview.findMany({ where: { propertyId }, take: 1000 })
         const totalReviews = allReviews.length
         const avgScore =
           totalReviews > 0
@@ -94,6 +95,7 @@ export async function POST(request: NextRequest) {
       status,
       notes,
     } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (
       !employeeId ||
@@ -133,6 +135,7 @@ export async function POST(request: NextRequest) {
         goals: goals || null,
         status: status || 'Draft',
         notes: notes || null,
+        propertyId,
       },
     })
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -20,13 +20,14 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const guestId = searchParams.get('guestId')
 
     const data = await getOrSet(
-      `loyalty:list:${guestId || ''}`,
+      propertyCacheKey(`loyalty:list:${guestId || ''}`, propertyId),
       async () => {
-        const where: Prisma.LoyaltyTransactionWhereInput = {}
+        const where: Prisma.LoyaltyTransactionWhereInput = { propertyId }
         if (guestId) where.guestId = guestId
 
         const transactions = await db.loyaltyTransaction.findMany({
@@ -107,6 +108,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const { guestId, type, points, description, reference, createdBy } = body
 
     // Validate required fields
@@ -154,6 +156,7 @@ export async function POST(request: NextRequest) {
     // Create the transaction
     const record = await db.loyaltyTransaction.create({
       data: {
+        propertyId,
         guestId,
         type,
         points,

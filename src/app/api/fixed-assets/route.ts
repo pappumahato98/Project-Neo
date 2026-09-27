@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,15 +13,17 @@ export async function GET(request: NextRequest) {
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const category = searchParams.get('category')
     const status = searchParams.get('status')
     const location = searchParams.get('location')
 
     const cacheKey = `fixed-assets:list:${category || ''}:${status || ''}:${location || ''}`
-    const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.FixedAssetWhereInput = {}
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
+      const where: Prisma.FixedAssetWhereInput = { propertyId }
 
       if (category) where.category = category
       if (status) where.status = status
@@ -80,7 +82,10 @@ export async function POST(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       name, category, purchaseDate, purchaseCost,
@@ -115,7 +120,8 @@ export async function POST(request: NextRequest) {
 
     const asset = await withRetry(() =>
       db.fixedAsset.create({
-        data: {
+      data: {
+        propertyId,
           name,
           category,
           purchaseDate,
@@ -152,7 +158,10 @@ export async function PATCH(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, action, ...data } = body
 
@@ -161,7 +170,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify asset exists
-    const existing = await db.fixedAsset.findUnique({ where: { id } })
+    const existing = await db.fixedAsset.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Fixed asset not found', 404)
     }
@@ -188,7 +197,8 @@ export async function PATCH(request: NextRequest) {
       // Create AssetDisposal record
       const disposal = await withRetry(() =>
         db.assetDisposal.create({
-          data: {
+      data: {
+        propertyId,
             assetId: id,
             disposalDate,
             disposalValue,

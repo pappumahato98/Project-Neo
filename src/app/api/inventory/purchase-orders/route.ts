@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -8,11 +8,11 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 
 // ── Helpers ──────────────────────────────────────────────────
-async function generatePONumber(): Promise<string> {
+async function generatePONumber(propertyId: string): Promise<string> {
   const year = new Date().getFullYear()
   const prefix = `PO-${year}-`
   const last = await db.purchaseOrder.findFirst({
-    where: { poNumber: { startsWith: prefix } },
+    where: { propertyId, poNumber: { startsWith: prefix } },
     orderBy: { poNumber: 'desc' },
     select: { poNumber: true },
   })
@@ -27,11 +27,12 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const vendorId = searchParams.get('vendorId')
 
-    const where: Prisma.PurchaseOrderWhereInput = {}
+    const where: Prisma.PurchaseOrderWhereInput = { propertyId }
     if (status) where.status = status
     if (vendorId) where.vendorId = vendorId
 
@@ -75,7 +76,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const poNumber = await generatePONumber()
+    const propertyId = await resolvePropertyId(request)
+    const poNumber = await generatePONumber(propertyId)
     const items = body.items || []
     const totalAmount = items.reduce(
       (sum: number, i: { quantity: number; unitPrice: number }) =>
@@ -85,6 +87,7 @@ export async function POST(request: NextRequest) {
 
     const order = await db.purchaseOrder.create({
       data: {
+        propertyId,
         poNumber,
         vendor: body.vendor,
         vendorId: body.vendorId,

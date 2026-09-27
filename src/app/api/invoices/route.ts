@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,7 +10,10 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const type = searchParams.get('type')
@@ -21,8 +24,8 @@ export async function GET(request: NextRequest) {
 
     const cacheKey = `invoices:list:${status || ''}:${type || ''}:${search || ''}:${startDate || ''}:${endDate || ''}`
 
-    const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.InvoiceWhereInput = {}
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
+      const where: Prisma.InvoiceWhereInput = { propertyId }
       if (status) where.status = status
       if (type) where.type = type
       if (search) {
@@ -106,7 +109,7 @@ export async function GET(request: NextRequest) {
     if (wantDashboard) {
       const now = new Date()
       const allInvoices = await db.invoice.findMany({
-        where: { status: { notIn: ['Cancelled'] } },
+        where: { propertyId, status: { notIn: ['Cancelled'] } },
         select: { type: true, dueDate: true, totalAmount: true, paidAmount: true, status: true },
         take: 5000,
       })
@@ -179,7 +182,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { invoiceNumber, type, vendorName, customerName, date, dueDate, lineItems, notes, createdBy } = body
 
@@ -211,6 +217,7 @@ export async function POST(request: NextRequest) {
       todayStart.setHours(0, 0, 0, 0)
       const todayCount = await db.invoice.count({
         where: {
+          propertyId,
           createdAt: { gte: todayStart },
         },
       })
@@ -255,6 +262,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.invoice.create({
       data: {
+        propertyId,
         invoiceNumber: finalInvoiceNumber,
         type,
         vendorName: vendorName || null,
@@ -291,7 +299,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, status, paidAmount, notes, dueDate, vendorName, customerName, lineItems } = body
 
@@ -305,8 +316,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Fetch current invoice
-    const current = await db.invoice.findUnique({
-      where: { id },
+    const current = await db.invoice.findUnique({ where: { id, propertyId },
       include: { lineItems: true },
     })
     if (!current) {
@@ -362,7 +372,7 @@ export async function PATCH(request: NextRequest) {
       if (status === 'Paid') {
         data.paidAmount = current.totalAmount
         // Auto-create journal entry for payment
-        await createPaymentJournalEntry(current, auth as { name?: string })
+        await createPaymentJournalEntry(current, auth as { name?: string }, propertyId)
       } else if (status === 'Partially Paid' && paidAmount !== undefined) {
         data.paidAmount = parseFloat(paidAmount)
       } else if (status === 'Sent') {
@@ -395,7 +405,10 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 
@@ -403,7 +416,7 @@ export async function DELETE(request: NextRequest) {
       return cachedError('Invoice ID is required (query param)', 400)
     }
 
-    const current = await db.invoice.findUnique({ where: { id } })
+    const current = await db.invoice.findUnique({ where: { id, propertyId } })
     if (!current) {
       return cachedError('Invoice not found', 404)
     }
@@ -438,15 +451,16 @@ export async function DELETE(request: NextRequest) {
 async function createPaymentJournalEntry(
   invoice: { id: string; type: string; totalAmount: number; invoiceNumber: string },
   user: { name?: string } | NextResponse,
+  propertyId: string,
 ) {
   try {
     // Find the appropriate accounts
     const isSales = invoice.type === 'sales' || invoice.type === 'debit_note'
     const cashAccount = await db.ledgerAccount.findFirst({
-      where: { code: '1100', active: true }, // Bank Account Nabil
+      where: { propertyId, code: '1100', active: true }, // Bank Account Nabil
     })
     const cashFallback = cashAccount || (await db.ledgerAccount.findFirst({
-      where: { code: '1000', active: true }, // Cash on Hand
+      where: { propertyId, code: '1000', active: true }, // Cash on Hand
     }))
 
     let drAccountId: string | null = null
@@ -458,7 +472,7 @@ async function createPaymentJournalEntry(
       // Sales invoice payment: DR Cash/Bank, CR Accounts Receivable
       drAccountId = cashFallback?.id || null
       const arAccount = await db.ledgerAccount.findFirst({
-        where: { code: '1200', active: true },
+        where: { propertyId, code: '1200', active: true },
       })
       crAccountId = arAccount?.id || null
       drNarration = `Payment received for ${invoice.invoiceNumber}`
@@ -466,7 +480,7 @@ async function createPaymentJournalEntry(
     } else {
       // Purchase invoice payment: DR Accounts Payable, CR Cash/Bank
       const apAccount = await db.ledgerAccount.findFirst({
-        where: { code: '2000', active: true },
+        where: { propertyId, code: '2000', active: true },
       })
       drAccountId = apAccount?.id || null
       crAccountId = cashFallback?.id || null
@@ -483,6 +497,7 @@ async function createPaymentJournalEntry(
 
     await db.journalEntry.create({
       data: {
+        propertyId,
         date: new Date(),
         description: `Invoice payment — ${invoice.invoiceNumber}`,
         reference: `JE-INV-PAY-${invoice.invoiceNumber}`,

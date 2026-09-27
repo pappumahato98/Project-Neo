@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -40,6 +40,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const reservation = await db.reservation.findUnique({
       where: { id },
       include: {
@@ -55,7 +56,7 @@ export async function GET(
       },
     })
 
-    if (!reservation) {
+    if (!reservation || reservation.propertyId !== propertyId) {
       return cachedError('Reservation not found', 404)
     }
 
@@ -76,6 +77,7 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
 
     // ─── Whitelist: only allow known fields ───────────────────────
@@ -311,13 +313,17 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     // Free the room if reservation is checked-in
     const res = await db.reservation.findUnique({
       where: { id },
-      select: { roomId: true, status: true },
+      select: { propertyId: true, roomId: true, status: true },
     })
-    if (res?.roomId && res.status === 'checked_in') {
+    if (!res || res.propertyId !== propertyId) {
+      return cachedError('Reservation not found', 404)
+    }
+    if (res.roomId && res.status === 'checked_in') {
       await db.room.update({
         where: { id: res.roomId },
         data: { status: 'vacant_dirty' },

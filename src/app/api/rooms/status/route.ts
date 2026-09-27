@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -21,10 +21,11 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     const [rooms, activeReservations] = await Promise.all([
-      db.room.findMany({ select: { id: true, number: true, status: true } }),
+      db.room.findMany({ where: { propertyId }, select: { id: true, number: true, status: true } }),
       db.reservation.findMany({
-        where: { status: 'checked_in' },
+        where: { propertyId, status: 'checked_in' },
         select: { roomId: true },
       }),
     ])
@@ -67,6 +68,7 @@ export async function PUT(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { roomId, status, reason, force } = body
 
@@ -75,7 +77,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const room = await db.room.findUnique({ where: { id: roomId } })
-    if (!room) {
+    if (!room || room.propertyId !== propertyId) {
       return cachedError('Room not found', 404)
     }
 

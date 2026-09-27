@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -45,10 +45,11 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const dateParam = searchParams.get('date')
 
-    const cacheKey = `pos:daily-sales:${dateParam || 'today'}`
+    const cacheKey = propertyCacheKey(`pos:daily-sales:${dateParam || 'today'}`, propertyId)
     const response = await getOrSet(cacheKey, async () => {
       // Determine the target date range
       const targetDate = dateParam ? new Date(dateParam) : new Date()
@@ -59,6 +60,7 @@ export async function GET(request: NextRequest) {
       // Fetch all closed or voided orders for the date range with relations
       const orders = await db.posOrder.findMany({
         where: {
+          propertyId,
           createdAt: { gte: targetDate, lt: nextDay },
           status: { in: ['closed', 'voided'] },
         },

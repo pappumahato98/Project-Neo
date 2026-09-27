@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 export async function GET(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     // Get total staff count
-    const totalStaff = await db.employee.count()
+    const totalStaff = await db.employee.count({ where: { propertyId } })
 
     // Get staff on leave
-    const onLeave = await db.employee.count({ where: { status: 'on_leave' } })
+    const onLeave = await db.employee.count({ where: { propertyId, status: 'on_leave' } })
 
     // Get today's date
     const today = new Date()
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
 
     // Get attendance for today
     const todayAttendance = await db.attendance.findMany({
-      where: { date: todayStr },
+      where: { propertyId, date: todayStr },
     })
 
     const onDutyToday = todayAttendance.length
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
 
     // Department breakdown
     const employees = await db.employee.findMany({
+      where: { propertyId },
       select: { department: true },
     })
     const deptMap = new Map<string, number>()
@@ -37,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     // Shift coverage
     const shiftAssignments = await db.shiftAssignment.findMany({
-      where: { date: todayStr },
+      where: { propertyId, date: todayStr },
     })
     const coverageMap = new Map<string, number>()
     shiftAssignments.forEach((s) => {

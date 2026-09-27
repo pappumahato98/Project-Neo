@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const startDateParam = searchParams.get('startDate')
     const endDateParam = searchParams.get('endDate')
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
 
     // Get the first property for filtering
     const property = await db.property.findFirst({
+      where: { id: propertyId },
       select: { id: true },
     })
 
@@ -54,8 +56,6 @@ export async function GET(request: NextRequest) {
         { status: 400 }
       )
     }
-
-    const propertyId = property.id
 
     // Fetch all rooms for the property, ordered by floor ASC, number ASC
     const rooms = await db.room.findMany({

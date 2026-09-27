@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postNightAuditSummary } from '@/lib/accounting/auto-post'
 import { getHotelNow, getHotelStartOfDay, DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -32,8 +32,10 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
-    const data = await getOrSet('operations:dashboard', async () => {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
+    const data = await getOrSet(propertyCacheKey('operations:dashboard', propertyId), async () => {
     const nepalToday = getNepalToday()
     const nepalTomorrow = getNepalTomorrow()
     const todayStr = nepalToday.toISOString().split('T')[0]
@@ -492,7 +494,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { action, data } = body
 
@@ -545,7 +549,8 @@ export async function POST(request: NextRequest) {
 
       // Use caller-provided values if present, otherwise use computed
       const audit = await db.nightAudit.create({
-        data: {
+      data: {
+        propertyId,
           businessDate: new Date(),
           status: 'in_progress',
           startedBy: data?.startedBy ?? 'System',
@@ -711,7 +716,8 @@ export async function POST(request: NextRequest) {
 
       // 3. Create the night audit record
       const audit = await db.nightAudit.create({
-        data: {
+      data: {
+        propertyId,
           businessDate: new Date(),
           status: 'completed',
           startedBy: postedBy,

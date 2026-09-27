@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -79,7 +79,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
@@ -98,13 +100,13 @@ export async function GET(request: NextRequest) {
     }
 
     const cacheKey = `reports:vat:${startDate}:${endDate}`
-    const data = await getOrSet(cacheKey, async (): Promise<VATReport> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<VATReport> => {
       const dayEnd = new Date(endDate)
       dayEnd.setHours(23, 59, 59, 999)
 
       // ── 1. Fetch VAT-related journal lines in date range ──
       const vatAccounts = await db.ledgerAccount.findMany({
-        where: { active: true },
+        where: { propertyId, active: true },
         select: { id: true, code: true, name: true },
       })
 

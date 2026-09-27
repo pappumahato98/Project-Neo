@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -14,6 +14,7 @@ export async function POST(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { advanceAmount, documentSkipped, checkedInBy } = body
 
@@ -47,7 +48,7 @@ export async function POST(
       },
     })
 
-    if (!reservation) {
+    if (!reservation || reservation.propertyId !== propertyId) {
       return cachedError('Reservation not found', 404)
     }
 
@@ -99,6 +100,7 @@ export async function POST(
         if (!existingFolio) {
           await db.folio.create({
             data: {
+              propertyId,
               reservationId: id,
               guestId: reservation.guestId,
               folioType: 'guest',

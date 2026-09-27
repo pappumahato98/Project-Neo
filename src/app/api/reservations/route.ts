@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { adToBS } from '@/lib/nepali-calendar'
-import { getOrSet, getSettingsMap, afterMutation } from '@/lib/cache'
+import { getOrSet, getSettingsMap, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -51,15 +51,15 @@ export async function GET(request: NextRequest) {
     const cacheSearch = searchParams.get('search') || ''
     const cachePage = searchParams.get('page') || '1'
 
-    const data = await getOrSet(`reservations:list:${cacheStatus}:${cacheSearch}:${cachePage}`, async () => {
+    // ── Property isolation: scope ALL queries to the active property ──
+    const propertyId = await resolvePropertyId(request)
+
+    const data = await getOrSet(propertyCacheKey(`reservations:list:${cacheStatus}:${cacheSearch}:${cachePage}`, propertyId), async () => {
     const status = searchParams.get('status')
     const search = searchParams.get('search')
     const date = searchParams.get('date')
     const checkInDate = searchParams.get('checkInDate')
     const checkOutDate = searchParams.get('checkOutDate')
-
-    // ── Property isolation: scope ALL queries to the active property ──
-    const propertyId = await resolvePropertyId(request)
 
     const where: Prisma.ReservationWhereInput = { propertyId }
 

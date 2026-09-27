@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -8,11 +8,12 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const outletId = searchParams.get('outletId')
     const appliesTo = searchParams.get('appliesTo')
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (outletId) where.outletId = outletId
     if (appliesTo) where.appliesTo = appliesTo
 
@@ -48,8 +49,10 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    const propertyId = await resolvePropertyId(request)
     const config = await db.taxConfiguration.create({
       data: {
+        propertyId,
         name: body.name,
         type: body.type,
         rate: body.rate,
@@ -78,6 +81,7 @@ export async function PATCH(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('id query parameter is required', 400)
 
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
 
     // If setting as default, unset other defaults of same type
@@ -85,7 +89,7 @@ export async function PATCH(request: NextRequest) {
       const existing = await db.taxConfiguration.findUnique({ where: { id } })
       if (existing) {
         await db.taxConfiguration.updateMany({
-          where: { type: existing.type, isDefault: true, id: { not: id } },
+          where: { propertyId, type: existing.type, isDefault: true, id: { not: id } },
           data: { isDefault: false },
         })
       }
@@ -118,6 +122,7 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return cachedError('id query parameter is required', 400)

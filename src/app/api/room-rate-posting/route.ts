@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
@@ -78,6 +78,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const reservationId = searchParams.get('reservationId')
 
@@ -89,7 +90,7 @@ export async function GET(request: NextRequest) {
     }
 
     const postings = await db.roomRatePosting.findMany({
-      where: { reservationId, status: 'posted' },
+      where: { propertyId, reservationId, status: 'posted' },
       include: {
         folio: {
           select: {
@@ -133,6 +134,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { reservationId, dates, postedBy, forcePost } = body as {
       reservationId: string
@@ -159,7 +161,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    if (!reservation) {
+    if (!reservation || reservation.propertyId !== propertyId) {
       return NextResponse.json(
         { error: 'Reservation not found' },
         { status: 404 },
@@ -226,6 +228,7 @@ export async function POST(request: NextRequest) {
     // 4. For each date, check if already posted to avoid duplicates
     const existingPostings = await db.roomRatePosting.findMany({
       where: {
+        propertyId,
         reservationId,
         status: 'posted',
       },
@@ -298,6 +301,7 @@ export async function POST(request: NextRequest) {
       const tempRef = `tmp-${toDateOnly(postingDate)}-${Math.random().toString(36).slice(2, 9)}`
 
       postingsData.push({
+        propertyId,
         reservationId,
         folioId,
         roomId,
@@ -430,6 +434,7 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 
@@ -461,7 +466,7 @@ export async function DELETE(request: NextRequest) {
       },
     })
 
-    if (!posting) {
+    if (!posting || posting.propertyId !== propertyId) {
       return NextResponse.json(
         { error: 'Rate posting not found' },
         { status: 404 },

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,15 +10,16 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const employeeId = searchParams.get('employeeId')
     const actionType = searchParams.get('actionType')
     const status = searchParams.get('status')
     const grievanceId = searchParams.get('grievanceId')
 
-    const cacheKey = `disciplinary-actions:${employeeId || ''}:${actionType || ''}:${status || ''}:${grievanceId || ''}`
+    const cacheKey = propertyCacheKey(`disciplinary-actions:${employeeId || ''}:${actionType || ''}:${status || ''}:${grievanceId || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.DisciplinaryActionWhereInput = {}
+      const where: Prisma.DisciplinaryActionWhereInput = { propertyId }
 
       if (employeeId) where.employeeId = employeeId
       if (actionType) where.actionType = actionType
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
       })
 
       // Stats
-      const allActions = await db.disciplinaryAction.findMany({ take: 500 })
+      const allActions = await db.disciplinaryAction.findMany({ where: { propertyId }, take: 500 })
       const issuedCount = allActions.filter(a => a.status === 'issued').length
       const acknowledgedCount = allActions.filter(a => a.status === 'acknowledged').length
       const appealedCount = allActions.filter(a => a.status === 'appealed').length
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
       issuedById, issuedByName,
       effectiveFrom, effectiveTo, notes,
     } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!employeeId || !employeeName || !actionType || !reason || !incidentDate || !actionDate) {
       return cachedError('Missing required fields: employeeId, employeeName, actionType, reason, incidentDate, actionDate', 400)
@@ -85,6 +87,7 @@ export async function POST(request: NextRequest) {
         effectiveFrom: effectiveFrom || null,
         effectiveTo: effectiveTo || null,
         notes: notes || null,
+        propertyId,
       },
     })
 

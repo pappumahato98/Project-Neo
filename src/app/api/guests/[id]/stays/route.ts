@@ -1,4 +1,4 @@
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
@@ -12,18 +12,20 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(req)
 
     const guest = await db.guest.findUnique({
       where: { id },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, propertyId: true },
     })
 
-    if (!guest) {
+    if (!guest || guest.propertyId !== propertyId) {
       return cachedError('Guest not found', 404)
     }
 
     const reservations = await db.reservation.findMany({
       where: {
+        propertyId,
         guestId: id,
         status: { in: ['checked_in', 'checked_out'] },
       },

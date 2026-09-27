@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,6 +13,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const grn = await db.goodsReceivedNote.findUnique({
       where: { id },
@@ -31,6 +32,9 @@ export async function GET(
     })
 
     if (!grn) {
+      return cachedError('GRN not found', 404)
+    }
+    if (grn.propertyId !== propertyId) {
       return cachedError('GRN not found', 404)
     }
 
@@ -76,6 +80,7 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
     const { status } = body
@@ -86,6 +91,9 @@ export async function PATCH(
 
     const existing = await db.goodsReceivedNote.findUnique({ where: { id } })
     if (!existing) {
+      return cachedError('GRN not found', 404)
+    }
+    if (existing.propertyId !== propertyId) {
       return cachedError('GRN not found', 404)
     }
 

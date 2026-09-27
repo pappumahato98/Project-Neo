@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 function getDateRange(period: string): { start: Date; end: Date } | null {
@@ -83,7 +83,10 @@ function buildCategory(items: CashFlowItem[]): CashFlowCategory {
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const period = searchParams.get('period') || 'this-month'
     const trendParam = searchParams.get('trend') // e.g. '6m', '12m'
@@ -106,6 +109,7 @@ export async function GET(request: NextRequest) {
         // Fetch posted journal entries for this month
         const entries = await db.journalEntry.findMany({
           where: {
+            propertyId,
             status: 'posted',
             date: { gte: monthStart, lte: monthEnd },
           },
@@ -159,14 +163,15 @@ export async function GET(request: NextRequest) {
       return cachedJson({ months }, request, { tier: 'long' })
     }
 
-    const data = await getOrSet(`cash-flow:report:${period}`, async () => {
+    const data = await getOrSet(propertyCacheKey(`cash-flow:report:${period}`, propertyId), async () => {
       const dateRange = getDateRange(period)
 
       // Fetch posted journal entries with lines and accounts
       const entries = await db.journalEntry.findMany({
         where: {
-          status: 'posted',
-          ...(dateRange
+            propertyId,
+            status: 'posted',
+            ...(dateRange
             ? {
                 date: {
                   gte: dateRange.start,
@@ -255,7 +260,7 @@ export async function GET(request: NextRequest) {
         const accountsToSum = cashAccounts.length > 0
           ? cashAccounts
           : await db.ledgerAccount.findMany({
-              where: { code: { startsWith: '1' }, active: true },
+              where: { propertyId, code: { startsWith: '1' }, active: true },
               include: {
                 journalLines: {
                   include: { entry: { select: { status: true, date: true } } },

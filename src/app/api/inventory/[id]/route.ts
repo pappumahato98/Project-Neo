@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -12,10 +12,14 @@ export async function GET(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const item = await db.inventoryItem.findUnique({ where: { id } })
 
     if (!item) {
+      return cachedError('Inventory item not found', 404)
+    }
+    if (item.propertyId !== propertyId) {
       return cachedError('Inventory item not found', 404)
     }
 
@@ -35,8 +39,15 @@ export async function PATCH(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
+
+    // Verify item belongs to this property
+    const existing = await db.inventoryItem.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Inventory item not found', 404)
+    }
 
     const data: Record<string, unknown> = {}
     if (body.name) data.name = body.name
@@ -77,7 +88,12 @@ export async function DELETE(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
+    const existing = await db.inventoryItem.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Inventory item not found', 404)
+    }
     await withRetry(() => db.inventoryItem.delete({ where: { id } }))
     afterMutation('inventory')
     broadcastEvent('inventory:deleted', { id })
