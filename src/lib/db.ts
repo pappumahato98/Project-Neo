@@ -229,3 +229,60 @@ export function poolTimeoutResponse() {
     { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
   )
 }
+
+// ─── Property-Scoped Query Helpers ────────────────────────────────────
+// These helpers enforce multi-tenancy by ensuring every query is scoped
+// to the active property. This is the single source of truth for property
+// isolation — all API routes MUST use these helpers.
+
+/**
+ * Extract propertyId from a Next.js Request (x-property-id header).
+ * Returns null if the header is not present.
+ */
+export function getPropertyIdFromRequest(req: Request): string | null {
+  return req.headers.get('x-property-id') || null
+}
+
+/**
+ * Get the active propertyId from a request, falling back to the first
+ * active property in the database if the header is missing.
+ * 
+ * Usage in API routes:
+ *   const propertyId = await resolvePropertyId(req)
+ *   const guests = await db.guest.findMany({ where: { propertyId } })
+ */
+export async function resolvePropertyId(req: Request): Promise<string> {
+  const headerId = getPropertyIdFromRequest(req)
+  if (headerId) return headerId
+
+  // Fallback: find the first active property
+  const client = getDb()
+  const prop = await client.property.findFirst({ where: { active: true } })
+  if (prop) return prop.id
+
+  throw new Error('[db] No active property found. Create a property first.')
+}
+
+/**
+ * Build a property-scoped where clause.
+ * Merges `propertyId` into the caller's existing where conditions.
+ * 
+ * Usage:
+ *   const where = propertyWhere(propertyId, { status: 'active' })
+ *   // Result: { propertyId: 'xxx', status: 'active' }
+ */
+export function propertyWhere(
+  propertyId: string,
+  extraWhere?: Record<string, unknown>,
+): Record<string, unknown> {
+  return { propertyId, ...extraWhere }
+}
+
+/**
+ * Check if a user role is allowed to switch properties.
+ * Only admin and gm (super users) can switch between properties.
+ */
+export function canSwitchProperty(role: string): boolean {
+  const SUPER_ROLES = new Set(['admin', 'gm'])
+  return SUPER_ROLES.has(role)
+}

@@ -81,15 +81,28 @@ export interface Property {
   name: string
   code: string
   city: string
+  starRating?: number
+  active?: boolean
 }
 
 interface PropertyState {
   activeProperty: Property
   properties: Property[]
+  /** Whether the current user can switch properties (admin/gm only) */
+  canSwitchProperty: boolean
+  /** Loading state for property sync */
+  _loading: boolean
   setActiveProperty: (property: Property) => void
   /** Update a field on the activeProperty (and mirror it in the properties array) */
   updateActiveProperty: (updates: Partial<Property>) => void
+  /** Sync properties from backend DB (replaces hardcoded list) */
+  syncFromBackend: (userRole?: string) => Promise<void>
+  /** Set whether current user can switch properties */
+  setCanSwitchProperty: (canSwitch: boolean) => void
 }
+
+/** Roles that are allowed to switch between properties */
+const PROPERTY_SWITCH_ROLES = new Set(['admin', 'gm'])
 
 export const usePropertyStore = create<PropertyState>()(
   persist(
@@ -105,6 +118,8 @@ export const usePropertyStore = create<PropertyState>()(
         { id: 'prop-2', name: 'Lakeside Resort Pokhara', code: 'LRP', city: 'Pokhara' },
         { id: 'prop-3', name: 'Himalayan View Hotel', code: 'HVH', city: 'Nagarkot' },
       ],
+      canSwitchProperty: false,
+      _loading: false,
       setActiveProperty: (property) => set({
         activeProperty: property,
         // Also update the matching entry in the properties array so switching
@@ -119,6 +134,36 @@ export const usePropertyStore = create<PropertyState>()(
           properties: properties.map(p => p.id === updated.id ? updated : p),
         })
       },
+      syncFromBackend: async (userRole?: string) => {
+        set({ _loading: true })
+        try {
+          const data = await apiFetch<{ properties: Property[]; activePropertyId?: string }>('/api/properties')
+          if (data?.properties && data.properties.length > 0) {
+            const currentActive = get().activeProperty
+            // Find the active property: prefer backend's activePropertyId, then
+            // the current active if it still exists, then first available
+            const activeProp = data.activePropertyId
+              ? data.properties.find(p => p.id === data.activePropertyId)
+              : data.properties.find(p => p.id === currentActive.id)
+                ?? data.properties[0]
+
+            set({
+              properties: data.properties,
+              activeProperty: activeProp,
+              canSwitchProperty: userRole ? PROPERTY_SWITCH_ROLES.has(userRole) : get().canSwitchProperty,
+              _loading: false,
+            })
+          }
+        } catch (err) {
+          // 401 is expected when not authenticated — don't pollute console
+          const msg = err instanceof Error ? err.message : ''
+          if (!msg.includes('401') && !msg.includes('Authentication')) {
+            console.error('Failed to sync properties from backend:', err)
+          }
+        }
+        set({ _loading: false })
+      },
+      setCanSwitchProperty: (canSwitch) => set({ canSwitchProperty: canSwitch }),
     }),
     {
       name: 'meridian-property',

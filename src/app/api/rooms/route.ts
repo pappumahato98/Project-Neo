@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { getOrSet, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -12,42 +12,48 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const data = await getOrSet('rooms:list', async () => {
+    // ── Property isolation: scope ALL queries to the active property ──
+    const propertyId = await resolvePropertyId(req)
+
     // ─── Batch ALL independent queries in parallel ───────────
     const [property, rooms, statusBreakdown, roomTypes, restrictions, activeReservations] = await withPoolRetry(() => Promise.all([
       // Property (for optional filtering)
-      db.property.findFirst(),
-      // Rooms with type info
+      db.property.findUnique({ where: { id: propertyId } }),
+      // Rooms with type info (scoped to active property)
       db.room.findMany({
+        where: { propertyId },
         include: {
           type: { select: { id: true, name: true, code: true, baseOccupancy: true, maxOccupancy: true, bedConfig: true, areaSqFt: true, view: true, amenities: true } },
         },
         orderBy: [{ floor: 'asc' }, { number: 'asc' }],
       }),
-      // Status breakdown
+      // Status breakdown (scoped to active property)
       db.room.groupBy({
         by: ['status'],
+        where: { propertyId },
         _count: { status: true },
       }),
-      // Room types with counts and rates
+      // Room types with counts and rates (scoped to active property)
       db.roomType.findMany({
-        where: { active: true },
+        where: { active: true, propertyId },
         include: {
           rooms: { select: { id: true } },
           ratePlans: { where: { active: true }, select: { id: true, name: true, code: true, baseRate: true, channel: true } },
         },
         orderBy: { sortOrder: 'asc' },
       }),
-      // Restrictions for next 14 days
+      // Restrictions for next 14 days (scoped to active property)
       db.roomRestriction.findMany({
         where: {
+          propertyId,
           date: { gte: new Date(), lte: new Date(Date.now() + 13 * 24 * 60 * 60 * 1000) },
         },
         include: { roomType: { select: { id: true, name: true, code: true } } },
         orderBy: [{ date: 'asc' }, { roomTypeId: 'asc' }],
       }),
-      // Active reservations — fetch all checked_in (small dataset, avoids sequential round-trip)
+      // Active reservations — fetch all checked_in (scoped to active property)
       db.reservation.findMany({
-        where: { status: 'checked_in' },
+        where: { status: 'checked_in', propertyId },
         include: {
           guest: { select: { id: true, firstName: true, lastName: true, vipLevel: true, phone: true, nationality: true } },
         },

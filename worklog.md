@@ -1772,3 +1772,62 @@ Stage Summary:
 - Backend fully fixed: DATABASE_URL consistency, cache invalidation, 22 users returned correctly
 - API verified: Total: 22, Users: 22, Counts: {active: 22, inactive: 0, roleBreakdown: {admin: 1, gm: 1, manager: 3, staff: 14, supervisor: 3}}
 - Lint: 0 errors
+
+---
+Task ID: 2
+Agent: schema-transform
+Task: Add propertyId to ALL tenant-scoped Prisma models
+
+Work Log:
+- Read existing prisma/schema.prisma (2007 lines, 90+ models)
+- Identified 4 models already having propertyId (Room, RatePlan, Reservation, Employee) — skipped
+- Identified 6 global models (AuthUser, RefreshToken, PasswordReset, Property, SecurityEvent, ApiKey) — skipped
+- Wrote transformation script (transform-schema.mjs) to add propertyId + property relation + @@index([propertyId]) to 87 tenant-scoped models
+- Modified unique constraints to be property-scoped:
+  - RoomType: code @unique → @@unique([code, propertyId])
+  - LedgerAccount: code @unique → @@unique([code, propertyId])
+  - Department: name @unique + code @unique → @@unique([name, propertyId]) + @@unique([code, propertyId])
+  - CostCenter: code @unique → @@unique([code, propertyId])
+  - ProfitCenter: code @unique → @@unique([code, propertyId])
+  - Outlet: code @unique → @@unique([code, propertyId])
+  - TaxReturn: period @unique → @@unique([period, propertyId])
+  - Grievance: grievanceNumber @unique → @@unique([grievanceNumber, propertyId])
+  - GoodsReceivedNote: grnNumber @unique → @@unique([grnNumber, propertyId])
+  - Invoice: invoiceNumber @unique → @@unique([invoiceNumber, propertyId])
+  - PurchaseOrder: poNumber @unique → @@unique([poNumber, propertyId])
+  - SupportTicket: ticketNo @unique → @@unique([ticketNo, propertyId])
+  - InventoryItem: barcode? @unique → @@unique([barcode, propertyId])
+  - SalaryStructure: employeeId @unique → @@unique([employeeId, propertyId])
+  - SystemSetting: key @unique → @@unique([key, propertyId])
+  - FeatureFlag: key @unique → @@unique([key, propertyId])
+  - AccountingPeriod: period @unique → @@unique([period, propertyId])
+  - BankAccount: added @@unique([accountNumber, propertyId])
+  - CompetitorRate: @@unique([competitorName, roomType, date]) → @@unique([competitorName, roomType, date, propertyId])
+- Updated Property model with 87 reverse relation fields for all newly property-scoped models
+- Ran `bun run db:push` — SUCCESS: schema synced, Prisma Client regenerated
+- Removed transform-schema.mjs cleanup script
+- Total models modified: 87
+---
+Task ID: 2
+Agent: main
+Task: Fix multi-property database isolation — add propertyId to ALL tenant-scoped models + infrastructure
+
+Work Log:
+- Added propertyId + Property relation + index to 87 models in prisma/schema.prisma
+- Changed field-level @unique to composite @@unique with propertyId for 18 models (RoomType, LedgerAccount, Department, CostCenter, ProfitCenter, Outlet, TaxReturn, Grievance, GoodsReceivedNote, Invoice, PurchaseOrder, SupportTicket, InventoryItem, SalaryStructure, SystemSetting, FeatureFlag, AccountingPeriod, BankAccount, CompetitorRate)
+- Updated Property model with 87 reverse relation fields
+- Ran db:push — schema synced successfully
+- Created property-scoped DB query helpers in /src/lib/db.ts (resolvePropertyId, propertyWhere, canSwitchProperty, getPropertyIdFromRequest)
+- Updated API client (/src/lib/api.ts) to send x-property-id header on every request
+- Updated property store (/src/lib/store.ts) with syncFromBackend(), canSwitchProperty gate, role-based switching
+- Created /api/properties endpoint (GET/POST/PUT) for property CRUD and sync
+- Gated property switcher in header to admin/gm only (canSwitchProperty)
+- Added resolvePropertyId + propertyId filter to exemplar API routes (reservations GET, rooms GET, guests GET)
+- Updated providers.tsx to wire propertyId getter into initAuthFetch and sync properties on auth
+
+Stage Summary:
+- All 87 tenant-scoped models now have propertyId — complete data isolation at schema level
+- Client sends x-property-id header — server always knows which property user is operating on
+- Property switching is gated to admin/gm roles only
+- Property store syncs from DB via /api/properties instead of hardcoded IDs
+- Key API routes (reservations, rooms, guests) now filter by propertyId
