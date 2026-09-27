@@ -1,11 +1,13 @@
 /**
- * Prisma Client — SQLite Database Connection.
+ * Prisma Client — PostgreSQL Database Connection.
  *
  * Features:
  *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
- *   - DATABASE_URL is set in the dev script, eliminating race conditions
+ *   - DATABASE_URL from .env or process.env
  *   - Health check and diagnostics
+ *   - Connection pool retry logic for PostgreSQL
+ *   - Schema sync support for PostgreSQL migrations
  *
  * This module is the SINGLE source of truth for database connections.
  * All API routes should use: import { db } from '@/lib/db'
@@ -23,25 +25,30 @@ const globalForPrisma = globalThis as unknown as {
 
 let _db: PrismaClient | undefined
 
-// ─── SQLite URL Resolution ────────────────────────────────────────────
+// ─── Database URL Resolution ──────────────────────────────────────────
 // DATABASE_URL is set by:
-//   1. The dev script in package.json (primary — set before Node.js starts)
-//   2. Next.js from .env file (backup)
-//   3. process.env at runtime (for production deployments)
+//   1. process.env at runtime (primary — from .env or production config)
+//   2. .env file (loaded by Next.js)
 //
-// The dev script sets DATABASE_URL='file:./dev.db'
-// BEFORE starting Next.js, so Prisma will never see an empty URL.
+// Supports both PostgreSQL (postgresql://) and SQLite (file:) URLs.
 
 function resolveDbUrl(): string {
-  // process.env.DATABASE_URL — should always be set by the dev script or .env
   const envUrl = process.env.DATABASE_URL || ''
-  if (envUrl.startsWith('file:')) {
-    return envUrl
-  }
+  if (envUrl) return envUrl
 
-  // Fallback: relative path to prisma/dev.db (standard Prisma SQLite location)
-  // 'file:./dev.db' resolves relative to the prisma/ directory at runtime
-  return 'file:./dev.db'
+  // Fallback: if no URL is configured, log a warning
+  console.warn('[db] DATABASE_URL is not set. Database operations will fail.')
+  return ''
+}
+
+/** Check if the URL points to a PostgreSQL database */
+function isPostgresUrl(url: string): boolean {
+  return url.startsWith('postgresql://') || url.startsWith('postgres://')
+}
+
+/** Check if the URL points to a SQLite database */
+function isSqliteUrl(url: string): boolean {
+  return url.startsWith('file:')
 }
 
 const DB_URL = (() => {
@@ -76,7 +83,7 @@ function getDb(): PrismaClient {
   if (!url) {
     throw new Error(
       '[db] Cannot create PrismaClient: DATABASE_URL is not set. ' +
-      'Ensure .env file exists with DATABASE_URL=file:./path/to/db.sqlite',
+      'Ensure .env file exists with DATABASE_URL=postgresql://user:pass@host:5432/db',
     )
   }
 
@@ -114,16 +121,18 @@ export const db = new Proxy({} as PrismaClient, {
 // ─── Health Check & Diagnostics ───────────────────────────────────────
 export function getDbDiagnostics() {
   return {
-    isSQLite: DB_URL.startsWith('file:'),
-    dbUrl: DB_URL,
-    envUrl: process.env.DATABASE_URL || '',
+    isSQLite: isSqliteUrl(DB_URL),
+    isPostgres: isPostgresUrl(DB_URL),
+    dbUrl: DB_URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@'), // redact credentials
+    envUrl: (process.env.DATABASE_URL || '').replace(/\/\/[^:]+:[^@]+@/, '//***:***@'),
     urlMatches: DB_URL === (process.env.DATABASE_URL || ''),
   }
 }
 
 /**
  * Check if the database is reachable.
- * For SQLite, the file-based DB is always reachable if the file exists.
+ * For SQLite, the file-based DB is always reachable.
+ * For PostgreSQL, performs a connectivity test via SELECT 1.
  * Returns null if OK, or an error Response if unreachable.
  */
 export async function requireDb(_req?: Request): Promise<NextResponse | null> {
@@ -140,11 +149,11 @@ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
   }
 
   // For SQLite, file-based DB is always reachable
-  if (url.startsWith('file:')) {
+  if (isSqliteUrl(url)) {
     return null
   }
 
-  // For any other database type, do a quick connectivity test
+  // For PostgreSQL (or any other DB), do a quick connectivity test
   try {
     const client = getDb()
     await client.$queryRaw`SELECT 1`
@@ -172,59 +181,140 @@ export async function ensureDb(): Promise<PrismaClient | null> {
   return getDb()
 }
 
+// ─── Schema Sync (PostgreSQL) ────────────────────────────────────────
+// For PostgreSQL, schema sync is handled by prisma migrate deploy.
+// These functions are kept for API compatibility with existing routes.
+
 /**
- * Trigger schema sync (no-op for SQLite).
+ * Trigger schema sync.
+ * For PostgreSQL, this is a no-op at runtime — migrations should be
+ * run via `prisma migrate deploy` before the app starts.
  * Kept for API compatibility with existing routes.
  */
 export async function syncSchema(): Promise<void> {
-  // No-op for SQLite — schema is managed by prisma db:push
+  // No-op — schema is managed by prisma migrate deploy
 }
 
 /**
- * Await schema sync (no-op for SQLite).
+ * Await schema sync.
+ * For PostgreSQL, this is a no-op at runtime — migrations should be
+ * run via `prisma migrate deploy` before the app starts.
  * Kept for API compatibility with existing routes.
  */
 export async function awaitSchemaSync(): Promise<void> {
-  // No-op for SQLite — schema is managed by prisma db:push
+  // No-op — schema is managed by prisma migrate deploy
 }
 
-// ─── API Compatibility Helpers ────────────────────────────────────────
-// These are kept for backward compatibility with existing API routes
-// that import them. They work as simple pass-throughs for SQLite.
+// ─── Retry Logic (PostgreSQL) ────────────────────────────────────────
+// PostgreSQL can have transient connection issues (pool exhaustion,
+// network timeouts, etc.) that warrant retry logic.
+
+const MAX_RETRIES = 3
+const RETRY_BASE_DELAY_MS = 200
 
 /**
- * Retry wrapper — simple pass-through for SQLite (no pool exhaustion).
+ * Retry wrapper with exponential backoff for PostgreSQL transient errors.
+ * For SQLite, this degrades to a simple pass-through (no retries).
  */
 export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  return fn()
+  if (isSqliteUrl(DB_URL)) {
+    return fn()
+  }
+
+  let lastError: unknown
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastError = err
+      // Only retry on transient connection errors
+      if (!isRetryableError(err)) throw err
+      if (attempt < MAX_RETRIES) {
+        const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt)
+        await new Promise(r => setTimeout(r, delay))
+      }
+    }
+  }
+  throw lastError
 }
 
 /**
- * Pool retry wrapper — simple pass-through for SQLite.
- * Kept for API compatibility.
+ * Pool retry wrapper — retries on pool exhaustion errors.
+ * For SQLite, this degrades to a simple pass-through.
  */
 export async function withPoolRetry<T>(fn: () => Promise<T>): Promise<T> {
-  return fn()
+  if (isSqliteUrl(DB_URL)) {
+    return fn()
+  }
+
+  let lastError: unknown
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastError = err
+      if (!isPoolTimeoutError(err)) throw err
+      if (attempt < MAX_RETRIES) {
+        const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt)
+        console.warn(`[db] Pool timeout on attempt ${attempt + 1}, retrying in ${delay}ms...`)
+        await new Promise(r => setTimeout(r, delay))
+      }
+    }
+  }
+  throw lastError
+}
+
+/**
+ * Check if an error is retryable (transient connection error).
+ */
+function isRetryableError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const msg = err.message.toLowerCase()
+  // PostgreSQL transient error indicators
+  return (
+    msg.includes('connection') ||
+    msg.includes('timeout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('econnreset') ||
+    msg.includes('epipe') ||
+    msg.includes('pool') ||
+    // PostgreSQL error codes for transient errors
+    msg.includes('57p01') || // admin_shutdown
+    msg.includes('57p02') || // crash_shutdown
+    msg.includes('57p03') || // cannot_connect_now
+    msg.includes('08003') || // connection_does_not_exist
+    msg.includes('08006') || // connection_failure
+    msg.includes('08001') || // sqlclient_unable_to_establish_sqlconnection
+    msg.includes('08004') || // sqlserver_rejected_establishment_of_sqlconnection
+    msg.includes('08007') || // transaction_resolution_unknown
+    msg.includes('08p01')    // protocol_violation
+  )
 }
 
 /**
  * Check if an error is a pool timeout error.
- * Always returns false for SQLite — kept for API compatibility.
+ * Detects PostgreSQL pg-pool timeout errors.
  */
-export function isPoolTimeoutError(_err: unknown): boolean {
-  return false
+export function isPoolTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const msg = err.message.toLowerCase()
+  return (
+    msg.includes('pool') && msg.includes('timeout') ||
+    msg.includes('all connections are busy') ||
+    msg.includes('connection pool') ||
+    msg.includes('too many connections')
+  )
 }
 
 /**
  * Return a 503 pool timeout response.
- * Kept for API compatibility.
  */
 export function poolTimeoutResponse() {
   return NextResponse.json(
     {
       error: 'Database connection pool full',
       code: 'DB_POOL_EXHAUSTED',
-      detail: 'This should not occur with SQLite.',
+      detail: 'All database connections are busy. Please retry after a few seconds.',
     },
     { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } },
   )
