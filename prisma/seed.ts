@@ -62,27 +62,27 @@ async function main() {
 
   // ─── 3. System Settings ───────────────────────────────────
   await db.systemSetting.createMany({ data: [
-    { category: 'general', key: 'hotelName', value: 'Meridian Hotel' },
-    { category: 'general', key: 'hotelCode', value: 'MH' },
-    { category: 'tax', key: 'taxRate', value: '13' },
-    { category: 'tax', key: 'serviceCharge', value: '10' },
-    { category: 'policies', key: 'defaultCheckIn', value: '14:00' },
-    { category: 'policies', key: 'defaultCheckOut', value: '11:00' },
-    { category: 'policies', key: 'cancellationPolicy', value: 'moderate' },
-    { category: 'payment', key: 'acceptCash', value: 'true' },
-    { category: 'payment', key: 'acceptCard', value: 'true' },
-    { category: 'security', key: 'autoLogout', value: '30min' },
+    { category: 'general', key: 'hotelName', value: 'Meridian Hotel', propertyId: prop1.id },
+    { category: 'general', key: 'hotelCode', value: 'MH', propertyId: prop1.id },
+    { category: 'tax', key: 'taxRate', value: '13', propertyId: prop1.id },
+    { category: 'tax', key: 'serviceCharge', value: '10', propertyId: prop1.id },
+    { category: 'policies', key: 'defaultCheckIn', value: '14:00', propertyId: prop1.id },
+    { category: 'policies', key: 'defaultCheckOut', value: '11:00', propertyId: prop1.id },
+    { category: 'policies', key: 'cancellationPolicy', value: 'moderate', propertyId: prop1.id },
+    { category: 'payment', key: 'acceptCash', value: 'true', propertyId: prop1.id },
+    { category: 'payment', key: 'acceptCard', value: 'true', propertyId: prop1.id },
+    { category: 'security', key: 'autoLogout', value: '30min', propertyId: prop1.id },
   ]})
   console.log('  ✅ Settings')
 
   // ─── 4. Room Types ────────────────────────────────────────
   const roomTypes = await Promise.all([
-    db.roomType.create({ data: { name: 'Standard Room', code: 'STD', baseOccupancy: 2, maxOccupancy: 2, bedConfig: 'Twin', amenities: JSON.stringify(['WiFi','TV','AC']), sortOrder: 1 }}),
-    db.roomType.create({ data: { name: 'Deluxe Room', code: 'DLX', baseOccupancy: 2, maxOccupancy: 3, bedConfig: 'Double', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe']), sortOrder: 2 }}),
-    db.roomType.create({ data: { name: 'Superior Room', code: 'SPR', baseOccupancy: 2, maxOccupancy: 3, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','City View']), sortOrder: 3 }}),
-    db.roomType.create({ data: { name: 'Suite', code: 'STE', baseOccupancy: 2, maxOccupancy: 4, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Bathtub']), sortOrder: 4 }}),
-    db.roomType.create({ data: { name: 'Deluxe Suite', code: 'DST', baseOccupancy: 2, maxOccupancy: 4, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Mountain View','Butler']), sortOrder: 5 }}),
-    db.roomType.create({ data: { name: 'Presidential Suite', code: 'PST', baseOccupancy: 2, maxOccupancy: 6, bedConfig: 'King + Twin', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Dining Room','Jacuzzi','Butler']), sortOrder: 6 }}),
+    db.roomType.create({ data: { name: 'Standard Room', code: 'STD', baseOccupancy: 2, maxOccupancy: 2, bedConfig: 'Twin', amenities: JSON.stringify(['WiFi','TV','AC']), sortOrder: 1, propertyId: prop1.id }}),
+    db.roomType.create({ data: { name: 'Deluxe Room', code: 'DLX', baseOccupancy: 2, maxOccupancy: 3, bedConfig: 'Double', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe']), sortOrder: 2, propertyId: prop1.id }}),
+    db.roomType.create({ data: { name: 'Superior Room', code: 'SPR', baseOccupancy: 2, maxOccupancy: 3, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','City View']), sortOrder: 3, propertyId: prop1.id }}),
+    db.roomType.create({ data: { name: 'Suite', code: 'STE', baseOccupancy: 2, maxOccupancy: 4, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Bathtub']), sortOrder: 4, propertyId: prop1.id }}),
+    db.roomType.create({ data: { name: 'Deluxe Suite', code: 'DST', baseOccupancy: 2, maxOccupancy: 4, bedConfig: 'King', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Mountain View','Butler']), sortOrder: 5, propertyId: prop1.id }}),
+    db.roomType.create({ data: { name: 'Presidential Suite', code: 'PST', baseOccupancy: 2, maxOccupancy: 6, bedConfig: 'King + Twin', amenities: JSON.stringify(['WiFi','TV','AC','Mini Bar','Safe','Living Room','Dining Room','Jacuzzi','Butler']), sortOrder: 6, propertyId: prop1.id }}),
   ])
   const basePrices = [3500, 5500, 7500, 12000, 18000, 25000]
   console.log('  ✅ Room types')
@@ -121,13 +121,13 @@ async function main() {
   console.log('  ✅ Rate plans')
 
   // ─── 7. Daily Rates ───────────────────────────────────────
-  const dailyRates: { ratePlanId: string; date: Date; rate: number; available: number }[] = []
+  const dailyRates: { ratePlanId: string; date: Date; rate: number; available: number; propertyId: string }[] = []
   for (const rp of ratePlans) {
     for (let d = -7; d <= 30; d++) {
       const date = daysFromNow(d)
       const dow = date.getDay()
       const mult = (dow === 0 || dow === 5 || dow === 6) ? 1.2 : 1.0
-      dailyRates.push({ ratePlanId: rp.id, date, rate: Math.round(rp.baseRate * mult), available: 81 - rand(20, 50) })
+      dailyRates.push({ ratePlanId: rp.id, date, rate: Math.round(rp.baseRate * mult), available: 81 - rand(20, 50), propertyId: prop1.id })
     }
   }
   await db.dailyRate.createMany({ data: dailyRates })
@@ -154,6 +154,7 @@ async function main() {
   await db.guest.createMany({ data: guestsData.map((g, i) => ({
     ...g, gender: i % 2 === 0 ? 'male' : 'female', totalStays: rand(1, 15), totalRevenue: randFloat(5000, 500000), loyaltyPoints: rand(100, 10000), loyaltyTier: g.vipLevel === 'none' ? 'none' : g.vipLevel === 'silver' ? 'silver' : g.vipLevel === 'gold' ? 'gold' : 'platinum',
     preferences: JSON.stringify({ pillowType: pick(['firm','soft']), roomPreference: pick(['high floor','quiet']) }),
+    propertyId: prop1.id,
   }))})
   console.log('  ✅ Guests')
 
@@ -202,34 +203,34 @@ async function main() {
   for (let i = 0; i < 12; i++) {
     const res = allReservations[i % allReservations.length]
     if (!res.guestId) continue
-    const folio = await db.folio.create({ data: { reservationId: res.id, guestId: res.guestId, folioType: i % 4 === 0 ? 'master' : 'guest', status: i < 8 ? 'open' : 'closed' }})
+    const folio = await db.folio.create({ data: { reservationId: res.id, guestId: res.guestId, folioType: i % 4 === 0 ? 'master' : 'guest', status: i < 8 ? 'open' : 'closed', propertyId: prop1.id }})
 
     // Room charges
     const nights = Math.max(1, Math.ceil((res.checkOut.getTime() - res.checkIn.getTime()) / 86400000))
     for (let d = 0; d < Math.min(nights, 5); d++) {
       const amt = randFloat(3000, 15000)
-      await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'room', description: `Room charge - ${roomTypes.find(rt => rt.id === res.roomTypeId)?.name || 'Room'}`, amount: amt, totalAmount: amt, quantity: 1, outlet: 'Room' }})
+      await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'room', description: `Room charge - ${roomTypes.find(rt => rt.id === res.roomTypeId)?.name || 'Room'}`, amount: amt, totalAmount: amt, quantity: 1, outlet: 'Room', propertyId: prop1.id }})
     }
-    if (Math.random() > 0.4) { const amt = randFloat(1500, 5000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'f_and_b', description: 'The Terrace Restaurant', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Restaurant' }}) }
-    if (Math.random() > 0.6) { const amt = randFloat(800, 3000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'f_and_b', description: 'Sky Lounge Bar', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Bar' }}) }
-    if (Math.random() > 0.8) { const amt = randFloat(3000, 8000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'spa', description: 'Himalayan Spa Treatment', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Spa' }}) }
-    if (Math.random() > 0.7) { const amt = randFloat(300, 1500); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'laundry', description: 'Laundry Service', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Laundry' }}) }
+    if (Math.random() > 0.4) { const amt = randFloat(1500, 5000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'f_and_b', description: 'The Terrace Restaurant', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Restaurant', propertyId: prop1.id }}) }
+    if (Math.random() > 0.6) { const amt = randFloat(800, 3000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'f_and_b', description: 'Sky Lounge Bar', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Bar', propertyId: prop1.id }}) }
+    if (Math.random() > 0.8) { const amt = randFloat(3000, 8000); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'spa', description: 'Himalayan Spa Treatment', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Spa', propertyId: prop1.id }}) }
+    if (Math.random() > 0.7) { const amt = randFloat(300, 1500); await db.folioTransaction.create({ data: { folioId: folio.id, transactionType: 'laundry', description: 'Laundry Service', amount: amt, totalAmount: amt, quantity: 1, outlet: 'Laundry', propertyId: prop1.id }}) }
 
     // Payments
     if (folio.status === 'closed' || Math.random() > 0.5) {
       const methods = ['cash','card','bank_transfer','digital_wallet']
       const method = pick(methods)
-      await db.folioPayment.create({ data: { folioId: folio.id, paymentMethod: method, amount: randFloat(5000, 50000), reference: `PAY-${randomBytes(4).toString('hex').toUpperCase()}`, cardType: method === 'card' ? pick(['visa','mastercard']) : null }})
+      await db.folioPayment.create({ data: { folioId: folio.id, paymentMethod: method, amount: randFloat(5000, 50000), reference: `PAY-${randomBytes(4).toString('hex').toUpperCase()}`, cardType: method === 'card' ? pick(['visa','mastercard']) : null, propertyId: prop1.id }})
     }
   }
   console.log('  ✅ Folios & transactions')
 
   // ─── 11. POS Outlets ──────────────────────────────────────
   const outlets = await Promise.all([
-    db.outlet.create({ data: { name: 'The Terrace Restaurant', code: 'REST', type: 'restaurant' }}),
-    db.outlet.create({ data: { name: 'Sky Lounge Bar', code: 'BAR', type: 'bar' }}),
-    db.outlet.create({ data: { name: 'Himalayan Spa', code: 'SPA', type: 'spa' }}),
-    db.outlet.create({ data: { name: 'Room Service', code: 'RS', type: 'business_center' }}),
+    db.outlet.create({ data: { name: 'The Terrace Restaurant', code: 'REST', type: 'restaurant', propertyId: prop1.id }}),
+    db.outlet.create({ data: { name: 'Sky Lounge Bar', code: 'BAR', type: 'bar', propertyId: prop1.id }}),
+    db.outlet.create({ data: { name: 'Himalayan Spa', code: 'SPA', type: 'spa', propertyId: prop1.id }}),
+    db.outlet.create({ data: { name: 'Room Service', code: 'RS', type: 'business_center', propertyId: prop1.id }}),
   ])
 
   // ─── 12. Menu Items ───────────────────────────────────────
@@ -252,7 +253,7 @@ async function main() {
     { name: 'Coffee', category: 'Beverage', price: 250, outletId: outlets[3].id },
     { name: 'Fresh Juice', category: 'Beverage', price: 300, outletId: outlets[3].id },
   ]
-  await db.menuItem.createMany({ data: menuItemsData.map(m => ({ ...m, available: true })) })
+  await db.menuItem.createMany({ data: menuItemsData.map(m => ({ ...m, available: true, propertyId: prop1.id })) })
   console.log('  ✅ POS outlets & menu')
 
   // ─── 13. POS Orders ───────────────────────────────────────
@@ -262,14 +263,14 @@ async function main() {
     const outletItems = allMenuItems.filter(m => m.outletId === outlet.id)
     if (outletItems.length === 0) continue
     const order = await db.posOrder.create({
-      data: { outletId: outlet.id, status: pick(['closed','closed','closed','served','ready','in_progress','open','voided']), tableNumber: Math.random() > 0.5 ? rand(1, 15) : null, serverName: pick(['Ramesh','Sunita','Pramila']), guestCount: rand(1, 4), totalAmount: 0 }
+      data: { outletId: outlet.id, status: pick(['closed','closed','closed','served','ready','in_progress','open','voided']), tableNumber: Math.random() > 0.5 ? rand(1, 15) : null, serverName: pick(['Ramesh','Sunita','Pramila']), guestCount: rand(1, 4), totalAmount: 0, propertyId: prop1.id }
     })
     let total = 0
     for (let j = 0; j < rand(1, 4); j++) {
       const item = pick(outletItems)
       const qty = rand(1, 3)
       total += item.price * qty
-      await db.orderItem.create({ data: { orderId: order.id, menuItemId: item.id, quantity: qty, unitPrice: item.price, totalPrice: item.price * qty, status: pick(['served','ready','in_progress']) }})
+      await db.orderItem.create({ data: { orderId: order.id, menuItemId: item.id, quantity: qty, unitPrice: item.price, totalPrice: item.price * qty, status: pick(['served','ready','in_progress']), propertyId: prop1.id }})
     }
     await db.posOrder.update({ where: { id: order.id }, data: { totalAmount: total } })
   }
@@ -281,13 +282,13 @@ async function main() {
   const dirtyRooms = allRooms.filter(r => r.status === 'dirty' || r.status === 'occupied')
   for (let i = 0; i < 25; i++) {
     const room = dirtyRooms.length > 0 ? pick(dirtyRooms) : pick(allRooms)
-    await db.hkTask.create({ data: { roomId: room.id, taskType: pick(['checkout','stayover','turndown','deep_clean','maintenance']), priority: pick(hkPriorities), status: pick(hkStatuses), assignedTo: pick([staffId, 'staff-002', null] as string[]), scheduledTime: daysFromNow(rand(-1, 2)), estimatedMinutes: rand(20, 60), notes: i % 5 === 0 ? 'VIP guest' : null }})
+    await db.hkTask.create({ data: { roomId: room.id, taskType: pick(['checkout','stayover','turndown','deep_clean','maintenance']), priority: pick(hkPriorities), status: pick(hkStatuses), assignedTo: pick([staffId, 'staff-002', null] as string[]), scheduledTime: daysFromNow(rand(-1, 2)), estimatedMinutes: rand(20, 60), notes: i % 5 === 0 ? 'VIP guest' : null, propertyId: prop1.id }})
   }
   console.log('  ✅ HK tasks')
 
   // ─── 15. HK WorkFlow ──────────────────────────────────────
   for (let i = 0; i < 6; i++) {
-    await db.hkWorkFlow.create({ data: { title: pick(['AC Repair','Plumbing Issue','TV Replacement','Wi-Fi Fix','Furniture Repair','Light Replacement']), category: pick(['maintenance','repair','service']), priority: pick(hkPriorities), status: pick(['open','in_progress','completed']), roomId: pick(allRooms).id, assignedTo: pick([staffId, 'staff-002']), requestedDate: daysFromNow(-rand(0, 5)) }})
+    await db.hkWorkFlow.create({ data: { title: pick(['AC Repair','Plumbing Issue','TV Replacement','Wi-Fi Fix','Furniture Repair','Light Replacement']), category: pick(['maintenance','repair','service']), priority: pick(hkPriorities), status: pick(['open','in_progress','completed']), roomId: pick(allRooms).id, assignedTo: pick([staffId, 'staff-002']), requestedDate: daysFromNow(-rand(0, 5)), propertyId: prop1.id }})
   }
   console.log('  ✅ HK workflow')
 
@@ -324,7 +325,7 @@ async function main() {
     const date = daysFromNow(d)
     const dateStr = date.toISOString().split('T')[0]
     for (const emp of allEmployees.slice(0, 15)) {
-      await db.attendance.create({ data: { employeeId: emp.id, employeeName: `${emp.firstName} ${emp.lastName}`, department: emp.department, position: emp.position, date, status: pick(['present','present','present','absent','on_leave']), checkIn: `${String(rand(7,10)).padStart(2,'0')}:00`, checkOut: `${String(rand(17,20)).padStart(2,'0')}:00` }})
+      await db.attendance.create({ data: { employeeId: emp.id, employeeName: `${emp.firstName} ${emp.lastName}`, department: emp.department, position: emp.position, date, status: pick(['present','present','present','absent','on_leave']), checkIn: `${String(rand(7,10)).padStart(2,'0')}:00`, checkOut: `${String(rand(17,20)).padStart(2,'0')}:00`, propertyId: prop1.id }})
     }
   }
   console.log('  ✅ Attendance')
@@ -334,7 +335,7 @@ async function main() {
   for (const month of months) {
     for (const emp of allEmployees.slice(0, 10)) {
       const base = emp.salary || 20000
-      await db.payroll.create({ data: { employeeId: emp.id, employeeName: `${emp.firstName} ${emp.lastName}`, department: emp.department, position: emp.position, month, baseSalary: base, variablePay: Math.random() > 0.7 ? randFloat(2000, 10000) : 0, overtime: randFloat(0, 5000), deductions: randFloat(500, 2000), netPay: base + randFloat(0, 5000) - randFloat(500, 2000), status: month === '2026-02' ? 'pending' : 'paid' }})
+      await db.payroll.create({ data: { employeeId: emp.id, employeeName: `${emp.firstName} ${emp.lastName}`, department: emp.department, position: emp.position, month, baseSalary: base, variablePay: Math.random() > 0.7 ? randFloat(2000, 10000) : 0, overtime: randFloat(0, 5000), deductions: randFloat(500, 2000), netPay: base + randFloat(0, 5000) - randFloat(500, 2000), status: month === '2026-02' ? 'pending' : 'paid', propertyId: prop1.id }})
     }
   }
   console.log('  ✅ Payroll')
@@ -362,21 +363,21 @@ async function main() {
     { name: 'Paint (White 10L)', category: 'Maintenance', unit: 'liter', currentStock: 5, reorderPoint: 2, minStock: 1, maxStock: 10, unitCost: 1500 },
     { name: 'Sugar Packets', category: 'F&B', unit: 'pack', currentStock: 1000, reorderPoint: 300, minStock: 150, maxStock: 2000, unitCost: 10 },
   ]
-  await db.inventoryItem.createMany({ data: invData.map(item => ({ ...item, supplier: pick(['Nepal Linen','Kathmandu Fresh','Himalayan Amenity','Valley Maint']), location: pick(['Main Store','Kitchen Store','HK Store','Bar Store']) }))})
+  await db.inventoryItem.createMany({ data: invData.map(item => ({ ...item, supplier: pick(['Nepal Linen','Kathmandu Fresh','Himalayan Amenity','Valley Maint']), location: pick(['Main Store','Kitchen Store','HK Store','Bar Store']), propertyId: prop1.id }))})
   console.log('  ✅ Inventory')
 
   // ─── 20. Vendors ──────────────────────────────────────────
   await db.vendor.createMany({ data: [
-    { name: 'Nepal Linen Supply', contact: 'Krishna Shrestha', email: 'krishna@nepallinen.com', phone: '+977-1-4234567', category: 'Housekeeping', rating: 4.5 },
-    { name: 'Kathmandu Fresh Foods', contact: 'Bhim Gurung', email: 'bhim@kathmandufresh.com', phone: '+977-1-4345678', category: 'F&B', rating: 4.2 },
-    { name: 'Himalayan Amenity Co.', contact: 'Anil Pandey', email: 'anil@himalayanamenity.com', phone: '+977-1-4456789', category: 'Amenities', rating: 4.8 },
-    { name: 'Tech Solutions Nepal', contact: 'Rajan Shakya', email: 'rajan@technepal.com', phone: '+977-1-4567890', category: 'IT', rating: 4.0 },
-    { name: 'Valley Maintenance', contact: 'Dipendra KC', email: 'dipendra@valleymaint.com', phone: '+977-1-4678901', category: 'Maintenance', rating: 4.3 },
-    { name: 'Nepal Wine House', contact: 'Suman Basnet', email: 'suman@nepalwine.com', phone: '+977-1-4789012', category: 'Beverages', rating: 4.6 },
-    { name: 'Office World Nepal', contact: 'Mina Maharjan', email: 'mina@officeworld.com', phone: '+977-1-4890123', category: 'Office', rating: 3.9 },
-    { name: 'Royal Laundry Services', contact: 'Gopal Rai', email: 'gopal@royallaundry.com', phone: '+977-1-4901234', category: 'Laundry', rating: 4.1 },
-    { name: 'Peak Safety Equipment', contact: 'Hari Lama', email: 'hari@peaksafety.com', phone: '+977-1-4012345', category: 'Safety', rating: 4.7 },
-    { name: 'Green Clean Nepal', contact: 'Sita Devi', email: 'sita@greenclean.com', phone: '+977-1-4123456', category: 'Cleaning', rating: 4.4 },
+    { name: 'Nepal Linen Supply', contact: 'Krishna Shrestha', email: 'krishna@nepallinen.com', phone: '+977-1-4234567', category: 'Housekeeping', rating: 4.5, propertyId: prop1.id },
+    { name: 'Kathmandu Fresh Foods', contact: 'Bhim Gurung', email: 'bhim@kathmandufresh.com', phone: '+977-1-4345678', category: 'F&B', rating: 4.2, propertyId: prop1.id },
+    { name: 'Himalayan Amenity Co.', contact: 'Anil Pandey', email: 'anil@himalayanamenity.com', phone: '+977-1-4456789', category: 'Amenities', rating: 4.8, propertyId: prop1.id },
+    { name: 'Tech Solutions Nepal', contact: 'Rajan Shakya', email: 'rajan@technepal.com', phone: '+977-1-4567890', category: 'IT', rating: 4.0, propertyId: prop1.id },
+    { name: 'Valley Maintenance', contact: 'Dipendra KC', email: 'dipendra@valleymaint.com', phone: '+977-1-4678901', category: 'Maintenance', rating: 4.3, propertyId: prop1.id },
+    { name: 'Nepal Wine House', contact: 'Suman Basnet', email: 'suman@nepalwine.com', phone: '+977-1-4789012', category: 'Beverages', rating: 4.6, propertyId: prop1.id },
+    { name: 'Office World Nepal', contact: 'Mina Maharjan', email: 'mina@officeworld.com', phone: '+977-1-4890123', category: 'Office', rating: 3.9, propertyId: prop1.id },
+    { name: 'Royal Laundry Services', contact: 'Gopal Rai', email: 'gopal@royallaundry.com', phone: '+977-1-4901234', category: 'Laundry', rating: 4.1, propertyId: prop1.id },
+    { name: 'Peak Safety Equipment', contact: 'Hari Lama', email: 'hari@peaksafety.com', phone: '+977-1-4012345', category: 'Safety', rating: 4.7, propertyId: prop1.id },
+    { name: 'Green Clean Nepal', contact: 'Sita Devi', email: 'sita@greenclean.com', phone: '+977-1-4123456', category: 'Cleaning', rating: 4.4, propertyId: prop1.id },
   ]})
   console.log('  ✅ Vendors')
 
@@ -387,7 +388,7 @@ async function main() {
   for (let i = 0; i < 8; i++) {
     const vendor = pick(allVendors)
     const item = pick(allInventory)
-    await db.purchaseOrder.create({ data: { poNumber: `PO-${String(1000 + i).padStart(5, '0')}`, vendor: vendor.name, vendorId: vendor.id, expectedDelivery: daysFromNowStr(rand(1, 14)), items: JSON.stringify([{ name: item.name, quantity: rand(10, 100), unitPrice: item.unitCost, unit: item.unit }]), totalAmount: item.unitCost * rand(10, 100), status: pick(['pending','approved','ordered','delivered','delivered']), notes: null }})
+    await db.purchaseOrder.create({ data: { poNumber: `PO-${String(1000 + i).padStart(5, '0')}`, vendor: vendor.name, vendorId: vendor.id, expectedDelivery: daysFromNowStr(rand(1, 14)), items: JSON.stringify([{ name: item.name, quantity: rand(10, 100), unitPrice: item.unitCost, unit: item.unit }]), totalAmount: item.unitCost * rand(10, 100), status: pick(['pending','approved','ordered','delivered','delivered']), notes: null, propertyId: prop1.id }})
   }
   console.log('  ✅ Purchase orders')
 
@@ -395,41 +396,41 @@ async function main() {
   for (let i = 0; i < 6; i++) {
     const emp = pick(allEmployees)
     const item = pick(allInventory)
-    await db.requisition.create({ data: { department: pick(['Housekeeping','F&B','Maintenance','Front Desk']), requestor: `${emp.firstName} ${emp.lastName}`, items: JSON.stringify([{ name: item.name, quantity: rand(5, 50), unit: item.unit }]), status: pick(['pending','approved','received']), priority: pick(['low','normal','high']), totalItems: rand(1, 5) }})
+    await db.requisition.create({ data: { department: pick(['Housekeeping','F&B','Maintenance','Front Desk']), requestor: `${emp.firstName} ${emp.lastName}`, items: JSON.stringify([{ name: item.name, quantity: rand(5, 50), unit: item.unit }]), status: pick(['pending','approved','received']), priority: pick(['low','normal','high']), totalItems: rand(1, 5), propertyId: prop1.id }})
   }
   console.log('  ✅ Requisitions')
 
   // ─── 23. Assets ───────────────────────────────────────────
   await db.asset.createMany({ data: [
-    { name: 'Central AC Unit', category: 'HVAC', location: 'Main Building', purchaseDate: daysFromNow(-730), purchaseCost: 500000, currentValue: 350000, status: 'operational' },
-    { name: 'Elevator #1', category: 'Infrastructure', location: 'Main Lobby', purchaseDate: daysFromNow(-1095), purchaseCost: 2000000, currentValue: 1200000, status: 'operational' },
-    { name: 'Commercial Kitchen Range', category: 'F&B', location: 'Kitchen', purchaseDate: daysFromNow(-365), purchaseCost: 350000, currentValue: 300000, status: 'operational' },
-    { name: 'Laundry Machine (Industrial)', category: 'Housekeeping', location: 'Laundry Room', purchaseDate: daysFromNow(-540), purchaseCost: 200000, currentValue: 140000, status: 'operational' },
-    { name: 'Standby Generator 500KVA', category: 'Infrastructure', location: 'Generator Room', purchaseDate: daysFromNow(-900), purchaseCost: 1500000, currentValue: 900000, status: 'operational' },
-    { name: 'Water Heater System', category: 'Plumbing', location: 'Boiler Room', purchaseDate: daysFromNow(-600), purchaseCost: 300000, currentValue: 200000, status: 'needs_repair' },
-    { name: 'Fire Alarm System', category: 'Safety', location: 'All Floors', purchaseDate: daysFromNow(-400), purchaseCost: 250000, currentValue: 190000, status: 'operational' },
-    { name: 'POS System', category: 'IT', location: 'Restaurant', purchaseDate: daysFromNow(-200), purchaseCost: 150000, currentValue: 120000, status: 'operational' },
-    { name: 'Conference Room Projector', category: 'AV', location: 'Conference Room', purchaseDate: daysFromNow(-300), purchaseCost: 80000, currentValue: 55000, status: 'operational' },
-    { name: 'Gym Equipment Set', category: 'Recreation', location: 'Gym', purchaseDate: daysFromNow(-450), purchaseCost: 200000, currentValue: 120000, status: 'operational' },
+    { name: 'Central AC Unit', category: 'HVAC', location: 'Main Building', purchaseDate: daysFromNow(-730), purchaseCost: 500000, currentValue: 350000, status: 'operational', propertyId: prop1.id },
+    { name: 'Elevator #1', category: 'Infrastructure', location: 'Main Lobby', purchaseDate: daysFromNow(-1095), purchaseCost: 2000000, currentValue: 1200000, status: 'operational', propertyId: prop1.id },
+    { name: 'Commercial Kitchen Range', category: 'F&B', location: 'Kitchen', purchaseDate: daysFromNow(-365), purchaseCost: 350000, currentValue: 300000, status: 'operational', propertyId: prop1.id },
+    { name: 'Laundry Machine (Industrial)', category: 'Housekeeping', location: 'Laundry Room', purchaseDate: daysFromNow(-540), purchaseCost: 200000, currentValue: 140000, status: 'operational', propertyId: prop1.id },
+    { name: 'Standby Generator 500KVA', category: 'Infrastructure', location: 'Generator Room', purchaseDate: daysFromNow(-900), purchaseCost: 1500000, currentValue: 900000, status: 'operational', propertyId: prop1.id },
+    { name: 'Water Heater System', category: 'Plumbing', location: 'Boiler Room', purchaseDate: daysFromNow(-600), purchaseCost: 300000, currentValue: 200000, status: 'needs_repair', propertyId: prop1.id },
+    { name: 'Fire Alarm System', category: 'Safety', location: 'All Floors', purchaseDate: daysFromNow(-400), purchaseCost: 250000, currentValue: 190000, status: 'operational', propertyId: prop1.id },
+    { name: 'POS System', category: 'IT', location: 'Restaurant', purchaseDate: daysFromNow(-200), purchaseCost: 150000, currentValue: 120000, status: 'operational', propertyId: prop1.id },
+    { name: 'Conference Room Projector', category: 'AV', location: 'Conference Room', purchaseDate: daysFromNow(-300), purchaseCost: 80000, currentValue: 55000, status: 'operational', propertyId: prop1.id },
+    { name: 'Gym Equipment Set', category: 'Recreation', location: 'Gym', purchaseDate: daysFromNow(-450), purchaseCost: 200000, currentValue: 120000, status: 'operational', propertyId: prop1.id },
   ]})
   console.log('  ✅ Assets')
 
   // ─── 24. Channels ─────────────────────────────────────────
   await db.channel.createMany({ data: [
-    { name: 'Booking.com', type: 'OTA', commissionRate: 15, status: 'connected' },
-    { name: 'Agoda', type: 'OTA', commissionRate: 12, status: 'connected' },
-    { name: 'Expedia', type: 'OTA', commissionRate: 14, status: 'connected' },
-    { name: 'Direct Website', type: 'Direct', commissionRate: 0, status: 'connected' },
-    { name: 'Corporate Accounts', type: 'Corporate', commissionRate: 0, status: 'connected' },
-    { name: 'Travel Agents', type: 'Wholesale', commissionRate: 10, status: 'connected' },
+    { name: 'Booking.com', type: 'OTA', commissionRate: 15, status: 'connected', propertyId: prop1.id },
+    { name: 'Agoda', type: 'OTA', commissionRate: 12, status: 'connected', propertyId: prop1.id },
+    { name: 'Expedia', type: 'OTA', commissionRate: 14, status: 'connected', propertyId: prop1.id },
+    { name: 'Direct Website', type: 'Direct', commissionRate: 0, status: 'connected', propertyId: prop1.id },
+    { name: 'Corporate Accounts', type: 'Corporate', commissionRate: 0, status: 'connected', propertyId: prop1.id },
+    { name: 'Travel Agents', type: 'Wholesale', commissionRate: 10, status: 'connected', propertyId: prop1.id },
   ]})
   console.log('  ✅ Channels')
 
   // ─── 25. Events ───────────────────────────────────────────
   await db.event.createMany({ data: [
-    { name: 'Sharma-Poudel Wedding', organizerName: 'Raj Sharma', organizerPhone: '+977-98510-11111', eventType: 'wedding', venue: 'Grand Ballroom', startDate: daysFromNow(7), endDate: daysFromNow(7), expectedPax: 200, totalRevenue: 500000, depositAmount: 500000, depositPaid: 250000, status: 'confirmed' },
-    { name: 'TechCorp Annual Conference', organizerName: 'Bikash Neupane', organizerPhone: '+977-98510-22222', eventType: 'conference', venue: 'Conference Hall A', startDate: daysFromNow(14), endDate: daysFromNow(15), expectedPax: 150, totalRevenue: 300000, depositAmount: 300000, depositPaid: 300000, status: 'confirmed' },
-    { name: 'Board Meeting - ABC Ltd', organizerName: 'Sita Basnet', organizerPhone: '+977-98510-33333', eventType: 'meeting', venue: 'Board Room', startDate: daysFromNow(3), endDate: daysFromNow(3), expectedPax: 20, totalRevenue: 25000, depositAmount: 25000, depositPaid: 25000, status: 'confirmed' },
+    { name: 'Sharma-Poudel Wedding', organizerName: 'Raj Sharma', organizerPhone: '+977-98510-11111', eventType: 'wedding', venue: 'Grand Ballroom', startDate: daysFromNow(7), endDate: daysFromNow(7), expectedPax: 200, totalRevenue: 500000, depositAmount: 500000, depositPaid: 250000, status: 'confirmed', propertyId: prop1.id },
+    { name: 'TechCorp Annual Conference', organizerName: 'Bikash Neupane', organizerPhone: '+977-98510-22222', eventType: 'conference', venue: 'Conference Hall A', startDate: daysFromNow(14), endDate: daysFromNow(15), expectedPax: 150, totalRevenue: 300000, depositAmount: 300000, depositPaid: 300000, status: 'confirmed', propertyId: prop1.id },
+    { name: 'Board Meeting - ABC Ltd', organizerName: 'Sita Basnet', organizerPhone: '+977-98510-33333', eventType: 'meeting', venue: 'Board Room', startDate: daysFromNow(3), endDate: daysFromNow(3), expectedPax: 20, totalRevenue: 25000, depositAmount: 25000, depositPaid: 25000, status: 'confirmed', propertyId: prop1.id },
   ]})
   console.log('  ✅ Events')
 
@@ -451,7 +452,7 @@ async function main() {
     const a = pick(logActions)
     const uid = pick(authUsers)
     const user = await db.authUser.findUnique({ where: { id: uid } })
-    await db.activityLog.create({ data: { userId: uid, userName: user ? `${user.firstName} ${user.lastName}` : 'Unknown', action: a.action, module: a.module, details: a.details, ipAddress: `192.168.1.${rand(1, 254)}`, createdAt: daysFromNow(-rand(0, 7)) }})
+    await db.activityLog.create({ data: { userId: uid, userName: user ? `${user.firstName} ${user.lastName}` : 'Unknown', action: a.action, module: a.module, details: a.details, ipAddress: `192.168.1.${rand(1, 254)}`, createdAt: daysFromNow(-rand(0, 7)), propertyId: prop1.id }})
   }
   console.log('  ✅ Activity logs')
 
@@ -481,6 +482,7 @@ async function main() {
         variance,
         transactionCount: txnCount,
         status: isClosed ? 'closed' : 'open',
+        propertyId: prop1.id,
       },
     })
   }
@@ -533,6 +535,7 @@ async function main() {
           cardType: card,
           status: 'completed',
           createdAt: payTime,
+          propertyId: prop1.id,
         },
       })
     }
@@ -542,13 +545,13 @@ async function main() {
   // ─── 28. Support Tickets ──────────────────────────────────
   for (let i = 0; i < 5; i++) {
     const emp = pick(allEmployees)
-    await db.supportTicket.create({ data: { ticketNo: `TKT-${String(1000 + i).padStart(5, '0')}`, subject: pick(['WiFi not working in Room 305','Request for extra pillows','Billing discrepancy','Training for POS system','AC noise in Room 410']), description: 'Guest reported issue requiring attention', category: pick(['general','technical','billing','training','bug']), priority: pick(['low','normal','high','urgent']), status: pick(['open','in_progress','resolved']), createdBy: emp.id, createdByName: `${emp.firstName} ${emp.lastName}`, department: emp.department }})
+    await db.supportTicket.create({ data: { ticketNo: `TKT-${String(1000 + i).padStart(5, '0')}`, subject: pick(['WiFi not working in Room 305','Request for extra pillows','Billing discrepancy','Training for POS system','AC noise in Room 410']), description: 'Guest reported issue requiring attention', category: pick(['general','technical','billing','training','bug']), priority: pick(['low','normal','high','urgent']), status: pick(['open','in_progress','resolved']), createdBy: emp.id, createdByName: `${emp.firstName} ${emp.lastName}`, department: emp.department, propertyId: prop1.id }})
   }
   console.log('  ✅ Support tickets')
 
   // ─── 29. Work Orders ──────────────────────────────────────
   for (let i = 0; i < 8; i++) {
-    await db.workOrder.create({ data: { roomId: pick(allRooms).id, title: pick(['AC Repair','Plumbing Fix','TV Replacement','Wi-Fi Fix','Furniture Repair','Light Fix','Door Lock Repair','Paint Touch-up']), description: 'Maintenance request from housekeeping', priority: pick(['low','normal','high','emergency']), status: pick(['open','assigned','in_progress','completed']), category: pick(['electrical','plumbing','hvac','furniture','painting','general']), assignedTo: pick(allEmployees).id, reportedBy: pick(authUsers) }})
+    await db.workOrder.create({ data: { roomId: pick(allRooms).id, title: pick(['AC Repair','Plumbing Fix','TV Replacement','Wi-Fi Fix','Furniture Repair','Light Fix','Door Lock Repair','Paint Touch-up']), description: 'Maintenance request from housekeeping', priority: pick(['low','normal','high','emergency']), status: pick(['open','assigned','in_progress','completed']), category: pick(['electrical','plumbing','hvac','furniture','painting','general']), assignedTo: pick(allEmployees).id, reportedBy: pick(authUsers), propertyId: prop1.id }})
   }
   console.log('  ✅ Work orders')
 
@@ -558,19 +561,19 @@ async function main() {
     { type: 'auth_failure', level: 'warning', email: 'unknown@test.com', path: '/api/auth/profile', method: 'GET' },
   ]})
   await db.waitlistEntry.createMany({ data: [
-    { guestName: 'Corporate Client', contactPhone: '+977-98510-99999', roomPreference: 'Deluxe Suite', roomTypeId: roomTypes[4].id, checkInDate: daysFromNowStr(5), checkOutDate: daysFromNowStr(8), adults: 2, priority: 'High', notes: 'VIP corporate' },
-    { guestName: 'Walk-in Guest', contactPhone: '+977-98510-88888', roomTypeId: roomTypes[0].id, checkInDate: daysFromNowStr(7), checkOutDate: daysFromNowStr(10), adults: 1, priority: 'Normal' },
+    { guestName: 'Corporate Client', contactPhone: '+977-98510-99999', roomPreference: 'Deluxe Suite', roomTypeId: roomTypes[4].id, checkInDate: daysFromNowStr(5), checkOutDate: daysFromNowStr(8), adults: 2, priority: 'High', notes: 'VIP corporate', propertyId: prop1.id },
+    { guestName: 'Walk-in Guest', contactPhone: '+977-98510-88888', roomTypeId: roomTypes[0].id, checkInDate: daysFromNowStr(7), checkOutDate: daysFromNowStr(10), adults: 1, priority: 'Normal', propertyId: prop1.id },
   ]})
   await db.wakeUpCall.createMany({ data: [
-    { roomNumber: '201', guestName: 'John Smith', scheduledTime: '06:00', date: daysFromNowStr(1), status: 'Pending' },
-    { roomNumber: '305', guestName: 'Priya Sharma', scheduledTime: '05:30', date: daysFromNowStr(1), status: 'Pending' },
+    { roomNumber: '201', guestName: 'John Smith', scheduledTime: '06:00', date: daysFromNowStr(1), status: 'Pending', propertyId: prop1.id },
+    { roomNumber: '305', guestName: 'Priya Sharma', scheduledTime: '05:30', date: daysFromNowStr(1), status: 'Pending', propertyId: prop1.id },
   ]})
   console.log('  ✅ Security, waitlist, wake-up calls')
 
   // ─── 31. Room Restrictions ────────────────────────────────
   await db.roomRestriction.createMany({ data: [
-    { roomTypeId: roomTypes[0].id, date: daysFromNow(10), restrictionType: 'stop_sell', reason: 'Floor maintenance' },
-    { roomTypeId: roomTypes[2].id, date: daysFromNow(5), restrictionType: 'min_los', value: 3, reason: 'Festival season' },
+    { roomTypeId: roomTypes[0].id, date: daysFromNow(10), restrictionType: 'stop_sell', reason: 'Floor maintenance', propertyId: prop1.id },
+    { roomTypeId: roomTypes[2].id, date: daysFromNow(5), restrictionType: 'min_los', value: 3, reason: 'Festival season', propertyId: prop1.id },
   ]})
   console.log('  ✅ Room restrictions')
 

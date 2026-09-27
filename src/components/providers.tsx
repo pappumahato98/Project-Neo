@@ -125,10 +125,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
     }
 
     // Always try to refresh in the background (even if persisted state exists)
-    // Skip if no refresh token cookie — avoids a wasted DB connection on
-    // cold start when the user is on the login page for the first time.
-    const hasRefreshCookie = document.cookie.includes('__meridian_rt=')
-    if (hasRefreshCookie) {
+    // We check for the CSRF cookie (__meridian_csrf) instead of the refresh
+    // cookie (__meridian_rt) because the refresh cookie is HttpOnly and
+    // invisible to document.cookie. The CSRF cookie is always set alongside
+    // the refresh cookie, so it's a reliable proxy for session existence.
+    const hasSessionCookie = document.cookie.includes('__meridian_csrf=')
+    if (persistedToken || hasSessionCookie) {
       silentRefresh()
     } else {
       useAuthStore.setState({ _hasHydrated: true })

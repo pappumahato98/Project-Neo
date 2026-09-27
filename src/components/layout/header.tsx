@@ -35,6 +35,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
+import { SidebarTrigger } from '@/components/ui/sidebar'
 import {
   Dialog,
   DialogContent,
@@ -646,7 +647,9 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-4 md:px-6">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-3 md:px-6">
+        {/* Mobile sidebar toggle — hamburger menu */}
+        <SidebarTrigger className="-ml-1 md:hidden" />
         {/* Page Name / Breadcrumb Navigation */}
         <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />
 

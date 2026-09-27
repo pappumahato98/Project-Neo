@@ -236,3 +236,35 @@
     0 0 8px -2px oklch(0.75 0.18 85 / 40%),
     0 0 20px -4px oklch(0.75 0.18 85 / 20%);
 }
+
+/* ─── Mobile Touch Scrolling & Responsiveness ─── */
+/* Smooth momentum scrolling on iOS/touch devices */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Enable smooth touch scrolling on all scroll containers */
+.overflow-y-auto,
+.overflow-auto,
+[data-slot="sidebar-inset"],
+.sidebar-scroll-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* Prevent body scroll lock issues on mobile when sidebar sheet is open */
+body {
+  overscroll-behavior-y: contain;
+}
+
+/* Ensure minimum touch target size for interactive elements (44px per WCAG) */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a,
+  select,
+  summary {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

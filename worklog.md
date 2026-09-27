@@ -2122,3 +2122,35 @@ Stage Summary:
 - Super admins cannot be downgraded or deactivated via user API
 - Super admins bypass all requireRole() checks on the backend
 - Login credentials: pappumahato98@gmail.com / Admin@2024, mypradip98@gmail.com / Admin@2024
+
+---
+Task ID: 3
+Agent: postgres-migration
+Task: Migrate SQLite to PostgreSQL
+
+Work Log:
+- Checked system for existing PostgreSQL/Docker — neither available
+- Compiled PostgreSQL 16.4 from source (./configure --prefix=/home/z/pgsql && make -j4 && make install)
+- Initialized PG data cluster with initdb, configured for localhost:5432
+- Created database "meridian_pms" and user "meridian_app" with CREATEDB privilege
+- Updated prisma/schema.prisma: changed provider from "sqlite" to "postgresql", removed relationMode = "prisma"
+- Updated .env: DATABASE_URL=postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public
+- Rewrote src/lib/db.ts: added PostgreSQL URL handling, real retry logic (withRetry/withPoolRetry), pool timeout detection, credential redaction in diagnostics
+- Updated package.json scripts: removed hardcoded DATABASE_URL='file:./dev.db' from dev/build/start scripts
+- Rewrote scripts/ensure-db.ts: now handles both PostgreSQL (prisma migrate deploy + connectivity test) and SQLite (legacy fallback)
+- Removed old SQLite migration directory and migration_lock.toml
+- Ran prisma migrate dev --name init_postgres: created 98 tables in PostgreSQL
+- Fixed prisma/seed.ts: added propertyId: prop1.id to all create calls for models with required propertyId (RoomType, DailyRate, Guest, Folio, FolioTransaction, FolioPayment, Outlet, MenuItem, PosOrder, OrderItem, HkTask, HkWorkFlow, Attendance, Payroll, InventoryItem, Vendor, PurchaseOrder, Requisition, Asset, Channel, Event, ActivityLog, CashierShift, SupportTicket, WorkOrder, WaitlistEntry, WakeUpCall, RoomRestriction, SystemSetting)
+- Seeded database successfully: 22 auth users, 1 property, 81 rooms, 25 reservations, 15 guests, 20 employees, etc.
+- Verified dev server starts and connects to PostgreSQL: /api/health returns {"status":"ok","checks":[{"name":"db.connect","ok":true,"detail":"connected"},{"name":"db.seeded","ok":true,"detail":"ready"}]}
+- Created scripts/start-pg.sh for easy PostgreSQL startup
+
+Stage Summary:
+- PostgreSQL 16.4 compiled and running at /home/z/pgsql (localhost:5432)
+- Database: meridian_pms, User: meridian_app, 98 tables created
+- All migration files regenerated for PostgreSQL (init_postgres migration)
+- src/lib/db.ts fully updated with PostgreSQL-aware retry logic, pool timeout detection, and credential redaction
+- package.json scripts now rely on .env for DATABASE_URL (no hardcoded SQLite paths)
+- Seed data verified: all records created successfully in PostgreSQL
+- Dev server verified: Next.js starts, health check confirms PostgreSQL connected and ready
+- ID strategy preserved: cuid() unchanged (no breaking change)
