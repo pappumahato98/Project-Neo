@@ -280,9 +280,18 @@ export function propertyWhere(
 
 /**
  * Check if a user role is allowed to switch properties.
- * Only admin and gm (super users) can switch between properties.
+ * Uses role hierarchy: any role at GM level (4) or above can switch.
+ * Case-insensitive: 'Admin', 'ADMIN', 'admin' all match.
  */
 export function canSwitchProperty(role: string): boolean {
-  const SUPER_ROLES = new Set(['admin', 'gm'])
-  return SUPER_ROLES.has(role)
+  const ROLE_HIERARCHY: Record<string, number> = {
+    admin: 5,
+    gm: 4,
+    manager: 3,
+    supervisor: 2,
+    staff: 1,
+  }
+  const MIN_LEVEL = 4 // gm level
+  const level = ROLE_HIERARCHY[role.toLowerCase()] ?? 0
+  return level >= MIN_LEVEL
 }

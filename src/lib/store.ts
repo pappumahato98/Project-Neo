@@ -101,8 +101,27 @@ interface PropertyState {
   setCanSwitchProperty: (canSwitch: boolean) => void
 }
 
-/** Roles that are allowed to switch between properties */
-const PROPERTY_SWITCH_ROLES = new Set(['admin', 'gm'])
+/** Role hierarchy levels — must match permissions.ts ROLE_HIERARCHY */
+const ROLE_HIERARCHY: Record<string, number> = {
+  admin: 5,
+  gm: 4,
+  manager: 3,
+  supervisor: 2,
+  staff: 1,
+}
+
+/** Minimum role level required to switch properties (gm = 4) */
+const PROPERTY_SWITCH_MIN_LEVEL = 4
+
+/**
+ * Check if a role can switch properties.
+ * Uses role hierarchy (level-based) instead of hardcoded strings.
+ * Case-insensitive: 'Admin', 'ADMIN', 'admin' all match.
+ */
+function canRoleSwitchProperty(role: string): boolean {
+  const level = ROLE_HIERARCHY[role.toLowerCase()] ?? 0
+  return level >= PROPERTY_SWITCH_MIN_LEVEL
+}
 
 export const usePropertyStore = create<PropertyState>()(
   persist(
@@ -164,7 +183,7 @@ export const usePropertyStore = create<PropertyState>()(
             set({
               properties: data.properties,
               activeProperty: activeProp,
-              canSwitchProperty: userRole ? PROPERTY_SWITCH_ROLES.has(userRole) : get().canSwitchProperty,
+              canSwitchProperty: userRole ? canRoleSwitchProperty(userRole) : get().canSwitchProperty,
               _loading: false,
             })
           }
@@ -183,6 +202,7 @@ export const usePropertyStore = create<PropertyState>()(
       name: 'meridian-property',
       partialize: (state) => ({
         activeProperty: state.activeProperty,
+        canSwitchProperty: state.canSwitchProperty,
       }),
     }
   )

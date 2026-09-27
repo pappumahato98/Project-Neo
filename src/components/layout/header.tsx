@@ -487,7 +487,7 @@ function UserMenu() {
 
           <DropdownMenuSeparator />
 
-          {/* Property Switcher — only visible to admin/gm (super users) */}
+          {/* Property Switcher — visible to admin/gm (role level >= 4) */}
           {canSwitchProperty && properties.length > 1 && (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger className="cursor-pointer">
