@@ -36,7 +36,8 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
     onSelect()
   }
 
-  const isAdmin = user?.role === 'admin' || user?.role === 'gm'
+  const ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
+  const isAdmin = (ROLE_LEVELS[user?.role?.toLowerCase() ?? ''] ?? 0) >= 4
   const roleLabel = user?.role === 'admin' ? 'Administrator' : user?.role === 'gm' ? 'General Manager' : 'Manager'
 
   return (

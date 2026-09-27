@@ -2051,3 +2051,44 @@ Stage Summary:
 - React Query caches are cleared on property switch
 - Header shows current property badge
 - No lint errors (0 errors, 125 warnings)
+---
+Task ID: 1
+Agent: main
+Task: Fix property switcher not accessible to admin/full-access users
+
+Work Log:
+- Investigated the full property switcher flow: store.ts → providers.tsx → header.tsx → db.ts
+- Identified 4 root causes why admin/full-access users couldn't access the property switcher:
+  1. `canSwitchProperty` was NOT persisted in localStorage — defaulted to `false` on every page reload
+  2. Role check was case-sensitive — `PROPERTY_SWITCH_ROLES = new Set(['admin', 'gm'])` required exact lowercase match
+  3. Role check used hardcoded strings instead of role hierarchy levels — fragile and not extensible
+  4. No immediate set of `canSwitchProperty` on login/hydration — race condition caused switcher to be hidden initially
+
+- Fixed `src/lib/store.ts`:
+  - Replaced `PROPERTY_SWITCH_ROLES = new Set(['admin', 'gm'])` with `canRoleSwitchProperty()` function using ROLE_HIERARCHY
+  - Made role check case-insensitive via `role.toLowerCase()`
+  - Uses level-based check: `ROLE_HIERARCHY[role.toLowerCase()] >= PROPERTY_SWITCH_MIN_LEVEL (4)`
+  - Persisted `canSwitchProperty` in localStorage by adding it to `partialize`
+
+- Fixed `src/lib/db.ts`:
+  - Updated backend `canSwitchProperty()` to use same level-based, case-insensitive logic
+  - Admin (5) and GM (4) both pass the `>= 4` check
+
+- Fixed `src/components/providers.tsx`:
+  - Added immediate `setCanSwitchProperty()` call on persisted token restore (no async wait)
+  - Added immediate `setCanSwitchProperty()` call on login state change
+  - This eliminates the race condition where the switcher was hidden until `syncFromBackend()` completed
+
+- Fixed `src/components/shared/property-selector-dialog.tsx`:
+  - Updated `isAdmin` check from hardcoded `role === 'admin' || role === 'gm'` to level-based check
+
+- Fixed `src/components/layout/header.tsx`:
+  - Updated comment to reflect new level-based logic
+
+- Verified: lint passes with 0 errors, dev server returns 200
+
+Stage Summary:
+- Property switcher now works for admin and GM users immediately on page load
+- `canSwitchProperty` is persisted across page reloads (no more race condition)
+- Role check is case-insensitive and level-based (extensible for future roles)
+- All 4 root causes fixed

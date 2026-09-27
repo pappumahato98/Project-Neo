@@ -65,8 +65,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
       useAuthStore.setState({ _hasHydrated: true })
       // Sync settings immediately since we're already authenticated
       useSettingsStore.getState().syncFromBackend(true)
-      // Sync properties from DB and set role-based switching permission
+      // Set canSwitchProperty immediately from persisted role (no async wait)
+      // so the property switcher appears instantly on page load.
       const userRole = useAuthStore.getState().user?.role
+      if (userRole) {
+        usePropertyStore.getState().setCanSwitchProperty(
+          // Use the same level-based check: admin(5)/gm(4) can switch
+          ({ admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }[userRole.toLowerCase()] ?? 0) >= 4
+        )
+      }
+      // Sync properties from DB and set role-based switching permission
       usePropertyStore.getState().syncFromBackend(userRole)
     }
 
@@ -129,6 +137,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = useAuthStore.subscribe((state, prev) => {
       if (!prev.isAuthenticated && state.isAuthenticated) {
+        // Set canSwitchProperty immediately from the logged-in user's role
+        const userRole = state.user?.role
+        if (userRole) {
+          usePropertyStore.getState().setCanSwitchProperty(
+            ({ admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }[userRole.toLowerCase()] ?? 0) >= 4
+          )
+        }
         setTimeout(() => {
           useSettingsStore.getState().syncFromBackend(true)
         }, 1_000)
