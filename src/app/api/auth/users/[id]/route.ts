@@ -59,6 +59,10 @@ export async function GET(
 
 // ─── PATCH /api/auth/users/[id] ───────────────────────────────
 // Update user fields. Admin only.
+// Super admin emails (pappumahato98@gmail.com, mypradip98@gmail.com)
+// cannot have their role downgraded or be deactivated.
+const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -74,6 +78,17 @@ export async function PATCH(
     const existing = await db.authUser.findUnique({ where: { id } })
     if (!existing) {
       return cachedError('User not found', 404)
+    }
+
+    // Protect super admin emails from role downgrade or deactivation
+    const isSuperAdmin = SUPER_ADMIN_EMAILS.has(existing.email?.toLowerCase() ?? '')
+    if (isSuperAdmin) {
+      if (body.role !== undefined && body.role !== 'admin') {
+        return cachedError('Cannot downgrade role for super administrator', 403)
+      }
+      if (body.active !== undefined && body.active === false) {
+        return cachedError('Cannot deactivate super administrator', 403)
+      }
     }
 
     // Build update data — only allow specific fields
@@ -139,6 +154,11 @@ export async function DELETE(
     const existing = await db.authUser.findUnique({ where: { id } })
     if (!existing) {
       return cachedError('User not found', 404)
+    }
+
+    // Protect super admin emails from deactivation
+    if (SUPER_ADMIN_EMAILS.has(existing.email?.toLowerCase() ?? '')) {
+      return cachedError('Cannot deactivate super administrator', 403)
     }
 
     if (!existing.active) {

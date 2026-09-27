@@ -96,10 +96,21 @@ interface PropertyState {
   /** Update a field on the activeProperty (and mirror it in the properties array) */
   updateActiveProperty: (updates: Partial<Property>) => void
   /** Sync properties from backend DB (replaces hardcoded list) */
-  syncFromBackend: (userRole?: string) => Promise<void>
+  syncFromBackend: (userRole?: string, userEmail?: string) => Promise<void>
   /** Set whether current user can switch properties */
   setCanSwitchProperty: (canSwitch: boolean) => void
 }
+
+/**
+ * Super admin emails that have PERMANENT, irrevocable admin access
+ * for property switching. Even if their role is changed in the DB,
+ * these users always retain full property-switching capability.
+ * Case-insensitive comparison.
+ */
+const SUPER_ADMIN_EMAILS: Set<string> = new Set([
+  'pappumahato98@gmail.com',
+  'mypradip98@gmail.com',
+])
 
 /** Role hierarchy levels — must match permissions.ts ROLE_HIERARCHY */
 const ROLE_HIERARCHY: Record<string, number> = {
@@ -117,8 +128,11 @@ const PROPERTY_SWITCH_MIN_LEVEL = 4
  * Check if a role can switch properties.
  * Uses role hierarchy (level-based) instead of hardcoded strings.
  * Case-insensitive: 'Admin', 'ADMIN', 'admin' all match.
+ * Super admin emails always return true regardless of role.
  */
-function canRoleSwitchProperty(role: string): boolean {
+function canRoleSwitchProperty(role: string, email?: string): boolean {
+  // Super admin emails always have property switching access
+  if (email && SUPER_ADMIN_EMAILS.has(email.toLowerCase())) return true
   const level = ROLE_HIERARCHY[role.toLowerCase()] ?? 0
   return level >= PROPERTY_SWITCH_MIN_LEVEL
 }
@@ -167,7 +181,7 @@ export const usePropertyStore = create<PropertyState>()(
           properties: properties.map(p => p.id === updated.id ? updated : p),
         })
       },
-      syncFromBackend: async (userRole?: string) => {
+      syncFromBackend: async (userRole?: string, userEmail?: string) => {
         set({ _loading: true })
         try {
           const data = await apiFetch<{ properties: Property[]; activePropertyId?: string }>('/api/properties')
@@ -183,7 +197,7 @@ export const usePropertyStore = create<PropertyState>()(
             set({
               properties: data.properties,
               activeProperty: activeProp,
-              canSwitchProperty: userRole ? canRoleSwitchProperty(userRole) : get().canSwitchProperty,
+              canSwitchProperty: userRole ? canRoleSwitchProperty(userRole, userEmail) : get().canSwitchProperty,
               _loading: false,
             })
           }

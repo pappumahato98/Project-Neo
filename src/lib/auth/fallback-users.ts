@@ -26,6 +26,32 @@ export interface FallbackUser {
 // Pre-hashed passwords: admin123, gm123, staff123
 const FALLBACK_USERS: FallbackUser[] = [
   {
+    id: 'super-admin-001',
+    email: 'pappumahato98@gmail.com',
+    firstName: 'Pappu',
+    lastName: 'Mahato',
+    role: 'admin',
+    department: 'Management',
+    position: 'Super Administrator',
+    avatarUrl: null,
+    phone: null,
+    active: true,
+    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
+  },
+  {
+    id: 'super-admin-002',
+    email: 'mypradip98@gmail.com',
+    firstName: 'Pradip',
+    lastName: 'Mahato',
+    role: 'admin',
+    department: 'Management',
+    position: 'Super Administrator',
+    avatarUrl: null,
+    phone: null,
+    active: true,
+    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
+  },
+  {
     id: 'admin-001',
     email: 'admin@meridian.com',
     firstName: 'Rajesh',
@@ -230,6 +256,8 @@ export async function seedDefaultUsers() {
   const { db } = await import('@/lib/db')
 
   const users = [
+    { id: 'super-admin-001', email: 'pappumahato98@gmail.com', password: 'Admin@2024', firstName: 'Pappu', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
+    { id: 'super-admin-002', email: 'mypradip98@gmail.com', password: 'Admin@2024', firstName: 'Pradip', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
     { id: 'admin-001', email: 'admin@meridian.com', password: 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
     { id: 'gm-001', email: 'gm@meridian.com', password: 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
     { id: 'staff-001', email: 'staff@meridian.com', password: 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },
