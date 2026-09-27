@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -12,8 +12,15 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { status, scheduledTime, notes, snoozeCount } = body
+
+    // Verify call belongs to property
+    const existing = await db.wakeUpCall.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Wake-up call not found', 404)
+    }
 
     const data: Record<string, unknown> = {}
     if (status !== undefined) {
@@ -47,6 +54,14 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
+
+    // Verify call belongs to property
+    const existing = await db.wakeUpCall.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Wake-up call not found', 404)
+    }
+
     await db.wakeUpCall.delete({ where: { id } })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {

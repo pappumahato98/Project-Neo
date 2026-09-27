@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -123,7 +123,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
@@ -143,10 +145,11 @@ export async function GET(request: NextRequest) {
     }
 
     const cacheKey = `reports:profit-loss:${startDate}:${endDate}${department ? `:${department}` : ''}`
-    const data = await getOrSet(cacheKey, async (): Promise<ProfitLossReport> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<ProfitLossReport> => {
       // Fetch all posted journal entries in date range with lines and accounts
       const entries = await db.journalEntry.findMany({
         where: {
+          propertyId,
           status: 'posted',
           date: { gte: start, lte: end },
         },

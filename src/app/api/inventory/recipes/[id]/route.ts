@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
 // GET /api/inventory/recipes/[id] — Get recipe with ingredients
 export async function GET(_req: NextRequest, context: RouteContext) {
   try {
+    const propertyId = await resolvePropertyId(_req)
     const { id } = await context.params
 
     const recipe = await db.recipe.findUnique({
@@ -24,6 +25,9 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     if (!recipe) {
       return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
     }
+    if (recipe.propertyId !== propertyId) {
+      return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
+    }
 
     const totalCost = recipe.ingredients.reduce((sum, ing) => {
       return sum + (ing.quantity * (ing.inventoryItem.unitCost ?? 0))
@@ -40,13 +44,14 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 // PATCH /api/inventory/recipes/[id] — Update recipe
 export async function PATCH(req: NextRequest, context: RouteContext) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const { id } = await context.params
     const body = await req.json()
     const { name, category, outletId, servings, instructions, isActive, ingredients } = body
 
-    // Check recipe exists
+    // Check recipe exists and belongs to property
     const existing = await db.recipe.findUnique({ where: { id } })
-    if (!existing) {
+    if (!existing || existing.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
     }
 
@@ -109,10 +114,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 // DELETE /api/inventory/recipes/[id] — Delete recipe
 export async function DELETE(_req: NextRequest, context: RouteContext) {
   try {
+    const propertyId = await resolvePropertyId(_req)
     const { id } = await context.params
 
     const existing = await db.recipe.findUnique({ where: { id } })
-    if (!existing) {
+    if (!existing || existing.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
     }
 

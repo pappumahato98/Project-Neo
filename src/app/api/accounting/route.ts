@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(req)
     const { searchParams } = req.nextUrl
     const status = searchParams.get('status')
     const startDate = searchParams.get('startDate')
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '25', 10)))
     const skip = (page - 1) * limit
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (status) where.status = status
     if (sourceModule) where.sourceModule = sourceModule
     if (startDate || endDate) {
@@ -82,6 +83,7 @@ export async function GET(req: NextRequest) {
       const priorLines = await db.journalEntryLine.findMany({
         where: {
           entry: {
+            propertyId,
             date: { lt: new Date(startDate) },
             status: 'posted',
           },
@@ -137,6 +139,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { date, description, reference, fiscalYear, voucherType, voucherNo, narration, attachments, lines, sourceModule, sourceId } = body
 
@@ -176,6 +179,7 @@ export async function POST(request: NextRequest) {
 
     const journalEntry = await db.journalEntry.create({
       data: {
+        propertyId,
         date: date ? new Date(date) : new Date(),
         description: description || '',
         reference: reference || null,

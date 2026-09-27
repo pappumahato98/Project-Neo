@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { afterMutation, getOrSet } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,13 +10,14 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const department = searchParams.get('department')
     const status = searchParams.get('status')
 
-    const cacheKey = `employees:list:${department || ''}:${status || ''}`
+    const cacheKey = propertyCacheKey(`employees:list:${department || ''}:${status || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.EmployeeWhereInput = {}
+      const where: Prisma.EmployeeWhereInput = { propertyId }
 
       if (department) where.department = department
       if (status) where.status = status
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
         }),
         db.employee.groupBy({
           by: ['department'],
+          where: { propertyId },
           _count: { department: true },
         }),
       ])
@@ -60,10 +62,7 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
-    const property = await db.property.findFirst()
-    if (!property) {
-      return cachedError('No property found', 400)
-    }
+    const propertyId = await resolvePropertyId(request)
 
     const employee = await withRetry(() =>
       db.employee.create({
@@ -75,7 +74,7 @@ export async function POST(request: NextRequest) {
           department: body.department || '',
           position: body.position || '',
           role: body.role || 'staff',
-          propertyId: body.propertyId || property.id,
+          propertyId,
           hireDate: body.hireDate ? new Date(body.hireDate) : null,
           salary: body.salary || null,
           status: body.status || 'active',

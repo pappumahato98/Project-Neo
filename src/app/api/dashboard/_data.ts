@@ -9,8 +9,9 @@
  * - Each function is cached via getOrSet() with a 5-minute TTL.
  */
 
-import { db, withPoolRetry } from '@/lib/db'
-import { getOrSet, getSettingsMap } from '@/lib/cache'
+import { db, withPoolRetry, resolvePropertyId } from '@/lib/db'
+import { getOrSet, getSettingsMap, propertyCacheKey } from '@/lib/cache'
+import type { NextRequest } from 'next/server'
 
 // ─── Date Range Types ───────────────────────────────────────────
 
@@ -119,16 +120,19 @@ export interface KpisData {
  *   - 10 parallel queries for room/reservation counts
  *   - Total: ~100-500ms (network latency to Supabase)
  */
-export async function fetchKpis(dateRange?: DateRange): Promise<KpisData> {
+export async function fetchKpis(dateRange?: DateRange, req?: NextRequest): Promise<KpisData> {
   // Default to today for live data (works with both SQLite and PostgreSQL)
   const range = dateRange ?? parseDateRange(new URLSearchParams('range=today'))
-  const cacheKey = `dashboard:kpis:${range.type}:${range.from.toISOString()}:${range.to.toISOString()}`
+
+  // ── Property isolation: scope ALL dashboard queries to the active property ──
+  const propertyId = req ? await resolvePropertyId(req) : (await db.property.findFirst({ where: { active: true } }))?.id ?? ''
+  const cacheKey = propertyCacheKey(`dashboard:kpis:${range.type}:${range.from.toISOString()}:${range.to.toISOString()}`, propertyId)
 
   return getOrSet(cacheKey, async () => {
     const [settingsMap, audits] = await withPoolRetry(() => Promise.all([
-      getSettingsMap(),
+      getSettingsMap(propertyId),
       db.nightAudit.findMany({
-        where: { status: 'completed', businessDate: { gte: range.from, lt: range.to } },
+        where: { propertyId, status: 'completed', businessDate: { gte: range.from, lt: range.to } },
         orderBy: { businessDate: 'asc' },
         select: {
           businessDate: true, roomRevenue: true, fAndBRevenue: true,
@@ -143,7 +147,7 @@ export async function fetchKpis(dateRange?: DateRange): Promise<KpisData> {
 
     if (range.includesToday) {
       // SLOW PATH — includes today, need live counts
-      return fetchKpisLive(range, settingsMap, audits, defaultCreditLimit)
+      return fetchKpisLive(range, settingsMap, audits, defaultCreditLimit, propertyId)
     }
 
     // FAST PATH — excludes today, aggregate from night audits only
@@ -240,6 +244,7 @@ async function fetchKpisLive(
     totalRooms: number; occupiedRooms: number
   }>,
   defaultCreditLimit: number,
+  propertyId: string,
 ): Promise<KpisData> {
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1)
@@ -247,19 +252,19 @@ async function fetchKpisLive(
 
   const [totalRooms, occupiedRooms, vacantClean, yesterdayAudit, roomStatusBreakdown, arrivals, departures] =
     await withPoolRetry(() => Promise.all([
-      db.room.count(),
-      db.room.count({ where: { status: 'occupied' } }),
-      db.room.count({ where: { status: 'vacant_clean' } }),
+      db.room.count({ where: { propertyId } }),
+      db.room.count({ where: { propertyId, status: 'occupied' } }),
+      db.room.count({ where: { propertyId, status: 'vacant_clean' } }),
       db.nightAudit.findFirst({
-        where: { status: 'completed', businessDate: yesterday },
+        where: { propertyId, status: 'completed', businessDate: yesterday },
         orderBy: { businessDate: 'desc' },
       }),
-      db.room.groupBy({ by: ['status'], _count: { status: true } }),
+      db.room.groupBy({ by: ['status'], where: { propertyId }, _count: { status: true } }),
       db.reservation.count({
-        where: { checkIn: { gte: today, lt: tomorrow }, status: 'confirmed' },
+        where: { propertyId, checkIn: { gte: today, lt: tomorrow }, status: 'confirmed' },
       }),
       db.reservation.count({
-        where: { checkOut: { gte: today, lt: tomorrow }, status: 'checked_in' },
+        where: { propertyId, checkOut: { gte: today, lt: tomorrow }, status: 'checked_in' },
       }),
     ]))
 
@@ -337,8 +342,12 @@ export interface AlertsData {
   }
 }
 
-export async function fetchAlerts(): Promise<AlertsData> {
-  return getOrSet('dashboard:alerts', async () => {
+export async function fetchAlerts(req?: NextRequest): Promise<AlertsData> {
+  // ── Property isolation ──
+  const propertyId = req ? await resolvePropertyId(req) : (await db.property.findFirst({ where: { active: true } }))?.id ?? ''
+  const cacheKey = propertyCacheKey('dashboard:alerts', propertyId)
+
+  return getOrSet(cacheKey, async () => {
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1)
 
@@ -347,9 +356,10 @@ export async function fetchAlerts(): Promise<AlertsData> {
       outOfOrderRoomsList, unassignedArrivals, creditLimitBreaches,
       pendingHkTasks, openWorkflowTasks, highPriorityWorkflowTasks, openPosOrders,
     ] = await withPoolRetry(() => Promise.all([
-      getSettingsMap(),
+      getSettingsMap(propertyId),
       db.reservation.findMany({
         where: {
+          propertyId,
           checkIn: { gte: today, lt: tomorrow },
           status: { in: ['confirmed', 'checked_in'] },
           guest: { vipLevel: { in: ['gold', 'platinum'] } },
@@ -357,30 +367,30 @@ export async function fetchAlerts(): Promise<AlertsData> {
         include: { guest: true, room: true }, take: 5,
       }),
       db.reservation.count({
-        where: { checkOut: { lt: today }, status: 'checked_in' },
+        where: { propertyId, checkOut: { lt: today }, status: 'checked_in' },
       }),
       db.workOrder.findMany({
-        where: { priority: 'emergency', status: { in: ['open', 'in_progress'] } }, take: 5,
+        where: { propertyId, priority: 'emergency', status: { in: ['open', 'in_progress'] } }, take: 5,
       }),
       db.room.findMany({
-        where: { status: 'out_of_order' },
+        where: { propertyId, status: 'out_of_order' },
         select: { id: true, number: true, floor: true }, take: 10,
       }),
       db.reservation.count({
-        where: { checkIn: { gte: today, lt: tomorrow }, status: 'confirmed', roomId: null },
+        where: { propertyId, checkIn: { gte: today, lt: tomorrow }, status: 'confirmed', roomId: null },
       }),
       db.folio.findMany({
-        where: { status: 'open', balance: { gt: 15000 }, reservation: { status: 'checked_in' } },
+        where: { propertyId, status: 'open', balance: { gt: 15000 }, reservation: { status: 'checked_in' } },
         include: { reservation: { include: { guest: true, room: true } } }, take: 5,
       }),
-      db.hkTask.count({ where: { status: { in: ['pending', 'assigned', 'in_progress'] } } }),
-      db.hkWorkFlow.count({ where: { status: { in: ['open', 'in_progress'] } } }),
+      db.hkTask.count({ where: { propertyId, status: { in: ['pending', 'assigned', 'in_progress'] } } }),
+      db.hkWorkFlow.count({ where: { propertyId, status: { in: ['open', 'in_progress'] } } }),
       db.hkWorkFlow.findMany({
-        where: { status: { in: ['open', 'in_progress'] }, priority: { in: ['high', 'medium'] } },
+        where: { propertyId, status: { in: ['open', 'in_progress'] }, priority: { in: ['high', 'medium'] } },
         include: { room: { select: { id: true, number: true, floor: true, wing: true } } },
         orderBy: { requestedDate: 'asc' }, take: 5,
       }),
-      db.posOrder.count({ where: { status: { in: ['open', 'in_progress', 'ready'] } } }),
+      db.posOrder.count({ where: { propertyId, status: { in: ['open', 'in_progress', 'ready'] } } }),
     ]))
 
     const defaultCreditLimit = (settingsMap['defaultCreditLimit'] as number) ?? 15000
@@ -427,17 +437,21 @@ export interface ActivityData {
   }>
 }
 
-export async function fetchActivity(): Promise<ActivityData> {
-  return getOrSet('dashboard:activity', async () => {
+export async function fetchActivity(req?: NextRequest): Promise<ActivityData> {
+  // ── Property isolation ──
+  const propertyId = req ? await resolvePropertyId(req) : (await db.property.findFirst({ where: { active: true } }))?.id ?? ''
+  const cacheKey = propertyCacheKey('dashboard:activity', propertyId)
+
+  return getOrSet(cacheKey, async () => {
     const [recentReservations, recentTransactions, recentPosOrders, recentWorkOrders] =
       await withPoolRetry(() => Promise.all([
-        db.reservation.findMany({ orderBy: { createdAt: 'desc' }, take: 3, include: { guest: true, room: true } }),
+        db.reservation.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 3, include: { guest: true, room: true } }),
         db.folioTransaction.findMany({
-          orderBy: { createdAt: 'desc' }, take: 2,
+          where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2,
           include: { folio: { include: { reservation: { include: { guest: true } } } } },
         }),
-        db.posOrder.findMany({ orderBy: { createdAt: 'desc' }, take: 2, include: { outlet: true } }),
-        db.workOrder.findMany({ orderBy: { createdAt: 'desc' }, take: 2 }),
+        db.posOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2, include: { outlet: true } }),
+        db.workOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2 }),
       ]))
 
     const recentActivity = [

@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { Prisma } from '@prisma/client'
 import { toDateOnly } from '@/lib/format'
-import { getOrSet } from '@/lib/cache'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
-    const data = await getOrSet('housekeeping:rooms', async () => {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
+    const data = await getOrSet(propertyCacheKey('housekeeping:rooms', propertyId), async () => {
     const { searchParams } = new URL(request.url)
     const hkStatus = searchParams.get('hkStatus')
     const roomTypeId = searchParams.get('roomTypeId')

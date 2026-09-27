@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 // GET /api/staff/announcements - Get announcements
 export async function GET(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const { searchParams } = new URL(req.url)
     const department = searchParams.get('department')
     const activeOnly = searchParams.get('active') !== 'false'
     const category = searchParams.get('category')
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (activeOnly) where.active = true
     if (department) where.department = department
     if (category) where.category = category
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
 // POST /api/staff/announcements - Create announcement
 export async function POST(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { title, message, category, department, pinned, expiresAt, createdBy } = body
 
@@ -44,6 +46,7 @@ export async function POST(req: NextRequest) {
 
     const announcement = await db.staffAnnouncement.create({
       data: {
+        propertyId,
         title,
         message,
         category: category ?? 'general',
@@ -65,11 +68,18 @@ export async function POST(req: NextRequest) {
 // PUT /api/staff/announcements - Update announcement (pin, expire, etc.)
 export async function PUT(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { id, title, message, category, department, pinned, active, expiresAt } = body
 
     if (!id) {
       return NextResponse.json({ error: 'Missing announcement ID' }, { status: 400 })
+    }
+
+    // Verify announcement belongs to property
+    const existing = await db.staffAnnouncement.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return NextResponse.json({ error: 'Announcement not found' }, { status: 404 })
     }
 
     const updateData: Record<string, unknown> = {}

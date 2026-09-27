@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const category = searchParams.get('category')
     const barcode = searchParams.get('barcode')
@@ -23,11 +24,14 @@ export async function GET(request: NextRequest) {
       if (!item) {
         return cachedJson({ item: null, found: false }, request, { tier: 'short' })
       }
+      if (item.propertyId !== propertyId) {
+        return cachedJson({ item: null, found: false }, request, { tier: 'short' })
+      }
       return cachedJson({ item, found: true }, request, { tier: 'short' })
     }
 
     // Barcode search: filter by barcode
-    const where: Prisma.InventoryItemWhereInput = {}
+    const where: Prisma.InventoryItemWhereInput = { propertyId }
 
     if (category) where.category = category
     if (barcode) where.barcode = barcode
@@ -69,9 +73,11 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const item = await withRetry(() =>
       db.inventoryItem.create({
         data: {
+          propertyId,
           name: body.name,
           category: body.category || '',
           unit: body.unit || 'piece',

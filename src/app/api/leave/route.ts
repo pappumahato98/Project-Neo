@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,12 +10,13 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const department = searchParams.get('department')
 
-    const data = await getOrSet(`leave:requests:${status || ''}:${department || ''}`, async () => {
-      const where: Prisma.LeaveRequestWhereInput = {}
+    const data = await getOrSet(propertyCacheKey(`leave:requests:${status || ''}:${department || ''}`, propertyId), async () => {
+      const where: Prisma.LeaveRequestWhereInput = { propertyId }
 
       if (status) where.status = status
       if (department) where.department = department
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
       })
 
       // Compute summary stats
-      const allRequests = await db.leaveRequest.findMany({ take: 1000 })
+      const allRequests = await db.leaveRequest.findMany({ where: { propertyId }, take: 1000 })
       const totalPending = allRequests.filter((r) => r.status === 'Pending').length
       const totalApproved = allRequests.filter((r) => r.status === 'Approved').length
       const totalRejected = allRequests.filter((r) => r.status === 'Rejected').length
@@ -70,6 +71,8 @@ export async function POST(request: NextRequest) {
       return cachedError('Missing required fields: employeeId, employeeName, department, leaveType, startDate, endDate, duration', 400)
     }
 
+    const propertyId = await resolvePropertyId(request)
+
     const record = await db.leaveRequest.create({
       data: {
         employeeId,
@@ -80,6 +83,7 @@ export async function POST(request: NextRequest) {
         endDate: new Date(endDate),
         duration: parseFloat(duration),
         reason: reason || null,
+        propertyId,
       },
     })
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -11,10 +11,12 @@ export async function GET(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { id } = await params
-    const workOrder = await db.workOrder.findUnique({
-      where: { id },
+    const workOrder = await db.workOrder.findUnique({ where: { id, propertyId },
       include: {
         room: {
           select: { id: true, number: true, floor: true, wing: true, type: { select: { name: true } } },
@@ -41,7 +43,10 @@ export async function PATCH(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { id } = await params
     const body = await request.json()
 
@@ -83,7 +88,10 @@ export async function DELETE(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { id } = await params
     await withRetry(() => db.workOrder.delete({ where: { id } }))
     afterMutation('work-orders')

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { afterMutation, getOrSet } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { getHotelNow } from '@/lib/timezone'
@@ -14,7 +14,7 @@ function getNepalToday(): Date {
 }
 
 // Generate demand calendar from real reservation data for the next 30 days
-async function generateDemandCalendar() {
+async function generateDemandCalendar(propertyId: string) {
   const today = getNepalToday()
   today.setHours(0, 0, 0, 0)
 
@@ -24,9 +24,10 @@ async function generateDemandCalendar() {
 
   // Fetch rooms count and reservations in parallel
   const [totalRooms, reservations] = await Promise.all([
-    db.room.count(),
+    db.room.count({ where: { propertyId } }),
     db.reservation.findMany({
       where: {
+        propertyId,
         status: { in: ['confirmed', 'checked_in'] },
         OR: [
           { checkIn: { lt: endDate } },
@@ -80,20 +81,22 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
-    const data = await getOrSet('revenue:data', async () => {
+    const propertyId = await resolvePropertyId(req)
+    const data = await getOrSet(propertyCacheKey('revenue:data', propertyId), async () => {
       // Fetch rate plans, rate rules, and demand calendar in parallel
       const [ratePlans, dailyRates, demandCalendar] = await Promise.all([
         db.ratePlan.findMany({
+          where: { propertyId },
           include: { roomType: { select: { name: true } } },
           orderBy: { name: 'asc' },
         }),
         db.dailyRate.findMany({
-          where: { date: { gte: new Date() } },
+          where: { propertyId, date: { gte: new Date() } },
           include: { ratePlan: { select: { name: true, code: true } } },
           orderBy: { date: 'asc' },
           take: 100,
         }),
-        generateDemandCalendar(),
+        generateDemandCalendar(propertyId),
       ])
 
       const mappedPlans = ratePlans.map((rp) => ({
@@ -141,6 +144,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { action, ...data } = body
 
@@ -150,7 +154,7 @@ export async function POST(request: NextRequest) {
           data: {
             name: data.name,
             code: data.code || `RP-${Date.now()}`,
-            propertyId: data.propertyId || '',
+            propertyId: propertyId,
             roomTypeId: data.roomTypeId || null,
             baseRate: data.baseRate || 0,
             channel: data.channel || 'direct',
@@ -167,6 +171,7 @@ export async function POST(request: NextRequest) {
       const dailyRate = await withRetry(() =>
         db.dailyRate.create({
           data: {
+            propertyId,
             ratePlanId: data.ratePlanId,
             date: new Date(data.date),
             rate: data.rate,

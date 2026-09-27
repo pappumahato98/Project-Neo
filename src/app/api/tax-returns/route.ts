@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,16 +10,18 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const periodType = searchParams.get('periodType')
     const period = searchParams.get('period')
 
-    const data = await getOrSet(
-      `tax-returns:list:${status || ''}:${periodType || ''}:${period || ''}`,
+    const data = await getOrSet(propertyCacheKey(`tax-returns:list:${status || ''}:${periodType || ''}:${period || ''}`, propertyId),
       async () => {
-        const where: Prisma.TaxReturnWhereInput = {}
+        const where: Prisma.TaxReturnWhereInput = { propertyId }
         if (status) where.status = status
         if (periodType) where.periodType = periodType
         if (period) where.period = { contains: period }
@@ -62,7 +64,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       period, periodType, totalSales, totalPurchases,
@@ -86,6 +91,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.taxReturn.create({
       data: {
+        propertyId,
         period,
         periodType: periodType || 'monthly',
         totalSales: parseFloat(totalSales) || 0,
@@ -115,7 +121,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, action, ...fields } = body
 
@@ -123,7 +132,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('ID is required', 400)
     }
 
-    const existing = await db.taxReturn.findUnique({ where: { id } })
+    const existing = await db.taxReturn.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Tax return not found', 404)
     }
@@ -174,12 +183,15 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.taxReturn.findUnique({ where: { id } })
+    const existing = await db.taxReturn.findUnique({ where: { id, propertyId } })
     if (!existing) return cachedError('Tax return not found', 404)
     if (existing.status !== 'draft') return cachedError('Only draft returns can be deleted', 400)
 

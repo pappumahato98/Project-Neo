@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,17 +10,19 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const costCenterId = searchParams.get('costCenterId')
     const sourceType = searchParams.get('sourceType')
     const dateFrom = searchParams.get('dateFrom')
     const dateTo = searchParams.get('dateTo')
 
-    const data = await getOrSet(
-      `cost-allocations:list:${costCenterId || ''}:${sourceType || ''}:${dateFrom || ''}:${dateTo || ''}`,
+    const data = await getOrSet(propertyCacheKey(`cost-allocations:list:${costCenterId || ''}:${sourceType || ''}:${dateFrom || ''}:${dateTo || ''}`, propertyId),
       async () => {
-        const where: Prisma.CostAllocationWhereInput = {}
+        const where: Prisma.CostAllocationWhereInput = { propertyId }
         if (costCenterId) where.costCenterId = costCenterId
         if (sourceType) where.sourceType = sourceType
         if (dateFrom || dateTo) {
@@ -71,7 +73,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { costCenterId, account, amount, date, sourceType, description } = body
 
@@ -92,6 +97,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.costAllocation.create({
       data: {
+        propertyId,
         costCenterId,
         account: account || null,
         amount: amt,
@@ -122,13 +128,16 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, ...fields } = body
 
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costAllocation.findUnique({ where: { id } })
+    const existing = await db.costAllocation.findUnique({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost allocation not found', 404)
 
     const data: Prisma.CostAllocationUpdateInput = {}
@@ -170,12 +179,15 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costAllocation.findUnique({ where: { id } })
+    const existing = await db.costAllocation.findUnique({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost allocation not found', 404)
 
     await db.costAllocation.delete({ where: { id } })

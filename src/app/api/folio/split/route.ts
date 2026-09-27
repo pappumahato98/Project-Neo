@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
@@ -7,6 +7,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { fromFolioId, toFolioId, amount, description } = body
 
@@ -44,10 +45,10 @@ export async function POST(request: NextRequest) {
       }),
     ])
 
-    if (!sourceFolio) {
+    if (!sourceFolio || sourceFolio.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Source folio not found' }, { status: 404 })
     }
-    if (!targetFolio) {
+    if (!targetFolio || targetFolio.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Target folio not found' }, { status: 404 })
     }
 

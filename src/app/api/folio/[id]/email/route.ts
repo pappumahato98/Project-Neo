@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -13,6 +13,7 @@ export async function POST(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { customMessage } = body
 
@@ -52,7 +53,7 @@ export async function POST(
       },
     })
 
-    if (!folio) {
+    if (!folio || folio.propertyId !== propertyId) {
       return cachedError('Folio not found', 404)
     }
 
@@ -67,7 +68,7 @@ export async function POST(
     const outstandingBalance = totalCharges - totalPayments
 
     // Read settings for hotel info and SMTP
-    const settingsRows = await db.systemSetting.findMany()
+    const settingsRows = await db.systemSetting.findMany({ where: { propertyId } })
     const settingsMap: Record<string, string> = {}
     for (const r of settingsRows) {
       settingsMap[r.key] = r.value

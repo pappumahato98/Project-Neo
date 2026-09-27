@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
@@ -11,9 +11,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
-    const data = await getOrSet('rooms:list', async () => {
     // ── Property isolation: scope ALL queries to the active property ──
     const propertyId = await resolvePropertyId(req)
+    const data = await getOrSet(propertyCacheKey('rooms:list', propertyId), async () => {
 
     // ─── Batch ALL independent queries in parallel ───────────
     const [property, rooms, statusBreakdown, roomTypes, restrictions, activeReservations] = await withPoolRetry(() => Promise.all([
@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await req.json()
-    const { number, typeId, status, floor, wing, notes, propertyId } = body
+    const { number, typeId, status, floor, wing, notes } = body
 
     // Validate required fields
     if (!number || !typeId || !status || floor === undefined) {
@@ -182,6 +182,9 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       )
     }
+
+    // ── Property isolation: scope to the active property ──
+    const propertyId = await resolvePropertyId(req)
 
     const createdRoom = await withRetry(() =>
       db.room.create({
@@ -192,7 +195,7 @@ export async function POST(req: NextRequest) {
           floor,
           wing: wing || null,
           notes: notes || null,
-          propertyId: propertyId || null,
+          propertyId,
         },
         include: {
           type: true,

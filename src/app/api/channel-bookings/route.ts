@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
@@ -8,11 +8,13 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const channel = searchParams.get('channel')
     const status = searchParams.get('status')
 
     const where: Prisma.ReservationWhereInput = {
+      propertyId,
       source: { not: null },
     }
 
@@ -42,6 +44,7 @@ export async function GET(request: NextRequest) {
     // Only fetch reservations that have a channel source
     const allChannelReservations = await db.reservation.findMany({
       where: {
+        propertyId,
         source: { in: channelSources },
       },
       include: {

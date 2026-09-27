@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 // GET /api/inventory/recipes — List recipes with filters
 export async function GET(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const { searchParams } = req.nextUrl
     const category = searchParams.get('category')
     const outletId = searchParams.get('outletId')
     const search = searchParams.get('search')
     const isActive = searchParams.get('isActive')
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (category) where.category = category
     if (outletId) where.outletId = outletId
     if (isActive !== null && isActive !== undefined && isActive !== '') {
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
 
     // Get outlets for filter dropdown
     const outlets = await db.outlet.findMany({
-      where: { active: true },
+      where: { propertyId, active: true },
       select: { id: true, name: true, code: true },
       orderBy: { name: 'asc' },
     })
@@ -64,6 +65,7 @@ export async function GET(req: NextRequest) {
 // POST /api/inventory/recipes — Create recipe with ingredients
 export async function POST(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { name, category, outletId, servings, instructions, isActive, ingredients } = body
 
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
 
     const recipe = await db.recipe.create({
       data: {
+        propertyId,
         name,
         category: category || null,
         outletId: outletId || null,

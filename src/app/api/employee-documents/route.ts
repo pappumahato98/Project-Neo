@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,15 +10,16 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const employeeId = searchParams.get('employeeId')
     const documentType = searchParams.get('documentType')
     const verified = searchParams.get('verified')
     const expiringDays = searchParams.get('expiringDays')
 
-    const cacheKey = `employee-documents:${employeeId || ''}:${documentType || ''}:${verified || ''}:${expiringDays || ''}`
+    const cacheKey = propertyCacheKey(`employee-documents:${employeeId || ''}:${documentType || ''}:${verified || ''}:${expiringDays || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.EmployeeDocumentWhereInput = {}
+      const where: Prisma.EmployeeDocumentWhereInput = { propertyId }
 
       if (employeeId) where.employeeId = employeeId
       if (documentType) where.documentType = documentType
@@ -79,6 +80,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const {
       employeeId, employeeName, documentType, title,
@@ -93,6 +95,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.employeeDocument.create({
       data: {
+        propertyId,
         employeeId,
         employeeName,
         documentType,
@@ -126,11 +129,18 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { id, ...updates } = body
 
     if (!id) {
       return cachedError('Document ID is required', 400)
+    }
+
+    // Verify document belongs to property
+    const existing = await db.employeeDocument.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Document not found', 404)
     }
 
     // Handle verify action
@@ -181,11 +191,18 @@ export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 
     if (!id) {
       return cachedError('Document ID is required', 400)
+    }
+
+    // Verify document belongs to property
+    const existing = await db.employeeDocument.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Document not found', 404)
     }
 
     const record = await db.employeeDocument.delete({ where: { id } })

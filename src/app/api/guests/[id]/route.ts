@@ -1,4 +1,4 @@
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,6 +13,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(req)
     const guest = await db.guest.findUnique({
       where: { id },
       include: {
@@ -23,7 +24,7 @@ export async function GET(
         },
       },
     })
-    if (!guest) {
+    if (!guest || guest.propertyId !== propertyId) {
       return cachedError('Guest not found', 404)
     }
     return cachedJson({ guest }, req, { tier: 'medium' })
@@ -44,6 +45,7 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
 
     const allowedFields = [
@@ -72,6 +74,12 @@ export async function PATCH(
       return cachedError('Last name is required', 400)
     }
 
+    // Validate guest exists and belongs to property
+    const existing = await db.guest.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Guest not found', 404)
+    }
+
     const updated = await withRetry(() => db.guest.update({
       where: { id },
       data,
@@ -96,10 +104,12 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(req)
 
     // Check if guest has active reservations
     const activeReservations = await db.reservation.count({
       where: {
+        propertyId,
         guestId: id,
         status: { in: ['confirmed', 'checked_in', 'tentative'] },
       },
@@ -107,6 +117,12 @@ export async function DELETE(
 
     if (activeReservations > 0) {
       return cachedError(`Cannot delete guest with ${activeReservations} active reservation(s)`, 409)
+    }
+
+    // Verify guest belongs to property
+    const existing = await db.guest.findUnique({ where: { id }, select: { propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Guest not found', 404)
     }
 
     await withRetry(() => db.guest.delete({ where: { id } }))

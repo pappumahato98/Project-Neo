@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -10,11 +10,12 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const eventType = searchParams.get('eventType')
 
-    const where: Prisma.EventWhereInput = {}
+    const where: Prisma.EventWhereInput = { propertyId }
 
     if (status) where.status = status
     if (eventType) where.eventType = eventType
@@ -50,8 +51,10 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()
+    const propertyId = await resolvePropertyId(request)
     const event = await db.event.create({
       data: {
+        propertyId,
         name: body.name,
         organizerName: body.organizerName || '',
         organizerPhone: body.organizerPhone || null,

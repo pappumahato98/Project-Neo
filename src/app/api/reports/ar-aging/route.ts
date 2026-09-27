@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -94,9 +94,11 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const cacheKey = 'reports:ar-aging'
-    const data = await getOrSet(cacheKey, async (): Promise<ARAgingReport> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<ARAgingReport> => {
       // ── 1. Open folios with balance > 0 ──
       const openFolios = await db.folio.findMany({
         where: { status: 'open' },

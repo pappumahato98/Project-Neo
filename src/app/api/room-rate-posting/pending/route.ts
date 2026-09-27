@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -25,12 +25,14 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     const today = new Date()
     today.setHours(0, 0, 0, 0)
 
     // Get all in-house reservations with room, guest, and folio info
     const inHouseReservations = await db.reservation.findMany({
       where: {
+        propertyId,
         status: { in: ['checked_in'] },
       },
       include: {

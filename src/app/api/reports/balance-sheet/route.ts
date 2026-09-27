@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -153,7 +153,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const asOfDate = searchParams.get('asOfDate')
 
@@ -168,9 +170,9 @@ export async function GET(request: NextRequest) {
     asOf.setHours(23, 59, 59, 999)
 
     const cacheKey = `reports:balance-sheet:${asOfDate}`
-    const data = await getOrSet(cacheKey, async (): Promise<BalanceSheetReport> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<BalanceSheetReport> => {
       const entries = await db.journalEntry.findMany({
-        where: { status: 'posted', date: { lte: asOf } },
+        where: { propertyId, status: 'posted', date: { lte: asOf } },
         include: { lines: { include: { account: true } } },
       })
 

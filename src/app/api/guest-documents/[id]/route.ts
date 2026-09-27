@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // Fields allowed to be updated via PATCH
@@ -31,6 +31,7 @@ export async function GET(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
     const document = await db.guestDocument.findUnique({
       where: { id },
@@ -44,7 +45,7 @@ export async function GET(
       },
     })
 
-    if (!document) {
+    if (!document || document.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
@@ -70,15 +71,16 @@ export async function PATCH(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
 
-    // Verify document exists
+    // Verify document exists and belongs to property
     const existing = await db.guestDocument.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, propertyId: true },
     })
 
-    if (!existing) {
+    if (!existing || existing.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 
@@ -134,14 +136,15 @@ export async function DELETE(
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
 
-    // Verify document exists
+    // Verify document exists and belongs to property
     const existing = await db.guestDocument.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, propertyId: true },
     })
 
-    if (!existing) {
+    if (!existing || existing.propertyId !== propertyId) {
       return NextResponse.json({ error: 'Document not found' }, { status: 404 })
     }
 

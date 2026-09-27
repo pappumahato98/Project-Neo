@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,14 +10,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const type = searchParams.get('type')
     const priority = searchParams.get('priority')
 
-    const cacheKey = `grievances:${status || ''}:${type || ''}:${priority || ''}`
+    const cacheKey = propertyCacheKey(`grievances:${status || ''}:${type || ''}:${priority || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.GrievanceWhereInput = {}
+      const where: Prisma.GrievanceWhereInput = { propertyId }
 
       if (status) where.status = status
       if (type) where.type = type
@@ -31,13 +32,13 @@ export async function GET(request: NextRequest) {
       })
 
       // Compute stats
-      const allGrievances = await db.grievance.findMany({ take: 1000 })
+      const allGrievances = await db.grievance.findMany({ where: { propertyId }, take: 1000 })
       const openCount = allGrievances.filter(g => g.status === 'open' || g.status === 'investigating').length
       const criticalCount = allGrievances.filter(g => g.priority === 'critical' && g.status !== 'closed' && g.status !== 'withdrawn').length
       const pendingInvestigation = allGrievances.filter(g => g.status === 'investigating').length
 
       // Disciplinary action stats
-      const allActions = await db.disciplinaryAction.findMany({ take: 500 })
+      const allActions = await db.disciplinaryAction.findMany({ where: { propertyId }, take: 500 })
       const activeActions = allActions.filter(a => a.status === 'issued' || a.status === 'acknowledged').length
 
       return {
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
       raisedById, raisedByName, raisedByDept, raisedDate,
       assignedToId, assignedToName, isAnonymous, notes,
     } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!title || !description || !raisedById || !raisedByName) {
       return cachedError('Missing required fields: title, description, raisedById, raisedByName', 400)
@@ -90,6 +92,7 @@ export async function POST(request: NextRequest) {
         assignedToName: assignedToName || null,
         isAnonymous: isAnonymous ?? false,
         notes: notes || null,
+        propertyId,
       },
     })
 

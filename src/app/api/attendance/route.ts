@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -10,12 +10,13 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const department = searchParams.get('department')
     const status = searchParams.get('status')
     const dateStr = searchParams.get('date')
 
-    const where: Prisma.AttendanceWhereInput = {}
+    const where: Prisma.AttendanceWhereInput = { propertyId }
 
     if (department) where.department = department
     if (status) where.status = status
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
 
     // Also fetch active employees for clock-in dropdown
     const activeEmployees = await db.employee.findMany({
-      where: { status: 'active' },
+      where: { propertyId, status: 'active' },
       select: { id: true, firstName: true, lastName: true, department: true, position: true },
       orderBy: [{ department: 'asc' }, { lastName: 'asc' }],
     })
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { action } = body
+    const propertyId = await resolvePropertyId(request)
 
     // Clock-in action
     if (action === 'clock-in') {
@@ -114,6 +116,7 @@ export async function POST(request: NextRequest) {
           status: 'present',
           late: isLate,
           date: today,
+          propertyId,
         },
       })
 
@@ -137,6 +140,7 @@ export async function POST(request: NextRequest) {
         late: late || false,
         notes: notes || null,
         date: date ? new Date(date) : new Date(),
+        propertyId,
       },
     })
 

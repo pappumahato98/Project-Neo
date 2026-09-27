@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, requireDb, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, getSettingsMap, afterMutation } from '@/lib/cache'
+import { db, requireDb, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, getSettingsMap, afterMutation, propertyCacheKey } from '@/lib/cache'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -10,7 +10,10 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const priority = searchParams.get('priority')
@@ -26,7 +29,7 @@ export async function GET(request: NextRequest) {
       if (lfCategory) lfWhere.category = lfCategory
 
       const cacheKey = `housekeeping:lost-found:${lfStatus || ''}:${lfCategory || ''}`
-      const items = await getOrSet(cacheKey, async () => {
+      const items = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
         return db.lostFound.findMany({
           where: lfWhere,
           orderBy: { foundDate: 'desc' },
@@ -40,12 +43,12 @@ export async function GET(request: NextRequest) {
     if (section === 'inspection-audit') {
       const taskId = searchParams.get('taskId')
       const roomId = searchParams.get('roomId')
-      const where: Prisma.HkInspectionAuditWhereInput = {}
+      const where: Prisma.HkInspectionAuditWhereInput = { propertyId }
       if (taskId) where.hkTaskId = taskId
       if (roomId) where.roomId = roomId
 
       const cacheKey = `housekeeping:inspection-audit:${taskId || ''}:${roomId || ''}`
-      const audits = await getOrSet(cacheKey, async () => {
+      const audits = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
         return db.hkInspectionAudit.findMany({
           where,
           orderBy: { createdAt: 'desc' },
@@ -56,12 +59,12 @@ export async function GET(request: NextRequest) {
     }
 
     // Tasks section (default)
-    const where: Prisma.HkTaskWhereInput = {}
+    const where: Prisma.HkTaskWhereInput = { propertyId }
     if (status) where.status = status
     if (priority) where.priority = priority
 
     const cacheKey = `housekeeping:tasks:${status || ''}:${priority || ''}`
-    const result = await getOrSet(cacheKey, async () => {
+    const result = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
       const tasks = await db.hkTask.findMany({
         where,
         include: {
@@ -90,7 +93,7 @@ export async function GET(request: NextRequest) {
       }
 
       // Read settings for hotel name
-      const s = await getSettingsMap()
+      const s = await getSettingsMap(propertyId)
       const hotelName = (s.hotelName as string) ?? 'Hotel'
 
       return {
@@ -114,7 +117,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { action } = body
 
@@ -123,7 +129,8 @@ export async function POST(request: NextRequest) {
       const { itemName, category, roomId, storageLocation, foundBy, description } = body
 
       const item = await db.lostFound.create({
-        data: {
+      data: {
+        propertyId,
           itemName,
           category,
           roomId: roomId || null,
@@ -161,8 +168,7 @@ export async function POST(request: NextRequest) {
       if (!performedBy) return cachedError('Performer info is required', 400)
 
       // Get the task for room info
-      const existingTask = await db.hkTask.findUnique({
-        where: { id },
+      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
@@ -175,7 +181,8 @@ export async function POST(request: NextRequest) {
 
       // Create audit record
       await db.hkInspectionAudit.create({
-        data: {
+      data: {
+        propertyId,
           hkTaskId: id,
           roomId: existingTask.room.id,
           roomNumber: existingTask.room.number,
@@ -195,8 +202,7 @@ export async function POST(request: NextRequest) {
       const { id, performedBy, checklist, photos } = body
       if (!id) return cachedError('Task ID is required', 400)
 
-      const existingTask = await db.hkTask.findUnique({
-        where: { id },
+      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
@@ -221,7 +227,8 @@ export async function POST(request: NextRequest) {
 
       // Create audit record
       await db.hkInspectionAudit.create({
-        data: {
+      data: {
+        propertyId,
           hkTaskId: id,
           roomId: existingTask.room.id,
           roomNumber: existingTask.room.number,
@@ -240,8 +247,7 @@ export async function POST(request: NextRequest) {
       const { id, performedBy, status, priority, reason } = body
       if (!id) return cachedError('Task ID is required', 400)
 
-      const existingTask = await db.hkTask.findUnique({
-        where: { id },
+      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
@@ -270,7 +276,8 @@ export async function POST(request: NextRequest) {
 
       // Create audit record for forced action
       await db.hkInspectionAudit.create({
-        data: {
+      data: {
+        propertyId,
           hkTaskId: id,
           roomId: existingTask.room.id,
           roomNumber: existingTask.room.number,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -7,11 +7,11 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 
 // ── Helpers ──────────────────────────────────────────────────
-async function generateGRNNumber(): Promise<string> {
+async function generateGRNNumber(propertyId: string): Promise<string> {
   const year = new Date().getFullYear()
   const prefix = `GRN-${year}-`
   const last = await db.goodsReceivedNote.findFirst({
-    where: { grnNumber: { startsWith: prefix } },
+    where: { propertyId, grnNumber: { startsWith: prefix } },
     orderBy: { grnNumber: 'desc' },
     select: { grnNumber: true },
   })
@@ -26,12 +26,14 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const purchaseOrderId = searchParams.get('purchaseOrderId')
 
     const grns = await db.goodsReceivedNote.findMany({
       where: {
+        propertyId,
         ...(status ? { status } : {}),
         ...(purchaseOrderId ? { purchaseOrderId } : {}),
       },
@@ -108,12 +110,14 @@ export async function POST(request: NextRequest) {
       return cachedError(`Cannot receive against PO with status "${po.status}". Must be "ordered", "approved", or "partial".`, 400)
     }
 
-    const grnNumber = await generateGRNNumber()
+    const propertyId = await resolvePropertyId(request)
+    const grnNumber = await generateGRNNumber(propertyId)
 
     // Create the GRN with lines in a transaction
     const grn = await db.$transaction(async (tx) => {
       const created = await tx.goodsReceivedNote.create({
         data: {
+          propertyId,
           grnNumber,
           purchaseOrderId,
           receivedBy: receivedBy || null,
@@ -129,6 +133,7 @@ export async function POST(request: NextRequest) {
               rejectionReason?: string
               unitPrice: number
             }) => ({
+              propertyId,
               inventoryItemId: line.inventoryItemId,
               orderedQty: line.orderedQty,
               receivedQty: line.receivedQty,

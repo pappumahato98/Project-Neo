@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -8,7 +8,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     const tickets = await db.supportTicket.findMany({
+      where: { propertyId },
       orderBy: { createdAt: 'desc' },
       take: 100,
     })
@@ -30,8 +32,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const ticketNo = 'TKT-' + Math.random().toString().slice(2, 8)
 
+    const propertyId = await resolvePropertyId(request)
     const ticket = await db.supportTicket.create({
       data: {
+        propertyId,
         ticketNo,
         subject: body.subject,
         description: body.description,

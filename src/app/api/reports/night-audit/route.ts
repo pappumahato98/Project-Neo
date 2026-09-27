@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, withPoolRetry } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, withPoolRetry, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -67,7 +67,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const dateStr = searchParams.get('date')
 
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
     dayEnd.setHours(23, 59, 59, 999)
 
     const cacheKey = `reports:night-audit:${dateStr}`
-    const data = await getOrSet(cacheKey, async (): Promise<NightAuditSummary> => {
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<NightAuditSummary> => {
       // Run independent queries in parallel
       const [
         roomTxnResult,
@@ -97,6 +99,7 @@ export async function GET(request: NextRequest) {
         // 1. Room revenue from FolioTransactions (type=room) for the date
         db.folioTransaction.aggregate({
           where: {
+            propertyId,
             transactionType: 'room',
             createdAt: { gte: dayStart, lte: dayEnd },
           },

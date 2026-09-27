@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry } from '@/lib/db'
+import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { clearCacheHeaders } from '@/lib/api-response'
@@ -8,6 +8,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { roomTypeId, date, restrictionType, value, reason } = body
 
@@ -21,6 +22,7 @@ export async function POST(req: NextRequest) {
     const restriction = await withRetry(() =>
       db.roomRestriction.create({
         data: {
+          propertyId,
           roomTypeId,
           date: new Date(date),
           restrictionType,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,14 +10,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const department = searchParams.get('department')
 
     const data = await getOrSet(
-      `recruitment:postings:${status || ''}:${department || ''}`,
+      propertyCacheKey(`recruitment:postings:${status || ''}:${department || ''}`, propertyId),
       async () => {
-        const where: Prisma.JobPostingWhereInput = {}
+        const where: Prisma.JobPostingWhereInput = { propertyId }
 
         if (status) where.status = status
         if (department) where.department = department
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allPostings = await db.jobPosting.findMany({ take: 1000, include: { applications: true } })
+        const allPostings = await db.jobPosting.findMany({ where: { propertyId }, take: 1000, include: { applications: true } })
         const totalOpen = allPostings.filter((p) => p.status === 'Open').length
         const totalApplicants = allPostings.reduce((sum, p) => sum + p.appliedCount, 0)
 
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { position, department, employmentType, description, requirements, salaryMin, salaryMax, status, postedBy, deadline } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!position || !department || !employmentType) {
       return cachedError('Missing required fields: position, department, employmentType', 400)
@@ -92,6 +94,7 @@ export async function POST(request: NextRequest) {
         postedBy: postedBy || null,
         postedAt,
         deadline: deadline ? new Date(deadline) : null,
+        propertyId,
       },
     })
 

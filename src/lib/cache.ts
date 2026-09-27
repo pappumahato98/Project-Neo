@@ -1,6 +1,19 @@
 import { db } from '@/lib/db'
 
 /**
+ * Property-scoped cache key prefix.
+ * ALL cache keys MUST include propertyId to prevent data leakage
+ * between properties in a multi-tenant system.
+ *
+ * Usage:
+ *   const key = propertyCacheKey('rooms:list', propertyId)
+ *   // Result: 'prop:{propertyId}:rooms:list'
+ */
+export function propertyCacheKey(key: string, propertyId: string): string {
+  return `prop:${propertyId}:${key}`
+}
+
+/**
  * Server-side in-memory cache with TTL + request deduplication.
  *
  * On Vercel each Serverless Function instance has its own memory space,
@@ -188,9 +201,17 @@ export function prewarm(key: string, fn: () => Promise<unknown>, ttlMs?: number)
  * Returns a cached settings map (key → parsed value).
  * TTL: 5 minutes — settings change rarely.
  */
-export async function getSettingsMap(): Promise<Record<string, unknown>> {
-  return getOrSet('system-settings:map', async () => {
-    const rows = await db.systemSetting.findMany()
+/**
+ * Returns a cached settings map (key → parsed value).
+ * TTL: 5 minutes — settings change rarely.
+ *
+ * IMPORTANT: Settings are property-scoped. Each property has its own settings.
+ */
+export async function getSettingsMap(propertyId?: string): Promise<Record<string, unknown>> {
+  const cacheKey = propertyId ? propertyCacheKey('system-settings:map', propertyId) : 'system-settings:map'
+  return getOrSet(cacheKey, async () => {
+    const where = propertyId ? { propertyId } : {}
+    const rows = await db.systemSetting.findMany({ where })
     const map: Record<string, unknown> = {}
     for (const s of rows) {
       if (s.type === 'number') map[s.key] = parseFloat(s.value)

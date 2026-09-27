@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       where.vipLevel = vipLevel
     }
 
-    const cacheKey = `guests:list:${search || ''}:${vipLevel || ''}`
+    const cacheKey = propertyCacheKey(`guests:list:${search || ''}:${vipLevel || ''}`, propertyId)
     const result = await getOrSet(cacheKey, async () => {
       const guests = await db.guest.findMany({
         where,
@@ -72,8 +72,12 @@ export async function POST(request: NextRequest) {
       return cachedError('First name and last name are required', 400)
     }
 
+    // ── Property isolation: scope to the active property ──
+    const propertyId = await resolvePropertyId(request)
+
     const guest = await withRetry(() => db.guest.create({
       data: {
+        propertyId,
         firstName,
         lastName,
         email: email || null,

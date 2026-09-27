@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,13 +13,15 @@ export async function GET(request: NextRequest) {
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const period = searchParams.get('period') // YYYY-MM
 
     const cacheKey = `profit-centers:list:${period || ''}`
-    const data = await getOrSet(cacheKey, async () => {
-      const where: Prisma.ProfitCenterWhereInput = {}
+    const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
+      const where: Prisma.ProfitCenterWhereInput = { propertyId }
 
       if (period) where.period = period
 
@@ -82,7 +84,10 @@ export async function POST(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       name, code, period,
@@ -130,7 +135,8 @@ export async function POST(request: NextRequest) {
     // Create new profit center
     const center = await withRetry(() =>
       db.profitCenter.create({
-        data: {
+      data: {
+        propertyId,
           name,
           code,
           period,
@@ -164,7 +170,10 @@ export async function PATCH(request: NextRequest) {
 
   const dbErr = await requireDb(request)
   if (dbErr) return dbErr
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, ...data } = body
 
@@ -173,7 +182,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify profit center exists
-    const existing = await db.profitCenter.findUnique({ where: { id } })
+    const existing = await db.profitCenter.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Profit center not found', 404)
     }

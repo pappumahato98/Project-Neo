@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (dbErr) return dbErr
 
   try {
-    const data = await fetchActivity()
+    const data = await fetchActivity(req)
     return cachedJson(data, req, { tier: 'short' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,15 +10,17 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const accountId = searchParams.get('accountId')
 
-    const data = await getOrSet(
-      `reconciliation:list:${status || ''}:${accountId || ''}`,
+    const data = await getOrSet(propertyCacheKey(`reconciliation:list:${status || ''}:${accountId || ''}`, propertyId),
       async () => {
-        const where: Prisma.ReconciliationWhereInput = {}
+        const where: Prisma.ReconciliationWhereInput = { propertyId }
         if (status) where.status = status
         if (accountId) where.accountId = accountId
 
@@ -83,7 +85,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { accountId, bankName, statementDate, statementBalance, notes } = body
 
@@ -114,6 +119,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.reconciliation.create({
       data: {
+        propertyId,
         accountId,
         accountName: account.name,
         accountCode: account.code,
@@ -143,7 +149,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, action, adjustments, notes, bankName, statementBalance } = body
 
@@ -151,7 +160,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('ID is required', 400)
     }
 
-    const existing = await db.reconciliation.findUnique({ where: { id } })
+    const existing = await db.reconciliation.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Reconciliation not found', 404)
     }

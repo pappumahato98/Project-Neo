@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,14 +10,15 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const department = searchParams.get('department')
 
     const data = await getOrSet(
-      `shift-exchange:requests:${status || ''}:${department || ''}`,
+      propertyCacheKey(`shift-exchange:requests:${status || ''}:${department || ''}`, propertyId),
       async () => {
-        const where: Prisma.ShiftExchangeWhereInput = {}
+        const where: Prisma.ShiftExchangeWhereInput = { propertyId }
 
         if (status) where.status = status
         if (department) where.requesterDept = department
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allExchanges = await db.shiftExchange.findMany({ take: 1000 })
+        const allExchanges = await db.shiftExchange.findMany({ where: { propertyId }, take: 1000 })
         const totalPending = allExchanges.filter((e) => e.status === 'Pending').length
         const totalApproved = allExchanges.filter((e) => e.status === 'Approved').length
         const totalRejected = allExchanges.filter((e) => e.status === 'Rejected').length
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { requesterId, requesterName, requesterDept, fromShift, toShift, exchangeDate, reason, targetId, targetName } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!requesterId || !requesterName || !requesterDept || !fromShift || !toShift || !exchangeDate || !reason) {
       return cachedError(
@@ -87,6 +89,7 @@ export async function POST(request: NextRequest) {
         reason,
         targetId: targetId || null,
         targetName: targetName || null,
+        propertyId,
       },
     })
 

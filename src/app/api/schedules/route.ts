@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const startDateStr = searchParams.get('startDate')
     const endDateStr = searchParams.get('endDate')
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
     const dayEnd = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() + 1)
 
     const where: Record<string, unknown> = {
+      propertyId,
       date: { gte: dayStart, lt: dayEnd },
     }
 
@@ -59,6 +61,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { assignments } = body
 
@@ -77,6 +80,7 @@ export async function POST(request: NextRequest) {
             employeeId_date: { employeeId, date: dayStart },
           },
           create: {
+            propertyId,
             employeeId,
             date: dayStart,
             shiftType,
@@ -107,6 +111,7 @@ export async function POST(request: NextRequest) {
         employeeId_date: { employeeId, date: dayStart },
       },
       create: {
+        propertyId,
         employeeId,
         date: dayStart,
         shiftType,

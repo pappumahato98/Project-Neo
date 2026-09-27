@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -15,7 +15,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(req)
+
+    try {
     const { searchParams } = req.nextUrl
     const accountId = searchParams.get('accountId')
     const startDateStr = searchParams.get('startDate')
@@ -59,7 +61,7 @@ export async function GET(req: NextRequest) {
     }
 
     // ─── Build entry filter for the date range ─────────────────
-    const entryFilter: Prisma.JournalEntryWhereInput = { status: 'posted' }
+    const entryFilter: Prisma.JournalEntryWhereInput = { propertyId, status: 'posted' }
     if (startDateStr || endDateStr) {
       const dateQuery: Record<string, Date> = {}
       if (startDateStr) dateQuery.gte = new Date(startDateStr)

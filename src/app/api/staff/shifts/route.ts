@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 
 // GET /api/staff/shifts - Get shift assignments
 export async function GET(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const { searchParams } = new URL(req.url)
     const department = searchParams.get('department')
     const date = searchParams.get('date')
     const shiftType = searchParams.get('shiftType')
 
-    const where: Record<string, unknown> = {}
+    const where: Record<string, unknown> = { propertyId }
     if (date) where.date = date
     if (shiftType) where.shiftType = shiftType
 
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
     let result = shifts
     if (department) {
       const deptEmployees = await db.employee.findMany({
-        where: { department },
+        where: { propertyId, department },
         select: { id: true },
       })
       const deptIds = new Set(deptEmployees.map((e) => e.id))
@@ -39,6 +40,7 @@ export async function GET(req: NextRequest) {
 // POST /api/staff/shifts - Create shift assignment
 export async function POST(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { employeeId, date, shiftType, startTime, endTime } = body
 
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
 
     // Check for conflicts (same employee, same date)
     const existing = await db.shiftAssignment.findFirst({
-      where: { employeeId, date },
+      where: { propertyId, employeeId, date },
     })
 
     if (existing) {
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
 
     const shift = await db.shiftAssignment.create({
       data: {
+        propertyId,
         employeeId,
         date,
         shiftType,
@@ -79,11 +82,18 @@ export async function POST(req: NextRequest) {
 // PUT /api/staff/shifts - Update shift assignment
 export async function PUT(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const body = await req.json()
     const { id, shiftType, startTime, endTime, status, employeeId } = body
 
     if (!id) {
       return NextResponse.json({ error: 'Missing shift ID' }, { status: 400 })
+    }
+
+    // Verify shift belongs to property
+    const existing = await db.shiftAssignment.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return NextResponse.json({ error: 'Shift not found' }, { status: 404 })
     }
 
     const updateData: Record<string, unknown> = {}
@@ -108,6 +118,7 @@ export async function PUT(req: NextRequest) {
 // DELETE /api/staff/shifts - Remove shift assignment
 export async function DELETE(req: NextRequest) {
   try {
+    const propertyId = await resolvePropertyId(req)
     const { searchParams } = new URL(req.url)
     const id = searchParams.get('id')
 
@@ -115,6 +126,10 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing shift ID' }, { status: 400 })
     }
 
+    const existing = await db.shiftAssignment.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return NextResponse.json({ error: 'Shift not found' }, { status: 404 })
+    }
     await db.shiftAssignment.delete({ where: { id } })
 
     return NextResponse.json({ success: true })

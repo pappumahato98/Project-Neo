@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation, getSettingsMap } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, getSettingsMap, propertyCacheKey } from '@/lib/cache'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
@@ -10,16 +10,17 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const reservationId = searchParams.get('reservationId')
     const guestId = searchParams.get('guestId')
     const search = searchParams.get('search')
 
     // Build cache key from filter params
-    const cacheKey = `folio:list:${reservationId || ''}:${guestId || ''}:${search || ''}`
+    const cacheKey = propertyCacheKey(`folio:list:${reservationId || ''}:${guestId || ''}:${search || ''}`, propertyId)
 
     const result = await getOrSet(cacheKey, async () => {
-      const where: Prisma.FolioWhereInput = {}
+      const where: Prisma.FolioWhereInput = { propertyId }
 
       if (reservationId) {
         where.reservationId = reservationId
@@ -88,10 +89,10 @@ export async function GET(request: NextRequest) {
 
         // Use aggregate instead of findMany for much faster stats
         const [openCount, outstandingSum, todayChargesSum, todayPaymentsSum] = await Promise.all([
-          db.folio.count({ where: { status: 'open' } }),
-          db.folio.aggregate({ where: { status: 'open' }, _sum: { balance: true } }),
-          db.folioTransaction.aggregate({ where: { createdAt: { gte: todayStart, lte: todayEnd } }, _sum: { totalAmount: true } }),
-          db.folioPayment.aggregate({ where: { createdAt: { gte: todayStart, lte: todayEnd } }, _sum: { amount: true } }),
+          db.folio.count({ where: { propertyId, status: 'open' } }),
+          db.folio.aggregate({ where: { propertyId, status: 'open' }, _sum: { balance: true } }),
+          db.folioTransaction.aggregate({ where: { folio: { propertyId }, createdAt: { gte: todayStart, lte: todayEnd } }, _sum: { totalAmount: true } }),
+          db.folioPayment.aggregate({ where: { folio: { propertyId }, createdAt: { gte: todayStart, lte: todayEnd } }, _sum: { amount: true } }),
         ])
 
         stats = {
@@ -119,11 +120,12 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { reservationId, guestId, folioType } = body
 
     const existingFolio = await db.folio.findFirst({
-      where: { reservationId, folioType: folioType || 'guest' },
+      where: { propertyId, reservationId, folioType: folioType || 'guest' },
     })
 
     if (existingFolio) {
@@ -132,6 +134,7 @@ export async function POST(request: NextRequest) {
 
     const folio = await db.folio.create({
       data: {
+        propertyId,
         reservationId,
         guestId,
         folioType: folioType || 'guest',

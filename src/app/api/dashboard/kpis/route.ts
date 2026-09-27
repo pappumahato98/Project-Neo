@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
     const range = parseDateRange(searchParams)
-    const data = await fetchKpis(range)
+    const data = await fetchKpis(range, req)
     return cachedJson(data, req, { tier: 'short' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,17 +10,19 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const fiscalYear = searchParams.get('fiscalYear')
     const department = searchParams.get('department')
     const status = searchParams.get('status')
     const wantSummary = searchParams.get('summary') === 'true'
 
-    const data = await getOrSet(
-      `budget:list:${fiscalYear || ''}:${department || ''}:${status || ''}`,
+    const data = await getOrSet(propertyCacheKey(`budget:list:${fiscalYear || ''}:${department || ''}:${status || ''}`, propertyId),
       async () => {
-        const where: Prisma.BudgetWhereInput = {}
+        const where: Prisma.BudgetWhereInput = { propertyId }
         if (fiscalYear) where.fiscalYear = fiscalYear
         if (department) where.department = department
         if (status) where.status = status
@@ -146,7 +148,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       name,
@@ -188,6 +193,7 @@ export async function POST(request: NextRequest) {
 
     const record = await db.budget.create({
       data: {
+        propertyId,
         name,
         fiscalYear: String(fiscalYear),
         period: periodStr,
@@ -216,7 +222,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const {
       id,
@@ -242,7 +251,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('Invalid status. Must be Active, Closed, or Archived', 400)
     }
 
-    const existing = await db.budget.findUnique({ where: { id } })
+    const existing = await db.budget.findUnique({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Budget not found', 404)
     }

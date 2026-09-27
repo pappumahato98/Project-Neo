@@ -120,12 +120,26 @@ export const usePropertyStore = create<PropertyState>()(
       ],
       canSwitchProperty: false,
       _loading: false,
-      setActiveProperty: (property) => set({
-        activeProperty: property,
-        // Also update the matching entry in the properties array so switching
-        // away and back doesn't revert to the old name.
-        properties: get().properties.map(p => p.id === property.id ? property : p),
-      }),
+      setActiveProperty: (property) => {
+        const prev = get().activeProperty
+        set({
+          activeProperty: property,
+          // Also update the matching entry in the properties array so switching
+          // away and back doesn't revert to the old name.
+          properties: get().properties.map(p => p.id === property.id ? property : p),
+        })
+        // When the property actually changes, dispatch a global event so that:
+        // 1. React Query caches are invalidated (via Providers listener)
+        // 2. Server-side cache is cleared via /api/admin/cache
+        // 3. All data is re-fetched for the new property
+        if (prev.id !== property.id && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('property-switched', {
+            detail: { fromPropertyId: prev.id, toPropertyId: property.id }
+          }))
+          // Clear server-side cache for the new property
+          fetch('/api/admin/cache', { method: 'DELETE' }).catch(() => {})
+        }
+      },
       updateActiveProperty: (updates) => {
         const { activeProperty, properties } = get()
         const updated = { ...activeProperty, ...updates }

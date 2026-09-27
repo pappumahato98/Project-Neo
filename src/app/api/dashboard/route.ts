@@ -23,9 +23,9 @@ export async function GET(req: NextRequest) {
     // All three run in parallel, each independently cached (5-min TTL).
     // First request: ~4-6s total DB time (Mumbai). Cached requests: < 5ms.
     const [kpisData, alertsData, activityData] = await Promise.allSettled([
-      fetchKpis(),
-      fetchAlerts(),
-      fetchActivity(),
+      fetchKpis(undefined, req),
+      fetchAlerts(req),
+      fetchActivity(req),
     ])
 
     const errors: string[] = []

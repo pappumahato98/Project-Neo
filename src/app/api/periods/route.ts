@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -11,15 +11,17 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const periodType = searchParams.get('periodType')
 
-    const data = await getOrSet(
-      `periods:list:${status || ''}:${periodType || ''}`,
+    const data = await getOrSet(propertyCacheKey(`periods:list:${status || ''}:${periodType || ''}`, propertyId),
       async () => {
-        const where: Prisma.AccountingPeriodWhereInput = {}
+        const where: Prisma.AccountingPeriodWhereInput = { propertyId }
         if (status) where.status = status
         if (periodType) where.periodType = periodType
 
@@ -34,6 +36,7 @@ export async function GET(request: NextRequest) {
           periods.map(async (p) => {
             const jeCount = await db.journalEntry.count({
               where: {
+                propertyId,
                 status: 'posted',
                 date: { gte: p.startDate, lte: p.endDate },
               },
@@ -42,6 +45,7 @@ export async function GET(request: NextRequest) {
             // Count draft entries too
             const draftCount = await db.journalEntry.count({
               where: {
+                propertyId,
                 status: 'draft',
                 date: { gte: p.startDate, lte: p.endDate },
               },
@@ -86,7 +90,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { period, periodType, startDate, endDate, notes } = body
 
@@ -120,13 +127,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Check uniqueness of period identifier
-    const existingPeriod = await db.accountingPeriod.findUnique({ where: { period } })
+    const existingPeriod = await db.accountingPeriod.findFirst({ where: { period, propertyId } })
     if (existingPeriod) {
       return cachedError(`Period "${period}" already exists`, 409)
     }
 
     const record = await db.accountingPeriod.create({
       data: {
+        propertyId,
         period,
         periodType,
         startDate: start,
@@ -152,7 +160,10 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
-  try {
+
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const body = await request.json()
     const { id, action, notes } = body
 
@@ -161,7 +172,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (action === 'close') {
-      const period = await db.accountingPeriod.findUnique({ where: { id } })
+      const period = await db.accountingPeriod.findUnique({ where: { id, propertyId } })
       if (!period) {
         return cachedError('Period not found', 404)
       }

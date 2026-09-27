@@ -137,6 +137,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return unsub
   }, [])
 
+  // ── Property Switch: Invalidate all React Query caches ──
+  // When the user switches properties, all cached data belongs to the old
+  // property and must be refetched for the new one.
+  useEffect(() => {
+    const handlePropertySwitch = () => {
+      // Invalidate ALL React Query caches — next render will trigger fresh fetches
+      // with the new x-property-id header automatically attached by apiFetch.
+      queryClient.invalidateQueries()
+      // Also force-refresh settings for the new property
+      useSettingsStore.getState().syncFromBackend(true)
+    }
+
+    window.addEventListener('property-switched', handlePropertySwitch)
+    return () => window.removeEventListener('property-switched', handlePropertySwitch)
+  }, [queryClient])
+
   // ── Sync property name ↔ settings hotelName (bidirectional) ──
   // activeProperty is the single source of truth for display (sidebar, header, etc.)
   // settings store holds the backend-persisted value.

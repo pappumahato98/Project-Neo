@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -13,10 +13,14 @@ export async function GET(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const event = await db.event.findUnique({ where: { id } })
 
     if (!event) {
+      return cachedError('Event not found', 404)
+    }
+    if (event.propertyId !== propertyId) {
       return cachedError('Event not found', 404)
     }
 
@@ -36,8 +40,15 @@ export async function PATCH(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
+
+    // Verify event belongs to property
+    const existingEvent = await db.event.findUnique({ where: { id } })
+    if (!existingEvent || existingEvent.propertyId !== propertyId) {
+      return cachedError('Event not found', 404)
+    }
 
     const data: Record<string, unknown> = {}
     if (body.name) data.name = body.name
@@ -91,7 +102,12 @@ export async function DELETE(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { id } = await params
+    const existing = await db.event.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Event not found', 404)
+    }
     await db.event.delete({ where: { id } })
     broadcastEvent('event:deleted', { id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })

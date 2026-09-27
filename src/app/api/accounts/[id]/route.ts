@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -12,11 +12,12 @@ export async function GET(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { id } = await params
 
-    const account = await db.ledgerAccount.findUnique({
-      where: { id },
+    const account = await db.ledgerAccount.findUnique({ where: { id, propertyId },
       include: {
         _count: { select: { journalLines: true } },
         journalLines: {
@@ -56,10 +57,12 @@ export async function DELETE(
   const auth = await requireAuth(request) // Any authenticated user can deactivate accounts
   if (auth instanceof NextResponse) return auth
 
-  try {
+    const propertyId = await resolvePropertyId(request)
+
+    try {
     const { id } = await params
 
-    const account = await db.ledgerAccount.findUnique({ where: { id } })
+    const account = await db.ledgerAccount.findUnique({ where: { id, propertyId } })
     if (!account) {
       return cachedError('Account not found', 404)
     }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet, afterMutation } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -11,13 +11,14 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
     const active = searchParams.get('active')
 
     const data = await getOrSet(
-      `departments:list:${active || ''}`,
+      propertyCacheKey(`departments:list:${active || ''}`, propertyId),
       async () => {
-        const where: Prisma.DepartmentWhereInput = {}
+        const where: Prisma.DepartmentWhereInput = { propertyId }
         if (active !== null && active !== '') where.active = active === 'true'
 
         const departments = await db.department.findMany({
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { name, code, headId, parentId, budget, active } = body
+    const propertyId = await resolvePropertyId(request)
 
     if (!name || !code) {
       return cachedError('Missing required fields: name, code', 400)
@@ -110,6 +112,7 @@ export async function POST(request: NextRequest) {
         parentId: parentId || null,
         budget: parseFloat(budget) || 0,
         active: active !== undefined ? active : true,
+        propertyId,
       },
     })
 

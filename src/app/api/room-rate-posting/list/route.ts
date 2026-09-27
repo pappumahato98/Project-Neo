@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { getOrSet } from '@/lib/cache'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
 
     const status = searchParams.get('status')           // posted | voided | adjusted | all
@@ -31,10 +32,10 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10)
     const limit = parseInt(searchParams.get('limit') || '50', 10)
 
-    const cacheKey = `room-rate-posting:list:${status || 'all'}:${dateFrom || ''}:${dateTo || ''}:${roomId || ''}:${search || ''}:${page}:${limit}`
+    const cacheKey = propertyCacheKey(`room-rate-posting:list:${status || 'all'}:${dateFrom || ''}:${dateTo || ''}:${roomId || ''}:${search || ''}:${page}:${limit}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
       // Build where clause
-      const where: Record<string, unknown> = {}
+      const where: Record<string, unknown> = { propertyId }
 
       if (status && status !== 'all') {
         where.status = status
@@ -119,24 +120,26 @@ export async function GET(request: NextRequest) {
       const todayEnd = new Date(todayStr + 'T23:59:59.999Z')
 
       const [totalPosted, postedToday, inHouseCount, voidedCount] = await Promise.all([
-        db.roomRatePosting.count({ where: { status: 'posted' } }),
+        db.roomRatePosting.count({ where: { propertyId, status: 'posted' } }),
         db.roomRatePosting.count({
           where: {
+            propertyId,
             status: 'posted',
             postingDate: { gte: todayStart, lte: todayEnd },
           },
         }),
-        db.reservation.count({ where: { status: { in: ['checked_in'] } } }),
-        db.roomRatePosting.count({ where: { status: 'voided' } }),
+        db.reservation.count({ where: { propertyId, status: { in: ['checked_in'] } } }),
+        db.roomRatePosting.count({ where: { propertyId, status: 'voided' } }),
       ])
 
       const totalRevenue = await db.roomRatePosting.aggregate({
-        where: { status: 'posted' },
+        where: { propertyId, status: 'posted' },
         _sum: { totalAmount: true },
       })
 
       const todayRevenue = await db.roomRatePosting.aggregate({
         where: {
+          propertyId,
           status: 'posted',
           postingDate: { gte: todayStart, lte: todayEnd },
         },

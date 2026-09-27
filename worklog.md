@@ -1831,3 +1831,223 @@ Stage Summary:
 - Property switching is gated to admin/gm roles only
 - Property store syncs from DB via /api/properties instead of hardcoded IDs
 - Key API routes (reservations, rooms, guests) now filter by propertyId
+
+---
+Task ID: 2-a
+Agent: HR Routes Fixer
+Task: Fix property isolation in HR/Employee API routes
+
+Work Log:
+- Fixed employees/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where clause, cache key, and groupBy; POST: propertyId in create data (replaced body.propertyId/property.id fallback)
+- Fixed employees/[id]/route.ts: added resolvePropertyId import; GET: propertyId check after fetch (employee.propertyId !== propertyId); PATCH/DELETE: ownership verification before update/delete
+- Fixed employees/deductions/route.ts: added resolvePropertyId import; GET: propertyId in where; POST: propertyId in create data
+- Fixed employees/benefits/route.ts: added resolvePropertyId import; GET+ GET: propertyId in where; POST: propertyId in create data
+- Fixed attendance/route.ts: added resolvePropertyId import; GET: propertyId in attendance where and active employees where; POST: propertyId in both clock-in and generic create data
+- Fixed leave/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and allRequests query; POST: propertyId in create data
+- Fixed payroll/route.ts: added resolvePropertyId import; GET: propertyId in where; POST: propertyId in create data
+- Fixed overtime/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and employee lookup; POST: propertyId in create data
+- Fixed performance/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and allReviews query; POST: propertyId in create data
+- Fixed shift-exchange/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and allExchanges query; POST: propertyId in create data
+- Fixed departments/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where and cache key; POST: propertyId in create data
+- Fixed training/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, allSessions, and allEnrollments; POST: propertyId in create data
+- Fixed recruitment/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and allPostings; POST: propertyId in create data
+- Fixed recruitment/applications/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where and cache key; POST: propertyId in create data
+- Fixed grievances/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, allGrievances, and allActions; POST: propertyId in create data
+- Fixed disciplinary-actions/route.ts: added resolvePropertyId + propertyCacheKey imports; GET: propertyId in where, cache key, and allActions; POST: propertyId in create data
+
+Stage Summary:
+- All 16 HR/Employee API routes now properly scope data by propertyId
+- Every GET handler filters by propertyId in where clauses and cache keys
+- Every POST handler includes propertyId in the created record data
+- Cache keys are wrapped with propertyCacheKey() to prevent cross-property cache collisions
+- Single-record lookups (employees/[id]) verify propertyId ownership after fetch
+---
+Task ID: 2-b
+Agent: Front-Desk Routes Fixer
+Task: Fix property isolation in Front-Desk/Room API routes
+
+Work Log:
+- Fixed folio/route.ts: added propertyId to GET where clause, cache key, and POST create data
+- Fixed folio/[id]/route.ts: added propertyId ownership checks in GET, POST, DELETE, PATCH handlers
+- Fixed folio/split/route.ts: added propertyId resolution and ownership checks for source/target folios
+- Fixed folio/[id]/split/route.ts: added propertyId to source folio check and target folio creation
+- Fixed folio/[id]/email/route.ts: added propertyId ownership check and scoped settings query
+- Fixed guest-documents/route.ts: added propertyId to GET where and6 clause and POST create data
+- Fixed guest-documents/[id]/route.ts: added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed employee-documents/route.ts: added propertyId to GET where/cache key, POST create, PATCH/DELETE ownership checks
+- Fixed check-in/route.ts: added propertyId resolution, guest create, folio create, and property resolution
+- Fixed waitlist/route.ts: added propertyId to GET where clause and POST create data
+- Fixed waitlist/[id]/route.ts: added propertyId ownership checks in PATCH and DELETE
+- Fixed wake-up-calls/route.ts: added propertyId to GET where clause and POST create data
+- Fixed wake-up-calls/[id]/route.ts: added propertyId ownership checks in PATCH and DELETE
+- Fixed room-moves/route.ts: added propertyId to GET where clause and POST create data
+- Fixed room-rate-posting/route.ts: added propertyId to GET where, POST reservation check, create data, and DELETE ownership check
+- Fixed room-rate-posting/pending/route.ts: added propertyId to in-house reservation query
+- Fixed room-rate-posting/list/route.ts: added property4Id to where, cache key, and all stats queries
+- Fixed room-rate-posting/[id]/route.ts: added propertyId ownership check in PATCH
+- Fixed room-rate-posting/bulk-post/route.ts: added propertyId to postAll query and scoped reservations
+- Fixed rooms/status/route.ts: added propertyId to GET reconciliation query and PUT room ownership check
+- Fixed rooms/[id]/route.ts: added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed rooms/restrictions/route.ts: added propertyId to POST create data
+- Fixed rooms/restrictions/[id]/route.ts: added propertyId ownership check in DELETE
+- Fixed reservations/[id]/route.ts: added propertyId ownership checks in GET, DELETE
+- Fixed reservations/[id]/check-in/route.ts: added propertyId ownership check and folio creation
+- Fixed guests/[id]/route.ts: added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed guests/[id]/stays/route.ts: added propertyId ownership check and reservation query scoping
+- Fixed guest-ledger/route.ts: added propertyId to guest check, folio query, and folio ownership in POST
+- Fixed guest-ledger/[id]/route.ts: added propertyId ownership checks via folio in GET and DELETE
+- Fixed front-desk/dashboard/route.ts: added propertyId to cache key and all queries
+- Fixed front-desk/search/route.ts: added propertyId to all search queries (guests, rooms, reservations)
+- Fixed front-desk/reports/route.ts: added propertyId to all report queries and cache keys
+
+Stage Summary:
+- All 31 Front-Desk/Room API routes now properly scope data by propertyId
+- resolvePropertyId added to all route handlers
+- propertyCacheKey used for all cache keys in GET handlers with caching
+- propertyId included in all create operations (POST)
+- propertyId ownership checks added for all findUnique/findFirst operations ([id] routes)
+- Stats and aggregate queries also scoped by propertyId
+
+---
+Task ID: 2-c
+Agent: Accounting/Operations Routes Fixer
+Task: Fix property isolation in Accounting/Operations API routes
+
+Work Log:
+- Fixed accounting/route.ts: added resolvePropertyId, propertyId to GET where clause, POST create data, priorLines query
+- Fixed accounting/[id]/route.ts: added resolvePropertyId, propertyId to all findUnique where clauses (GET, PATCH, POST, DELETE)
+- Fixed accounting/setup/route.ts: added resolvePropertyId, propertyId-scoped count(), propertyId spread in createMany
+- Fixed accounting/statement/route.ts: added resolvePropertyId, propertyId to entryFilter and account lookup
+- Fixed accounting/post/route.ts: added resolvePropertyId, propertyId to generateAndCreateEntry signature, findAccountByCode now takes propertyId, all findAccountByCode calls pass propertyId, journal entry create includes propertyId
+- Fixed accounting/sync-status/route.ts: added resolvePropertyId, propertyId to count/findFirst/where clauses, createMany with propertyId
+- Fixed accounting/voucher-no/route.ts: added resolvePropertyId, propertyId to findMany where clause
+- Fixed accounts/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to where clauses, auto-seed count/createMany, summary queries (cash/AR/AP/invoices), POST findFirst for code uniqueness, create data
+- Fixed accounts/[id]/route.ts: added resolvePropertyId, propertyId to findUnique where (GET, DELETE)
+- Fixed budget/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to BudgetWhereInput, create data
+- Fixed cash-flow/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to journal entry and ledger account queries
+- Fixed invoices/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to InvoiceWhereInput, create data, dashboard queries, createPaymentJournalEntry now takes propertyId parameter
+- Fixed invoices/[id]/route.ts: added resolvePropertyId, propertyId to findUnique, createPaymentJournalEntry now takes propertyId parameter
+- Fixed reconciliation/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to ReconciliationWhereInput, create data
+- Fixed bank-accounts/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to BankAccountWhereInput, create data
+- Fixed fixed-assets/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to FixedAssetWhereInput, create data
+- Fixed fixed-assets/depreciation/route.ts: added resolvePropertyId, propertyId to where type, findMany where, fixedAsset queries
+- Fixed profit-centers/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to ProfitCenterWhereInput, create/update data
+- Fixed cost-centers/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to CostCenterWhereInput, create data
+- Fixed cost-allocations/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to CostAllocationWhereInput, create data
+- Fixed periods/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to AccountingPeriodWhereInput, create data, findFirst for period uniqueness check
+- Fixed trial-balance/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to ledgerAccount where, entryWhere filter
+- Fixed tax-returns/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to TaxReturnWhereInput, create data
+- Fixed tds-deductions/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to TdsDeductionWhereInput, create data
+- Fixed reports/night-audit/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to cache key and folioTransaction query
+- Fixed reports/balance-sheet/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to journalEntry where
+- Fixed reports/profit-loss/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to journalEntry where
+- Fixed reports/vat/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to ledgerAccount where
+- Fixed reports/ar-aging/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to cache key
+- Fixed reports/ap-aging/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to cache key
+- Fixed operations/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to cache key
+- Fixed housekeeping/route.ts: added resolvePropertyId, propertyCacheKey, getSettingsMap(propertyId), propertyId to cache keys
+- Fixed housekeeping/rooms/route.ts: added resolvePropertyId, propertyCacheKey, propertyId to cache key
+- Fixed housekeeping/workflow/route.ts: added resolvePropertyId, propertyId to where clause, create data
+- Fixed work-orders/route.ts: added resolvePropertyId, propertyId to WorkOrderWhereInput, create data
+- Fixed work-orders/[id]/route.ts: added resolvePropertyId, propertyId to findUnique where (GET, PATCH, DELETE)
+
+Stage Summary:
+- All 36 Accounting/Operations API routes now properly scope data by propertyId
+- resolvePropertyId added to all handler functions (GET, POST, PATCH, DELETE)
+- propertyCacheKey wrapping applied to all getOrSet() cache calls
+- propertyId added to all where clauses and create data objects
+- Helper functions (createPaymentJournalEntry, findAccountByCode, computeBookBalance) updated to accept propertyId parameter where needed
+- findUnique calls on [id] routes now include propertyId for safety
+- Unique constraint lookups (code, period) switched to findFirst with propertyId filter
+
+---
+Task ID: 2-d
+Agent: POS/Inventory/Events Routes Fixer
+01
+Task: Fix property isolation in POS/Inventory/Events/Other API routes
+
+Work Log9DWork Log:
+- Fixed pos/route.ts: added resolvePropertyId, propertyCacheKey imports; added propertyId to GET cache key, all findMany queries (outlets, posOrders, reservations, employees, orderItems), and POST order creates
+- Fixed pos/[id]/route"route.ts: added resolvePropertyId import; added8propertyId ownership checks in GET, PATCH (void, refund actions)
+- Fixed pos/daily-sales/route.ts: added resolvePropertyId, propertyCacheKey imports; scoped cache key and posOrder.findMany by propertyId
+- Fixed pos/tax-config/route.ts: added resolvePropertyId import; added propertyId to GET where, POST create data, PATCH updateMany where, DELETE with propertyId check
+- Fixed inventory/route.ts: added resolvePropertyId import; added propertyId to GET where clause and barcode scan ownership7check; added propertyId to POST create data
+- Fixed inventory/[id]/route.ts: added resolvePropertyId import; added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed inventory/movements/route.ts: added resolvePropertyId import; scoped GET where by propertyId (via inventoryItem relation); added propertyId to POST create data and inventory item ownership check
+- Fixed inventory/recipes/route.ts: added resolvePropertyId import; scoped GET where and outlets query by propertyId; added propertyId to POST create data
+- Fixed inventory/recipes/[id]/route.ts: added resolvePropertyId import; added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed inventory'inventoryFtventory/purchase-orders/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to0toEOST create data; updated generatePONumber to scope by propertyId
+- Fixed inventory/grn/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data (GRN and lines); updated generateGRNNumber to scope by propertyId
+- Fixed inventory/grn/[id]/route.ts: added resolvePropertyId import; added propertyId ownership checks in GET, PATCH
+- Fixed vendors/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data
+- Fixed requisitions/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data
+- Fixed assets/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data
+- Fixed events/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data
+- Fixed events/[id]/route.ts: added resolvePropertyId import; added propertyId ownership checks in GET, PATCH, DELETE
+- Fixed banquet-orders/route.ts: added resolvePropertyId import; scoped GET events query by propertyId; added propertyIdCcheckBownership check in PATCH
+- Fixed channels/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data
+- Fixed channels/[id]/route2F"route.ts: added resolvePropertyId import; added propertyId check in DELETE
+- Fixed channel-bookings/route.ts: added resolvePropertyId import; scoped GET reservations by propertyId
+- Fixed competitors/route.ts: added resolvePropertyId, propertyCacheKey imports; scoped GET cache key and findMany by propertyId; added propertyId to POST upsert create; added propertyId ownership check in DELETE
+- Fixed loyalty/route.ts: added resolvePropertyId, propertyCacheKey imports; scoped GET cache key and findMany by propertyId; added propertyId to POST create data
+- Fixed campaigns/route.ts: added resolvePropertyId, propertyCacheKey imports; scoped GET cache key and findMany by propertyId; added propertyId to POST create data; added propertyId ownership checks in PATCH, DELETE
+- Fixed revenue/route.ts: added resolvePropertyId, propertyCacheKey imports; scoped GET cache key and queries by propertyId; added propertyId to POST create data; updated generateDemandCalendar to accept propertyId param
+- Fixed support-tickets/route.ts: added resolvePropertyId import'8scoped GET findMany by propertyId; added propertyId to POST create data
+- Fixed support-tickets)7[id?1id]/route.ts: added resolvePropertyId import; added propertyId ownership checks in PATCH, DELETE
+- Fixed cashier-shift/[id]/breakdown/route.ts: added resolvePropertyId import; added propertyId ownership check for shift
+- Fixed calendar/route.ts: added resolvePropertyId import; replaced findFirst property lookup with resolved propertyId from request header
+- Fixed schedules/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST upsert create data
+- Fixed staff/announcements/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data; added propertyId ownership check in PUT
+- Fixed staff/dashboard/route.ts: added resolvePropertyId import; scoped all queries (employee count, attendance, shift assignments) by propertyId
+- Fixed staff/shifts/route.ts: added resolvePropertyId import; scoped GET where by propertyId; added propertyId to POST create data; added propertyId ownership checks in PUT, DELETE
+
+Stage Summary:
+- All 32 POS/Inventory/Events/Other API routes now properly scope data by propertyId
+- resolvePropertyId used in all handlers to extract propertyId from request header
+- propertyCacheKey used in all cache-using routes to prevent cross-property cache leakage
+- For [id] routes, propertyId ownership checks added to prevent cross-property access
+- For create operations, propertyId included in data objects
+- For list operations, property%7D added to where clauses
+---
+Task ID: 1-5
+Agent: Main Agent
+Task: Implement multi-property/branch switching system with database isolation
+
+Work Log:
+- Phase 1: Fixed core infrastructure
+  - Added `propertyCacheKey()` helper to cache.ts for property-scoped cache keys
+  - Updated `getSettingsMap()` to accept propertyId parameter and scope queries
+  - Fixed dashboard `_data.ts` - all 3 data functions (fetchKpis, fetchAlerts, fetchActivity) now accept NextRequest, resolve propertyId, scope all queries and cache keys
+  - Fixed dashboard route and sub-routes (kpis, alerts, activity) to pass request to data functions
+  - Fixed guests POST to include propertyId in create data
+  - Fixed rooms POST to use resolvePropertyId instead of body.propertyId
+  - Fixed rooms GET cache key to use propertyCacheKey
+  - Fixed settings route - both GET and PUT now scope by propertyId, seed defaults per property
+  - Fixed reservations cache key to use propertyCacheKey
+
+- Phase 2: Batch fixed ~130 API routes across 4 parallel subagent groups
+  - HR/Employee routes (16 files): employees, attendance, leave, payroll, overtime, performance, shift-exchange, departments, training, recruitment, grievances, disciplinary-actions
+  - Front-Desk/Room routes (31 files): folio, guest-documents, check-in, waitlist, wake-up-calls, room-moves, room-rate-posting, rooms, reservations, guests, guest-ledger, front-desk
+  - Accounting/Operations routes (36 files): accounting, accounts, budget, cash-flow, invoices, reconciliation, bank-accounts, fixed-assets, profit-centers, cost-centers, periods, trial-balance, tax-returns, tds-deductions, reports, operations, housekeeping, work-orders
+  - POS/Inventory/Events routes (32 files): pos, inventory, vendors, requisitions, events, channels, competitors, loyalty, campaigns, revenue, support-tickets, calendar, schedules, staff
+
+- Phase 3: Enhanced property switcher UI
+  - Added property badge in header showing current property name and code
+  - Enhanced property switch toast message with description
+  - Property badge shows with amber styling, truncation for long names
+
+- Phase 4: Cache invalidation on property switch
+  - Enhanced `setActiveProperty` in store to dispatch 'property-switched' custom event
+  - Added server-side cache invalidation via DELETE /api/admin/cache on switch
+  - Added React Query cache invalidation listener in Providers component
+  - Settings are force-refreshed when property switches
+
+Stage Summary:
+- 123 API route files now use `resolvePropertyId` for property scoping
+- 51 API route files use `propertyCacheKey` for cache isolation
+- All dashboard data functions properly scope by propertyId
+- Settings are property-scoped with per-property seed defaults
+- Property switching triggers full cache invalidation (client + server)
+- React Query caches are cleared on property switch
+- Header shows current property badge
+- No lint errors (0 errors, 125 warnings)
