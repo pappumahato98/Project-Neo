@@ -5,16 +5,16 @@
   "scripts": {
     "dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=2560' next dev -p 3000 -H 0.0.0.0",
     "build": "prisma generate && next build",
-    "start": "npx prisma migrate deploy 2>/dev/null; next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "start": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' npx prisma migrate deploy 2>/dev/null; DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "prisma generate",
     "lint": "eslint .",
-    "db:push": "prisma db push",
+    "db:push": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma db push",
     "db:generate": "prisma generate",
-    "db:migrate:dev": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
-    "db:status": "prisma migrate status",
-    "db:reset": "prisma migrate reset",
-    "db:seed": "node prisma/seed.js",
+    "db:migrate:dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma migrate dev",
+    "db:migrate:deploy": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma migrate deploy",
+    "db:status": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma migrate status",
+    "db:reset": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma migrate reset",
+    "db:seed": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' node prisma/seed.js",
     "vercel-build": "prisma generate && next build"
   },
   "dependencies": {
