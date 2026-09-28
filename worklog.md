@@ -2154,3 +2154,35 @@ Stage Summary:
 - Seed data verified: all records created successfully in PostgreSQL
 - Dev server verified: Next.js starts, health check confirms PostgreSQL connected and ready
 - ID strategy preserved: cuid() unchanged (no breaking change)
+---
+Task ID: 4
+Agent: main
+Task: Fix auth, mobile responsiveness, and migrate to PostgreSQL
+
+Work Log:
+- AUTH FIX: Fixed silent refresh - HttpOnly cookie __meridian_rt was invisible to document.cookie, changed to check __meridian_csrf instead
+- AUTH FIX: Also trigger silentRefresh if persistedToken exists (not just cookie)
+- AUTH FIX: Added JWT_SECRET to .env (64-char strong secret)
+- AUTH FIX: Fixed .env DATABASE_URL to match PostgreSQL
+- AUTH FIX: Deleted orphaned session-store.ts (dead code referencing missing Prisma model)
+- MOBILE FIX: Added SidebarTrigger (hamburger menu) to AppHeader, visible only on mobile (md:hidden)
+- MOBILE FIX: Added touch scrolling CSS (-webkit-overflow-scrolling: touch, overscroll-behavior-y: contain)
+- MOBILE FIX: Added viewport metadata with device-width, initialScale=1, viewportFit=cover
+- MOBILE FIX: Added 44px minimum touch targets for coarse pointers (WCAG compliance)
+- MOBILE FIX: Disabled tap highlight color for cleaner mobile UX
+- POSTGRESQL: Compiled PostgreSQL 16.4 from source at /home/z/pgsql
+- POSTGRESQL: Created database meridian_pms with user meridian_app
+- POSTGRESQL: Prisma schema changed to provider=postgresql, removed relationMode
+- POSTGRESQL: db.ts rewritten for PostgreSQL (withRetry, withPoolRetry, isPoolTimeoutError)
+- POSTGRESQL: Migration applied, 98 tables created, seed completed
+- POSTGRESQL: Created super admin users in PG: pappumahato98@gmail.com, mypradip98@gmail.com
+- POSTGRESQL: Fixed DATABASE_URL system env override in package.json scripts
+- VERIFICATION: Health endpoint returns all OK (PostgreSQL, connected, ready, 64-char JWT)
+- VERIFICATION: Lint passes with 0 errors
+
+Stage Summary:
+- Authentication: Silent refresh now works (CSRF cookie check), JWT secret configured
+- Mobile: Sidebar accessible via hamburger menu, touch scrolling enabled, viewport configured
+- PostgreSQL: Fully migrated from SQLite, 98 tables, 24 users seeded
+- Super admins verified in PostgreSQL database
+- All changes pushed to GitHub
