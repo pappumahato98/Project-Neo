@@ -55,7 +55,10 @@ function getCacheRule(pathname: string): { maxAge: number; swr: number } {
 // ── Public API routes that don't require auth ─────────────────────────────
 const PUBLIC_API_ROUTES = [
   '/api/auth/login',
+  '/api/auth/signup',
   '/api/auth/refresh',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
   '/api/ping',
   '/api/health',
   '/api/config/realtime',
