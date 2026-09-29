@@ -51,6 +51,28 @@ function isSqliteUrl(url: string): boolean {
   return url.startsWith('file:')
 }
 
+/**
+ * Get the runtime DATABASE_URL, adding pgbouncer=true in production.
+ *
+ * Render (and many cloud hosts) put PostgreSQL behind PgBouncer for
+ * connection pooling. PgBouncer in transaction mode does NOT support
+ * prepared statements, causing "prepared statement does not exist" errors.
+ *
+ * Adding pgbouncer=true tells Prisma Client to use simple (unprepared)
+ * queries instead. This is ONLY for the app runtime — CLI tools like
+ * `prisma db push` / `prisma migrate deploy` must use the raw URL
+ * because they need DDL access which PgBouncer may restrict.
+ */
+function getRuntimeDbUrl(url: string): string {
+  if (process.env.NODE_ENV === 'production' && isPostgresUrl(url) && !url.includes('pgbouncer')) {
+    const separator = url.includes('?') ? '&' : '?'
+    const runtimeUrl = `${url}${separator}pgbouncer=true`
+    console.log('[db] PgBouncer mode enabled — using simple queries (no prepared statements)')
+    return runtimeUrl
+  }
+  return url
+}
+
 const DB_URL = (() => {
   const url = resolveDbUrl()
 
@@ -90,7 +112,7 @@ function getDb(): PrismaClient {
   _db = new PrismaClient({
     datasources: {
       db: {
-        url,
+        url: getRuntimeDbUrl(url),
       },
     },
     log: ['error'] as const,
@@ -278,6 +300,8 @@ function isRetryableError(err: unknown): boolean {
     msg.includes('econnreset') ||
     msg.includes('epipe') ||
     msg.includes('pool') ||
+    // PgBouncer prepared-statement errors (26000)
+    msg.includes('prepared statement') ||
     // PostgreSQL error codes for transient errors
     msg.includes('57p01') || // admin_shutdown
     msg.includes('57p02') || // crash_shutdown
