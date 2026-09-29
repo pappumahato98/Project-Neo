@@ -3,8 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=3072' next dev -p 3000 -H 0.0.0.0",
-    "build": "prisma generate && next build",
+    "dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=1536' next start -H 0.0.0.0 -p 3000",
+    "dev:hot": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=3072' next dev -p 3000 -H 0.0.0.0 --webpack",
+    "build": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=3072' prisma generate && next build",
     "start": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' npx prisma migrate deploy 2>/dev/null; DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "prisma generate",
     "lint": "eslint .",
