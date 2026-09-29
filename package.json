@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=1536' next start -H 0.0.0.0 -p 3000",
     "dev:hot": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=3072' next dev -p 3000 -H 0.0.0.0 --webpack",
-    "build": "prisma generate && next build",
+    "build": "prisma generate && prisma db push --accept-data-loss && next build",
     "start": "next start",
     "postinstall": "prisma generate",
     "lint": "eslint .",
