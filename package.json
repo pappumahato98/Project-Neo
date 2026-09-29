@@ -6,7 +6,7 @@
     "dev": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=1536' next start -H 0.0.0.0 -p 3000",
     "dev:hot": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' NODE_OPTIONS='--max-old-space-size=3072' next dev -p 3000 -H 0.0.0.0 --webpack",
     "build": "NODE_OPTIONS='--max-old-space-size=1024' prisma generate && NODE_OPTIONS='--max-old-space-size=1024' next build",
-    "start": "npx prisma db push 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "start": "node scripts/fix-schema.js 2>&1; npx prisma db push 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "prisma generate",
     "lint": "eslint .",
     "db:push": "DATABASE_URL='postgresql://meridian_app:meridian_app_dev_2024@localhost:5432/meridian_pms?schema=public' prisma db push",
