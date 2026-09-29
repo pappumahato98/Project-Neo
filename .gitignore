@@ -99,3 +99,7 @@ debug_test.sh
 # Local dev start script (may contain local credentials)
 scripts/start-dev.sh
 .zscripts/
+
+# Dev server PID file (runtime artifact)
+.next-dev.pid
+tunnel.log
