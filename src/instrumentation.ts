@@ -102,10 +102,11 @@ function startKeepAlive() {
     }
   }, PING_INTERVAL_MS)
 
-  // Don't prevent process exit if this is the only timer
-  timer.unref()
+  // Keep the interval referenced so it keeps the process alive.
+  // Previously used .unref() which allowed the process to exit prematurely
+  // when no HTTP connections were active (caused server to die after ~30s).
 
-  // Also ping once immediately after a 30s delay (let server fully start)
+  // Also ping once after a short delay (let server fully start)
   setTimeout(async () => {
     try {
       const res = await fetch(pingUrl, {
@@ -118,7 +119,7 @@ function startKeepAlive() {
     } catch {
       // Ignore — server might still be starting
     }
-  }, 30_000).unref()
+  }, 5_000)
 
   console.log(`[startup] Keep-alive daemon started — pings /api/ping every 14 min`)
 }
