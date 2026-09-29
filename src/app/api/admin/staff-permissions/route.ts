@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation, getOrSet } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -353,15 +353,17 @@ export async function PUT(request: NextRequest) {
     }
 
     // Upsert custom permissions into SystemSetting
+    const propertyId = await resolvePropertyId(request)
     const serializedValue = JSON.stringify(permissions)
     await db.systemSetting.upsert({
-      where: { key: permissionKey(userId) },
+      where: { key_propertyId: { key: permissionKey(userId), propertyId } },
       update: {
         value: serializedValue,
         type: 'json',
         updatedAt: new Date(),
       },
       create: {
+        propertyId,
         category: 'security',
         key: permissionKey(userId),
         value: serializedValue,

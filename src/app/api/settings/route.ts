@@ -305,10 +305,11 @@ export async function PUT(request: NextRequest) {
         const category = KEY_CATEGORY_MAP[key] || 'general'
 
         return withRetry(() => db.systemSetting.upsert({
-          where: { key },
+          where: { key_propertyId: { key, propertyId } },
           update: {
             value: serialized,
             type,
+            category,
             updatedAt: new Date(),
           },
           create: {
@@ -317,7 +318,6 @@ export async function PUT(request: NextRequest) {
             key,
             value: serialized,
             type,
-            description: undefined,
           },
         }))
       })
