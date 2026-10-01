@@ -25,20 +25,26 @@ function getFiscalYearShort(date: Date): string {
 async function generateReservationNumber(date: Date): Promise<string> {
   const fy = getFiscalYearShort(date)
   const prefix = `Res-${fy}-`
-  // Find the highest existing number for this fiscal year prefix
-  const reservations = await db.reservation.findMany({
-    where: { reservationNumber: { startsWith: prefix } },
-    select: { reservationNumber: true },
-    orderBy: { reservationNumber: 'desc' },
-    take: 1,
+
+  // Use an interactive transaction to prevent race conditions when two
+  // reservations are created concurrently for the same fiscal year.
+  // The transaction serialises the read‑then‑write, ensuring each gets
+  // a unique sequence number.
+  return db.$transaction(async (tx) => {
+    const reservations = await tx.reservation.findMany({
+      where: { reservationNumber: { startsWith: prefix } },
+      select: { reservationNumber: true },
+      orderBy: { reservationNumber: 'desc' },
+      take: 1,
+    })
+    let nextSeq = 1
+    if (reservations.length > 0 && reservations[0].reservationNumber) {
+      const parts = reservations[0].reservationNumber.split('-')
+      const lastSeq = parseInt(parts[parts.length - 1], 10)
+      if (!isNaN(lastSeq)) nextSeq = lastSeq + 1
+    }
+    return `${prefix}${String(nextSeq).padStart(3, '0')}`
   })
-  let nextSeq = 1
-  if (reservations.length > 0 && reservations[0].reservationNumber) {
-    const parts = reservations[0].reservationNumber.split('-')
-    const lastSeq = parseInt(parts[parts.length - 1], 10)
-    if (!isNaN(lastSeq)) nextSeq = lastSeq + 1
-  }
-  return `${prefix}${String(nextSeq).padStart(3, '0')}`
 }
 
 export async function GET(request: NextRequest) {

@@ -414,7 +414,7 @@ export function RecipeView() {
 
       {/* Create / Edit Dialog */}
       <Dialog open={createOpen} onOpenChange={v => { if (!v) closeForm(); setCreateOpen(v) }}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-sm">
               {editRecipe ? 'Edit Recipe' : 'New Recipe'}
@@ -569,7 +569,7 @@ export function RecipeView() {
 
       {/* View Detail Dialog */}
       <Dialog open={!!viewRecipe} onOpenChange={() => setViewRecipe(null)}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               <ChefHat className="h-4 w-4 text-cyan-600" />

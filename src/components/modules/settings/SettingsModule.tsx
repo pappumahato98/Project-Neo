@@ -26,13 +26,13 @@ import {
 } from '@/lib/store'
 
 // ─── Property Switcher Role Check ────────────────────────────────────────
+// Only admin role and super admin emails can switch properties
 const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-const _ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
 function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
   if (!canSwitchProperty) return false
   if (!userRole) return false
   if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
-  return (_ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+  return userRole.toLowerCase() === 'admin'
 }
 
 import { Button } from '@/components/ui/button'
@@ -230,7 +230,7 @@ function GeneralTab() {
 
   return (
     <div className="space-y-4">
-      {/* Property Switcher — for admin/gm users only */}
+      {/* Property Switcher — for admin & super users only */}
       {showPropSwitch && properties.length > 1 && (
         <Card>
           <CardHeader className="pb-3">

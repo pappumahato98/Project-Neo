@@ -264,7 +264,7 @@ export function RoomRatePostingDialog({
   // ── Render ───────────────────────────────────────────────────────────
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         {/* ── Header ─────────────────────────────────────────────────── */}
         <div className="px-6 pt-6 pb-0">
           <DialogHeader>

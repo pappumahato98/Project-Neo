@@ -907,7 +907,7 @@ export function DepartureSettlementView() {
 
       {/* ─── Settlement Detail Dialog ────────────────────────────── */}
       <Dialog open={settlementDialogOpen} onOpenChange={setSettlementDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Departure Settlement</DialogTitle>
             <DialogDescription>

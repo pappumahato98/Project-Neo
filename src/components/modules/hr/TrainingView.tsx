@@ -202,7 +202,7 @@ export function TrainingView() {
                 Schedule Training
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="text-sm">Schedule Training</DialogTitle>
               </DialogHeader>
@@ -422,7 +422,7 @@ export function TrainingView() {
 
       {/* Enrollment Detail Dialog */}
       <Dialog open={enrollDialogOpen} onOpenChange={setEnrollDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm">Enrollments — {selectedSession?.courseName}</DialogTitle>
           </DialogHeader>

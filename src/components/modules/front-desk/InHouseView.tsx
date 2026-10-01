@@ -1006,7 +1006,7 @@ export function InHouseView() {
 
       {/* ─── Guest Detail Dialog ────────────────────────────────── */}
       <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           {selectedReservation && (() => {
             const credit = getCreditStatus(selectedReservation)
             const balance = selectedReservation.folios[0]?.balance || 0

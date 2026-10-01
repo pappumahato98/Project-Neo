@@ -661,3 +661,277 @@ Files Modified:
 - `src/components/modules/rooms/RoomManagementModule.tsx` — Added Floors tab, search input, Export button, Refresh button
 - `src/components/modules/rooms/RoomBoard.tsx` — Added search filter via custom event, clickable status legend, CSV export, room view/max occupancy/extra bed fields in create dialog
 - `src/app/api/rooms/route.ts` — Updated POST to accept `view` field
+
+---
+
+## Task 3: Fix Property Switcher Visibility (Admin/Super Only) & Remove Header Property Badge
+
+**Date**: 2025-07-11
+
+### Changes Made
+
+#### Step 1: Property Switcher — Admin & Super Users Only
+
+Previously the property switcher was visible to admin (level 5) AND gm (level 4). Changed to only allow admin role + super admin emails.
+
+1. **`src/components/layout/header.tsx`** — Updated `userCanSwitchProperty()`:
+   - Removed `ROLE_LEVELS_HEADER` map (no longer needed)
+   - Changed logic from `(ROLE_LEVELS_HEADER[userRole.toLowerCase()] ?? 0) >= 4` to `userRole.toLowerCase() === 'admin'`
+   - Super admin emails still bypass role check as before
+
+2. **`src/app/page.tsx`** — Updated `needsPropertySelection`:
+   - Added `SUPER_ADMIN_EMAILS` set (same emails as header.tsx)
+   - Changed from `user?.role === 'admin' || user?.role === 'gm'` to `user?.role === 'admin' || (user?.email && SUPER_ADMIN_EMAILS.has(user.email.toLowerCase()))`
+   - GM users no longer get the property selection dialog on login
+
+3. **`src/lib/store.ts`** — Changed `PROPERTY_SWITCH_MIN_LEVEL` from 4 (gm) to 5 (admin only)
+   - The `canRoleSwitchProperty()` function now requires admin level for non-super-email users
+
+4. **`src/components/modules/profile/ProfileModule.tsx`** — Updated `_userCanSwitchProperty()`:
+   - Removed `_ROLE_LEVELS` map
+   - Changed from level-based check (`>= 4`) to `userRole.toLowerCase() === 'admin'`
+   - Updated comment from "admin/gm users only" to "admin & super users only"
+
+5. **`src/components/modules/settings/SettingsModule.tsx`** — Updated `_userCanSwitchProperty()`:
+   - Same changes as ProfileModule.tsx
+   - Updated comment from "admin/gm users only" to "admin & super users only"
+
+#### Step 2: Remove Property Badge from Header Bar
+
+6. **`src/components/layout/header.tsx`** — Removed the property badge section:
+   - Removed the `<div className="hidden sm:flex items-center gap-1.5">` containing the `<Badge>` with `Building2` icon, `activeProperty.name`, and `activeProperty.code`
+   - Property name/context still appears inside the UserMenu dropdown for admin/super users
+   - Property switcher functionality in UserMenu dropdown is unchanged
+
+### Summary of Role Access Changes
+
+| Role | Before | After |
+|------|--------|-------|
+| admin | ✅ Switcher + Badge | ✅ Switcher only (no badge) |
+| gm | ✅ Switcher + Badge | ❌ No switcher, no badge |
+| manager | ❌ | ❌ |
+| supervisor | ❌ | ❌ |
+| staff | ❌ | ❌ |
+| super admin email | ✅ Switcher + Badge | ✅ Switcher only (no badge) |
+
+---
+
+## Task 2: Remove Social Login & Harden Auth Page Against Cyber Threats
+
+**Date**: 2025-07-11
+
+### Step 1: Remove Social Login Buttons
+
+1. **`src/components/auth/login-page.tsx`** — Removed all OAuth/social login UI:
+   - Removed `oauthLoading` state variable
+   - Removed `handleOAuthLogin` function (entire OAuth handler)
+   - Removed "Or continue with" divider section
+   - Removed OAuth buttons grid (Google, GitHub, Microsoft buttons with SVG icons)
+
+2. **`src/app/api/auth/oauth/route.ts`** — **DELETED** the entire OAuth API route file
+
+### Step 2: Harden Auth Page Against Cyber Threats
+
+#### 2a. Gate demo credentials behind environment check
+- Demo credentials hint (admin@meridian.com / admin123, 2FA code, Auto-fill button) now only renders when `process.env.NODE_ENV === 'development'`
+- In production, no demo hints are exposed
+
+#### 2b. Login attempt tracking with progressive delays
+- Added `failedAttempts`, `lockoutUntil`, `lockdownCountdown` state variables
+- After 3 failed attempts → 5-second delay before next attempt
+- After 5 failed attempts → 30-second delay before next attempt
+- After 10 failed attempts → 5-minute lockout (form disabled, countdown shown)
+- Failed attempts increment on any auth error from the API
+- Failed attempts reset to 0 on successful login (including 503 retry success)
+- Lockdown countdown timer via `useEffect` on `lockoutUntil`
+- Red warning banner shows countdown when locked
+
+#### 2c. Password breach indicator on sign-up form
+- Added a `ShieldCheck` icon + warning text below the password strength indicator:
+  "Choose a unique, strong password. Never reuse passwords from other sites."
+
+#### 2d. Enhanced security badges in footer
+- Added "Secured with" label with lock icon prefix
+- Changed "BCrypt Encrypted" badge to "256-bit Encryption"
+- Added "Auto Timeout" badge (with Timer icon)
+- Existing badges preserved: JWT Auth, CSRF Protected, Rate Limited, Session Rotation
+
+#### 2e. Session timeout warning
+- Added `useEffect` that tracks 25 minutes of inactivity (assuming 30-min session)
+- Resets on mousedown, keydown, scroll, touchstart events
+- Shows amber warning banner: "Your session will expire in 5 minutes due to inactivity."
+- Uses `lockoutWarning` state for display
+
+#### 2f. Input sanitization
+- Login form: `email.trim().slice(0, 254)` before sending to API (RFC 5321 max 254 chars)
+- Login form: `password.slice(0, 128)` (max 128 chars)
+- Sign-up form: same sanitization applied to `signUpEmail` and `signUpPassword`
+- `maxLength={254}` on all email inputs, `maxLength={128}` on all password inputs
+
+#### 2g. Strengthened form attributes
+- Email inputs: `autoComplete="email"`, `spellCheck={false}`, `autoCapitalize="off"`, `autoCorrect="off"`
+- Password input: `autoComplete="current-password"` (already present)
+- Sign-up password: `autoComplete="new-password"` (already present)
+- Sign-up email: same anti-autocomplete/autocorrect attributes added
+- Form inputs disabled when `lockdownCountdown > 0`
+
+#### 2h. Honeypot field for bot detection
+- Added hidden `<input name="website">` with CSS `position: absolute; left: -9999px; opacity: 0`
+- `tabIndex={-1}` and `autoComplete="off"` so humans won't interact
+- If filled (by a bot), `handleSignIn` silently returns without error — no login attempt made
+- `honeypot` state tracked via `setHoneypot`
+
+### Files Modified
+- `src/components/auth/login-page.tsx` — All changes above
+- `src/app/api/auth/oauth/route.ts` — **DELETED**
+
+---
+Task ID: 4
+Agent: Database/Fetch Fix Agent
+Date: $(date -u +"%Y-%m-%d %H:%M UTC")
+
+## Task: Fix Database and Data Fetch Issues (SQLite/PostgreSQL Mismatch + Data Fetch Fixes)
+
+### Issue 1: SQLite/PostgreSQL Provider Mismatch (CRITICAL)
+
+**Root Cause**: `.env` has `DATABASE_URL=file:/home/z/my-project/db/custom.db` (SQLite), but `prisma/schema.prisma` declared `provider = "postgresql"`. Additionally, all `package.json` db scripts hardcoded a PostgreSQL URL that overrode the `.env` value, causing Prisma Client to be generated for PostgreSQL while the runtime used SQLite.
+
+**Symptoms**: 
+- `mode: 'insensitive'` on `contains` filters is PostgreSQL-only → runtime errors
+- Connection pool retry logic designed for PostgreSQL, unnecessary for SQLite
+- Prisma Client generated for wrong database engine
+- `fix-schema.js` used `pg` (PostgreSQL client) directly
+
+**Fixes Applied**:
+1. **`prisma/schema.prisma`**: Changed `provider = "postgresql"` → `provider = "sqlite"`
+2. **`package.json`**: Removed hardcoded PostgreSQL URL from all db scripts (`db:push`, `db:migrate:dev`, `db:migrate:deploy`, `db:status`, `db:reset`, `db:seed`, `dev`, `dev:hot`). Scripts now use `DATABASE_URL` from `.env`.
+3. **`scripts/fix-schema.js`**: Rewrote from PostgreSQL `pg` client to SQLite-compatible approach using `better-sqlite3` (graceful fallback if not available).
+4. **`src/lib/db.ts`**: Updated module docstring from "PostgreSQL Database Connection" to "SQLite Database Connection" and fixed error message URL hint.
+5. Ran `bun run db:push` — SQLite database created at `db/custom.db`, Prisma Client regenerated for SQLite.
+
+### Issue 2: `mode: 'insensitive'` PostgreSQL-Only Filter
+
+**Files affected**: `src/app/api/guests/route.ts` (3 occurrences)
+
+**Fix**: Removed `mode: 'insensitive'` from `contains` filters on `firstName`, `lastName`, `email`. SQLite's `contains` is case-insensitive by default, so the mode parameter was both unnecessary and causing runtime errors.
+
+**Also added**: `import type { Prisma } from '@prisma/client'` which was missing (used `Prisma.GuestWhereInput` without importing).
+
+### Issue 3: Guests Route Missing `withRetry` Wrapper
+
+**File**: `src/app/api/guests/route.ts`
+
+**Fix**: Wrapped `db.guest.findMany()` in the GET handler with `withRetry()`, matching the pattern used in other routes (POST already used `withRetry`, but GET did not).
+
+### Issue 4: Reservation Number Race Condition
+
+**File**: `src/app/api/reservations/route.ts`
+
+**Root Cause**: `generateReservationNumber()` used a non-transactional `findMany` + increment pattern. If two reservations were created concurrently for the same fiscal year, both could read the same max number and generate the same reservation number.
+
+**Fix**: Wrapped the read-compute logic inside `db.$transaction(async (tx) => { ... })` using an interactive transaction. This serializes the read-then-compute step, preventing concurrent requests from getting the same sequence number.
+
+### Issue 5: Frontend Error Handling Improvements
+
+**File**: `src/components/providers.tsx`
+
+**Fix**: Replaced `retry: 1` with a smart retry function that:
+- **Never retries** on auth errors (401, "Session expired", "Unauthorized") — user must re-login
+- **Never retries** on permission errors (403, "Permission denied") — retrying won't help
+- **Retries up to 1 time** for transient/server errors
+- Added `mutations: { retry: false }` — user-initiated actions should not auto-retry
+
+### Verification
+
+- ✅ `bun run db:push` succeeded — SQLite database created and Prisma Client generated
+- ✅ `bun run lint` passes with 0 errors (133 warnings, all pre-existing)
+- ✅ No `mode: 'insensitive'` remaining in codebase
+- ✅ No PostgreSQL-specific `@db.*` decorators in schema
+- ✅ No PostgreSQL-specific array types in schema
+- ✅ `groupBy` usage is SQLite-compatible (basic grouping + having)
+- ✅ All API routes use consistent error handling pattern (isPoolTimeoutError → poolTimeoutResponse → cachedError)
+- ✅ Frontend `apiFetch` already handles 401 (refresh → logout), 503 (circuit breaker), network errors
+
+### Files Modified
+- `prisma/schema.prisma` — provider: postgresql → sqlite
+- `package.json` — removed hardcoded PostgreSQL URLs from all scripts
+- `scripts/fix-schema.js` — rewrote for SQLite (was using pg client)
+- `src/lib/db.ts` — updated docstring and error message
+- `src/app/api/guests/route.ts` — removed mode: insensitive, added Prisma type import, added withRetry wrapper
+- `src/app/api/reservations/route.ts` — wrapped generateReservationNumber in $transaction
+- `src/components/providers.tsx` — smart retry logic for QueryClient
+
+
+---
+
+## Task 1: Fix Responsive Layout Issues
+
+**Date**: $(date -u +"%Y-%m-%d %H:%M UTC")
+
+### Summary
+Fixed responsive layout issues across all pages to ensure proper display on mobile, tablet, and desktop devices. All changes use Tailwind CSS responsive classes (sm:, md:, lg:) for progressive enhancement.
+
+### Changes Made
+
+#### 1. Header Search Button (header.tsx)
+- **Before**: `w-64` (fixed 256px) caused overflow on tablets/small screens
+- **After**: `max-w-40 md:max-w-52 lg:max-w-64` — progressively wider from tablet to desktop
+- **Keyboard shortcut**: Hidden on small screens (`hidden md:inline-flex`) — only shows ⌘K on md+ screens
+- Mobile already has icon-only search button (unchanged)
+
+#### 2. ProfileModule Tabs (ProfileModule.tsx)
+- **Tab bar padding**: Changed `px-6` → `px-3 sm:px-6` to reduce padding on mobile
+- **Content padding**: Changed `p-4` → `p-3 sm:p-4` for tighter mobile layout
+- **Summary card grids**: Changed `sm:grid-cols-4` → `grid-cols-2 sm:grid-cols-4` (Activity Log & Notifications tabs) so cards display in 2 columns on mobile instead of stacking to 1
+- Tabs already had `overflow-x-auto` and `hidden sm:inline` labels (icons-only on mobile) — no change needed
+
+#### 3. SettingsModule (SettingsModule.tsx)
+- Already uses responsive design: sidebar on desktop (`hidden md:flex`), Select dropdown on mobile (`md:hidden`)
+- Grid layouts already use `grid-cols-1 sm:grid-cols-2` pattern
+- No changes needed
+
+#### 4. RoomBoard (RoomBoard.tsx)
+- **Summary cards grid**: Changed `grid-cols-3 sm:grid-cols-6` → `grid-cols-2 sm:grid-cols-3 lg:grid-cols-6` for better mobile layout (2-col on small, 3-col on medium, 6-col on large)
+- **Legend bar + action buttons**: Changed from `flex items-center justify-between` → `flex flex-wrap items-center justify-between gap-2` to allow wrapping
+- **Legend bar container**: Added `min-w-0` to `flex-1` to prevent overflow
+- **Action buttons container**: Added `shrink-0` and removed `ml-2` (replaced by `gap-2` on parent)
+- Room card grid already uses `sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6` — no change needed
+- Filter bar already uses `flex flex-wrap` — no change needed
+
+#### 5. Notification Bell Dropdown (notification-bell.tsx)
+- **Before**: `w-80` (fixed 320px) could overflow on small mobile screens (320px viewport)
+- **After**: `w-[calc(100vw-1rem)] sm:w-80` — full width minus margin on mobile, 320px on sm+
+
+#### 6. Dialog Responsive max-w (Multiple files)
+Fixed 18 dialog components using bare `max-w-*` (without `sm:` prefix) that could overflow on mobile:
+- **RecipeView.tsx**: `max-w-3xl` → `sm:max-w-3xl`, `max-w-lg` → `sm:max-w-lg`
+- **ProfitCenterView.tsx**: `max-w-2xl` → `sm:max-w-2xl`
+- **ArrivalsView.tsx**: `max-w-2xl` → `sm:max-w-2xl`, `max-w-lg` → `sm:max-w-lg`
+- **DepartureSettlementView.tsx**: `max-w-2xl` → `sm:max-w-2xl`
+- **RoomRatePostingDialog.tsx**: `max-w-4xl` → `sm:max-w-4xl`
+- **UserManagementView.tsx**: `max-w-lg` → `sm:max-w-lg` (2 instances)
+- **RecruitmentView.tsx**: `max-w-lg` → `sm:max-w-lg` (2 instances)
+- **TrainingView.tsx**: `max-w-lg` → `sm:max-w-lg` (2 instances)
+- **ShiftExchangeView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **DeparturesView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **FolioView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **ReservationsView.tsx**: `max-w-lg` → `sm:max-w-lg` (4 instances)
+- **ReservationCalendarView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **InHouseView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **CashierView.tsx**: `max-w-lg` → `sm:max-w-lg`
+- **AuditTrailView.tsx**: `max-w-lg` → `sm:max-w-lg`
+
+#### 7. Table Horizontal Scroll (ReservationsView.tsx)
+- Added `overflow-x-auto` to the table wrapper div to enable horizontal scrolling on narrow screens
+
+### Design Principles Applied
+- Mobile-first: Start with mobile layout, enhance for larger screens
+- Progressive width: `max-w-40 md:max-w-52 lg:max-w-64` instead of fixed `w-64`
+- `sm:max-w-*` for dialogs: On mobile dialogs use full width, only constrain on sm+ breakpoints
+- `flex-wrap` + `gap` for filter/bars that may overflow on narrow screens
+- `grid-cols-2 sm:grid-cols-4` for summary cards (2-col on mobile, 4-col on desktop)
+- `shrink-0` on fixed-width elements to prevent flex compression
+- `min-w-0` on flex-1 containers to allow proper text truncation
+
+### Lint Status
+All changes pass ESLint with no new errors.

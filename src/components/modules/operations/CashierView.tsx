@@ -742,7 +742,7 @@ export function CashierView() {
 
       {/* ── Report Dialog ────────────────────────────────────── */}
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-1.5 text-sm">
               <FileText className="h-4 w-4" />

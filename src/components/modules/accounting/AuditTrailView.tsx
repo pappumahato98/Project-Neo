@@ -435,7 +435,7 @@ export function AuditTrailView() {
 
       {/* Detail Dialog */}
       <Dialog open={!!detailEntry} onOpenChange={() => setDetailEntry(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm flex items-center gap-2">
               {detailEntry?.source === 'security' ? <Shield className="h-4 w-4 text-red-500" /> : <Activity className="h-4 w-4 text-blue-500" />}

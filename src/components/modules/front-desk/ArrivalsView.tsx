@@ -868,7 +868,7 @@ export function ArrivalsView() {
       <Dialog open={checkInDialogOpen} onOpenChange={(open) => {
         if (!open) setCheckInDialogOpen(false)
       }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Confirm Check-In</DialogTitle>
             <DialogDescription>Review guest details and capture preferences before check-in.</DialogDescription>
@@ -1010,7 +1010,7 @@ export function ArrivalsView() {
 
       {/* ─── Walk-in Quick Registration Dialog ──────────────────────── */}
       <Dialog open={walkInDialogOpen} onOpenChange={setWalkInDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Footprints className="size-5" />

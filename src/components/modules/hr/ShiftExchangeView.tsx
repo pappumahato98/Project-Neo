@@ -189,7 +189,7 @@ export function ShiftExchangeView() {
                 Request Exchange
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg">
+            <DialogContent className="sm:max-w-lg">
               <DialogHeader>
                 <DialogTitle className="text-sm">Request Shift Exchange</DialogTitle>
               </DialogHeader>

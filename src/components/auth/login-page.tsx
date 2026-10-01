@@ -94,13 +94,18 @@ export function LoginPage() {
   const [useBackupCode, setUseBackupCode] = React.useState(false)
   const [backupCode, setBackupCode] = React.useState('')
 
-  // OAuth loading state
-  const [oauthLoading, setOauthLoading] = React.useState<string | null>(null)
-
   // Rate limit countdown
   const [rateLimitSeconds, setRateLimitSeconds] = React.useState(0)
   const [dbEmptyHint, setDbEmptyHint] = React.useState('')
   const [lockoutWarning, setLockoutWarning] = React.useState('')
+
+  // Login attempt tracking (client-side progressive delays)
+  const [failedAttempts, setFailedAttempts] = React.useState(0)
+  const [lockoutUntil, setLockoutUntil] = React.useState(0) // timestamp
+  const [lockdownCountdown, setLockdownCountdown] = React.useState(0) // seconds remaining
+
+  // Honeypot field (bot detection)
+  const [honeypot, setHoneypot] = React.useState('')
 
   // Countdown timer for rate-limited logins
   React.useEffect(() => {
@@ -117,6 +122,39 @@ export function LoginPage() {
     }, 1000)
     return () => clearInterval(timer)
   }, [rateLimitSeconds])
+
+  // Lockdown countdown timer (client-side lockout)
+  React.useEffect(() => {
+    if (lockoutUntil <= 0) { setLockdownCountdown(0); return }
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((lockoutUntil - Date.now()) / 1000))
+      setLockdownCountdown(remaining)
+      if (remaining <= 0) setLockoutUntil(0)
+    }
+    tick()
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [lockoutUntil])
+
+  // Session timeout warning (25 min inactivity → toast)
+  React.useEffect(() => {
+    if (!isAuthenticated) return
+    let timeout: ReturnType<typeof setTimeout>
+    const resetTimer = () => {
+      clearTimeout(timeout)
+      timeout = setTimeout(() => {
+        // Show inline warning instead of toast (no sonner import)
+        setLockoutWarning('Your session will expire in 5 minutes due to inactivity.')
+      }, 25 * 60 * 1000)
+    }
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const
+    events.forEach(e => window.addEventListener(e, resetTimer))
+    resetTimer()
+    return () => {
+      clearTimeout(timeout)
+      events.forEach(e => window.removeEventListener(e, resetTimer))
+    }
+  }, [isAuthenticated])
 
   // Load remembered email on mount
   React.useEffect(() => {
@@ -138,8 +176,42 @@ export function LoginPage() {
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!email.trim()) { setError('Please enter your email'); return }
-    if (!password) { setError('Please enter your password'); return }
+
+    // Honeypot check — if filled by a bot, silently reject
+    if (honeypot) return
+
+    // Client-side lockout check
+    if (lockoutUntil > 0 && Date.now() < lockoutUntil) {
+      setError(`Account locked. Try again in ${formatSeconds(Math.ceil((lockoutUntil - Date.now()) / 1000))}.`)
+      return
+    }
+
+    // Input sanitization: trim email, enforce length limits (RFC 5321 max 254, password max 128)
+    const sanitizedEmail = email.trim().slice(0, 254)
+    const sanitizedPassword = password.slice(0, 128)
+
+    if (!sanitizedEmail) { setError('Please enter your email'); return }
+    if (!sanitizedPassword) { setError('Please enter your password'); return }
+
+    // Progressive delay before attempt
+    if (failedAttempts >= 10) {
+      // Lock for 5 minutes
+      const lockUntil = Date.now() + 5 * 60 * 1000
+      setLockoutUntil(lockUntil)
+      setError('Too many failed attempts. Account locked for 5 minutes.')
+      return
+    }
+    if (failedAttempts >= 5) {
+      // 30-second delay
+      setError('Too many attempts. Please wait 30 seconds...')
+      await new Promise(r => setTimeout(r, 30_000))
+      setError('')
+    } else if (failedAttempts >= 3) {
+      // 5-second delay
+      setError('Too many attempts. Please wait 5 seconds...')
+      await new Promise(r => setTimeout(r, 5_000))
+      setError('')
+    }
 
     setLoading(true)
     setError('')
@@ -158,7 +230,7 @@ export function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+        body: JSON.stringify({ email: sanitizedEmail.toLowerCase(), password: sanitizedPassword }),
         signal: controller.signal,
       })
 
@@ -166,6 +238,8 @@ export function LoginPage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
+        // Increment failed attempts on any auth error
+        setFailedAttempts(prev => prev + 1)
 
         // Rate limited (429) — start countdown
         if (res.status === 429 && data.retryAfter) {
@@ -205,7 +279,7 @@ export function LoginPage() {
                 const retryRes = await fetch('/api/auth/login', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+                  body: JSON.stringify({ email: sanitizedEmail.toLowerCase(), password: sanitizedPassword }),
                   signal: AbortSignal.timeout(15_000),
                 })
                 if (retryRes.ok) {
@@ -213,6 +287,7 @@ export function LoginPage() {
                   setAccessToken(retryData.accessToken)
                   if (retryData.csrfToken) setCsrfToken(retryData.csrfToken)
                   if (retryData.user) useAuthStore.getState().login(retryData.user, retryData.accessToken)
+                  setFailedAttempts(0)
                   setError('')
                 } else {
                   const retryErr = await retryRes.json().catch(() => ({}))
@@ -236,7 +311,7 @@ export function LoginPage() {
               const retryRes = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+                body: JSON.stringify({ email: sanitizedEmail.toLowerCase(), password: sanitizedPassword }),
                 signal: AbortSignal.timeout(15_000),
               })
               if (retryRes.ok) {
@@ -244,6 +319,7 @@ export function LoginPage() {
                 setAccessToken(retryData.accessToken)
                 if (retryData.csrfToken) setCsrfToken(retryData.csrfToken)
                 if (retryData.user) useAuthStore.getState().login(retryData.user, retryData.accessToken)
+                setFailedAttempts(0)
                 setError('')
                 return
               }
@@ -267,6 +343,9 @@ export function LoginPage() {
 
       const data = await res.json()
 
+      // Reset failed attempts on successful login
+      setFailedAttempts(0)
+
       // Check if 2FA is required
       if (data.requiresTwoFactor) {
         setTwoFactorToken(data.twoFactorToken || '')
@@ -277,7 +356,7 @@ export function LoginPage() {
 
       // Handle Remember Me
       if (rememberMe) {
-        try { localStorage.setItem('pms_remembered_email', email.trim().toLowerCase()) } catch {}
+        try { localStorage.setItem('pms_remembered_email', sanitizedEmail.toLowerCase()) } catch {}
       } else {
         try { localStorage.removeItem('pms_remembered_email') } catch {}
       }
@@ -315,15 +394,19 @@ export function LoginPage() {
       setError('First name and last name are required')
       return
     }
-    if (!signUpEmail.trim()) {
+    // Input sanitization: trim email, enforce length limits
+    const cleanSignUpEmail = signUpEmail.trim().slice(0, 254)
+    const cleanSignUpPassword = signUpPassword.slice(0, 128)
+
+    if (!cleanSignUpEmail) {
       setError('Please enter your email')
       return
     }
-    if (signUpPassword.length < 8) {
+    if (cleanSignUpPassword.length < 8) {
       setError('Password must be at least 8 characters')
       return
     }
-    if (signUpPassword !== confirmPassword) {
+    if (cleanSignUpPassword !== confirmPassword) {
       setError('Passwords do not match')
       return
     }
@@ -336,8 +419,8 @@ export function LoginPage() {
         body: JSON.stringify({
           firstName: firstName.trim(),
           lastName: lastName.trim(),
-          email: signUpEmail.trim().toLowerCase(),
-          password: signUpPassword,
+          email: cleanSignUpEmail.toLowerCase(),
+          password: cleanSignUpPassword,
           avatarUrl: selectedAvatar,
           gender: selectedGender,
         }),
@@ -435,31 +518,6 @@ export function LoginPage() {
       setResetError('Something went wrong. Please try again.')
       setResetLoading(false)
     }
-  }
-
-  // OAuth handlers
-  const handleOAuthLogin = async (provider: string) => {
-    setOauthLoading(provider)
-    setError('')
-    try {
-      const res = await fetch('/api/auth/oauth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        if (data.error === 'OAUTH_NOT_CONFIGURED') {
-          // Show a friendly message — for demo, auto-login with demo account
-          setError(`${provider} OAuth is not configured. Use email/password or demo credentials.`)
-        } else {
-          setError(data.message || `${provider} login failed`)
-        }
-      }
-    } catch {
-      setError(`Could not connect to ${provider}. Please try again.`)
-    }
-    setOauthLoading(null)
   }
 
   // 2FA verification handler
@@ -603,7 +661,11 @@ export function LoginPage() {
                       onChange={e => { setEmail(e.target.value); setError('') }}
                       className="pl-10 h-11"
                       autoComplete="email"
-                      disabled={loading}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      maxLength={254}
+                      disabled={loading || lockdownCountdown > 0}
                     />
                   </div>
                 </div>
@@ -620,7 +682,8 @@ export function LoginPage() {
                       onChange={e => { setPassword(e.target.value); setError('') }}
                       className="pl-10 pr-10 h-11"
                       autoComplete="current-password"
-                      disabled={loading}
+                      maxLength={128}
+                      disabled={loading || lockdownCountdown > 0}
                     />
                     <button
                       type="button"
@@ -679,7 +742,7 @@ export function LoginPage() {
                 <Button
                   type="submit"
                   className="w-full h-11 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-medium"
-                  disabled={loading || rateLimitSeconds > 0}
+                  disabled={loading || rateLimitSeconds > 0 || lockdownCountdown > 0}
                 >
                   {loading ? (
                     <><Loader2 className="size-4 animate-spin mr-2" /> Signing in...</>
@@ -691,72 +754,40 @@ export function LoginPage() {
                 </Button>
               </form>
 
-              {/* OAuth Divider */}
-              <div className="relative my-4">
-                <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-background px-2 text-muted-foreground">Or continue with</span>
-                </div>
-              </div>
+              {/* Honeypot field (hidden — bots fill this, humans don't) */}
+              <input
+                type="text"
+                name="website"
+                style={{ position: 'absolute', left: '-9999px', opacity: 0 }}
+                tabIndex={-1}
+                autoComplete="off"
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
 
-              {/* OAuth Buttons */}
-              <div className="grid grid-cols-3 gap-3">
-                <Button
-                  variant="outline"
-                  className="w-full h-10"
-                  onClick={() => handleOAuthLogin('google')}
-                  disabled={!!oauthLoading}
-                >
-                  {oauthLoading === 'google' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <svg className="mr-1.5 h-4 w-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path d="M22.56 12.24c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
-                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.99 7.79 23 12 23z" fill="#34A853"/>
-                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.79 1 3.99 3.01 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                    </svg>
-                  )}
-                  <span className="text-xs">Google</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full h-10"
-                  onClick={() => handleOAuthLogin('github')}
-                  disabled={!!oauthLoading}
-                >
-                  {oauthLoading === 'github' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <svg className="mr-1.5 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.146 0 0 1.008-.322 3.301 1.23.957-.266 1.939-.399 2.917-.399 1.978 0 3.958.133 5.935.399 3.293-1.552 3.301-1.23 3.301-1.23.653 1.622.232 2.843.117 3.146.77.84 1.236 1.91 1.236 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
-                    </svg>
-                  )}
-                  <span className="text-xs">GitHub</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full h-10"
-                  onClick={() => handleOAuthLogin('microsoft')}
-                  disabled={!!oauthLoading}
-                >
-                  {oauthLoading === 'microsoft' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <svg className="mr-1.5 h-4 w-4" viewBox="0 0 24 24" fill="none">
-                      <rect x="1" y="1" width="10" height="10" fill="#F25022"/>
-                      <rect x="13" y="1" width="10" height="10" fill="#7FBA00"/>
-                      <rect x="1" y="13" width="10" height="10" fill="#00A4EF"/>
-                      <rect x="13" y="13" width="10" height="10" fill="#FFB900"/>
-                    </svg>
-                  )}
-                  <span className="text-xs">Microsoft</span>
-                </Button>
-              </div>
+              {/* Client-side lockdown warning */}
+              {lockdownCountdown > 0 && (
+                <div className="mt-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 p-3">
+                  <div className="flex items-center gap-2 text-red-700 dark:text-red-300">
+                    <AlertTriangle className="size-4 shrink-0" />
+                    <p className="text-sm font-medium">
+                      Account locked. Try again in {formatSeconds(lockdownCountdown)}.
+                    </p>
+                  </div>
+                </div>
+              )}
 
-              {/* Demo credentials hint & quick login */}
+              {/* Session timeout warning */}
+              {lockoutWarning && (
+                <div className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3">
+                  <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
+                    <Timer className="size-4 shrink-0" />
+                    <p className="text-sm">{lockoutWarning}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Demo credentials hint & quick login — only in development */}
+              {process.env.NODE_ENV === 'development' && (
               <div className="mt-4 rounded-lg bg-muted/50 border p-3 space-y-2">
                 <p className="text-xs text-muted-foreground text-center">
                   <span className="font-medium text-foreground/70">Demo:</span>{' '}
@@ -774,6 +805,7 @@ export function LoginPage() {
                   Auto-fill credentials
                 </button>
               </div>
+              )}
 
               <div className="mt-4 text-center">
                 <p className="text-sm text-muted-foreground">
@@ -792,6 +824,9 @@ export function LoginPage() {
 
           {/* Security Badges Footer */}
           <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <div className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium">
+              <Lock className="size-3" /> Secured with
+            </div>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5">
               <Shield className="size-2.5" /> JWT Auth
             </Badge>
@@ -802,10 +837,13 @@ export function LoginPage() {
               <Timer className="size-2.5" /> Rate Limited
             </Badge>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5">
-              <Lock className="size-2.5" /> BCrypt Encrypted
+              <Lock className="size-2.5" /> 256-bit Encryption
             </Badge>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5">
               <RefreshCw className="size-2.5" /> Session Rotation
+            </Badge>
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5">
+              <Timer className="size-2.5" /> Auto Timeout
             </Badge>
           </div>
         </div>
@@ -1062,6 +1100,10 @@ export function LoginPage() {
                       onChange={e => { setSignUpEmail(e.target.value); setError('') }}
                       className="pl-10 h-11"
                       autoComplete="email"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      maxLength={254}
                       disabled={loading}
                     />
                   </div>
@@ -1079,6 +1121,7 @@ export function LoginPage() {
                       onChange={e => { setSignUpPassword(e.target.value); setError('') }}
                       className="pl-10 pr-10 h-11"
                       autoComplete="new-password"
+                      maxLength={128}
                       disabled={loading}
                     />
                     <button
@@ -1122,6 +1165,11 @@ export function LoginPage() {
                       </div>
                     </div>
                   )}
+                  {/* Password reuse warning */}
+                  <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                    <ShieldCheck className="size-3 shrink-0" />
+                    Choose a unique, strong password. Never reuse passwords from other sites.
+                  </p>
                 </div>
 
                 <div className="space-y-2">

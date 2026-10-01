@@ -561,7 +561,7 @@ export function UserManagementView() {
 
       {/* ── Add User Dialog ── */}
       <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Add New User</DialogTitle>
             <DialogDescription>Create a new user account with login credentials.</DialogDescription>
@@ -681,7 +681,7 @@ export function UserManagementView() {
 
       {/* ── Edit User Dialog ── */}
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Edit User</DialogTitle>
             <DialogDescription>Update user details for {selectedUser?.email}</DialogDescription>
