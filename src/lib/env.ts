@@ -6,10 +6,18 @@
  * a broken deploy from accepting traffic.
  */
 
+/**
+ * Check if this instance is running in API-proxy mode (frontend-only).
+ * When NEXT_PUBLIC_API_URL is set, all /api/* requests are proxied to
+ * a backend — so DATABASE_URL and JWT_SECRET are NOT required locally.
+ */
+const isProxyMode = !!process.env.NEXT_PUBLIC_API_URL
+
 const ENV_SCHEMA = {
   // ─── Required in ALL environments ─────────────────────────────
+  // (except proxy mode where the frontend doesn't connect to DB directly)
   DATABASE_URL: {
-    required: true,
+    required: !isProxyMode,
     validate: (v: string) => {
       // SQLite file: URLs are valid
       if (v.startsWith('file:')) return null
@@ -19,7 +27,7 @@ const ENV_SCHEMA = {
     },
   },
   JWT_SECRET: {
-    required: true,
+    required: !isProxyMode,
     validate: (v: string) => {
       if (v.length < 32) return `JWT_SECRET is too short (${v.length} chars). Need 32+ characters for security.`
       const insecure = ['secret', 'password', 'jwt_secret', 'changeme', 'default', 'test']

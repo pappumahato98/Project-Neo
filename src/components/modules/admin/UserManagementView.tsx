@@ -207,13 +207,13 @@ export function UserManagementView() {
     onError: (err: Error) => toast.error(err.message),
   })
 
-  // Reset password mutation
+  // Reset password mutation – uses the dedicated REST endpoint
   const resetPasswordMutation = useMutation({
     mutationFn: ({ userId, newPassword: pw }: { userId: string; newPassword: string }) =>
-      apiFetch('/api/admin/security', {
-        method: 'POST',
+      apiFetch(`/api/auth/users/${userId}/reset-password`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reset-password', userId, newPassword: pw }),
+        body: JSON.stringify({ newPassword: pw }),
       }),
     onSuccess: () => {
       toast.success('Password reset successfully')

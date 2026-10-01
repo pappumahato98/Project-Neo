@@ -13,6 +13,13 @@ let _getPropertyId: (() => string | null) | null = null
 // Prevent concurrent refresh attempts
 let _refreshPromise: Promise<boolean> | null = null
 
+// ─── Page-load CSRF recovery ──────────────────────────────────
+// After a page refresh, the in-memory CSRF token is null until the
+// providers.tsx useEffect runs. But we now restore it synchronously
+// in client.ts. If for any reason it's still null when apiFetch
+// is called, we attempt recovery before making the request.
+let _csrfRecoveryAttempted = false
+
 // ─── 503 Circuit Breaker ────────────────────────────────────────
 // After 3 consecutive 503s, stops all API calls for 30 seconds.
 // Prevents the dashboard retry storm (was: 9 requests in 2s on DB failure).
@@ -57,6 +64,35 @@ export function initAuthFetch(
 }
 
 /**
+ * Attempt to recover CSRF token from cookie/sessionStorage if in-memory value is null.
+ * This handles the edge case where the synchronous init in client.ts didn't find
+ * the token (e.g., cookie was just set by a concurrent refresh in another tab).
+ */
+async function ensureCsrfToken(): Promise<string | null> {
+  // First check the getter (reads from in-memory module)
+  if (_getCsrfToken) {
+    const csrf = _getCsrfToken()
+    if (csrf) return csrf
+  }
+
+  // In-memory is null — try recovery from cookie/sessionStorage
+  if (!_csrfRecoveryAttempted) {
+    _csrfRecoveryAttempted = true
+    try {
+      const { recoverCsrfToken } = await import('@/lib/supabase/client')
+      const recovered = recoverCsrfToken()
+      if (recovered && _getCsrfToken) {
+        // Verify the getter now returns the recovered token
+        const verify = _getCsrfToken()
+        if (verify) return verify
+      }
+    } catch {}
+  }
+
+  return null
+}
+
+/**
  * Attempt to refresh the access token using the refresh token cookie.
  * Returns true if refresh succeeded, false otherwise.
  */
@@ -65,11 +101,10 @@ async function tryRefreshToken(): Promise<boolean> {
 
   _refreshPromise = (async () => {
     try {
+      // Ensure we have a CSRF token before attempting refresh
+      const csrf = await ensureCsrfToken()
       const headers: Record<string, string> = {}
-      if (_getCsrfToken) {
-        const csrf = _getCsrfToken()
-        if (csrf) headers['X-CSRF-Token'] = csrf
-      }
+      if (csrf) headers['X-CSRF-Token'] = csrf
 
       const res = await fetch('/api/auth/refresh', {
         method: 'POST',
@@ -113,16 +148,39 @@ export async function apiFetch<T = unknown>(
   }
 
   // Attach Bearer token, CSRF token, x-user-id header, and x-property-id header if available
+  // Fallback: if _getToken is not yet registered (before providers.tsx useEffect),
+  // read directly from the client module (which restores tokens at module init time).
+  let token: string | null = null
   if (_getToken) {
-    const token = _getToken()
-    if (token) {
-      options.headers = {
-        ...options.headers,
-        Authorization: `Bearer ${token}`,
-        ...(!!_getCsrfToken && _getCsrfToken() ? { 'X-CSRF-Token': _getCsrfToken()! } : {}),
-        ...(!!_getUserId ? { 'x-user-id': _getUserId() ?? '' } : {}),
-        ...(!!_getPropertyId && _getPropertyId() ? { 'x-property-id': _getPropertyId()! } : {}),
-      }
+    token = _getToken()
+  } else if (typeof window !== 'undefined') {
+    // _getToken not registered yet — read from client module directly
+    try {
+      const { getAccessToken: getAT } = await import('@/lib/supabase/client')
+      token = getAT()
+    } catch {}
+  }
+  if (token) {
+    // Recover CSRF if missing (page-refresh race condition)
+    let csrfValue: string | null = null
+    if (_getCsrfToken) {
+      csrfValue = _getCsrfToken()
+    }
+    // If CSRF is still null, try reading from cookie directly (synchronous)
+    if (!csrfValue && typeof document !== 'undefined') {
+      try {
+        const cookieMatch = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
+        if (cookieMatch) {
+          csrfValue = cookieMatch[1]
+        }
+      } catch {}
+    }
+    options.headers = {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+      ...(csrfValue ? { 'X-CSRF-Token': csrfValue } : {}),
+      ...(!!_getUserId ? { 'x-user-id': _getUserId() ?? '' } : {}),
+      ...(!!_getPropertyId && _getPropertyId() ? { 'x-property-id': _getPropertyId()! } : {}),
     }
   }
 
@@ -148,13 +206,15 @@ export async function apiFetch<T = unknown>(
 
     const refreshed = await tryRefreshToken()
     if (refreshed) {
-      // Retry the original request with new token
+      // Retry the original request with new token + CSRF
       if (_getToken) {
         const newToken = _getToken()
         if (newToken) {
+          const newCsrf = _getCsrfToken ? _getCsrfToken() : null
           options.headers = {
             ...options.headers,
             Authorization: `Bearer ${newToken}`,
+            ...(newCsrf ? { 'X-CSRF-Token': newCsrf } : {}),
           }
         }
       }

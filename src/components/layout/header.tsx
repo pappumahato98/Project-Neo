@@ -6,7 +6,7 @@ import { useTheme } from 'next-themes'
 import {
   Search, User, Building2,
   Sun, Moon, LogOut, Settings,
-  HelpCircle, Check, Clock,
+  HelpCircle, Clock,
   Shield, Mail, Phone, MapPin, Calendar,
   Globe, ChevronRight,
 } from 'lucide-react'
@@ -14,6 +14,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getAvatarUrl } from '@/lib/avatar-utils'
 import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore, usePreferencesStore } from '@/lib/store'
+import { setAccessToken, setCsrfToken } from '@/lib/supabase/client'
 import { DualCalendarDisplay } from '@/components/shared/dual-calendar'
 import { NotificationBell } from '@/components/shared/notification-bell'
 import { NAV_ITEMS, getSubModuleLabel, getDefaultSubModule } from '@/lib/navigation'
@@ -31,9 +32,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import {
@@ -412,9 +410,8 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
 function UserMenu() {
   const { setTheme, resolvedTheme } = useTheme()
   const { user, logout } = useAuthStore()
-  const { activeProperty, properties, setActiveProperty, canSwitchProperty } = usePropertyStore()
+  const { canSwitchProperty } = usePropertyStore()
   const showPropSwitch = userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
-  const { saveToBackend } = useSettingsStore()
   const { navigateTo } = useNavigationStore()
   const [mounted, setMounted] = React.useState(false)
   const [profileOpen, setProfileOpen] = React.useState(false)
@@ -451,17 +448,23 @@ function UserMenu() {
     toast.success('Signed out successfully')
   }
 
-  const handlePropertySwitch = (propertyId: string) => {
-    const property = properties.find((p) => p.id === propertyId)
-    if (property && property.id !== activeProperty.id) {
-      setActiveProperty(property)
-      // Sync settings store so the Settings form shows the correct property name
-      saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
-      toast.success(`Switched to ${property.name}`, {
-        description: 'All data is now scoped to this property.',
-        duration: 3000,
-      })
+  const handleSwitchProperty = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+    } catch {
+      // Logout endpoint unreachable — clear local state anyway
     }
+    // Clear auth store
+    useAuthStore.getState().logout()
+    // Clear Supabase access token and CSRF token
+    setAccessToken(null)
+    setCsrfToken(null)
+    // Dispatch property:switch so the PropertySelectorDialog appears after re-login
+    window.dispatchEvent(new CustomEvent('property:switch'))
+    toast.info('Switching property…', {
+      description: 'You will be redirected to log in again.',
+      duration: 3000,
+    })
   }
 
   return (
@@ -502,43 +505,15 @@ function UserMenu() {
 
           <DropdownMenuSeparator />
 
-          {/* Property Switcher — visible to admin/gm (role level >= 4) */}
-          {showPropSwitch && properties.length > 1 && (
-          <>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="cursor-pointer">
-                <Building2 className="mr-2 size-4 text-amber-600" />
-                <span>Quick Switch</span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                {properties.map((property) => (
-                  <DropdownMenuItem
-                    key={property.id}
-                    className="cursor-pointer"
-                    onClick={() => handlePropertySwitch(property.id)}
-                  >
-                    <Building2 className="mr-2 size-4 text-muted-foreground" />
-                    <div className="flex flex-col">
-                      <span className="text-sm">{property.name}</span>
-                      <span className="text-[10px] text-muted-foreground">{property.city}</span>
-                    </div>
-                    {activeProperty.id === property.id && (
-                      <Check className="ml-auto size-4 text-amber-600" />
-                    )}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+          {/* Property Switcher — visible to admin/gm */}
+          {showPropSwitch && (
             <DropdownMenuItem
               className="cursor-pointer"
-              onClick={() => {
-                window.dispatchEvent(new CustomEvent('property:switch'))
-              }}
+              onClick={handleSwitchProperty}
             >
               <Building2 className="mr-2 size-4 text-amber-600" />
               Switch Property…
             </DropdownMenuItem>
-          </>
           )}
 
           <DropdownMenuSeparator />
@@ -663,10 +638,8 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
 // ─── AppHeader ────────────────────────────────────────────────────────
 export function AppHeader() {
   const { setSearchOpen, activeModule, activeSubModule } = useNavigationStore()
-  const { activeProperty, canSwitchProperty } = usePropertyStore()
   const { preferences } = usePreferencesStore()
   const { user } = useAuthStore()
-  const showPropSwitch = userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'

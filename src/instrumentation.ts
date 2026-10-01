@@ -61,14 +61,23 @@ export async function register() {
   //     use an EXTERNAL cron (UptimeRobot, cron-job.org, or render.yaml cron)
   //     as the PRIMARY keep-alive method. This internal ping is a BACKUP.
   //
+  // ⚠️  NOT FOR VERCEL: Vercel uses serverless functions — there is no
+  //     persistent server to ping. setInterval doesn't survive between
+  //     invocations. Skip entirely on Vercel.
+  //
   // Set KEEP_ALIVE=false to disable (e.g. if using only external pings).
-  startKeepAlive()
+  if (!process.env.VERCEL) {
+    startKeepAlive()
+  }
 }
 
 // ─── Keep-Alive Implementation ────────────────────────────────────────
 function startKeepAlive() {
   // Disable if explicitly turned off
   if (process.env.KEEP_ALIVE === 'false') return
+
+  // Skip on Vercel — serverless functions don't support persistent timers
+  if (process.env.VERCEL) return
 
   // Only run in production or when explicitly enabled
   // In development, the server is always awake

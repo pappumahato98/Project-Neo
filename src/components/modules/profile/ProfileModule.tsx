@@ -39,6 +39,7 @@ function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, u
 
 import { cn } from '@/lib/utils'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from '@/components/ui/card'
@@ -95,6 +96,46 @@ function toDateInputValue(dateStr: string | null | undefined): string {
   }
 }
 
+// ─── Tab Groups ───────────────────────────────────────────────
+const PROFILE_TAB_GROUPS = [
+  {
+    id: 'profile',
+    label: 'Profile',
+    icon: User,
+    tabs: [
+      { id: 'personal', label: 'Personal Information', icon: User },
+      { id: 'employment', label: 'Employment Details', icon: Briefcase },
+    ],
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    icon: Shield,
+    tabs: [
+      { id: 'security', label: 'Security', icon: Shield },
+      { id: 'devices', label: 'Devices & Sessions', icon: Monitor },
+      { id: 'security-events', label: 'Security Events', icon: AlertTriangle },
+    ],
+  },
+  {
+    id: 'activity',
+    label: 'Activity',
+    icon: History,
+    tabs: [
+      { id: 'activity', label: 'Activity Log', icon: History },
+    ],
+  },
+  {
+    id: 'preferences',
+    label: 'Preferences',
+    icon: BellOff,
+    tabs: [
+      { id: 'notifications', label: 'Notifications', icon: Bell },
+      { id: 'preferences', label: 'Preferences', icon: BellOff },
+    ],
+  },
+]
+
 // ─── Profile Module ────────────────────────────────────────────
 export function ProfileModule() {
   const { user } = useAuthStore()
@@ -118,47 +159,82 @@ export function ProfileModule() {
   }, [navigateTo])
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Page Header */}
-      <div className="shrink-0 border-b bg-background px-6 py-4">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-          <Avatar className="h-14 w-14 border-2 border-violet-200 bg-violet-50">
-            <AvatarImage src={user?.avatarUrl ?? undefined} alt={user?.firstName} />
-            <AvatarFallback className="bg-violet-100 text-violet-700 text-lg font-semibold">
-              {initials}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex-1">
-            <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
-              <UserCircle className="h-4 w-4 text-violet-600" />
-              My Profile
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Manage your personal information, security settings, and preferences
-            </p>
+      <div className="shrink-0 border-b bg-background px-3 sm:px-6 py-3 sm:py-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-10 w-10 sm:h-14 sm:w-14 border-2 border-violet-200 bg-violet-50 shrink-0">
+              <AvatarImage src={user?.avatarUrl ?? undefined} alt={user?.firstName} />
+              <AvatarFallback className="bg-violet-100 text-violet-700 text-sm sm:text-lg font-semibold">
+                {initials}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
+                <UserCircle className="h-4 w-4 text-violet-600" />
+                My Profile
+              </h1>
+              <p className="text-xs text-muted-foreground truncate">
+                Manage your personal information, security settings, and preferences
+              </p>
+            </div>
           </div>
-          <Badge variant="outline" className="w-fit border-violet-200 bg-violet-50 text-violet-700">
+          <Badge variant="outline" className="w-fit border-violet-200 bg-violet-50 text-violet-700 sm:ml-auto">
             {(user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : '') || 'Staff'}
           </Badge>
         </div>
       </div>
 
-      {/* Tabs Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-3 sm:px-6 pt-2">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 min-h-0 flex flex-col">
+        {/* Mobile Tab Selector (Select dropdown) */}
+        <div className="sm:hidden shrink-0 border-b bg-background px-3 py-2">
+          <Select value={activeTab} onValueChange={setActiveTab}>
+            <SelectTrigger className="w-full h-10">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROFILE_TAB_GROUPS.map((group) => (
+                <React.Fragment key={group.id}>
+                  <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    {group.label}
+                  </div>
+                  {group.tabs.map((tab) => (
+                    <SelectItem key={tab.id} value={tab.id}>
+                      <span className="flex items-center gap-2">
+                        <tab.icon className="size-4" />
+                        {tab.label}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </React.Fragment>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Desktop Grouped Tab Bar */}
+        <div className="hidden sm:block shrink-0 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+          <div className="px-3 sm:px-6 pt-2">
             <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
-              <ProfileTabTrigger value="personal" icon={User} label="Personal Information" />
-              <ProfileTabTrigger value="employment" icon={Briefcase} label="Employment Details" />
-              <ProfileTabTrigger value="activity" icon={History} label="Activity Log" />
-              <ProfileTabTrigger value="security" icon={Shield} label="Security" />
-              <ProfileTabTrigger value="devices" icon={Monitor} label="Devices & Sessions" />
-              <ProfileTabTrigger value="security-events" icon={AlertTriangle} label="Security Events" />
-              <ProfileTabTrigger value="notifications" icon={Bell} label="Notifications" />
-              <ProfileTabTrigger value="preferences" icon={BellOff} label="Preferences" />
+              {PROFILE_TAB_GROUPS.map((group) => (
+                <React.Fragment key={group.id}>
+                  {/* Group separator label */}
+                  <span className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 select-none">
+                    <group.icon className="h-3 w-3" />
+                    <span className="hidden md:inline">{group.label}</span>
+                  </span>
+                  {group.tabs.map((tab) => (
+                    <ProfileTabTrigger key={tab.id} value={tab.id} icon={tab.icon} label={tab.label} />
+                  ))}
+                </React.Fragment>
+              ))}
             </TabsList>
           </div>
+        </div>
 
+        {/* Tab Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
           <div className="p-3 sm:p-4 pb-16">
             <TabsContent value="personal" className="mt-0">
               <PersonalInfoTab />
@@ -185,8 +261,8 @@ export function ProfileModule() {
               <PreferencesTab />
             </TabsContent>
           </div>
-        </Tabs>
-      </div>
+        </div>
+      </Tabs>
     </div>
   )
 }
@@ -196,13 +272,20 @@ function ProfileTabTrigger({
   value, icon: Icon, label,
 }: { value: string; icon: React.ComponentType<{ className?: string }>; label: string }) {
   return (
-    <TabsTrigger
-      value={value}
-      className="relative flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm whitespace-nowrap"
-    >
-      <Icon className="h-4 w-4" />
-      <span className="hidden sm:inline">{label}</span>
-    </TabsTrigger>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <TabsTrigger
+          value={value}
+          className="relative flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm whitespace-nowrap"
+        >
+          <Icon className="h-4 w-4 shrink-0" />
+          <span className="hidden md:inline">{label}</span>
+        </TabsTrigger>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="md:hidden">
+        {label}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -1012,6 +1095,18 @@ function SecurityTab() {
 // ─── Tab 5: Devices & Sessions ─────────────────────────────────
 function DevicesSessionsTab() {
   const { user, logout } = useAuthStore()
+  const { settings } = useSettingsStore()
+  const queryClient = useQueryClient()
+  const [isLoggingOutAll, setIsLoggingOutAll] = React.useState(false)
+
+  // Track last activity time (refreshes every 30s)
+  const [lastActivityAt, setLastActivityAt] = React.useState<Date>(new Date())
+  React.useEffect(() => {
+    const interval = setInterval(() => {
+      setLastActivityAt(new Date())
+    }, 30_000)
+    return () => clearInterval(interval)
+  }, [])
 
   const { data: sessionsData } = useQuery({
     queryKey: ['auth-sessions', user?.id],
@@ -1025,23 +1120,52 @@ function DevicesSessionsTab() {
   const previousLogin = loginHistory.length > 1 ? loginHistory[1] : null
   const lastLoginIp = loginHistory.length > 0 ? loginHistory[0]?.ipAddress : null
 
-  const handleClearSessions = async () => {
+  // Compute session expiry label from autoLogout setting
+  const autoLogoutLabel = (() => {
+    switch (settings.autoLogout) {
+      case '15min': return 'After 15 minutes of inactivity'
+      case '30min': return 'After 30 minutes of inactivity'
+      case '1hr':   return 'After 1 hour of inactivity'
+      case '2hr':   return 'After 2 hours of inactivity'
+      case 'never':  return 'No auto-logout (session stays active)'
+      default:       return `After ${settings.autoLogout} of inactivity`
+    }
+  })()
+
+  // Compute estimated session expiry time
+  const sessionExpiryEstimate = (() => {
+    if (settings.autoLogout === 'never') return null
+    const msMap: Record<string, number> = {
+      '15min': 15 * 60_000,
+      '30min': 30 * 60_000,
+      '1hr':   60 * 60_000,
+      '2hr':   120 * 60_000,
+    }
+    const ms = msMap[settings.autoLogout]
+    if (!ms) return null
+    const expiry = new Date(lastActivityAt.getTime() + ms)
+    return formatDateTime(expiry.toISOString())
+  })()
+
+  const handleLogoutAllDevices = async () => {
+    if (isLoggingOutAll) return
+    setIsLoggingOutAll(true)
     try {
-      // Log activity
-      await apiFetch('/api/auth/activity-log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'Clear Sessions',
-          module: 'Security',
-          details: 'User cleared all sessions and logged out',
-        }),
-      })
-      // Actually clear the session by logging out
+      // Step 1: Revoke all refresh tokens on server (logout all devices)
+      await apiFetch('/api/auth/sessions', { method: 'DELETE' })
+
+      // Step 2: Logout current session
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
       logout()
-      toast.success('All sessions cleared. Please sign in again.')
+
+      // Step 3: Invalidate sessions query cache
+      queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
+
+      toast.success('Logged out of all devices')
     } catch {
-      toast.error('Failed to clear sessions')
+      toast.error('Failed to logout all devices')
+    } finally {
+      setIsLoggingOutAll(false)
     }
   }
 
@@ -1105,12 +1229,12 @@ function DevicesSessionsTab() {
             </div>
           )}
 
-          {/* Clear other sessions button */}
+          {/* Logout All Devices button */}
           <div className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
             <div className="space-y-0.5">
               <p className="text-sm font-medium flex items-center gap-2">
                 <Wifi className="h-4 w-4 text-muted-foreground" />
-                Other Sessions
+                Logout All Devices
               </p>
               <p className="text-xs text-muted-foreground">
                 This will sign you out from all devices. You will need to sign in again.
@@ -1119,11 +1243,55 @@ function DevicesSessionsTab() {
             <Button
               variant="outline"
               size="sm"
-              onClick={handleClearSessions}
+              onClick={handleLogoutAllDevices}
+              disabled={isLoggingOutAll}
             >
-              <LogOut className="mr-2 h-4 w-4" />
-              Sign Out All Devices
+              {isLoggingOutAll ? (
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="mr-2 h-4 w-4" />
+              )}
+              Logout All Devices
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Session Expiry Info */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+              <Clock className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-sm">Session Expiry</CardTitle>
+              <CardDescription>Auto-logout and session timeout settings</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="divide-y">
+            <InfoRow
+              icon={Clock}
+              label="Auto-Logout Policy"
+              value={autoLogoutLabel}
+              color="text-amber-600"
+            />
+            {sessionExpiryEstimate && (
+              <InfoRow
+                icon={Clock}
+                label="Session Expires At (estimated)"
+                value={sessionExpiryEstimate}
+                color="text-amber-600"
+              />
+            )}
+            <InfoRow
+              icon={Clock}
+              label="Last Activity"
+              value={formatDateTime(lastActivityAt.toISOString())}
+              color="text-amber-600"
+            />
           </div>
         </CardContent>
       </Card>

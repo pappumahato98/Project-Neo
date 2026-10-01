@@ -20,6 +20,72 @@ let _initPromise: Promise<SupabaseClient | null> | null = null
 let _accessToken: string | null = null
 let _csrfToken: string | null = null
 
+// ─── Synchronous token restoration on module init ────────────
+// On page refresh, React renders before providers.tsx useEffect runs.
+// Child components may fire API calls via useQuery during that window.
+// We must restore tokens from storage SYNCHRONOUSLY so they're
+// available by the time any apiFetch() call is made.
+//
+// Strategy:
+//   - Access token: read from Zustand's localStorage key
+//   - CSRF token:   read from __meridian_csrf cookie (non-httpOnly, SameSite=Lax)
+//                    and fall back to sessionStorage
+
+const CSRF_SESSION_KEY = '__meridian_csrf_st'
+
+if (typeof window !== 'undefined') {
+  // Restore access token from Zustand persisted store
+  try {
+    const raw = localStorage.getItem('meridian-auth')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      // Zustand persist format: { state: {...}, version: 0 }
+      const token = parsed?.state?.token ?? parsed?.token
+      if (token && typeof token === 'string') {
+        _accessToken = token
+      }
+    }
+  } catch {
+    // localStorage unavailable or corrupt — will be restored by providers.tsx
+  }
+
+  // Restore CSRF token from cookie first (most reliable), then sessionStorage
+  try {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
+    if (cookieMatch) {
+      _csrfToken = cookieMatch[1]
+    } else {
+      const stored = sessionStorage.getItem(CSRF_SESSION_KEY)
+      if (stored) {
+        _csrfToken = stored
+      }
+    }
+  } catch {
+    // document.cookie or sessionStorage unavailable
+  }
+
+  // ─── Eagerly register auth fetch helpers ────────────────────
+  // This ensures apiFetch() can attach auth headers even if it's called
+  // before the providers.tsx useEffect runs (e.g., during first render
+  // when useQuery fires). providers.tsx will call initAuthFetch again
+  // with the full set of getters (userId, propertyId) — that's fine,
+  // it just overwrites these.
+  try {
+    // Use dynamic import to avoid circular dependency at module level
+    // (api.ts → client.ts is fine, but we want the import to resolve lazily)
+    import('@/lib/api').then(({ initAuthFetch }) => {
+      initAuthFetch(
+        () => getAccessToken(),
+        undefined,  // userId getter — will be registered by providers.tsx
+        () => getCsrfToken(),
+        undefined,  // propertyId getter — will be registered by providers.tsx
+      )
+    })
+  } catch {
+    // Import failed — providers.tsx will handle registration
+  }
+}
+
 export function setAccessToken(token: string | null) {
   _accessToken = token
 }
@@ -30,10 +96,48 @@ export function getAccessToken(): string | null {
 
 export function setCsrfToken(token: string | null) {
   _csrfToken = token
+  // Persist to sessionStorage so it survives page refresh within the same tab
+  // (the cookie __meridian_csrf also survives, but this is a defense-in-depth fallback)
+  try {
+    if (typeof window !== 'undefined') {
+      if (token) {
+        sessionStorage.setItem(CSRF_SESSION_KEY, token)
+      } else {
+        sessionStorage.removeItem(CSRF_SESSION_KEY)
+      }
+    }
+  } catch {
+    // sessionStorage unavailable
+  }
 }
 
 export function getCsrfToken(): string | null {
   return _csrfToken
+}
+
+/**
+ * Try to recover CSRF token from cookie if in-memory value is null.
+ * Called by api.ts before making auth requests when CSRF is missing.
+ * Returns the recovered token or null.
+ */
+export function recoverCsrfToken(): string | null {
+  if (_csrfToken) return _csrfToken
+  try {
+    if (typeof window !== 'undefined') {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
+      if (cookieMatch) {
+        _csrfToken = cookieMatch[1]
+        sessionStorage.setItem(CSRF_SESSION_KEY, _csrfToken)
+        return _csrfToken
+      }
+      const stored = sessionStorage.getItem(CSRF_SESSION_KEY)
+      if (stored) {
+        _csrfToken = stored
+        return _csrfToken
+      }
+    }
+  } catch {}
+  return null
 }
 
 // ─── Supabase Realtime Client ───────────────────────────────

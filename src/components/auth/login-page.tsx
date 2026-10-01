@@ -167,6 +167,20 @@ export function LoginPage() {
     } catch {}
   }, [])
 
+  // Detect resetToken in URL params (from email reset link)
+  React.useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const token = params.get('resetToken')
+      if (token) {
+        setResetToken(token)
+        setView('reset')
+        // Clean the URL so the token isn't visible in the address bar
+        window.history.replaceState({}, '', window.location.pathname)
+      }
+    } catch {}
+  }, [])
+
   React.useEffect(() => () => setLoading(false), [])
 
   // No router.push needed here — page.tsx watches isAuthenticated via zustand
@@ -1270,7 +1284,7 @@ export function LoginPage() {
             <CardHeader className="pb-2 pt-6 px-6">
               <h2 className="text-lg font-semibold">Forgot password?</h2>
               <p className="text-sm text-muted-foreground">
-                Enter your email and we&apos;ll generate a reset token
+                Enter your email and we&apos;ll send you a reset link
               </p>
             </CardHeader>
             <CardContent className="px-6 pb-6">
@@ -1304,9 +1318,9 @@ export function LoginPage() {
                   disabled={forgotLoading}
                 >
                   {forgotLoading ? (
-                    <><Loader2 className="size-4 animate-spin mr-2" /> Generating...</>
+                    <><Loader2 className="size-4 animate-spin mr-2" /> Sending...</>
                   ) : (
-                    'Generate reset token'
+                    'Send reset link'
                   )}
                 </Button>
               </form>

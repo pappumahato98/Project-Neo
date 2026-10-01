@@ -343,6 +343,7 @@ export interface SystemSettings {
   smtpHost: string
   smtpPort: number
   smtpUser: string
+  smtpPassword: string
   smtpEncryption: string
   emailFromName: string
   emailSignature: string
@@ -442,6 +443,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   smtpHost: 'smtp.meridianhotel.com',
   smtpPort: 587,
   smtpUser: 'noreply@meridianhotel.com',
+  smtpPassword: '',
   smtpEncryption: 'tls',
   emailFromName: 'Meridian Hotel',
   emailSignature: 'Best regards,\nMeridian Hotel Front Desk',
