@@ -98,6 +98,21 @@ export default function Home() {
     }
   }, [isAuthenticated, user?.id])
 
+  // Listen for 'property:switch' custom event to re-trigger the property selector dialog.
+  // Clears the localStorage flag for the current user/device and sets propertySelected to false,
+  // which causes the PropertySelectorDialog to render again.
+  useEffect(() => {
+    const handler = () => {
+      if (user?.id) {
+        const key = getPropertySelectedKey(user.id)
+        localStorage.removeItem(key)
+      }
+      setPropertySelected(false)
+    }
+    window.addEventListener('property:switch', handler)
+    return () => window.removeEventListener('property:switch', handler)
+  }, [user?.id])
+
   // Hydration loading state
   if (!_hasHydrated) {
     return (

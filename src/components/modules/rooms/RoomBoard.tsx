@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { useRealtimeSubscription } from '@/hooks/use-realtime'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomDetailDrawer } from './RoomDetailDrawer'
+import { BulkAddRoomsDialog } from './BulkAddRoomsDialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,6 +40,7 @@ import {
   ListChecks,
   XCircle,
   Loader2,
+  Layers,
 } from 'lucide-react'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -595,6 +597,13 @@ export function RoomBoard() {
     notes: '',
   })
 
+  // Floor selection state for create dialog
+  const [isNewFloor, setIsNewFloor] = useState(false)
+  const [newFloorValue, setNewFloorValue] = useState('')
+
+  // Bulk add dialog state
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false)
+
   // ── Bulk select state ──
   const [selectMode, setSelectMode] = useState(false)
   const [selectedRoomIds, setSelectedRoomIds] = useState<Set<string>>(new Set())
@@ -652,6 +661,13 @@ export function RoomBoard() {
     return () => window.removeEventListener('room:create', handler)
   }, [])
 
+  // Listen for custom event from RoomManagementModule header "Bulk Add" button
+  React.useEffect(() => {
+    const handler = () => setBulkDialogOpen(true)
+    window.addEventListener('room:bulk-create', handler)
+    return () => window.removeEventListener('room:bulk-create', handler)
+  }, [])
+
   const toggleFloor = (floor: number) => {
     setExpandedFloors(prev => {
       const next = new Set(prev)
@@ -693,6 +709,8 @@ export function RoomBoard() {
       toast.success(`Room ${newRoom.number} created successfully`)
       setCreateDialogOpen(false)
       setNewRoom({ number: '', typeId: '', floor: 1, wing: '', status: 'vacant_clean', notes: '' })
+      setIsNewFloor(false)
+      setNewFloorValue('')
       refetch()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create room')
@@ -818,14 +836,25 @@ export function RoomBoard() {
                 <span className="hidden sm:inline">{selectMode ? 'Exit Select' : 'Select Mode'}</span>
               </Button>
               {!selectMode && (
-                <Button
-                  size="sm"
-                  className="gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
-                  onClick={() => setCreateDialogOpen(true)}
-                >
-                  <Plus className="size-3.5" />
-                  <span className="hidden sm:inline">Add Room</span>
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-muted-foreground"
+                    onClick={() => setBulkDialogOpen(true)}
+                  >
+                    <Layers className="size-3.5" />
+                    <span className="hidden sm:inline">Bulk Add</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
+                    onClick={() => setCreateDialogOpen(true)}
+                  >
+                    <Plus className="size-3.5" />
+                    <span className="hidden sm:inline">Add Room</span>
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -974,8 +1003,27 @@ export function RoomBoard() {
         />
       )}
 
+      {/* Bulk Add Rooms Dialog */}
+      <BulkAddRoomsDialog
+        open={bulkDialogOpen}
+        onOpenChange={setBulkDialogOpen}
+        roomTypes={data.roomTypes}
+        existingFloors={data.floors}
+        onSuccess={() => {
+          refetch()
+          queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
+          queryClient.invalidateQueries({ queryKey: ['rooms'] })
+        }}
+      />
+
       {/* Create Room Dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog open={createDialogOpen} onOpenChange={(open) => {
+        if (!open) {
+          setIsNewFloor(false)
+          setNewFloorValue('')
+        }
+        setCreateDialogOpen(open)
+      }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
             <DialogTitle>Add New Room</DialogTitle>
@@ -1006,12 +1054,60 @@ export function RoomBoard() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Floor *</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={newRoom.floor}
-                  onChange={(e) => setNewRoom(prev => ({ ...prev, floor: parseInt(e.target.value) || 1 }))}
-                />
+                {!isNewFloor ? (
+                  <Select
+                    value={String(newRoom.floor)}
+                    onValueChange={(v) => {
+                      if (v === '__new__') {
+                        setIsNewFloor(true)
+                        setNewFloorValue('')
+                      } else {
+                        setNewRoom(prev => ({ ...prev, floor: parseInt(v) || 1 }))
+                      }
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select floor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {data.floors.map((f) => (
+                        <SelectItem key={f} value={String(f)}>Floor {f}</SelectItem>
+                      ))}
+                      <Separator className="my-1" />
+                      <SelectItem value="__new__">
+                        <span className="flex items-center gap-1.5 text-teal-600">
+                          <Plus className="size-3" />
+                          Add New Floor
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={1}
+                      placeholder="New floor #"
+                      value={newFloorValue}
+                      onChange={(e) => {
+                        setNewFloorValue(e.target.value)
+                        setNewRoom(prev => ({ ...prev, floor: parseInt(e.target.value) || 1 }))
+                      }}
+                      className="flex-1"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground h-8 w-8 p-0"
+                      onClick={() => {
+                        setIsNewFloor(false)
+                        setNewFloorValue('')
+                      }}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </div>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Wing</Label>

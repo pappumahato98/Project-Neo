@@ -374,3 +374,80 @@ Stage Summary:
 - Next.js 16 param style used: `{ params: Promise<{ id: string }> }` with `const { id } = await params`
 - PATCH routes use allowedFields whitelist pattern for safe updates
 - TypeScript type check: 0 new errors in created files
+
+---
+Task ID: 3
+Agent: property-switcher-fix
+Task: Fix property switcher visibility, add re-trigger mechanism, IP-based skip, settings integration
+
+Work Log:
+- Added "Switch Property…" menu item in header UserMenu dropdown that dispatches 'property:switch' custom event (header.tsx)
+- Renamed existing property sub-menu from "Switch Property" to "Quick Switch" to distinguish from the full property selector
+- Added 'property:switch' event listener in page.tsx that clears localStorage key and sets propertySelected to false, re-showing PropertySelectorDialog
+- Created /api/auth/property-preference API endpoint (GET + POST) for IP-based property preference tracking
+- Modified login API to return lastPropertyIdFromIp in response (looks up last 'PropertySelected' activity log for user+IP)
+- Updated PropertySelectorDialog to check IP preference on mount and save preference on continue (calls /api/auth/property-preference)
+- Added "Switch…" button in Settings General tab property switcher card that also dispatches 'property:switch' event
+- Fixed canSwitchProperty initialization by adding syncFromBackend call in providers.tsx auth state change handler
+
+Stage Summary:
+- Property switcher now accessible from header UserMenu dropdown (both quick switch sub-menu and full selector trigger)
+- Custom event 'property:switch' clears localStorage and re-shows the property selector popup
+- IP-based tracking via /api/auth/property-preference helps auto-select property on re-login from same network
+- Login API returns lastPropertyIdFromIp for frontend to use
+- Settings has "Switch…" button alongside the dropdown for re-triggering property selector
+- canSwitchProperty is properly initialized on login via syncFromBackend call
+- Lint: 0 errors, 130 warnings (all pre-existing)
+
+---
+Task ID: 2
+Agent: profile-tabs-restructure
+Task: Restructure Profile tabs - split Security into Security + Devices & Sessions + Security Events, move Activity Log up
+
+Work Log:
+- Split SecurityTab into 3 separate tabs
+- Created DevicesSessionsTab with active sessions, login info, sign out button
+- Created SecurityEventsTab with security events table
+- Moved Activity Log tab before Security tab (now 3rd position)
+- Updated tab triggers and content sections
+
+Stage Summary:
+- Profile now has 7 tabs: Personal, Employment, Activity Log, Security, Devices & Sessions, Security Events, Preferences
+- Security tab only contains password + 2FA + property access
+- Devices & Sessions tab shows sessions and login history
+- Security Events tab shows security event log
+
+---
+Task ID: 1
+Agent: bulk-rooms-and-floors
+Task: Create BulkAddRoomsDialog and add floor management with room creation
+
+Work Log:
+- Created BulkAddRoomsDialog.tsx component at /home/z/my-project/src/components/modules/rooms/BulkAddRoomsDialog.tsx
+  - Fields: starting room number, number of rooms, room type, floor (select with "Add New Floor"), wing, initial status
+  - Auto-generates room numbers (e.g., starting=101, count=5 → 101-105)
+  - Preview of rooms to be created with scroll area
+  - Creates rooms sequentially via POST /api/rooms for each room
+  - Shows progress bar during creation
+  - Shows success/failure count after completion with color-coded badges
+  - Floor selection uses dropdown with existing floors + "Add New Floor" option
+  - Uses toast notifications for feedback
+- Enhanced RoomBoard.tsx:
+  - Imported BulkAddRoomsDialog component
+  - Added `bulkDialogOpen` state and `isNewFloor`/`newFloorValue` states
+  - Added "Bulk Add" button (Layers icon, outline variant) next to "Add Room" button
+  - Enhanced floor field in create room dialog: changed from number Input to Select with existing floors dropdown + "Add New Floor" option with input field
+  - Added BulkAddRoomsDialog component in JSX with onSuccess callback that refetches data
+  - Added event listener for 'room:bulk-create' custom event
+  - Floor state resets when create dialog closes or room is created
+- Enhanced RoomManagementModule.tsx:
+  - Added Layers icon import
+  - Added "Bulk Add" button (outline variant) before "Add Room" button in header
+  - Button dispatches 'room:bulk-create' custom event which RoomBoard listens for
+
+Stage Summary:
+- BulkAddRoomsDialog allows creating multiple rooms at once with auto-generated room numbers
+- Floor selection in both single and bulk room creation now uses dropdown with existing floors + new floor option
+- Both single ("Add Room") and bulk ("Bulk Add") room creation available from toolbar and module header
+- Lint: 0 errors, 130 warnings (all pre-existing)
+- Dev server: compiles and renders successfully

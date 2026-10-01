@@ -113,9 +113,11 @@ export function ProfileModule() {
             <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
               <ProfileTabTrigger value="personal" icon={User} label="Personal Information" />
               <ProfileTabTrigger value="employment" icon={Briefcase} label="Employment Details" />
-              <ProfileTabTrigger value="security" icon={Shield} label="Security" />
-              <ProfileTabTrigger value="preferences" icon={Bell} label="Preferences" />
               <ProfileTabTrigger value="activity" icon={History} label="Activity Log" />
+              <ProfileTabTrigger value="security" icon={Shield} label="Security" />
+              <ProfileTabTrigger value="devices" icon={Monitor} label="Devices & Sessions" />
+              <ProfileTabTrigger value="security-events" icon={AlertTriangle} label="Security Events" />
+              <ProfileTabTrigger value="preferences" icon={Bell} label="Preferences" />
             </TabsList>
           </div>
 
@@ -126,14 +128,20 @@ export function ProfileModule() {
             <TabsContent value="employment" className="mt-0">
               <EmploymentDetailsTab />
             </TabsContent>
+            <TabsContent value="activity" className="mt-0">
+              <ActivityLogTab />
+            </TabsContent>
             <TabsContent value="security" className="mt-0">
               <SecurityTab />
             </TabsContent>
+            <TabsContent value="devices" className="mt-0">
+              <DevicesSessionsTab />
+            </TabsContent>
+            <TabsContent value="security-events" className="mt-0">
+              <SecurityEventsTab />
+            </TabsContent>
             <TabsContent value="preferences" className="mt-0">
               <PreferencesTab />
-            </TabsContent>
-            <TabsContent value="activity" className="mt-0">
-              <ActivityLogTab />
             </TabsContent>
           </div>
         </Tabs>
@@ -661,24 +669,10 @@ function AccessBadge({ label, active }: { label: string; active: boolean }) {
   )
 }
 
-// ─── Tab 3: Security ───────────────────────────────────────────
+// ─── Tab 4: Security ───────────────────────────────────────────
 function SecurityTab() {
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
-
-  // Fetch real session & security data
-  const { data: sessionsData } = useQuery({
-    queryKey: ['auth-sessions', user?.id],
-    queryFn: () => apiFetch('/api/auth/sessions'),
-    enabled: !!user?.id,
-    refetchInterval: 60000,
-  })
-
-  const sessions = sessionsData?.sessions ?? []
-  const securityEvents = sessionsData?.securityEvents ?? []
-  const loginHistory = sessionsData?.loginHistory ?? []
-  const previousLogin = loginHistory.length > 1 ? loginHistory[1] : null
-  const lastLoginIp = loginHistory.length > 0 ? loginHistory[0]?.ipAddress : null
   const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
   const { saveToBackend } = useSettingsStore()
 
@@ -768,26 +762,6 @@ function SecurityTab() {
       toast.error(error.message || 'Failed to update 2FA setting')
     },
   })
-
-  const handleClearSessions = async () => {
-    try {
-      // Log activity
-      await apiFetch('/api/auth/activity-log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'Clear Sessions',
-          module: 'Security',
-          details: 'User cleared all sessions and logged out',
-        }),
-      })
-      // Actually clear the session by logging out
-      logout()
-      toast.success('All sessions cleared. Please sign in again.')
-    } catch {
-      toast.error('Failed to clear sessions')
-    }
-  }
 
   return (
     <div className="space-y-4">
@@ -989,7 +963,48 @@ function SecurityTab() {
           )}
         </CardContent>
       </Card>
+    </div>
+  )
+}
 
+// ─── Tab 5: Devices & Sessions ─────────────────────────────────
+function DevicesSessionsTab() {
+  const { user, logout } = useAuthStore()
+
+  const { data: sessionsData } = useQuery({
+    queryKey: ['auth-sessions', user?.id],
+    queryFn: () => apiFetch('/api/auth/sessions'),
+    enabled: !!user?.id,
+    refetchInterval: 60000,
+  })
+
+  const sessions = sessionsData?.sessions ?? []
+  const loginHistory = sessionsData?.loginHistory ?? []
+  const previousLogin = loginHistory.length > 1 ? loginHistory[1] : null
+  const lastLoginIp = loginHistory.length > 0 ? loginHistory[0]?.ipAddress : null
+
+  const handleClearSessions = async () => {
+    try {
+      // Log activity
+      await apiFetch('/api/auth/activity-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'Clear Sessions',
+          module: 'Security',
+          details: 'User cleared all sessions and logged out',
+        }),
+      })
+      // Actually clear the session by logging out
+      logout()
+      toast.success('All sessions cleared. Please sign in again.')
+    } catch {
+      toast.error('Failed to clear sessions')
+    }
+  }
+
+  return (
+    <div className="space-y-4">
       {/* Active Sessions */}
       <Card>
         <CardHeader>
@@ -1107,7 +1122,25 @@ function SecurityTab() {
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
 
+// ─── Tab 6: Security Events ────────────────────────────────────
+function SecurityEventsTab() {
+  const { user } = useAuthStore()
+
+  const { data: sessionsData } = useQuery({
+    queryKey: ['auth-sessions', user?.id],
+    queryFn: () => apiFetch('/api/auth/sessions'),
+    enabled: !!user?.id,
+    refetchInterval: 60000,
+  })
+
+  const securityEvents = sessionsData?.securityEvents ?? []
+
+  return (
+    <div className="space-y-4">
       {/* Security Events */}
       <Card>
         <CardHeader>
@@ -1162,7 +1195,7 @@ function SecurityTab() {
   )
 }
 
-// ─── Tab 4: Preferences ────────────────────────────────────────
+// ─── Tab 7: Preferences ────────────────────────────────────────
 function PreferencesTab() {
   const { preferences, updatePreferences } = usePreferencesStore()
   const { theme, setTheme, resolvedTheme } = useTheme()
@@ -1402,7 +1435,7 @@ function PreferencesTab() {
   )
 }
 
-// ─── Tab 5: Activity Log ──────────────────────────────────────
+// ─── Tab 3: Activity Log ──────────────────────────────────────
 function getActionColor(action: string) {
   const colors: Record<string, string> = {
     Login: 'border-emerald-200 bg-emerald-50 text-emerald-700',

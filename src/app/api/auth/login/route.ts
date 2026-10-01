@@ -194,6 +194,7 @@ export async function POST(req: NextRequest) {
     })
 
     // Create activity log entry for login
+    let lastPropertyIdFromIp: string | null = null
     if (!usedFallback) {
       try {
         // Look up a propertyId for the activity log (use first active property)
@@ -212,6 +213,18 @@ export async function POST(req: NextRequest) {
             propertyId: firstProperty?.id ?? 'default',
           },
         })
+
+        // Look up last property preference for this user + IP (for auto-select on re-login)
+        const lastPref = await db.activityLog.findFirst({
+          where: {
+            userId: user.id,
+            ipAddress: clientIp,
+            action: 'PropertySelected',
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { propertyId: true },
+        })
+        lastPropertyIdFromIp = lastPref?.propertyId ?? null
       } catch (logErr) {
         console.error('Failed to create login activity log:', logErr)
       }
@@ -238,6 +251,7 @@ export async function POST(req: NextRequest) {
           position: user.position, avatarUrl: user.avatarUrl, phone: user.phone,
           gender: user.gender,
         },
+        lastPropertyIdFromIp,
       },
     )
 

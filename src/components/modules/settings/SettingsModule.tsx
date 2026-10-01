@@ -234,18 +234,31 @@ function GeneralTab() {
                 Active
               </Badge>
             </div>
-            <Select value={activeProperty.id} onValueChange={handlePropertySwitch}>
-              <SelectTrigger className="w-full h-8">
-                <SelectValue placeholder="Switch property..." />
-              </SelectTrigger>
-              <SelectContent>
-                {properties.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name} ({p.code}) — {p.city}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex gap-2">
+              <Select value={activeProperty.id} onValueChange={handlePropertySwitch}>
+                <SelectTrigger className="flex-1 h-8">
+                  <SelectValue placeholder="Switch property..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {properties.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name} ({p.code}) — {p.city}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 shrink-0"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('property:switch'))
+                }}
+              >
+                <Building2 className="size-3.5 text-amber-600" />
+                Switch…
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
