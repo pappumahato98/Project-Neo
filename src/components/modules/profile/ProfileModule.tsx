@@ -664,6 +664,31 @@ function SecurityTab() {
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
 
+  // Fetch real session & security data
+  const { data: sessionsData } = useQuery({
+    queryKey: ['auth-sessions', user?.id],
+    queryFn: () => apiFetch('/api/auth/sessions'),
+    enabled: !!user?.id,
+    refetchInterval: 60000,
+  })
+
+  const sessions = sessionsData?.sessions ?? []
+  const securityEvents = sessionsData?.securityEvents ?? []
+  const loginHistory = sessionsData?.loginHistory ?? []
+  const previousLogin = loginHistory.length > 1 ? loginHistory[1] : null
+  const lastLoginIp = loginHistory.length > 0 ? loginHistory[0]?.ipAddress : null
+  const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
+  const { saveToBackend } = useSettingsStore()
+
+  const handlePropertySwitch = (propertyId: string) => {
+    const property = properties.find(p => p.id === propertyId)
+    if (property && property.id !== activeProperty.id) {
+      setActiveProperty(property)
+      saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
+      toast.success(`Switched to ${property.name}`)
+    }
+  }
+
   const [passwords, setPasswords] = React.useState({
     currentPassword: '',
     newPassword: '',
@@ -764,6 +789,49 @@ function SecurityTab() {
 
   return (
     <div className="space-y-4">
+      {/* Property Access — for admin/gm/manager users */}
+      {canSwitchProperty && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-sm">Property Access</CardTitle>
+                <CardDescription>Switch between properties you have access to</CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-2.5">
+              <Building2 className="h-5 w-5 text-amber-600" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium">{activeProperty.name}</p>
+                <p className="text-xs text-muted-foreground">{activeProperty.city} • {activeProperty.code}</p>
+              </div>
+              <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-700 text-[10px]">
+                Active
+              </Badge>
+            </div>
+            {properties.length > 1 && (
+              <Select value={activeProperty.id} onValueChange={handlePropertySwitch}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Switch property..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {properties.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name} ({p.code})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Change Password */}
       <Card>
         <CardHeader>
@@ -934,24 +1002,49 @@ function SecurityTab() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Current session */}
-          <div className="flex items-center gap-3 rounded-lg border bg-emerald-50/50 p-2.5">
-            <Monitor className="h-5 w-5 text-emerald-600" />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium">Current Session</p>
-                <Badge variant="outline" className="border-emerald-200 bg-emerald-100 text-emerald-700 text-[10px]">
-                  Active
-                </Badge>
+          {sessions.map((session: { id: string; userAgent: string | null; ipAddress: string | null; createdAt: string; expiresAt: string }, idx: number) => {
+            const isCurrent = idx === 0
+            const ua = session.userAgent || 'Unknown Device'
+            const browser = ua.includes('Chrome') ? 'Chrome' : ua.includes('Firefox') ? 'Firefox' : ua.includes('Safari') ? 'Safari' : ua.includes('Edge') ? 'Edge' : 'Unknown'
+            const os = ua.includes('Windows') ? 'Windows' : ua.includes('Mac') ? 'macOS' : ua.includes('Linux') ? 'Linux' : ua.includes('Android') ? 'Android' : ua.includes('iOS') || ua.includes('iPhone') ? 'iOS' : 'Unknown'
+            return (
+              <div key={session.id} className={cn(
+                "flex items-center gap-3 rounded-lg border p-2.5",
+                isCurrent ? "bg-emerald-50/50 border-emerald-200" : "bg-muted/30"
+              )}>
+                <Monitor className="h-5 w-5 text-emerald-600 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium">{browser} on {os}</p>
+                    {isCurrent && (
+                      <Badge variant="outline" className="border-emerald-200 bg-emerald-100 text-emerald-700 text-[10px]">
+                        Current
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {session.ipAddress || 'Unknown IP'} • {formatDateTime(session.createdAt)}
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground truncate">
-                {user?.lastLoginAt
-                  ? `Last active: ${formatDateTime(user.lastLoginAt)}`
-                  : 'Currently active'}
-              </p>
+            )
+          })}
+          {sessions.length === 0 && (
+            <div className="flex items-center gap-3 rounded-lg border bg-emerald-50/50 p-2.5">
+              <Monitor className="h-5 w-5 text-emerald-600" />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-medium">Current Session</p>
+                  <Badge variant="outline" className="border-emerald-200 bg-emerald-100 text-emerald-700 text-[10px]">
+                    Active
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground truncate">
+                  {user?.lastLoginAt ? `Last active: ${formatDateTime(user.lastLoginAt)}` : 'Currently active'}
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-muted-foreground whitespace-nowrap">Now</p>
-          </div>
+          )}
 
           {/* Clear other sessions button */}
           <div className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
@@ -985,7 +1078,7 @@ function SecurityTab() {
             </div>
             <div>
               <CardTitle className="text-sm">Login Information</CardTitle>
-              <CardDescription>Recent login activity</CardDescription>
+              <CardDescription>Recent login activity and device information</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -998,18 +1091,69 @@ function SecurityTab() {
               color="text-slate-600"
             />
             <InfoRow
-              icon={Monitor}
+              icon={Clock}
               label="Previous Login"
-              value="Not tracked"
+              value={previousLogin ? formatDateTime(previousLogin.createdAt) : '—'}
               color="text-slate-600"
             />
             <InfoRow
               icon={MapPin}
               label="Login IP Address"
-              value="Not tracked"
+              value={lastLoginIp || '—'}
               color="text-slate-600"
             />
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Security Events */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+              <Shield className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-sm">Security Events</CardTitle>
+              <CardDescription>Recent security-related events for your account</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {securityEvents.length > 0 ? (
+            <ScrollArea className="max-h-[300px]">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-card">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-[140px]">Date</TableHead>
+                    <TableHead className="w-[140px]">Event</TableHead>
+                    <TableHead className="w-[80px]">Level</TableHead>
+                    <TableHead className="text-right">IP Address</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {securityEvents.map((event: { id: string; type: string; level: string; ipAddress: string | null; createdAt: string }) => (
+                    <TableRow key={event.id}>
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDateTime(event.createdAt)}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={cn('text-[10px] font-medium', event.type === 'auth_success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : event.type === 'auth_failure' ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200 bg-slate-50 text-slate-700')}>
+                          {event.type.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={cn('text-[10px]', event.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700' : event.level === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-700')}>
+                          {event.level}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground text-right font-mono">{event.ipAddress ?? '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          ) : (
+            <div className="p-6 text-center text-sm text-muted-foreground">No security events found</div>
+          )}
         </CardContent>
       </Card>
     </div>
