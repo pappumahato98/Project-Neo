@@ -154,6 +154,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
             isSuperAdmin || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
           )
         }
+        // Sync properties from backend so the property list is fresh after login
+        usePropertyStore.getState().syncFromBackend(userRole, userEmail)
         setTimeout(() => {
           useSettingsStore.getState().syncFromBackend(true)
         }, 1_000)

@@ -490,30 +490,41 @@ function UserMenu() {
 
           {/* Property Switcher — visible to admin/gm (role level >= 4) */}
           {canSwitchProperty && properties.length > 1 && (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger className="cursor-pointer">
+          <>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger className="cursor-pointer">
+                <Building2 className="mr-2 size-4 text-amber-600" />
+                <span>Quick Switch</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {properties.map((property) => (
+                  <DropdownMenuItem
+                    key={property.id}
+                    className="cursor-pointer"
+                    onClick={() => handlePropertySwitch(property.id)}
+                  >
+                    <Building2 className="mr-2 size-4 text-muted-foreground" />
+                    <div className="flex flex-col">
+                      <span className="text-sm">{property.name}</span>
+                      <span className="text-[10px] text-muted-foreground">{property.city}</span>
+                    </div>
+                    {activeProperty.id === property.id && (
+                      <Check className="ml-auto size-4 text-amber-600" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuItem
+              className="cursor-pointer"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('property:switch'))
+              }}
+            >
               <Building2 className="mr-2 size-4 text-amber-600" />
-              <span>Switch Property</span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {properties.map((property) => (
-                <DropdownMenuItem
-                  key={property.id}
-                  className="cursor-pointer"
-                  onClick={() => handlePropertySwitch(property.id)}
-                >
-                  <Building2 className="mr-2 size-4 text-muted-foreground" />
-                  <div className="flex flex-col">
-                    <span className="text-sm">{property.name}</span>
-                    <span className="text-[10px] text-muted-foreground">{property.city}</span>
-                  </div>
-                  {activeProperty.id === property.id && (
-                    <Check className="ml-auto size-4 text-amber-600" />
-                  )}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
+              Switch Property…
+            </DropdownMenuItem>
+          </>
           )}
 
           <DropdownMenuSeparator />

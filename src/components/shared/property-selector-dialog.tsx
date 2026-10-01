@@ -1,11 +1,12 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Building2, MapPin, Star, Check, ChevronRight, Shield,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore, useSettingsStore, useAuthStore } from '@/lib/store'
+import { apiFetch } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -23,6 +24,24 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
   const [selectedId, setSelectedId] = useState(activeProperty.id)
   const selectedProperty = properties.find(p => p.id === selectedId) ?? activeProperty
 
+  // On mount, check IP-based property preference from the backend
+  // If the user has previously selected a property from this IP, auto-select it
+  useEffect(() => {
+    const checkIpPreference = async () => {
+      try {
+        const data = await apiFetch<{ propertyId: string | null; source: string | null }>(
+          '/api/auth/property-preference'
+        )
+        if (data?.propertyId && properties.some(p => p.id === data.propertyId)) {
+          setSelectedId(data.propertyId)
+        }
+      } catch {
+        // Ignore — just use default activeProperty
+      }
+    }
+    checkIpPreference()
+  }, [properties])
+
   const handleSelect = (property: typeof properties[0]) => {
     setSelectedId(property.id)
   }
@@ -32,6 +51,12 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
     if (property) {
       setActiveProperty(property)
       saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
+      // Save property preference to backend (IP-based) for auto-select on re-login
+      apiFetch('/api/auth/property-preference', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyId: property.id }),
+      }).catch(() => {}) // non-blocking
     }
     onSelect()
   }
