@@ -592,21 +592,21 @@ function TaxFeesTab() {
             <Receipt className="size-4" />
             Tax Summary Preview
           </CardTitle>
-          <CardDescription className="text-xs">Estimated total charges for a Rs. 5,000 room rate</CardDescription>
+          <CardDescription className="text-xs">Sample estimated total charges for a Rs. 1,000 room rate</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-2">
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Room Rate</span>
-              <span className="font-medium">Rs. 5,000.00</span>
+              <span className="font-medium">Rs. 1,000.00</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">VAT ({settings.taxRate}%)</span>
-              <span className="font-medium">Rs. {(5000 * settings.taxRate / 100).toFixed(2)}</span>
+              <span className="font-medium">Rs. {(1000 * settings.taxRate / 100).toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">Service Charge ({settings.serviceCharge}%)</span>
-              <span className="font-medium">Rs. {(5000 * settings.serviceCharge / 100).toFixed(2)}</span>
+              <span className="font-medium">Rs. {(1000 * settings.serviceCharge / 100).toFixed(2)}</span>
             </div>
             {settings.tourismTax > 0 && (
               <div className="flex justify-between text-sm">
@@ -617,7 +617,7 @@ function TaxFeesTab() {
             <Separator />
             <div className="flex justify-between text-sm font-semibold">
               <span>Guest Total</span>
-              <span>Rs. {(5000 + 5000 * settings.taxRate / 100 + 5000 * settings.serviceCharge / 100 + settings.tourismTax).toFixed(2)}</span>
+              <span>Rs. {(1000 + 1000 * settings.taxRate / 100 + 1000 * settings.serviceCharge / 100 + settings.tourismTax).toFixed(2)}</span>
             </div>
           </div>
         </CardContent>

@@ -36,6 +36,7 @@ import {
   CalendarArrowUp,
   CalendarRange,
   Plus,
+  Pencil,
   ShieldAlert,
   AlertCircle,
   ChevronLeft,
@@ -118,9 +119,11 @@ function generateDates(start: Date, days: number): Date[] {
 function RestrictionCell({
   restriction,
   onRemove,
+  onEdit,
 }: {
   restriction: RestrictionData
   onRemove: () => void
+  onEdit: () => void
 }) {
   const config = RESTRICTION_TYPES[restriction.restrictionType]
   if (!config) return null
@@ -128,24 +131,36 @@ function RestrictionCell({
   const Icon = config.icon
 
   return (
-    <button
-      onClick={onRemove}
+    <div
       className={cn(
-        'group flex flex-col items-center gap-0.5 rounded-md border px-1.5 py-1 text-center transition-all hover:scale-105 hover:shadow-sm cursor-pointer min-w-[44px]',
+        'group relative flex flex-col items-center gap-0.5 rounded-md border px-1.5 py-1 text-center transition-all hover:scale-105 hover:shadow-sm min-w-[44px]',
         config.bgColor,
       )}
       title={`${config.label}${restriction.value ? `: ${restriction.value}` : ''}${restriction.reason ? ` — ${restriction.reason}` : ''}`}
     >
-      <Icon className={cn('size-3', config.color)} />
-      <span className={cn('text-[10px] font-bold leading-none', config.color)}>
-        {config.shortLabel}
-      </span>
-      {restriction.value !== null && restriction.value !== undefined && restriction.value > 0 && (
-        <span className="text-[9px] font-bold text-foreground">
-          {restriction.value}
+      <button
+        onClick={onEdit}
+        className="absolute -top-1 -right-1 size-4 rounded-full bg-background border shadow-sm opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer z-10"
+        title="Edit restriction"
+      >
+        <Pencil className="size-2.5 text-muted-foreground" />
+      </button>
+      <button
+        onClick={onRemove}
+        className="flex flex-col items-center gap-0.5 cursor-pointer"
+        title="Click to remove"
+      >
+        <Icon className={cn('size-3', config.color)} />
+        <span className={cn('text-[10px] font-bold leading-none', config.color)}>
+          {config.shortLabel}
         </span>
-      )}
-    </button>
+        {restriction.value !== null && restriction.value !== undefined && restriction.value > 0 && (
+          <span className="text-[9px] font-bold text-foreground">
+            {restriction.value}
+          </span>
+        )}
+      </button>
+    </div>
   )
 }
 
@@ -270,6 +285,87 @@ function AddRestrictionDialog({
   )
 }
 
+// ─── Edit Restriction Form ────────────────────────────────────
+function EditRestrictionForm({
+  restriction,
+  onSave,
+  onCancel,
+}: {
+  restriction: RestrictionData
+  onSave: (data: { restrictionType: string; value: number | null; reason: string | null }) => void
+  onCancel: () => void
+}) {
+  const [restrictionType, setRestrictionType] = useState(restriction.restrictionType)
+  const [value, setValue] = useState(restriction.value != null ? String(restriction.value) : '')
+  const [reason, setReason] = useState(restriction.reason ?? '')
+
+  const handleSubmit = () => {
+    if (!restrictionType) {
+      toast.error('Please select a restriction type')
+      return
+    }
+    onSave({
+      restrictionType,
+      value: value ? Number(value) : null,
+      reason: reason.trim() || null,
+    })
+  }
+
+  return (
+    <div className="space-y-4 py-2">
+      <div className="space-y-2">
+        <Label>Restriction Type</Label>
+        <Select value={restrictionType} onValueChange={setRestrictionType}>
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder="Select restriction type" />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(RESTRICTION_TYPES).map(([key, config]) => {
+              const Icon = config.icon
+              return (
+                <SelectItem key={key} value={key}>
+                  <div className="flex items-center gap-2">
+                    <Icon className="size-3.5" />
+                    {config.label}
+                  </div>
+                </SelectItem>
+              )
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {(restrictionType === 'min_los' || restrictionType === 'max_los') && (
+        <div className="space-y-2">
+          <Label>Value (nights)</Label>
+          <Input
+            type="number"
+            min="1"
+            placeholder="e.g., 2"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Label>Reason (optional)</Label>
+        <Textarea
+          placeholder="e.g., Festival period, Maintenance, Group booking"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={2}
+        />
+      </div>
+
+      <DialogFooter>
+        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button onClick={handleSubmit}>Save Changes</Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
 // ─── Loading Skeleton ──────────────────────────────────────────
 function RestrictionsSkeleton() {
   return (
@@ -329,6 +425,24 @@ export function RestrictionsView() {
     },
   })
 
+  const editRestrictionMutation = useMutation({
+    mutationFn: ({ id, ...data }: { id: string } & Record<string, unknown>) =>
+      apiFetch(`/api/rooms/restrictions/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      toast.success('Restriction updated')
+    },
+    onError: () => {
+      toast.error('Failed to update restriction')
+    },
+  })
+
+  const [editingRestriction, setEditingRestriction] = useState<RestrictionData | null>(null)
+
   if (isLoading) return <RestrictionsSkeleton />
 
   if (error || !data) {
@@ -358,6 +472,10 @@ export function RestrictionsView() {
 
   const handleRemoveRestriction = (r: RestrictionData) => {
     removeRestrictionMutation.mutate(r.id)
+  }
+
+  const handleEditRestriction = (r: RestrictionData) => {
+    setEditingRestriction(r)
   }
 
   return (
@@ -493,6 +611,7 @@ export function RestrictionsView() {
                           <RestrictionCell
                             restriction={restriction}
                             onRemove={() => handleRemoveRestriction(restriction)}
+                            onEdit={() => handleEditRestriction(restriction)}
                           />
                         ) : (
                           <div className="size-3 rounded-full bg-muted/50" />
@@ -508,7 +627,7 @@ export function RestrictionsView() {
           {/* Summary */}
           <div className="text-center">
             <p className="text-xs text-muted-foreground">
-              Click on a restriction badge to remove it. Use &quot;Add Restriction&quot; to create new ones.
+              Click on a restriction badge to remove it. Hover to edit. Use &quot;Add Restriction&quot; to create new ones.
             </p>
           </div>
 
@@ -516,6 +635,28 @@ export function RestrictionsView() {
           <div className="h-4" />
         </div>
       </ScrollArea>
+
+      {/* Edit Restriction Dialog */}
+      <Dialog open={!!editingRestriction} onOpenChange={(open) => { if (!open) setEditingRestriction(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Room Restriction</DialogTitle>
+            <DialogDescription>
+              {editingRestriction && `Editing restriction for ${editingRestriction.roomType.name} on ${format(new Date(editingRestriction.date), 'MMMM d, yyyy')}`}
+            </DialogDescription>
+          </DialogHeader>
+          {editingRestriction && (
+            <EditRestrictionForm
+              restriction={editingRestriction}
+              onSave={(data) => {
+                editRestrictionMutation.mutate({ id: editingRestriction.id, ...data })
+                setEditingRestriction(null)
+              }}
+              onCancel={() => setEditingRestriction(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

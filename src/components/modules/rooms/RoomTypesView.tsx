@@ -1,8 +1,8 @@
 'use client'
 
-import React from 'react'
+import React, { useState, useCallback } from 'react'
 import { apiFetch } from '@/lib/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -11,6 +11,27 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
 import {
   BedDouble,
   Users,
@@ -30,6 +51,11 @@ import {
   Sofa,
   Crown,
   Gem,
+  Plus,
+  Pencil,
+  Trash2,
+  Tags,
+  Loader2,
 } from 'lucide-react'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -49,8 +75,26 @@ interface RoomTypeData {
   ratePlans: Array<{ id: string; name: string; code: string; baseRate: number; channel: string | null }>
 }
 
-interface RoomTypesResponse {
-  roomTypes: RoomTypeData[]
+interface RoomTypeFormData {
+  name: string
+  code: string
+  baseOccupancy: number
+  maxOccupancy: number
+  bedConfig: string
+  areaSqFt: string
+  view: string
+  amenities: string
+}
+
+const EMPTY_FORM: RoomTypeFormData = {
+  name: '',
+  code: '',
+  baseOccupancy: 1,
+  maxOccupancy: 2,
+  bedConfig: '1 King Bed',
+  areaSqFt: '',
+  view: '',
+  amenities: '',
 }
 
 // ─── Amenity Icons ─────────────────────────────────────────────
@@ -76,8 +120,19 @@ const TIER_BADGES: Record<string, { icon: React.ComponentType<{ className?: stri
   'Superior King': { icon: Sparkles, color: 'text-teal-600 bg-teal-50 border-teal-200 dark:bg-teal-950 dark:border-teal-800' },
 }
 
-// ─── Helpers ──────────────────────────────────────────────────
-// Bed icons imported at top: BedDouble, Bed, Sofa
+// ─── Bed config options ────────────────────────────────────────
+const BED_CONFIG_OPTIONS = [
+  '1 King Bed',
+  '1 Queen Bed',
+  '2 Queen Beds',
+  '2 Single Beds',
+  '1 King + 1 Sofa Bed',
+  '1 King + Sofa',
+  '2 Double Beds',
+  '1 Single Bed',
+  'Twin',
+  'Double',
+]
 
 // ─── Rate Tag ──────────────────────────────────────────────────
 function RateTag({ name, rate, channel }: { name: string; rate: number; channel: string | null }) {
@@ -113,13 +168,21 @@ function BedConfigField({ bedConfig }: { bedConfig: string }) {
 }
 
 // ─── Room Type Card ───────────────────────────────────────────
-function RoomTypeCard({ roomType }: { roomType: RoomTypeData }) {
+function RoomTypeCard({
+  roomType,
+  onEdit,
+  onDelete,
+}: {
+  roomType: RoomTypeData
+  onEdit: (rt: RoomTypeData) => void
+  onDelete: (rt: RoomTypeData) => void
+}) {
   const amenities: string[] = roomType.amenities ? JSON.parse(roomType.amenities) : []
   const tier = TIER_BADGES[roomType.name]
   const barRate = roomType.ratePlans.find(rp => rp.code === 'BAR')
 
   return (
-    <Card className="overflow-hidden hover:shadow-lg transition-shadow duration-200">
+    <Card className="overflow-hidden hover:shadow-lg transition-shadow duration-200 group">
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -136,9 +199,32 @@ function RoomTypeCard({ roomType }: { roomType: RoomTypeData }) {
               {roomType.description || 'No description available'}
             </CardDescription>
           </div>
-          <Badge variant="secondary" className="text-xs shrink-0">
-            {roomType.roomCount} room{roomType.roomCount !== 1 ? 's' : ''}
-          </Badge>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Badge variant="secondary" className="text-xs">
+              {roomType.roomCount} room{roomType.roomCount !== 1 ? 's' : ''}
+            </Badge>
+            {/* Edit & Delete buttons — visible on hover */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7 opacity-0 group-hover:opacity-100 transition-opacity"
+              onClick={() => onEdit(roomType)}
+              title="Edit room type"
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+            {roomType.roomCount === 0 && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7 opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:text-destructive"
+                onClick={() => onDelete(roomType)}
+                title="Delete room type"
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent className="pt-0 space-y-4">
@@ -230,6 +316,281 @@ function RoomTypeCard({ roomType }: { roomType: RoomTypeData }) {
   )
 }
 
+// ─── Room Type Form Dialog ────────────────────────────────────
+function RoomTypeFormDialog({
+  open,
+  onOpenChange,
+  editingRoomType,
+  onSuccess,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  editingRoomType: RoomTypeData | null
+  onSuccess: () => void
+}) {
+  const isEdit = !!editingRoomType
+  const [form, setForm] = useState<RoomTypeFormData>(EMPTY_FORM)
+  const [saving, setSaving] = useState(false)
+
+  // Pre-fill form when editing
+  React.useEffect(() => {
+    if (open && editingRoomType) {
+      const amenitiesStr = editingRoomType.amenities
+        ? (Array.isArray(JSON.parse(editingRoomType.amenities)) ? JSON.parse(editingRoomType.amenities).join(', ') : editingRoomType.amenities)
+        : ''
+      setForm({
+        name: editingRoomType.name,
+        code: editingRoomType.code,
+        baseOccupancy: editingRoomType.baseOccupancy,
+        maxOccupancy: editingRoomType.maxOccupancy,
+        bedConfig: editingRoomType.bedConfig,
+        areaSqFt: editingRoomType.areaSqFt ? String(editingRoomType.areaSqFt) : '',
+        view: editingRoomType.view || '',
+        amenities: amenitiesStr,
+      })
+    } else if (open && !editingRoomType) {
+      setForm(EMPTY_FORM)
+    }
+  }, [open, editingRoomType])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!form.name.trim() || !form.code.trim()) {
+      toast.error('Name and Code are required')
+      return
+    }
+    if (form.baseOccupancy < 1 || form.maxOccupancy < form.baseOccupancy) {
+      toast.error('Max occupancy must be ≥ base occupancy (min 1)')
+      return
+    }
+
+    setSaving(true)
+    try {
+      const amenitiesArray = form.amenities
+        .split(',')
+        .map(a => a.trim())
+        .filter(Boolean)
+      const payload = {
+        name: form.name.trim(),
+        code: form.code.trim().toUpperCase(),
+        baseOccupancy: form.baseOccupancy,
+        maxOccupancy: form.maxOccupancy,
+        bedConfig: form.bedConfig,
+        areaSqFt: form.areaSqFt ? parseFloat(form.areaSqFt) : null,
+        view: form.view.trim() || null,
+        amenities: amenitiesArray.length > 0 ? JSON.stringify(amenitiesArray) : null,
+      }
+
+      if (isEdit && editingRoomType) {
+        await apiFetch(`/api/room-types/${editingRoomType.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        toast.success('Room type updated')
+      } else {
+        await apiFetch('/api/room-types', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        toast.success('Room type created')
+      }
+      onOpenChange(false)
+      onSuccess()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save room type')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Tags className="size-5 text-teal-600" />
+            {isEdit ? 'Edit Room Type' : 'Add Room Type'}
+          </DialogTitle>
+          <DialogDescription>
+            {isEdit ? 'Update room type details below.' : 'Define a new room type for your property.'}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            {/* Name */}
+            <div className="space-y-1.5 col-span-2">
+              <Label htmlFor="rt-name">Name *</Label>
+              <Input
+                id="rt-name"
+                placeholder="e.g. Deluxe King"
+                value={form.name}
+                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                required
+              />
+            </div>
+            {/* Code */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-code">Code *</Label>
+              <Input
+                id="rt-code"
+                placeholder="e.g. DLX-K"
+                value={form.code}
+                onChange={e => setForm(f => ({ ...f, code: e.target.value }))}
+                required
+                className="uppercase"
+              />
+            </div>
+            {/* Bed Config */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-bed">Bed Config</Label>
+              <select
+                id="rt-bed"
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                value={form.bedConfig}
+                onChange={e => setForm(f => ({ ...f, bedConfig: e.target.value }))}
+              >
+                {BED_CONFIG_OPTIONS.map(opt => (
+                  <option key={opt} value={opt}>{opt}</option>
+                ))}
+              </select>
+            </div>
+            {/* Base Occupancy */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-base-occ">Base Occupancy</Label>
+              <Input
+                id="rt-base-occ"
+                type="number"
+                min={1}
+                value={form.baseOccupancy}
+                onChange={e => setForm(f => ({ ...f, baseOccupancy: Math.max(1, parseInt(e.target.value) || 1) }))}
+              />
+            </div>
+            {/* Max Occupancy */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-max-occ">Max Occupancy</Label>
+              <Input
+                id="rt-max-occ"
+                type="number"
+                min={1}
+                value={form.maxOccupancy}
+                onChange={e => setForm(f => ({ ...f, maxOccupancy: Math.max(1, parseInt(e.target.value) || 1) }))}
+              />
+            </div>
+            {/* Area (sq ft) */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-area">Area (sq ft)</Label>
+              <Input
+                id="rt-area"
+                type="number"
+                min={0}
+                placeholder="e.g. 350"
+                value={form.areaSqFt}
+                onChange={e => setForm(f => ({ ...f, areaSqFt: e.target.value }))}
+              />
+            </div>
+            {/* View */}
+            <div className="space-y-1.5">
+              <Label htmlFor="rt-view">View</Label>
+              <Input
+                id="rt-view"
+                placeholder="e.g. Mountain, Pool"
+                value={form.view}
+                onChange={e => setForm(f => ({ ...f, view: e.target.value }))}
+              />
+            </div>
+          </div>
+          {/* Amenities (full width) */}
+          <div className="space-y-1.5">
+            <Label htmlFor="rt-amenities">Amenities (comma-separated)</Label>
+            <Input
+              id="rt-amenities"
+              placeholder="e.g. WiFi, AC, TV, Minibar, Safe"
+              value={form.amenities}
+              onChange={e => setForm(f => ({ ...f, amenities: e.target.value }))}
+            />
+            {form.amenities && (
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {form.amenities.split(',').map(a => a.trim()).filter(Boolean).map(a => (
+                  <Badge key={a} variant="secondary" className="text-[10px] px-1.5 py-0.5">
+                    {a}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving} className="bg-teal-600 hover:bg-teal-700 text-white">
+              {saving && <Loader2 className="size-4 animate-spin mr-1.5" />}
+              {isEdit ? 'Save Changes' : 'Create Room Type'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── Delete Confirmation Dialog ───────────────────────────────
+function DeleteRoomTypeDialog({
+  open,
+  onOpenChange,
+  roomType,
+  onSuccess,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  roomType: RoomTypeData | null
+  onSuccess: () => void
+}) {
+  const [deleting, setDeleting] = useState(false)
+
+  const handleDelete = async () => {
+    if (!roomType) return
+    setDeleting(true)
+    try {
+      await apiFetch(`/api/room-types/${roomType.id}`, {
+        method: 'DELETE',
+      })
+      toast.success(`Room type "${roomType.name}" deleted`)
+      onOpenChange(false)
+      onSuccess()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete room type')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete Room Type?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This will permanently remove <strong>{roomType?.name}</strong> ({roomType?.code}). This action cannot be undone.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={handleDelete}
+            disabled={deleting}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            {deleting && <Loader2 className="size-4 animate-spin mr-1.5" />}
+            Delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 // ─── Loading Skeleton ───────────────────────────────────────────
 function RoomTypesSkeleton() {
   return (
@@ -257,15 +618,41 @@ function RoomTypesSkeleton() {
 
 // ─── Main Component ───────────────────────────────────────────
 export function RoomTypesView() {
-  const { data, isLoading, error, refetch } = useQuery<RoomTypesResponse>({
+  const queryClient = useQueryClient()
+  const { data: roomTypes, isLoading, error, refetch } = useQuery<RoomTypeData[]>({
     queryKey: ['rooms', 'types'],
-    queryFn: () => apiFetch('/api/rooms'),
+    queryFn: () => apiFetch('/api/room-types'),
     staleTime: 60_000,
   })
 
+  // Dialog state
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingRoomType, setEditingRoomType] = useState<RoomTypeData | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<RoomTypeData | null>(null)
+
+  const handleEdit = useCallback((rt: RoomTypeData) => {
+    setEditingRoomType(rt)
+    setFormOpen(true)
+  }, [])
+
+  const handleAdd = useCallback(() => {
+    setEditingRoomType(null)
+    setFormOpen(true)
+  }, [])
+
+  const handleDeleteClick = useCallback((rt: RoomTypeData) => {
+    setDeleteTarget(rt)
+  }, [])
+
+  const handleSuccess = useCallback(() => {
+    refetch()
+    // Also invalidate the broader rooms query so other views refresh
+    queryClient.invalidateQueries({ queryKey: ['rooms'] })
+  }, [refetch, queryClient])
+
   if (isLoading) return <RoomTypesSkeleton />
 
-  if (error || !data) {
+  if (error || !roomTypes) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="text-center space-y-3">
@@ -278,7 +665,7 @@ export function RoomTypesView() {
     )
   }
 
-  const totalRooms = data.roomTypes.reduce((sum, rt) => sum + rt.roomCount, 0)
+  const totalRooms = roomTypes.reduce((sum, rt) => sum + rt.roomCount, 0)
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -289,22 +676,69 @@ export function RoomTypesView() {
             <div>
               <h2 className="text-sm font-semibold tracking-tight text-gray-700 dark:text-gray-200">Room Types</h2>
               <p className="text-xs text-muted-foreground">
-                {data.roomTypes.length} room types · {totalRooms} total rooms
+                {roomTypes.length} room type{roomTypes.length !== 1 ? 's' : ''} · {totalRooms} total rooms
               </p>
             </div>
+            <Button
+              size="sm"
+              onClick={handleAdd}
+              className="bg-teal-600 hover:bg-teal-700 text-white gap-1.5"
+            >
+              <Plus className="size-4" />
+              Add Room Type
+            </Button>
           </div>
 
           {/* Room Type Cards */}
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {data.roomTypes.map((roomType) => (
-              <RoomTypeCard key={roomType.id} roomType={roomType} />
+            {roomTypes.map((roomType) => (
+              <RoomTypeCard
+                key={roomType.id}
+                roomType={roomType}
+                onEdit={handleEdit}
+                onDelete={handleDeleteClick}
+              />
             ))}
           </div>
+
+          {/* Empty state */}
+          {roomTypes.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Tags className="size-10 text-muted-foreground/40 mb-3" />
+              <p className="text-sm font-medium text-muted-foreground">No room types yet</p>
+              <p className="text-xs text-muted-foreground mt-1">Create your first room type to get started.</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleAdd}
+                className="mt-4 gap-1.5 border-teal-300 text-teal-700 hover:bg-teal-50"
+              >
+                <Plus className="size-4" />
+                Add Room Type
+              </Button>
+            </div>
+          )}
 
           {/* Bottom padding */}
           <div className="h-4" />
         </div>
       </ScrollArea>
+
+      {/* Create/Edit Dialog */}
+      <RoomTypeFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editingRoomType={editingRoomType}
+        onSuccess={handleSuccess}
+      />
+
+      {/* Delete Confirmation Dialog */}
+      <DeleteRoomTypeDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}
+        roomType={deleteTarget}
+        onSuccess={handleSuccess}
+      />
     </div>
   )
 }
