@@ -1,13 +1,13 @@
 /**
- * Prisma Client — PostgreSQL Database Connection.
+ * Prisma Client — SQLite Database Connection.
  *
  * Features:
  *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
  *   - DATABASE_URL from .env or process.env
  *   - Health check and diagnostics
- *   - Connection pool retry logic for PostgreSQL
- *   - Schema sync support for PostgreSQL migrations
+ *   - Connection pool retry logic (pass-through for SQLite)
+ *   - Schema sync support
  *
  * This module is the SINGLE source of truth for database connections.
  * All API routes should use: import { db } from '@/lib/db'
@@ -105,7 +105,7 @@ function getDb(): PrismaClient {
   if (!url) {
     throw new Error(
       '[db] Cannot create PrismaClient: DATABASE_URL is not set. ' +
-      'Ensure .env file exists with DATABASE_URL=postgresql://user:pass@host:5432/db',
+      'Ensure .env file exists with DATABASE_URL=file:./db/custom.db',
     )
   }
 

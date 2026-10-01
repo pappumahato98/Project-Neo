@@ -63,16 +63,16 @@ import {
 import { toast } from 'sonner'
 
 // ─── Property Switcher Role Check ────────────────────────────────────────
-// Safety check: canSwitchProperty from the store + user must have admin/gm role
-// or be a super admin email. This prevents the switcher from showing if a
-// stale canSwitchProperty=true was loaded from a previous admin session.
+// Safety check: Only admin role and super admin emails can switch properties.
+// This prevents the switcher from showing if a stale canSwitchProperty=true
+// was loaded from a previous admin session.
 const SUPER_ADMIN_EMAILS_HEADER = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-const ROLE_LEVELS_HEADER: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
 function userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
   if (!canSwitchProperty) return false
   if (!userRole) return false
+  // Only admin and super admin emails can switch properties
   if (userEmail && SUPER_ADMIN_EMAILS_HEADER.has(userEmail.toLowerCase())) return true
-  return (ROLE_LEVELS_HEADER[userRole.toLowerCase()] ?? 0) >= 4
+  return userRole.toLowerCase() === 'admin'
 }
 
 // ─── Quick Search Dialog ────────────────────────────────────────────
@@ -703,12 +703,12 @@ export function AppHeader() {
           <Button
             variant="outline"
             size="sm"
-            className="hidden sm:inline-flex h-8 gap-2 text-muted-foreground w-64 justify-start font-normal"
+            className="hidden sm:inline-flex h-8 gap-2 text-muted-foreground max-w-40 md:max-w-52 lg:max-w-64 justify-start font-normal"
             onClick={() => setSearchOpen(true)}
           >
             <Search className="size-3.5" />
             <span>Search...</span>
-            <kbd className="pointer-events-none ml-auto inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+            <kbd className="pointer-events-none ml-auto hidden md:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
               <span className="text-xs">&#8984;</span>K
             </kbd>
           </Button>
@@ -725,21 +725,6 @@ export function AppHeader() {
             <span className="sr-only">Search</span>
           </Button>
         )}
-
-        {/* Property Badge — shows current property, clickable for super users */}
-        <div className="hidden sm:flex items-center gap-1.5">
-          <Badge
-            variant="outline"
-            className={cn(
-              'gap-1.5 px-2 py-0.5 text-xs font-medium border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300',
-              showPropSwitch && 'cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors'
-            )}
-          >
-            <Building2 className="size-3" />
-            <span className="max-w-[120px] truncate">{activeProperty.name}</span>
-            <span className="text-amber-500/60 font-mono text-[10px]">{activeProperty.code}</span>
-          </Badge>
-        </div>
 
         {/* Realtime Notifications */}
         <NotificationBell />

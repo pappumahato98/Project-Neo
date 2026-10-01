@@ -28,13 +28,13 @@ import {
 } from '@/lib/realtime-notifications'
 
 // ─── Property Switcher Role Check ────────────────────────────────────────
+// Only admin role and super admin emails can switch properties
 const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-const _ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
 function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
   if (!canSwitchProperty) return false
   if (!userRole) return false
   if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
-  return (_ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+  return userRole.toLowerCase() === 'admin'
 }
 
 import { cn } from '@/lib/utils'
@@ -146,7 +146,7 @@ export function ProfileModule() {
       {/* Tabs Content */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-6 pt-2">
+          <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-3 sm:px-6 pt-2">
             <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
               <ProfileTabTrigger value="personal" icon={User} label="Personal Information" />
               <ProfileTabTrigger value="employment" icon={Briefcase} label="Employment Details" />
@@ -159,7 +159,7 @@ export function ProfileModule() {
             </TabsList>
           </div>
 
-          <div className="p-4 pb-16">
+          <div className="p-3 sm:p-4 pb-16">
             <TabsContent value="personal" className="mt-0">
               <PersonalInfoTab />
             </TabsContent>
@@ -807,7 +807,7 @@ function SecurityTab() {
 
   return (
     <div className="space-y-4">
-      {/* Property Access — for admin/gm users only */}
+      {/* Property Access — for admin & super users only */}
       {showPropSwitch && (
         <Card>
           <CardHeader>
@@ -1543,7 +1543,7 @@ function ActivityLogTab() {
   return (
     <div className="space-y-4">
       {/* Summary Cards */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
         <Card>
           <CardContent className="p-2.5">
             <div className="flex items-center gap-3">
@@ -1836,7 +1836,7 @@ function NotificationsTab() {
   return (
     <div className="space-y-4">
       {/* Summary Cards */}
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
         <Card>
           <CardContent className="p-2.5">
             <div className="flex items-center gap-3">

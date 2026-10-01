@@ -7,6 +7,9 @@ import { Building2, Loader2 } from 'lucide-react'
 // All module imports are deferred to useEffect to minimize Turbopack's
 // initial compilation scope and prevent OOM in memory-constrained environments.
 
+// ─── Super Admin Emails (same set as header.tsx & store.ts) ─────────
+const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+
 // ─── Device Fingerprint & Property Selection Persistence ───────────
 // Uses localStorage (not sessionStorage) with a key that includes userId
 // and a device fingerprint, so re-login from the same device skips the
@@ -57,10 +60,11 @@ export default function Home() {
     setPropertySelected(true)
   }
 
-  // Determine if user needs property selection (admin/gm with full access)
-  // Only admin (level 5) and gm (level 4) can switch properties — not manager/supervisor/staff.
+  // Determine if user needs property selection (admin + super admin emails only)
+  // GM, manager, supervisor, staff do NOT get the property switcher.
   const needsPropertySelection = isAuthenticated && (
-    user?.role === 'admin' || user?.role === 'gm'
+    user?.role === 'admin' ||
+    (user?.email && SUPER_ADMIN_EMAILS.has(user.email.toLowerCase()))
   ) && !propertySelected
 
   // Load modules on demand based on auth state

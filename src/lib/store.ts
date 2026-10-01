@@ -121,8 +121,8 @@ const ROLE_HIERARCHY: Record<string, number> = {
   staff: 1,
 }
 
-/** Minimum role level required to switch properties (gm = 4) */
-const PROPERTY_SWITCH_MIN_LEVEL = 4
+/** Minimum role level required to switch properties (admin = 5) */
+const PROPERTY_SWITCH_MIN_LEVEL = 5
 
 /**
  * Check if a role can switch properties.

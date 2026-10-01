@@ -275,7 +275,7 @@ export function RecruitmentView() {
                 Post Job
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="text-sm">New Job Posting</DialogTitle>
               </DialogHeader>
@@ -536,7 +536,7 @@ export function RecruitmentView() {
 
       {/* Applicants Dialog */}
       <Dialog open={appDialogOpen} onOpenChange={setAppDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm">Applicants — {selectedPosting?.position}</DialogTitle>
           </DialogHeader>

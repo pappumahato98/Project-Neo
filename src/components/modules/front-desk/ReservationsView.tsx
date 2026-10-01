@@ -763,7 +763,7 @@ export function ReservationsView() {
     <div className="flex flex-col gap-2">
       {/* New Reservation Dialog */}
       <Dialog open={newResOpen} onOpenChange={setNewResOpen}>
-          <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Create New Reservation</DialogTitle>
               <DialogDescription>Fill in the details below to create a new guest reservation.</DialogDescription>
@@ -1170,7 +1170,7 @@ export function ReservationsView() {
       {/* Reservations Table */}
       <Card className="py-0">
         <CardContent className="p-0">
-          <div className="rounded-md">
+          <div className="rounded-md overflow-x-auto">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
@@ -1351,7 +1351,7 @@ export function ReservationsView() {
 
       {/* ─── Reservation Detail Dialog ──────────────────────────────── */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           {selectedReservation && (
             <>
               <DialogHeader>
@@ -1533,7 +1533,7 @@ export function ReservationsView() {
 
       {/* ─── Edit Reservation Dialog ────────────────────────────────── */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Reservation — {selectedReservation?.confirmationNo}</DialogTitle>
             <DialogDescription>Modify the reservation details. The total amount will be recalculated automatically.</DialogDescription>
@@ -1702,7 +1702,7 @@ export function ReservationsView() {
 
       {/* ─── Duplicate Reservation Dialog ────────────────────────────── */}
       <Dialog open={duplicateOpen} onOpenChange={setDuplicateOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Duplicate Reservation</DialogTitle>
             <DialogDescription>Create a new reservation based on an existing one. Check-in is set to today.</DialogDescription>

@@ -943,7 +943,7 @@ export function ReservationCalendarView() {
 
       {/* ─── Reservation Detail Dialog ──────────────────────────── */}
       <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
           {selectedReservation && (
             <>
               <DialogHeader>

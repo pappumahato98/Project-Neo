@@ -777,7 +777,7 @@ export function DeparturesView() {
 
       {/* ─── Folio Review Dialog ─────────────────────────────────── */}
       <Dialog open={folioDialogOpen} onOpenChange={setFolioDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Folio Review</DialogTitle>
             <DialogDescription>

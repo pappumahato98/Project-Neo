@@ -20,10 +20,26 @@ export function Providers({ children }: { children: React.ReactNode }) {
             staleTime: 2 * 60 * 1000,
             // Cache data for 10 minutes even if unused (prevents re-fetch on tab switch)
             gcTime: 10 * 60 * 1000,
-            retry: 1,
+            retry: (failureCount, error) => {
+              // Don't retry on auth errors — the user needs to re-login
+              const msg = error instanceof Error ? error.message : String(error)
+              if (msg.includes('Session expired') || msg.includes('401') || msg.includes('Unauthorized')) {
+                return false
+              }
+              // Don't retry on permission errors
+              if (msg.includes('Permission denied') || msg.includes('403')) {
+                return false
+              }
+              // Retry up to 1 time for transient errors
+              return failureCount < 1
+            },
             refetchOnWindowFocus: false,
             // Keep previous data while new data loads (no flash/empty state)
             placeholderData: (previousData: unknown) => previousData,
+          },
+          mutations: {
+            // Don't retry mutations by default — they are user-initiated actions
+            retry: false,
           },
         },
       })

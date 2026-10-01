@@ -1069,7 +1069,7 @@ export function FolioView() {
 
       {/* ─── 8. Split Folio Dialog ──────────────────────────────── */}
       <Dialog open={splitDialogOpen} onOpenChange={setSplitDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <SplitIcon className="size-5" />

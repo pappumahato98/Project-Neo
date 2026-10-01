@@ -1,16 +1,25 @@
 #!/usr/bin/env node
 /**
- * fix-schema.js — Adds known-missing columns to the production database.
+ * fix-schema.js — Adds known-missing columns to the SQLite database.
  *
  * This is a SAFETY NET that runs BEFORE the Next.js app starts.
  * It uses direct SQL (ALTER TABLE ADD COLUMN) which is fast and reliable.
+ * For SQLite, we use the `better-sqlite3`-compatible approach via
+ * Prisma's $executeRaw when available, or skip gracefully.
  *
  * Usage: node scripts/fix-schema.js
  * Called from: the "start" script in package.json
+ *
+ * Note: With SQLite + `prisma db push`, schema drift is handled
+ * automatically. This script is kept as a safety net only.
  */
 
-const { Client } = require('pg')
+const { execSync } = require('child_process')
+const fs = require('fs')
+const path = require('path')
 
+// Known columns that may be missing from older schema versions
+// [table, column, type, defaultValue]
 const KNOWN_COLUMNS = [
   ['JournalEntry', 'fiscalYear', 'TEXT', null],
   ['JournalEntry', 'voucherType', 'TEXT', null],
@@ -22,59 +31,81 @@ const KNOWN_COLUMNS = [
   ['JournalEntry', 'sourceId', 'TEXT', null],
   ['JournalEntry', 'createdBy', 'TEXT', null],
   ['JournalEntry', 'postedBy', 'TEXT', null],
-  ['JournalEntry', 'postedAt', 'TIMESTAMP(3)', null],
+  ['JournalEntry', 'postedAt', 'DATETIME', null],
   ['JournalEntryLine', 'subAccountId', 'TEXT', null],
   ['JournalEntryLine', 'ledgerFolio', 'TEXT', null],
   ['JournalEntryLine', 'narration', 'TEXT', null],
   ['JournalEntryLine', 'remarks', 'TEXT', null],
-  ['PosOrder', 'voidedAt', 'TIMESTAMP(3)', null],
+  ['PosOrder', 'voidedAt', 'DATETIME', null],
   ['PosOrder', 'voidedBy', 'TEXT', null],
   ['PosOrder', 'voidReason', 'TEXT', null],
 ]
 
-async function main() {
+function main() {
   const dbUrl = process.env.DATABASE_URL
   if (!dbUrl) {
     console.log('[fix-schema] DATABASE_URL not set, skipping')
     return
   }
 
-  const client = new Client({ connectionString: dbUrl })
-  try {
-    await client.connect()
-    console.log('[fix-schema] Connected to database')
+  // Only handle SQLite URLs
+  if (!dbUrl.startsWith('file:')) {
+    console.log('[fix-schema] Not a SQLite database, skipping (prisma db push handles schema sync)')
+    return
+  }
 
+  // Resolve the SQLite file path
+  // file:/absolute/path.db or file:relative/path.db or file:./path.db
+  let dbPath = dbUrl.replace(/^file:/, '')
+  if (!path.isAbsolute(dbPath)) {
+    dbPath = path.resolve(process.cwd(), dbPath)
+  }
+
+  if (!fs.existsSync(dbPath)) {
+    console.log('[fix-schema] SQLite file not found, skipping (prisma db push will create it)')
+    return
+  }
+
+  console.log(`[fix-schema] Checking SQLite database at ${dbPath}`)
+
+  // Use better-sqlite3 if available, otherwise skip gracefully
+  let Database
+  try {
+    Database = require('better-sqlite3')
+  } catch {
+    console.log('[fix-schema] better-sqlite3 not available, skipping (prisma db push handles schema sync)')
+    return
+  }
+
+  try {
+    const db = new Database(dbPath)
     let added = 0
     let skipped = 0
     let errors = 0
 
     for (const [table, col, type, defaultVal] of KNOWN_COLUMNS) {
       try {
-        // Check if column already exists
-        const res = await client.query(
-          `SELECT column_name FROM information_schema.columns
-           WHERE table_name = $1 AND table_schema = 'public' AND column_name = $2`,
-          [table, col]
-        )
-        if (res.rows.length > 0) {
+        // Check if table exists
+        const tableCheck = db.prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
+        ).get(table)
+        if (!tableCheck) {
+          console.log(`[fix-schema] Table ${table} not found, skipping ${col}`)
           skipped++
           continue
         }
 
-        // Check if table exists
-        const tableRes = await client.query(
-          `SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = $1`,
-          [table]
-        )
-        if (tableRes.length === 0) {
-          console.log(`[fix-schema] Table ${table} not found, skipping ${col}`)
+        // Check if column already exists (PRAGMA table_info)
+        const columns = db.pragma(`table_info("${table}")`)
+        const exists = columns.some(c => c.name === col)
+        if (exists) {
           skipped++
           continue
         }
 
         // Add missing column
         const defaultClause = defaultVal ? ` DEFAULT ${defaultVal}` : ''
-        await client.query(`ALTER TABLE "${table}" ADD COLUMN "${col}" ${type}${defaultClause}`)
+        db.exec(`ALTER TABLE "${table}" ADD COLUMN "${col}" ${type}${defaultClause}`)
         console.log(`[fix-schema] Added ${table}.${col}`)
         added++
       } catch (e) {
@@ -83,12 +114,11 @@ async function main() {
       }
     }
 
+    db.close()
     console.log(`[fix-schema] Done: ${added} added, ${skipped} skipped, ${errors} errors`)
   } catch (e) {
-    console.error(`[fix-schema] Connection error: ${e.message}`)
-  } finally {
-    await client.end().catch(() => {})
+    console.error(`[fix-schema] Database error: ${e.message}`)
   }
 }
 
-main().catch(() => process.exit(0))
+main()

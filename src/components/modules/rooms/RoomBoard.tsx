@@ -347,7 +347,7 @@ function SummaryCards({ summary }: { summary: RoomsApiResponse['summary'] }) {
   ]
 
   return (
-    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
       {cards.map((card) => {
         const Icon = card.icon
         return (
@@ -562,7 +562,7 @@ function RoomBoardSkeleton() {
   return (
     <div className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto">
       <Skeleton className="h-16 w-full rounded-lg" />
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {Array.from({ length: 6 }).map((_, i) => (
           <Skeleton key={i} className="h-20 rounded-lg" />
         ))}
@@ -882,13 +882,13 @@ export function RoomBoard() {
           <SummaryCards summary={data.summary} />
 
           {/* Legend Bar + Action Buttons */}
-          <div className="flex items-center justify-between">
-            <div className="rounded-lg border bg-card p-2.5 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-lg border bg-card p-2.5 flex-1 min-w-0">
               <LegendBar statusBreakdown={data.statusBreakdown} onStatusClick={(status) => {
                 setFilters(prev => ({ ...prev, status: prev.status === status ? 'all' : status }))
               }} activeStatus={filters.status !== 'all' ? filters.status : undefined} />
             </div>
-            <div className="flex items-center gap-1.5 ml-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 variant={selectMode ? 'default' : 'outline'}
                 size="sm"

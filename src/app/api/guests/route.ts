@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import type { Prisma } from '@prisma/client'
 import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -20,9 +21,9 @@ export async function GET(request: NextRequest) {
     if (search) {
       // Build OR conditions — only direct fields (PgBouncer compatible)
       where.OR = [
-        { firstName: { contains: search, mode: 'insensitive' } },
-        { lastName: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
+        { firstName: { contains: search } },
+        { lastName: { contains: search } },
+        { email: { contains: search } },
         { phone: { contains: search } },
         { nationality: { contains: search } },
       ]
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
 
     const cacheKey = propertyCacheKey(`guests:list:${search || ''}:${vipLevel || ''}`, propertyId)
     const result = await getOrSet(cacheKey, async () => {
-      const guests = await db.guest.findMany({
+      const guests = await withRetry(() => db.guest.findMany({
         where,
         select: {
           id: true, firstName: true, lastName: true, email: true, phone: true,
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
         // Limit results when searching to prevent flooding with single-char queries
         ...(search ? { take: 20 } : { take: 100 }),
         orderBy: { createdAt: 'desc' },
-      })
+      }))
       return { guests, total: guests.length }
     }, 60000)
 
