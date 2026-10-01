@@ -259,7 +259,7 @@ export function IntegrationsView() {
           <CardContent className="space-y-3">
             <div className="space-y-2">
               <Label className="text-xs">API Key</Label>
-              <Input type="password" defaultValue="sk_live_xxxxxxxxxxxxx" placeholder="Enter API key" />
+              <Input type="password" defaultValue="" placeholder="Enter API key" />
             </div>
             <div className="space-y-2">
               <Label className="text-xs">API Secret</Label>

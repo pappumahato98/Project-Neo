@@ -65,7 +65,7 @@ export async function PATCH(
     const { id } = await params
     const propertyId = await resolvePropertyId(request)
     const body = await request.json()
-    const { status, notes, force } = body
+    const { status, force } = body
 
     const room = await db.room.findUnique({ where: { id } })
     if (!room || room.propertyId !== propertyId) {
@@ -109,9 +109,12 @@ export async function PATCH(
       }
     }
 
+    const allowedUpdateFields = ['number', 'typeId', 'floor', 'wing', 'view', 'notes', 'status']
     const updateData: Record<string, unknown> = {}
-    if (notes !== undefined) updateData.notes = notes
-    if (status !== undefined) updateData.status = status
+    for (const field of allowedUpdateFields) {
+      if (body[field] !== undefined) updateData[field] = body[field]
+    }
+    // Note: force is only for validation, not stored in DB
 
     const updated = await withRetry(() =>
       db.room.update({
@@ -135,7 +138,7 @@ export async function PATCH(
     )
 
     // ── Auto-create HK task when room is manually set to vacant_dirty ──
-    if (status === 'vacant_dirty' && room.status !== 'vacant_dirty') {
+    if (updateData.status === 'vacant_dirty' && room.status !== 'vacant_dirty') {
       try {
         await db.hkTask.create({
           data: {
@@ -153,7 +156,7 @@ export async function PATCH(
     }
 
     // ── Log the status change to activity log ──
-    if (status !== undefined && status !== room.status) {
+    if (updateData.status !== undefined && updateData.status !== room.status) {
       try {
         const userId = (auth as { userId?: string }).userId || 'system'
         await db.activityLog.create({
@@ -162,7 +165,7 @@ export async function PATCH(
             userName: 'System',
             action: 'room_status_change',
             module: 'rooms',
-            details: `Room ${room.number}: ${room.status} → ${status}${notes ? ` (${notes})` : ''}${force ? ' [FORCED]' : ''}`,
+            details: `Room ${room.number}: ${room.status} → ${updateData.status}${updateData.notes ? ` (${updateData.notes})` : ''}${force ? ' [FORCED]' : ''}`,
           },
         })
       } catch (logErr) {

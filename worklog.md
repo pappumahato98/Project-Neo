@@ -131,3 +131,153 @@ Stage Summary:
 - Repository: https://github.com/pappumahato98/Project-Neo.git
 - Commit: 7e39fd9
 - 8 files changed, 633 insertions, 33 deletions
+
+## Task 8: Room Types CRUD Implementation
+
+**Date**: 2025-03-05
+**Agent**: main
+
+### Summary
+Implemented full CRUD for Room Types — created API endpoints and updated the UI from read-only to fully interactive with create, edit, and delete capabilities.
+
+### Files Created
+1. **`/home/z/my-project/src/app/api/room-types/route.ts`** — GET (list all room types with room counts & active rate plans) and POST (create new room type) endpoints. Uses property-scoped queries, cache layer (`getOrSet` + `afterMutation`), and auth guard.
+2. **`/home/z/my-project/src/app/api/room-types/[id]/route.ts`** — PATCH (update room type with allowed-fields whitelist) and DELETE (with guard: cannot delete if rooms are assigned) endpoints.
+
+### Files Modified
+1. **`/home/z/my-project/src/components/modules/rooms/RoomTypesView.tsx`** — Complete rewrite:
+   - Changed data fetching from `/api/rooms` (which returns full room board data) to dedicated `/api/room-types` endpoint
+   - Added "Add Room Type" button in header (teal themed)
+   - Created `RoomTypeFormDialog` component with fields: name, code, bedConfig (dropdown), baseOccupancy, maxOccupancy, areaSqFt, view, amenities (comma-separated with live preview badges)
+   - Added edit button (Pencil icon) on each card — visible on hover, opens form pre-filled
+   - Added delete button (Trash2 icon) on each card — only shown when `roomCount === 0`, with AlertDialog confirmation
+   - Added empty state when no room types exist
+   - Uses `toast` from sonner for success/error notifications
+   - Teal-themed submit buttons matching existing room management design
+   - Refetches query + invalidates broader `['rooms']` queries on mutations
+
+### API Patterns
+- All endpoints use `requireAuth`, `resolvePropertyId` for multi-tenancy
+- GET uses `getOrSet` cache (120s TTL, `propertyCacheKey('room-types:list', propertyId)`)
+- Mutations call `afterMutation('rooms')` to invalidate room-related caches
+- Pool timeout errors handled via `isPoolTimeoutError` + `poolTimeoutResponse`
+- DELETE validates no rooms assigned before allowing deletion
+
+### Lint Result
+0 errors, 126 warnings (all pre-existing)
+
+---
+
+## Task IDs: 9, 10, 10b, 11
+## Agent: Feature Implementer
+## Date: 2026-10-01
+
+### Summary
+Implemented Edit Room, Delete Room, and Bulk Status Update features for the hotel PMS Room Management module.
+
+### Changes Made
+
+**Task 9 — Extend Room Edit API** (`src/app/api/rooms/[id]/route.ts`)
+- Extended the PATCH handler to accept additional room detail fields: `number`, `typeId`, `floor`, `wing`, `view`
+- Replaced the hardcoded `{ status, notes }` update data construction with a dynamic `allowedUpdateFields` loop
+- Preserved all existing status transition validation, HK auto-task creation, and activity logging
+- The `force` flag is now used only for validation, not stored in the DB
+
+**Task 10 — Edit Room Form in RoomDetailDrawer** (`src/components/modules/rooms/RoomDetailDrawer.tsx`)
+- Added Pencil icon button in the drawer header to enter edit mode
+- Edit mode form includes: Room Number (Input), Room Type (Select with fetched room types), Floor (number Input), Wing (Input), View (Input), Notes (Textarea)
+- Save button PATCHes to `/api/rooms/${room.id}` with the updated fields
+- Cancel button returns to view mode
+- On success, invalidates room queries and closes the drawer
+- Added new imports: `Pencil`, `Check`, `X`, `Trash2` from lucide-react; `AlertDialog` components from shadcn/ui
+
+**Task 10b — Delete Room Button in RoomDetailDrawer** (`src/components/modules/rooms/RoomDetailDrawer.tsx`)
+- Added "Delete Room" button with Trash2 icon in the drawer footer area
+- Uses AlertDialog from shadcn/ui for confirmation dialog
+- On confirm, sends DELETE to `/api/rooms/${room.id}`
+- On success, closes drawer, invalidates room queries, shows success toast
+- Delete button only shown when room status is NOT `occupied` (prevents deleting rooms with active guests)
+- Styled with red color theme for destructive action
+
+**Task 11 — Bulk Room Status Update** 
+- **API** (`src/app/api/rooms/status/route.ts`): Extended PUT handler to support both single `{ roomId, status }` and bulk `{ rooms: [{ roomId, status }] }` formats. Bulk updates processed in parallel with `Promise.all`. Each item validated independently, returning per-room success/failure results. Backward compatible for single updates.
+- **UI** (`src/components/modules/rooms/RoomBoard.tsx`): 
+  - Added "Select Mode" toggle button (ListChecks icon) in the toolbar
+  - In select mode, room cards show checkboxes with teal styling when selected
+  - "Select All" and "Clear Selection" buttons appear in select mode
+  - Floating action bar at the bottom when rooms are selected, showing count, status selector, Clear and "Apply Status" buttons
+  - Bulk update sends to `/api/rooms/status` PUT endpoint, shows success/warning toasts
+  - After update, refetches data and exits select mode
+  - Added imports: `Checkbox`, `ListChecks`, `XCircle`, `Loader2`, `CheckSquare`, `Square` from lucide-react
+
+### Files Modified
+- `src/app/api/rooms/[id]/route.ts`
+- `src/app/api/rooms/status/route.ts`
+- `src/components/modules/rooms/RoomDetailDrawer.tsx`
+- `src/components/modules/rooms/RoomBoard.tsx`
+
+---
+
+## Task IDs: 12-14
+## Agent: Feature Implementer
+## Date: 2026-03-05
+
+### Summary
+Implemented 7 features: Restrictions Edit API, Edit UI for RestrictionsView, Export CSV for Profile Activity Log & Admin AuditLogView, fixed hardcoded profile values, removed dummy API key, and fixed tax example hardcode.
+
+### Changes Made
+
+**Task 12-1 — Restrictions Edit API** (`src/app/api/rooms/restrictions/[id]/route.ts`)
+- Added PATCH handler to the existing route (which already had DELETE)
+- PATCH accepts `restrictionType`, `value`, `reason` fields for update
+- Validates restriction exists and belongs to the property
+- Uses `withRetry` for DB resilience, `isPoolTimeoutError`/`poolTimeoutResponse` for pool timeout handling
+- Calls `afterMutation('rooms')` for cache invalidation
+- Added `maxDuration = 60` for serverless timeout
+
+**Task 12-2 — Edit Dialog in RestrictionsView** (`src/components/modules/rooms/RestrictionsView.tsx`)
+- Added `Pencil` icon import from lucide-react
+- Modified `RestrictionCell` to accept `onEdit` callback; added a small edit button (Pencil icon) that appears on hover (absolute positioned, top-right)
+- Changed cell from `<button>` to `<div>` with nested remove button and edit overlay button
+- Created `EditRestrictionForm` component with fields: restrictionType (Select), value (number Input, shown for min_los/max_los), reason (Textarea) — all pre-filled from current values
+- Added `editRestrictionMutation` using PATCH to `/api/rooms/restrictions/${id}`
+- Added `editingRestriction` state and edit Dialog in the main component
+- Updated summary text to mention hover-to-edit
+
+**Task 12-3 — Export CSV in Profile Activity Log** (`src/components/modules/profile/ProfileModule.tsx`)
+- Added `Download` icon import from lucide-react
+- Added "Export" button next to the module filter Select in ActivityLogTab
+- Generates CSV with headers: Date, Action, Module, Details, IP Address
+- Uses `formatDateTime` for date formatting, proper CSV escaping (double-quote)
+- Triggers browser download with filename `activity-log-YYYY-MM-DD.csv`
+- Disabled when no logs, shows success toast on export
+
+**Task 13-4 — Export CSV in Admin AuditLogView** (`src/components/modules/admin/AuditLogView.tsx`)
+- Added `Download` icon import and `toast` from sonner
+- Added "Export" button next to "Clear Filters" in the filter bar
+- Generates CSV with headers: Timestamp, User, Action, Module, Details, Role
+- Uses same locale string format as the table display
+- Triggers browser download with filename `audit-log-YYYY-MM-DD.csv`
+- Disabled when no logs
+
+**Task 14-5 — Fix Hardcoded Profile Values** (`src/components/modules/profile/ProfileModule.tsx`)
+- "Reporting To" no longer hardcoded as "General Manager" — now derived from user role: admin→CEO, gm→Director, manager→General Manager, supervisor→Manager, staff→Supervisor (fallback: General Manager)
+- "Work Status" no longer always "Active" — checks `(user as any)?.active !== false`; shows Active (green) or Inactive (red) badge with appropriate icon
+
+**Task 14-6 — Fix Dummy API Key** (`src/components/modules/admin/IntegrationsView.tsx`)
+- Removed `defaultValue="sk_live_xxxxxxxxxxxxx"` from the API Key Input
+- Changed to `defaultValue=""` so the field is empty by default, showing only the placeholder
+
+**Task 14-7 — Fix Tax Example Hardcode** (`src/components/modules/settings/SettingsModule.tsx`)
+- Replaced all hardcoded `5000` values with `1000` in the tax calculation preview
+- Updated CardDescription from "Estimated total charges for a Rs. 5,000 room rate" to "Sample estimated total charges for a Rs. 1,000 room rate"
+- Updated display from "Rs. 5,000.00" to "Rs. 1,000.00"
+- All three calculation lines (VAT, Service Charge, Guest Total) now use 1000 instead of 5000
+
+### Files Modified
+- `src/app/api/rooms/restrictions/[id]/route.ts`
+- `src/components/modules/rooms/RestrictionsView.tsx`
+- `src/components/modules/profile/ProfileModule.tsx`
+- `src/components/modules/admin/AuditLogView.tsx`
+- `src/components/modules/admin/IntegrationsView.tsx`
+- `src/components/modules/settings/SettingsModule.tsx`

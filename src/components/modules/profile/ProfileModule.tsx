@@ -7,7 +7,7 @@ import {
   Shield, Bell, History, Save, Upload, Eye, EyeOff, Lock,
   Monitor, CheckCircle2, XCircle, Clock,
   Building2, Briefcase, User, ChevronRight, AlertTriangle,
-  LogOut, RefreshCw, Wifi,
+  LogOut, RefreshCw, Wifi, Download,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -560,11 +560,13 @@ function EmploymentDetailsTab() {
               color="text-amber-600"
             />
             <InfoRow icon={CreditCard} label="Employee ID" value={`EMP-${user?.id?.slice(-6).toUpperCase() ?? '000000'}`} color="text-amber-600" />
-            <InfoRow icon={ChevronRight} label="Reporting To" value="General Manager" color="text-amber-600" />
+            <InfoRow icon={ChevronRight} label="Reporting To" value={
+              ({ admin: 'CEO', gm: 'Director', manager: 'General Manager', supervisor: 'Manager', staff: 'Supervisor' })[user?.role?.toLowerCase() ?? ''] ?? 'General Manager'
+            } color="text-amber-600" />
             <InfoRow icon={CheckCircle2} label="Work Status" value={
-              <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700">
-                <CheckCircle2 className="mr-1 h-3 w-3" />
-                Active
+              <Badge variant="outline" className={(user as any)?.active !== false ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}>
+                {(user as any)?.active !== false ? <CheckCircle2 className="mr-1 h-3 w-3" /> : <XCircle className="mr-1 h-3 w-3" />}
+                {(user as any)?.active !== false ? 'Active' : 'Inactive'}
               </Badge>
             } color="text-amber-600" />
           </div>
@@ -1546,17 +1548,42 @@ function ActivityLogTab() {
                 )}
               </CardDescription>
             </div>
-            <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="Filter by module" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Modules</SelectItem>
-                {modules.map((m: string) => (
-                  <SelectItem key={m} value={m}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Select value={filter} onValueChange={setFilter}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue placeholder="Filter by module" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Modules</SelectItem>
+                  {modules.map((m: string) => (
+                    <SelectItem key={m} value={m}>{m}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => {
+                  if (logs.length === 0) return
+                  const headers = ['Date', 'Action', 'Module', 'Details', 'IP Address']
+                  const rows = logs.map((entry: any) => [
+                    formatDateTime(entry.createdAt), entry.action, entry.module, entry.details || '', entry.ipAddress || ''
+                  ])
+                  const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n')
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url; a.download = `activity-log-${new Date().toISOString().split('T')[0]}.csv`; a.click()
+                  URL.revokeObjectURL(url)
+                  toast.success('Exported activity log')
+                }}
+                disabled={logs.length === 0}
+              >
+                <Download className="size-3.5" />
+                Export
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">

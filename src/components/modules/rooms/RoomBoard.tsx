@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useCallback } from 'react'
 import { apiFetch } from '@/lib/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { useRealtimeSubscription } from '@/hooks/use-realtime'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -33,6 +34,11 @@ import {
   ChevronDown,
   ChevronUp,
   Plus,
+  CheckSquare,
+  Square,
+  ListChecks,
+  XCircle,
+  Loader2,
 } from 'lucide-react'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -210,7 +216,19 @@ function VipBadge({ level }: { level: string }) {
 }
 
 // ─── Room Cell ────────────────────────────────────────────────
-function RoomCell({ room, onClick }: { room: RoomData; onClick: () => void }) {
+function RoomCell({
+  room,
+  onClick,
+  selectMode,
+  selected,
+  onToggleSelect,
+}: {
+  room: RoomData
+  onClick: () => void
+  selectMode: boolean
+  selected: boolean
+  onToggleSelect: () => void
+}) {
   const config = STATUS_CONFIG[room.status] || STATUS_CONFIG.vacant_clean
   const Icon = config.icon
   const isOccupied = room.status === 'occupied'
@@ -219,22 +237,35 @@ function RoomCell({ room, onClick }: { room: RoomData; onClick: () => void }) {
 
   return (
     <button
-      onClick={onClick}
+      onClick={selectMode ? onToggleSelect : onClick}
       className={cn(
         'group relative flex flex-col rounded-lg border border-l-[3px] p-3 text-left transition-all duration-150 hover:shadow-md hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         config.bg,
         config.border,
         config.darkBg,
+        selectMode && selected && 'ring-2 ring-teal-500 ring-offset-1',
       )}
     >
+      {/* Checkbox overlay in select mode */}
+      {selectMode && (
+        <div className="absolute top-1.5 left-1.5 z-10">
+          <Checkbox
+            checked={selected}
+            onCheckedChange={() => onToggleSelect()}
+            className="size-4 data-[state=checked]:bg-teal-600 data-[state=checked]:border-teal-600"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+
       {/* Status dot */}
       <div className={cn('absolute top-2 right-2 size-2 rounded-full', config.dot)} />
 
       {/* Room number */}
-      <span className="text-lg font-bold tracking-tight leading-none">{room.number}</span>
+      <span className={cn('text-lg font-bold tracking-tight leading-none', selectMode && 'pl-5')}>{room.number}</span>
 
       {/* Room type */}
-      <span className="text-[11px] text-muted-foreground font-medium mt-0.5 truncate">{room.type.code}</span>
+      <span className={cn('text-[11px] text-muted-foreground font-medium mt-0.5 truncate', selectMode && 'pl-5')}>{room.type.code}</span>
 
       {/* Guest info */}
       {isOccupied && room.guest && (
@@ -424,12 +455,18 @@ function FloorSection({
   expandedFloors,
   toggleFloor,
   onRoomClick,
+  selectMode,
+  selectedRoomIds,
+  onToggleSelect,
 }: {
   floor: number
   rooms: RoomData[]
   expandedFloors: Set<number>
   toggleFloor: (f: number) => void
   onRoomClick: (room: RoomData) => void
+  selectMode: boolean
+  selectedRoomIds: Set<string>
+  onToggleSelect: (roomId: string) => void
 }) {
   const isExpanded = expandedFloors.has(floor)
 
@@ -489,7 +526,14 @@ function FloorSection({
               {/* Desktop: Grid, Mobile: Scroll */}
               <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
                 {wingRooms.map((room) => (
-                  <RoomCell key={room.id} room={room} onClick={() => onRoomClick(room)} />
+                  <RoomCell
+                    key={room.id}
+                    room={room}
+                    onClick={() => onRoomClick(room)}
+                    selectMode={selectMode}
+                    selected={selectedRoomIds.has(room.id)}
+                    onToggleSelect={() => onToggleSelect(room.id)}
+                  />
                 ))}
               </div>
             </div>
@@ -550,6 +594,14 @@ export function RoomBoard() {
     status: 'vacant_clean',
     notes: '',
   })
+
+  // ── Bulk select state ──
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedRoomIds, setSelectedRoomIds] = useState<Set<string>>(new Set())
+  const [bulkStatus, setBulkStatus] = useState('')
+  const [bulkUpdating, setBulkUpdating] = useState(false)
+
+  const queryClient = useQueryClient()
 
   // Fetch rooms data
   const { data, isLoading, error, refetch } = useQuery<RoomsApiResponse>({
@@ -649,6 +701,79 @@ export function RoomBoard() {
     }
   }, [newRoom, refetch])
 
+  // ── Bulk select handlers ──
+  const toggleSelectMode = () => {
+    if (selectMode) {
+      setSelectMode(false)
+      setSelectedRoomIds(new Set())
+      setBulkStatus('')
+    } else {
+      setSelectMode(true)
+      setSelectedRoomIds(new Set())
+      setBulkStatus('')
+    }
+  }
+
+  const toggleRoomSelect = (roomId: string) => {
+    setSelectedRoomIds(prev => {
+      const next = new Set(prev)
+      if (next.has(roomId)) next.delete(roomId)
+      else next.add(roomId)
+      return next
+    })
+  }
+
+  const selectAllFiltered = () => {
+    setSelectedRoomIds(new Set(filteredRooms.map(r => r.id)))
+  }
+
+  const clearSelection = () => {
+    setSelectedRoomIds(new Set())
+    setBulkStatus('')
+  }
+
+  const handleBulkStatusUpdate = async () => {
+    if (!bulkStatus || selectedRoomIds.size === 0) return
+    setBulkUpdating(true)
+    try {
+      // Use bulk API endpoint
+      const rooms = Array.from(selectedRoomIds).map(roomId => ({
+        roomId,
+        status: bulkStatus,
+      }))
+
+      const result = await apiFetch<{ results: Array<{ roomId: string; success: boolean; error?: string }> }>(
+        '/api/rooms/status',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rooms }),
+        }
+      )
+
+      const successes = result.results?.filter((r: { success: boolean }) => r.success).length ?? 0
+      const failures = result.results?.filter((r: { success: boolean }) => !r.success).length ?? 0
+
+      if (failures > 0) {
+        toast.warning(`Updated ${successes} room(s). ${failures} failed — check individual room constraints.`)
+      } else {
+        toast.success(`Successfully updated ${successes} room(s) to ${STATUS_CONFIG[bulkStatus]?.label || bulkStatus}`)
+      }
+
+      // Refresh and exit select mode
+      await refetch()
+      queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      setSelectMode(false)
+      setSelectedRoomIds(new Set())
+      setBulkStatus('')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update room statuses')
+    } finally {
+      setBulkUpdating(false)
+    }
+  }
+
   if (isLoading) return <RoomBoardSkeleton />
 
   if (error || !data) {
@@ -672,20 +797,64 @@ export function RoomBoard() {
           {/* Summary Stats */}
           <SummaryCards summary={data.summary} />
 
-          {/* Legend Bar + Add Room Button */}
+          {/* Legend Bar + Action Buttons */}
           <div className="flex items-center justify-between">
             <div className="rounded-lg border bg-card p-2.5 flex-1">
               <LegendBar statusBreakdown={data.statusBreakdown} />
             </div>
-            <Button
-              size="sm"
-              className="ml-2 gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
-              onClick={() => setCreateDialogOpen(true)}
-            >
-              <Plus className="size-3.5" />
-              <span className="hidden sm:inline">Add Room</span>
-            </Button>
+            <div className="flex items-center gap-1.5 ml-2">
+              <Button
+                variant={selectMode ? 'default' : 'outline'}
+                size="sm"
+                className={cn(
+                  'gap-1.5',
+                  selectMode
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'text-muted-foreground'
+                )}
+                onClick={toggleSelectMode}
+              >
+                <ListChecks className="size-3.5" />
+                <span className="hidden sm:inline">{selectMode ? 'Exit Select' : 'Select Mode'}</span>
+              </Button>
+              {!selectMode && (
+                <Button
+                  size="sm"
+                  className="gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
+                  onClick={() => setCreateDialogOpen(true)}
+                >
+                  <Plus className="size-3.5" />
+                  <span className="hidden sm:inline">Add Room</span>
+                </Button>
+              )}
+            </div>
           </div>
+
+          {/* Select mode actions bar */}
+          {selectMode && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs gap-1"
+                onClick={selectAllFiltered}
+              >
+                <CheckSquare className="size-3" />
+                Select All ({filteredRooms.length})
+              </Button>
+              {selectedRoomIds.size > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs gap-1 text-muted-foreground"
+                  onClick={clearSelection}
+                >
+                  <XCircle className="size-3" />
+                  Clear Selection
+                </Button>
+              )}
+            </div>
+          )}
 
           {/* Filter Bar */}
           <FilterBar
@@ -712,6 +881,9 @@ export function RoomBoard() {
                   expandedFloors={expandedFloors}
                   toggleFloor={toggleFloor}
                   onRoomClick={handleRoomClick}
+                  selectMode={selectMode}
+                  selectedRoomIds={selectedRoomIds}
+                  onToggleSelect={toggleRoomSelect}
                 />
               )
             })}
@@ -728,10 +900,70 @@ export function RoomBoard() {
             </div>
           )}
 
-          {/* Bottom padding */}
-          <div className="h-4" />
+          {/* Bottom padding — extra space when select mode is active for floating bar */}
+          <div className={cn(selectMode && selectedRoomIds.size > 0 ? 'h-24' : 'h-4')} />
         </div>
       </ScrollArea>
+
+      {/* ── Floating Action Bar for Bulk Status Update ── */}
+      {selectMode && selectedRoomIds.size > 0 && (
+        <div className="absolute bottom-0 left-0 right-0 z-50 border-t bg-background/95 backdrop-blur-sm p-3 shadow-lg">
+          <div className="flex items-center justify-between gap-3 max-w-4xl mx-auto">
+            <div className="flex items-center gap-3">
+              <Badge variant="secondary" className="text-xs font-semibold px-2.5 py-1">
+                {selectedRoomIds.size} room{selectedRoomIds.size !== 1 ? 's' : ''} selected
+              </Badge>
+              <Select value={bulkStatus} onValueChange={setBulkStatus}>
+                <SelectTrigger className="w-[180px] h-8 text-xs">
+                  <SelectValue placeholder="Update status to…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALL_STATUSES.map((s) => {
+                    const config = STATUS_CONFIG[s]
+                    return (
+                      <SelectItem key={s} value={s}>
+                        <div className="flex items-center gap-2">
+                          <div className={cn('size-2 rounded-sm', config.dot)} />
+                          {config.label}
+                        </div>
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={clearSelection}
+              >
+                <X className="size-3.5" />
+                Clear
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 text-xs gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
+                disabled={!bulkStatus || bulkUpdating}
+                onClick={handleBulkStatusUpdate}
+              >
+                {bulkUpdating ? (
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Updating…
+                  </span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="size-3.5" />
+                    Apply Status
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Room Detail Drawer */}
       {selectedRoom && (

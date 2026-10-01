@@ -15,9 +15,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Search, Activity, ChevronLeft, ChevronRight, XCircle,
-  Calendar, Filter,
+  Calendar, Filter, Download,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditLog {
@@ -166,6 +167,37 @@ export function AuditLogView() {
                   Clear Filters
                 </Button>
               )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() => {
+                  if (!data?.logs.length) return
+                  const logs = data.logs
+                  const headers = ['Timestamp', 'User', 'Action', 'Module', 'Details', 'Role']
+                  const rows = logs.map((log) => [
+                    new Date(log.createdAt).toLocaleString('en', {
+                      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+                    }),
+                    log.userName || 'System',
+                    log.action,
+                    log.module,
+                    log.details || '',
+                    log.user?.role || '',
+                  ])
+                  const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n')
+                  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url; a.download = `audit-log-${new Date().toISOString().split('T')[0]}.csv`; a.click()
+                  URL.revokeObjectURL(url)
+                  toast.success('Exported audit log')
+                }}
+                disabled={!data?.logs.length}
+              >
+                <Download className="size-3.5" />
+                Export
+              </Button>
             </div>
           </div>
         </CardContent>
