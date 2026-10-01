@@ -238,3 +238,38 @@ export async function PATCH(
     return cachedError('Failed to update order', 500, msg.substring(0, 300))
   }
 }
+
+// ─── DELETE — Delete POS order ────────────────────────────────
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+  try {
+    const propertyId = await resolvePropertyId(request)
+    const { id } = await params
+
+    const existing = await db.posOrder.findUnique({ where: { id } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Order not found', 404)
+    }
+
+    // Only allow deleting orders that are not in an active state
+    const nonDeletableStatuses = ['open', 'in_progress']
+    if (nonDeletableStatuses.includes(existing.status)) {
+      return cachedError('Cannot delete an active order. Void or close it first.', 400)
+    }
+
+    await db.posOrder.delete({ where: { id } })
+
+    afterMutation('pos')
+    broadcastEvent('pos:order_deleted', { id })
+    return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
+  } catch (error) {
+    if (isPoolTimeoutError(error)) return poolTimeoutResponse()
+    console.error('POS Order DELETE error:', error)
+    const msg = error instanceof Error ? error.message : String(error)
+    return cachedError('Failed to delete order', 500, msg.substring(0, 300))
+  }
+}
