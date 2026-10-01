@@ -156,9 +156,18 @@ function InfoRow({ label, value, badge }: {
 // ─── General Tab ─────────────────────────────────────────────────────
 
 function GeneralTab() {
-  const { activeProperty, updateActiveProperty } = usePropertyStore()
+  const { activeProperty, properties, canSwitchProperty, setActiveProperty, updateActiveProperty } = usePropertyStore()
   const { preferences, updatePreferences } = usePreferencesStore()
   const { settings, saveToBackend } = useSettingsStore()
+
+  const handlePropertySwitch = (propertyId: string) => {
+    const property = properties.find(p => p.id === propertyId)
+    if (property && property.id !== activeProperty.id) {
+      setActiveProperty(property)
+      saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
+      toast.success(`Switched to ${property.name}`)
+    }
+  }
 
   // Property fields come from activeProperty (source of truth for sidebar)
   // Other fields come from settings store
@@ -208,6 +217,39 @@ function GeneralTab() {
 
   return (
     <div className="space-y-4">
+      {/* Property Switcher — for admin/gm/manager users */}
+      {canSwitchProperty && properties.length > 1 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <SectionHeader icon={Building2} title="Switch Property" description="Select a different property to manage" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-2.5">
+              <Building2 className="h-5 w-5 text-amber-600" />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium">{activeProperty.name}</p>
+                <p className="text-xs text-muted-foreground">{activeProperty.city} • {activeProperty.code}</p>
+              </div>
+              <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-700 text-[10px]">
+                Active
+              </Badge>
+            </div>
+            <Select value={activeProperty.id} onValueChange={handlePropertySwitch}>
+              <SelectTrigger className="w-full h-8">
+                <SelectValue placeholder="Switch property..." />
+              </SelectTrigger>
+              <SelectContent>
+                {properties.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name} ({p.code}) — {p.city}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Property Information */}
       <Card>
         <CardHeader className="pb-3">

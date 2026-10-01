@@ -7,6 +7,31 @@ import { Building2, Loader2 } from 'lucide-react'
 // All module imports are deferred to useEffect to minimize Turbopack's
 // initial compilation scope and prevent OOM in memory-constrained environments.
 
+// ─── Device Fingerprint & Property Selection Persistence ───────────
+// Uses localStorage (not sessionStorage) with a key that includes userId
+// and a device fingerprint, so re-login from the same device skips the
+// "Select Property" popup.
+
+function getDeviceFingerprint(): string {
+  if (typeof window === 'undefined') return ''
+  const ua = navigator.userAgent
+  const sw = screen.width
+  const sh = screen.height
+  // Simple hash of userAgent + screen dimensions
+  const str = `${ua}|${sw}|${sh}`
+  let hash = 0
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i)
+    hash = ((hash << 5) - hash) + char
+    hash |= 0
+  }
+  return Math.abs(hash).toString(36)
+}
+
+function getPropertySelectedKey(userId: string): string {
+  return `meridian-prop-sel:${userId}:${getDeviceFingerprint()}`
+}
+
 export default function Home() {
   const { isAuthenticated, _hasHydrated, user } = useAuthStore()
   const { activeProperty } = usePropertyStore()
@@ -14,17 +39,21 @@ export default function Home() {
   const [appShellModule, setAppShellModule] = useState<React.ComponentType | null>(null)
   const [propertySelectorModule, setPropertySelectorModule] = useState<React.ComponentType<{ onSelect: () => void }> | null>(null)
 
-  // Persist property selection in sessionStorage so it survives page refreshes
-  // within the same browser session, but resets on new session (tab close).
+  // Persist property selection in localStorage keyed by userId + device fingerprint
+  // so it survives tab close and re-login from the same device.
   const [propertySelected, setPropertySelected] = useState(() => {
     if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('meridian-property-selected') === 'true'
+      const key = user?.id ? getPropertySelectedKey(user.id) : null
+      return key ? localStorage.getItem(key) === 'true' : false
     }
     return false
   })
 
   const handlePropertySelected = () => {
-    sessionStorage.setItem('meridian-property-selected', 'true')
+    if (user?.id) {
+      const key = getPropertySelectedKey(user.id)
+      localStorage.setItem(key, 'true')
+    }
     setPropertySelected(true)
   }
 
@@ -52,13 +81,22 @@ export default function Home() {
     }
   }, [_hasHydrated, isAuthenticated, needsPropertySelection, propertySelectorModule])
 
-  // Reset property selection state when user logs out
+  // Reset property selection state when user logs out — but DON'T clear localStorage
+  // so re-login from the same device skips the popup.
   useEffect(() => {
     if (!isAuthenticated) {
-      sessionStorage.removeItem('meridian-property-selected')
       setPropertySelected(false)
     }
   }, [isAuthenticated])
+
+  // Re-evaluate property selection when user changes (e.g., different user logs in on same device)
+  useEffect(() => {
+    if (isAuthenticated && user?.id) {
+      const key = getPropertySelectedKey(user.id)
+      const isSelected = localStorage.getItem(key) === 'true'
+      setPropertySelected(isSelected)
+    }
+  }, [isAuthenticated, user?.id])
 
   // Hydration loading state
   if (!_hasHydrated) {

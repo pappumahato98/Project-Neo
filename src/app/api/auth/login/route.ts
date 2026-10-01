@@ -193,6 +193,30 @@ export async function POST(req: NextRequest) {
       path: '/api/auth/login', method: 'POST',
     })
 
+    // Create activity log entry for login
+    if (!usedFallback) {
+      try {
+        // Look up a propertyId for the activity log (use first active property)
+        const firstProperty = await db.property.findFirst({
+          where: { active: true },
+          select: { id: true },
+        })
+        await db.activityLog.create({
+          data: {
+            userId: user.id,
+            userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+            action: 'Login',
+            module: 'Auth',
+            details: 'User logged in successfully',
+            ipAddress: clientIp,
+            propertyId: firstProperty?.id ?? 'default',
+          },
+        })
+      } catch (logErr) {
+        console.error('Failed to create login activity log:', logErr)
+      }
+    }
+
     const cookieOptions = getRefreshCookieOptions()
     const refreshCookie = [
       `${REFRESH_COOKIE_NAME}=${refreshTokenRaw}`,

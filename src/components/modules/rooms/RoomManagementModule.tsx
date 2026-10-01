@@ -6,7 +6,7 @@ import { RoomBoard } from './RoomBoard'
 import { RoomTypesView } from './RoomTypesView'
 import { RestrictionsView } from './RestrictionsView'
 import { Button } from '@/components/ui/button'
-import { BedDouble, CalendarDays, LayoutGrid, Tags, ShieldAlert } from 'lucide-react'
+import { BedDouble, CalendarDays, LayoutGrid, Tags, ShieldAlert, Plus } from 'lucide-react'
 
 const SUB_TABS = [
   { id: 'room-board', label: 'Room Board', icon: LayoutGrid },
@@ -50,7 +50,19 @@ export default function RoomManagementModule() {
             )
           })}
         </div>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            size="sm"
+            className="gap-1.5 text-xs bg-teal-600 hover:bg-teal-700 text-white"
+            onClick={() => {
+              // The RoomBoard component handles the dialog open state internally
+              // This button provides a secondary entry point via a custom event
+              window.dispatchEvent(new CustomEvent('room:create'))
+            }}
+          >
+            <Plus className="size-3.5" />
+            <span className="hidden sm:inline">Add Room</span>
+          </Button>
           <Button
             variant="ghost"
             size="sm"

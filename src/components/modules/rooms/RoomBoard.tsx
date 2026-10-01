@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useCallback } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
@@ -13,6 +13,10 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Input } from '@/components/ui/input'
+import { toast } from 'sonner'
 import { Separator } from '@/components/ui/separator'
 import {
   BedDouble,
@@ -28,6 +32,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  Plus,
 } from 'lucide-react'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -534,6 +539,18 @@ export function RoomBoard() {
     status: 'all',
   })
 
+  // Create room dialog state
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [newRoom, setNewRoom] = useState({
+    number: '',
+    typeId: '',
+    floor: 1,
+    wing: '',
+    status: 'vacant_clean',
+    notes: '',
+  })
+
   // Fetch rooms data
   const { data, isLoading, error, refetch } = useQuery<RoomsApiResponse>({
     queryKey: ['rooms', 'board'],
@@ -576,6 +593,13 @@ export function RoomBoard() {
     }
   }, [data])
 
+  // Listen for custom event from RoomManagementModule header "Add Room" button
+  React.useEffect(() => {
+    const handler = () => setCreateDialogOpen(true)
+    window.addEventListener('room:create', handler)
+    return () => window.removeEventListener('room:create', handler)
+  }, [])
+
   const toggleFloor = (floor: number) => {
     setExpandedFloors(prev => {
       const next = new Set(prev)
@@ -597,6 +621,33 @@ export function RoomBoard() {
     setSelectedRoom(room)
     setDrawerOpen(true)
   }
+
+  const handleCreateRoom = useCallback(async () => {
+    if (!newRoom.number || !newRoom.typeId) return
+    setCreating(true)
+    try {
+      await apiFetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          number: newRoom.number,
+          typeId: newRoom.typeId,
+          floor: newRoom.floor,
+          wing: newRoom.wing || undefined,
+          status: newRoom.status,
+          notes: newRoom.notes || undefined,
+        }),
+      })
+      toast.success(`Room ${newRoom.number} created successfully`)
+      setCreateDialogOpen(false)
+      setNewRoom({ number: '', typeId: '', floor: 1, wing: '', status: 'vacant_clean', notes: '' })
+      refetch()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create room')
+    } finally {
+      setCreating(false)
+    }
+  }, [newRoom, refetch])
 
   if (isLoading) return <RoomBoardSkeleton />
 
@@ -621,9 +672,19 @@ export function RoomBoard() {
           {/* Summary Stats */}
           <SummaryCards summary={data.summary} />
 
-          {/* Legend Bar */}
-          <div className="rounded-lg border bg-card p-2.5">
-            <LegendBar statusBreakdown={data.statusBreakdown} />
+          {/* Legend Bar + Add Room Button */}
+          <div className="flex items-center justify-between">
+            <div className="rounded-lg border bg-card p-2.5 flex-1">
+              <LegendBar statusBreakdown={data.statusBreakdown} />
+            </div>
+            <Button
+              size="sm"
+              className="ml-2 gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
+              onClick={() => setCreateDialogOpen(true)}
+            >
+              <Plus className="size-3.5" />
+              <span className="hidden sm:inline">Add Room</span>
+            </Button>
           </div>
 
           {/* Filter Bar */}
@@ -680,6 +741,99 @@ export function RoomBoard() {
           onOpenChange={setDrawerOpen}
         />
       )}
+
+      {/* Create Room Dialog */}
+      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Add New Room</DialogTitle>
+            <DialogDescription>Create a new room for this property</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Room Number *</Label>
+              <Input
+                placeholder="e.g., 101"
+                value={newRoom.number}
+                onChange={(e) => setNewRoom(prev => ({ ...prev, number: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Room Type *</Label>
+              <Select value={newRoom.typeId} onValueChange={(v) => setNewRoom(prev => ({ ...prev, typeId: v }))}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select room type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {data.roomTypes.map((rt) => (
+                    <SelectItem key={rt.id} value={rt.id}>{rt.name} ({rt.code})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Floor *</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={newRoom.floor}
+                  onChange={(e) => setNewRoom(prev => ({ ...prev, floor: parseInt(e.target.value) || 1 }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Wing</Label>
+                <Input
+                  placeholder="e.g., East"
+                  value={newRoom.wing}
+                  onChange={(e) => setNewRoom(prev => ({ ...prev, wing: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Initial Status</Label>
+              <Select value={newRoom.status} onValueChange={(v) => setNewRoom(prev => ({ ...prev, status: v }))}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="vacant_clean">Vacant Clean</SelectItem>
+                  <SelectItem value="vacant_dirty">Vacant Dirty</SelectItem>
+                  <SelectItem value="out_of_order">Out of Order</SelectItem>
+                  <SelectItem value="out_of_inventory">Out of Inventory</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Notes</Label>
+              <Input
+                placeholder="Optional notes..."
+                value={newRoom.notes}
+                onChange={(e) => setNewRoom(prev => ({ ...prev, notes: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCreateDialogOpen(false)} disabled={creating}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleCreateRoom}
+              disabled={creating || !newRoom.number || !newRoom.typeId}
+              className="bg-teal-600 hover:bg-teal-700 text-white"
+            >
+              {creating ? (
+                <span className="flex items-center gap-2">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  Creating...
+                </span>
+              ) : (
+                'Create Room'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
