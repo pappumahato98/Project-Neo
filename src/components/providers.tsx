@@ -61,18 +61,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
     )
 
     // Restore access token from persisted store into the client module
+    // (usually already done by client.ts at module init, but this is a safety net)
     const persistedToken = useAuthStore.getState().token
-    if (persistedToken) {
+    if (persistedToken && !getAccessToken()) {
       setAccessToken(persistedToken)
     }
 
-    // Read CSRF token from cookie
-    const csrfFromCookie = document.cookie
-      .split('; ')
-      .find(row => row.startsWith('__meridian_csrf='))
-      ?.split('=')[1]
-    if (csrfFromCookie) {
-      setCsrfToken(csrfFromCookie)
+    // Read CSRF token from cookie (if not already restored by client.ts)
+    if (!getCsrfToken()) {
+      const csrfFromCookie = document.cookie
+        .split('; ')
+        .find(row => row.startsWith('__meridian_csrf='))
+        ?.split('=')[1]
+      if (csrfFromCookie) {
+        setCsrfToken(csrfFromCookie)
+      }
     }
 
     // If we have a persisted auth state, mark hydrated immediately
@@ -101,9 +104,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
     // Silent background refresh — validates the session without blocking UI
     const silentRefresh = async () => {
       try {
+        // Get CSRF token — try in-memory first, then cookie
+        let csrfForRefresh = getCsrfToken()
+        if (!csrfForRefresh) {
+          const cookieMatch = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
+          if (cookieMatch) csrfForRefresh = cookieMatch[1]
+        }
+
         const headers: Record<string, string> = {}
-        if (csrfFromCookie) {
-          headers['X-CSRF-Token'] = csrfFromCookie
+        if (csrfForRefresh) {
+          headers['X-CSRF-Token'] = csrfForRefresh
         }
 
         const res = await fetch('/api/auth/refresh', {
@@ -146,8 +156,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     // cookie (__meridian_rt) because the refresh cookie is HttpOnly and
     // invisible to document.cookie. The CSRF cookie is always set alongside
     // the refresh cookie, so it's a reliable proxy for session existence.
+    // Also check the in-memory token (restored by client.ts at module init).
     const hasSessionCookie = document.cookie.includes('__meridian_csrf=')
-    if (persistedToken || hasSessionCookie) {
+    const hasInMemoryToken = !!getAccessToken()
+    if (persistedToken || hasInMemoryToken || hasSessionCookie) {
       silentRefresh()
     } else {
       useAuthStore.setState({ _hasHydrated: true })

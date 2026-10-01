@@ -2,12 +2,16 @@ import type { NextConfig } from "next";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 
+const isVercel = !!process.env.VERCEL
+
 const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
-  staticPageGenerationTimeout: 120,
+  // Vercel builds have a max duration; 120s is fine for Pro tier.
+  // For Hobby tier (60s), this will be capped automatically by Vercel.
+  staticPageGenerationTimeout: isVercel ? 60 : 120,
   // Memory-optimized config for 4GB environments
   // Turbopack is used (default in Next.js 16) with cpus:1 to reduce memory
   // Compress responses (gzip/brotli) for faster transfers
@@ -63,8 +67,8 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     // Optimize for memory-constrained environments (4GB RAM)
-    cpus: 1,
-    workerThreads: false,
+    // Only apply cpus/workerThreads limits on non-Vercel (Vercel manages its own resources)
+    ...(isVercel ? {} : { cpus: 1, workerThreads: false }),
   },
   // CDN-ready response headers for static assets
   async headers() {

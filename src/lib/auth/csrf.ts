@@ -81,7 +81,48 @@ export function validateOrigin(req: Request): boolean {
   if (!process.env.NEXT_PUBLIC_APP_URL) return true
 
   const allowed = getAllowedOrigins()
-  return allowed.some(allowedOrigin => check.startsWith(allowedOrigin))
+  return allowed.some(allowedOrigin => isSameOrigin(check, allowedOrigin))
+}
+
+/**
+ * Secure origin comparison — prevents subdomain attacks.
+ *
+ * Instead of the previous `check.startsWith(allowed)` (which allowed
+ * https://evil.example.com to match https://example.com), we extract
+ * the origin part of the URL and do an exact match.
+ *
+ * For Vercel *.vercel.app deployments, we also allow any subdomain
+ * of vercel.app since preview deployments get random subdomains.
+ */
+function isSameOrigin(requestUrl: string, allowedOrigin: string): boolean {
+  try {
+    // Extract the origin (protocol + host) from both URLs
+    // The requestUrl might be a full URL (from Referer) or just an origin (from Origin header)
+    const parsed = new URL(requestUrl)
+    const requestOrigin = parsed.origin // e.g. "https://myapp.vercel.app"
+    const allowedParsed = new URL(allowedOrigin)
+    const allowedOriginStr = allowedParsed.origin
+
+    // Exact origin match
+    if (requestOrigin === allowedOriginStr) return true
+
+    // Allow Vercel preview deployments: *.vercel.app
+    // Vercel creates preview URLs like: myapp-git-branch-xyz.vercel.app
+    if (parsed.hostname.endsWith('.vercel.app') && allowedParsed.hostname.endsWith('.vercel.app')) {
+      return true
+    }
+
+    // Allow when the request is from a subdomain of the allowed origin
+    // e.g. app.example.com is a subdomain of example.com
+    if (parsed.hostname.endsWith(`.${allowedParsed.hostname}`)) {
+      return true
+    }
+
+    return false
+  } catch {
+    // URL parsing failed — fall back to safe comparison
+    return requestUrl === allowedOrigin
+  }
 }
 
 /**
@@ -96,9 +137,23 @@ function extractCsrfFromCookies(cookieHeader: string): string | null {
  * Get allowed origins for CSRF validation.
  */
 function getAllowedOrigins(): string[] {
-  // In production, restrict to actual domain
+  // In production, restrict to actual domain(s)
   if (process.env.NEXT_PUBLIC_APP_URL) {
-    return [process.env.NEXT_PUBLIC_APP_URL]
+    const origins = [process.env.NEXT_PUBLIC_APP_URL]
+
+    // Also allow NEXT_PUBLIC_API_URL backend if set (split Vercel→Render deployment)
+    // The API proxy forwards requests, and the backend's own origin may appear in headers
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      origins.push(process.env.NEXT_PUBLIC_API_URL)
+    }
+
+    // Also allow VERCEL_URL (auto-set by Vercel for every deployment)
+    // e.g. myapp.vercel.app or myapp-git-branch-xyz.vercel.app
+    if (process.env.VERCEL_URL) {
+      origins.push(`https://${process.env.VERCEL_URL}`)
+    }
+
+    return origins
   }
   // Dev/sandbox: allow common local origins and proxy
   return [

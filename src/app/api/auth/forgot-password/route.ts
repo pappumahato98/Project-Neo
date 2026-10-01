@@ -4,6 +4,7 @@ import { db, awaitSchemaSync } from '@/lib/db'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { isDatabaseError } from '@/lib/auth/fallback-users'
+import { sendPasswordResetEmail } from '@/lib/email/smtp'
 
 // ─── POST /api/auth/forgot-password ─────────────────────────────
 
@@ -29,6 +30,12 @@ export async function POST(req: NextRequest) {
     const normalizedEmail = email.trim().toLowerCase()
     const clientIp = getClientIp(req)
 
+    // Determine base URL for reset link from request origin
+    const origin = req.headers.get('origin') || req.headers.get('x-forwarded-host')
+      ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
+      : null
+    const baseUrl = origin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+
     await awaitSchemaSync().catch(() => {})
     const user = await db.authUser.findUnique({
       where: { email: normalizedEmail },
@@ -47,17 +54,19 @@ export async function POST(req: NextRequest) {
         details: 'Password reset requested for non-existent or inactive account',
       })
       return NextResponse.json({
-        message: 'If an account with that email exists, a reset link has been generated.',
+        message: 'If an account with that email exists, a reset link has been sent.',
       })
     }
 
     const rawToken = randomBytes(48).toString('hex')
     const tokenHash = createHash('sha256').update(rawToken).digest('hex')
 
+    // Delete any existing unused reset tokens for this user
     await db.passwordReset.deleteMany({
       where: { userId: user.id, usedAt: null },
     })
 
+    // Create new reset token (expires in 1 hour)
     await db.passwordReset.create({
       data: {
         tokenHash,
@@ -66,6 +75,31 @@ export async function POST(req: NextRequest) {
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
       },
     })
+
+    // Build the reset link that the user will click
+    const resetLink = `${baseUrl}/?resetToken=${rawToken}`
+
+    // Attempt to send email via SMTP
+    let emailSent = false
+    let emailError: string | undefined
+
+    try {
+      // Get hotel name from settings if possible
+      let hotelName = 'Hotel PMS'
+      try {
+        const setting = await db.systemSetting.findFirst({
+          where: { key: 'hotelName' },
+          select: { value: true },
+        })
+        if (setting?.value) hotelName = setting.value
+      } catch {}
+
+      const result = await sendPasswordResetEmail(normalizedEmail, resetLink, hotelName)
+      emailSent = result.sent
+      emailError = result.error
+    } catch (err) {
+      emailError = err instanceof Error ? err.message : String(err)
+    }
 
     logSecurityEvent({
       type: 'password_change',
@@ -76,12 +110,35 @@ export async function POST(req: NextRequest) {
       userAgent: getClientUA(req),
       path: '/api/auth/forgot-password',
       method: 'POST',
-      details: 'Password reset token generated',
+      details: emailSent
+        ? 'Password reset token generated and email sent'
+        : `Password reset token generated; email failed: ${emailError || 'unknown'}`,
     })
 
+    // In production: always return generic message (don't leak token)
+    // In development (SMTP not configured): return token so frontend can use it directly
+    const isDev = process.env.NODE_ENV === 'development'
+
+    if (emailSent) {
+      // Email was sent successfully
+      return NextResponse.json({
+        message: 'If an account with that email exists, a reset link has been sent.',
+      })
+    }
+
+    // SMTP failed or not configured
+    if (isDev) {
+      // Development fallback: return the token so the frontend can switch to reset view
+      return NextResponse.json({
+        message: 'SMTP not configured. Reset token generated for development.',
+        token: rawToken,
+      })
+    }
+
+    // Production: still don't expose the token, but tell user to check email
+    // (even though we couldn't send it — they'll need admin help)
     return NextResponse.json({
-      message: 'Reset token generated successfully.',
-      token: rawToken,
+      message: 'If an account with that email exists, a reset link has been sent.',
     })
   } catch (error: unknown) {
     if (isDatabaseError(error)) {

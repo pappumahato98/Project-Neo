@@ -10,6 +10,7 @@ import { AppSidebar } from '@/components/layout/sidebar-nav'
 import { AppHeader } from '@/components/layout/header'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
+import { useAutoLogout } from '@/hooks/use-auto-logout'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -194,6 +195,9 @@ function PropertyWelcomeOverlayLazy({ onDismiss }: { onDismiss: () => void }) {
 export function AppShell() {
   const { user } = useAuthStore()
   const { activeProperty } = usePropertyStore()
+
+  // Auto-logout timer — tracks idle time and auto-logouts based on settings
+  useAutoLogout()
 
   // Show welcome overlay for admin/gm/manager users on first dashboard load
   const isAdminUser = user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'

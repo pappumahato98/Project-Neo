@@ -72,7 +72,7 @@ export function EmailManagementView() {
         host: (settings.smtpHost as string) || '',
         port: String(settings.smtpPort ?? '587'),
         username: (settings.smtpUser as string) || '',
-        password: '',
+        password: (settings.smtpPassword as string) || '',
         encryption: (settings.smtpEncryption as string) || 'tls',
       }
       // Use microtask to avoid synchronous setState in effect
@@ -101,6 +101,7 @@ export function EmailManagementView() {
       smtpHost: smtpConfig.host,
       smtpPort: parseInt(smtpConfig.port) || 587,
       smtpUser: smtpConfig.username,
+      smtpPassword: smtpConfig.password,
       smtpEncryption: smtpConfig.encryption,
     })
   }

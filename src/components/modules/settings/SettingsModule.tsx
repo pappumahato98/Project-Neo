@@ -1083,6 +1083,7 @@ function EmailTab() {
   const [smtpHost, setSmtpHost] = React.useState(settings.smtpHost)
   const [smtpPort, setSmtpPort] = React.useState(String(settings.smtpPort))
   const [smtpUser, setSmtpUser] = React.useState(settings.smtpUser)
+  const [smtpPassword, setSmtpPassword] = React.useState(settings.smtpPassword)
   const [smtpEncryption, setSmtpEncryption] = React.useState(settings.smtpEncryption)
   const [emailFromName, setEmailFromName] = React.useState(settings.emailFromName)
   const [emailSignature, setEmailSignature] = React.useState(settings.emailSignature)
@@ -1091,10 +1092,11 @@ function EmailTab() {
     setSmtpHost(settings.smtpHost)
     setSmtpPort(String(settings.smtpPort))
     setSmtpUser(settings.smtpUser)
+    setSmtpPassword(settings.smtpPassword)
     setSmtpEncryption(settings.smtpEncryption)
     setEmailFromName(settings.emailFromName)
     setEmailSignature(settings.emailSignature)
-  }, [settings.smtpHost, settings.smtpPort, settings.smtpUser, settings.smtpEncryption, settings.emailFromName, settings.emailSignature])
+  }, [settings.smtpHost, settings.smtpPort, settings.smtpUser, settings.smtpPassword, settings.smtpEncryption, settings.emailFromName, settings.emailSignature])
 
   const handleSave = async (field: string, value: string | number) => {
     await saveToBackend({ [field]: value } as any)
@@ -1138,6 +1140,17 @@ function EmailTab() {
                 onBlur={() => handleSave('smtpUser', smtpUser)}
                 className="h-7"
                 placeholder="noreply@example.com"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">SMTP Password</Label>
+              <Input
+                type="password"
+                value={smtpPassword}
+                onChange={(e) => setSmtpPassword(e.target.value)}
+                onBlur={() => handleSave('smtpPassword', smtpPassword)}
+                className="h-7"
+                placeholder="••••••••"
               />
             </div>
             <div className="space-y-1.5">
@@ -1629,6 +1642,7 @@ function IntegrationsTab() {
 
 function SecurityTab() {
   const { user } = useAuthStore()
+  const { activeProperty } = usePropertyStore()
   const { settings, saveToBackend, resetSettings } = useSettingsStore()
   const [loginTime] = React.useState(() => {
     const now = new Date()

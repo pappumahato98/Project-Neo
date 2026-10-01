@@ -11,6 +11,7 @@ export type SecurityEventType =
   | 'settings_modified' | 'data_export'
   | 'permission_denied'
   | 'token_replay_detected' | 'token_family_revoked'
+  | 'logout_all_devices'
 
 export type SecurityLevel = 'info' | 'warning' | 'critical'
 

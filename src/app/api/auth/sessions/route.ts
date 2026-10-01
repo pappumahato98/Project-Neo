@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
+import { logSecurityEvent } from '@/lib/security/audit'
 
 // GET /api/auth/sessions — Fetch user's active sessions and security events
 export async function GET(req: NextRequest) {
@@ -67,6 +68,49 @@ export async function GET(req: NextRequest) {
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Fetch sessions error:', error)
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  }
+}
+
+// DELETE /api/auth/sessions — Revoke ALL refresh tokens for the user (logout all devices)
+export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
+
+  try {
+    const userId = auth.user.userId
+
+    // Revoke all active refresh tokens for this user
+    const result = await db.refreshToken.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+        expiresAt: { gte: new Date() },
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    })
+
+    // Log security event
+    logSecurityEvent({
+      type: 'logout_all_devices',
+      level: 'info',
+      userId,
+      email: auth.user.email,
+      ipAddress: getClientIp(req),
+      path: '/api/auth/sessions',
+      method: 'DELETE',
+      details: `Revoked ${result.count} refresh token(s) — all devices logged out`,
+    })
+
+    return NextResponse.json({
+      message: 'All devices logged out successfully',
+      revokedCount: result.count,
+    })
+  } catch (error) {
+    if (isPoolTimeoutError(error)) return poolTimeoutResponse()
+    console.error('Logout all devices error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
