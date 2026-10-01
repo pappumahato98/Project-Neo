@@ -1,9 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, resolvePropertyId } from '@/lib/db'
-import { afterMutation } from '@/lib/cache'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { clearCacheHeaders } from '@/lib/api-response'
+import { cachedJson, clearCacheHeaders } from '@/lib/api-response'
+import type { Prisma } from '@prisma/client'
 
+// ─── GET — List room restrictions ─────────────────────────────
+export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+  try {
+    const propertyId = await resolvePropertyId(request)
+    const { searchParams } = new URL(request.url)
+    const roomTypeId = searchParams.get('roomTypeId')
+    const date = searchParams.get('date')
+    const restrictionType = searchParams.get('restrictionType')
+
+    const data = await getOrSet(
+      propertyCacheKey(`restrictions:${roomTypeId || ''}:${date || ''}:${restrictionType || ''}`, propertyId),
+      async () => {
+        const where: Prisma.RoomRestrictionWhereInput = { propertyId }
+        if (roomTypeId) where.roomTypeId = roomTypeId
+        if (date) where.date = new Date(date)
+        if (restrictionType) where.restrictionType = restrictionType
+
+        const restrictions = await db.roomRestriction.findMany({
+          where,
+          include: { roomType: { select: { id: true, name: true, code: true } } },
+          orderBy: [{ date: 'asc' }, { restrictionType: 'asc' }],
+          take: 500,
+        })
+
+        return { restrictions }
+      },
+      120,
+    )
+
+    return cachedJson(data, request, { tier: 'medium' })
+  } catch (error) {
+    if (isPoolTimeoutError(error)) return poolTimeoutResponse()
+    console.error('Restrictions GET error:', error)
+    const msg = error instanceof Error ? error.message : String(error)
+    return NextResponse.json({ error: 'Failed to fetch restrictions', detail: msg.substring(0, 300) }, { status: 500 })
+  }
+}
+
+// ─── POST — Create room restriction ───────────────────────────
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth

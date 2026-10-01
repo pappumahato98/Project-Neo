@@ -281,3 +281,96 @@ Implemented 7 features: Restrictions Edit API, Edit UI for RestrictionsView, Exp
 - `src/components/modules/admin/AuditLogView.tsx`
 - `src/components/modules/admin/IntegrationsView.tsx`
 - `src/components/modules/settings/SettingsModule.tsx`
+
+---
+Task ID: 2
+Agent: crud-completer
+Task: Add missing CRUD operations to existing API routes
+
+Work Log:
+- Created /src/app/api/housekeeping/[id]/route.ts — GET (single task), PATCH (update any HkTask fields: status, priority, assignedTo, inspectedBy, notes, taskType, estimatedMinutes, scheduledTime, completedTime; auto-sync room status; auto-set completedTime), DELETE (with property check)
+- Created /src/app/api/vendors/[id]/route.ts — GET (single vendor), PATCH (update all vendor fields including lastOrderDate), DELETE (with property check)
+- Modified /src/app/api/pos/[id]/route.ts — Added DELETE handler (prevents deleting active orders; void/close first)
+- Modified /src/app/api/rooms/restrictions/route.ts — Added GET endpoint to list restrictions with filtering (roomTypeId, date, restrictionType), caching, and roomType include
+- Created /src/app/api/loyalty/[id]/route.ts — GET (single transaction with guest), PATCH (update type, points, description, reference, createdBy), DELETE (with property check)
+- Created /src/app/api/competitors/[id]/route.ts — GET (single rate), PATCH (update competitorName, roomType, date, rate, currency, source, occupancyPct), DELETE (with property check)
+- Created /src/app/api/schedules/[id]/route.ts — GET (single assignment with employee), PATCH (update shiftType, date), DELETE (with property check)
+- Created /src/app/api/recruitment/[id]/route.ts — GET (single posting with applications), PATCH (update all posting fields with status logic), DELETE (with property check)
+- Created /src/app/api/recruitment/applications/[id]/route.ts — GET (single application with posting), PATCH (update all fields with posting counter logic on status change), DELETE (with property check)
+
+Stage Summary:
+- Added [id] routes for 7 models: HkTask, Vendor, LoyaltyTransaction, CompetitorRate, ShiftAssignment, JobPosting, JobApplication
+- Added DELETE to existing POS [id] route
+- Added GET to room restrictions base route
+- All routes follow existing project patterns: requireAuth, resolvePropertyId, cachedJson/cachedError, broadcastEvent, afterMutation, isPoolTimeoutError/poolTimeoutResponse
+- Next.js 16 param style used: `{ params: Promise<{ id: string }> }` with `const { id } = await params`
+- Lint result: 0 errors, 130 warnings (all pre-existing)
+
+---
+Task ID: 3
+Agent: delete-operations-adder
+Task: Add missing DELETE operations to existing API routes
+
+Work Log:
+- Read all 17 existing list route files to determine Prisma model names and patterns
+- Confirmed none of the [id] sub-routes existed yet (all needed creation)
+- Created /src/app/api/budget/[id]/route.ts (GET, PATCH, DELETE) — model: budget, cache: accounting
+- Created /src/app/api/requisitions/[id]/route.ts (GET, PATCH, DELETE) — model: requisition
+- Created /src/app/api/attendance/[id]/route.ts (GET, PATCH, DELETE) — model: attendance, cache: attendance
+- Created /src/app/api/payroll/[id]/route.ts (GET, PATCH, DELETE) — model: payroll, auth: admin/gm, cache: hr
+- Created /src/app/api/leave/[id]/route.ts (GET, PATCH, DELETE) — model: leaveRequest, cache: hr
+- Created /src/app/api/performance/[id]/route.ts (GET, PATCH, DELETE) — model: performanceReview, cache: hr
+- Created /src/app/api/training/[id]/route.ts (GET, PATCH, DELETE) — model: trainingSession (include enrollments), cache: hr
+- Created /src/app/api/shift-exchange/[id]/route.ts (GET, PATCH, DELETE) — model: shiftExchange, cache: hr
+- Created /src/app/api/overtime/[id]/route.ts (GET, PATCH, DELETE) — model: overtimeEntry, auth: admin/gm/manager, withRetry, cache: hr
+- Created /src/app/api/fixed-assets/[id]/route.ts (GET, PATCH, DELETE) — model: fixedAsset, auth: admin/gm/manager, withRetry, cache: maintenance
+- Created /src/app/api/bank-accounts/[id]/route.ts (GET, PATCH, DELETE) — model: bankAccount (include transactions), auth: admin/gm/manager, withRetry, cache: accounting
+- Created /src/app/api/profit-centers/[id]/route.ts (GET, PATCH, DELETE) — model: profitCenter, auth: admin/gm/manager, withRetry, cache: accounting
+- Created /src/app/api/periods/[id]/route.ts (GET, PATCH, DELETE) — model: accountingPeriod, cache: accounting
+- Created /src/app/api/reconciliation/[id]/route.ts (GET, PATCH, DELETE) — model: reconciliation, cache: accounting
+- Created /src/app/api/assets/[id]/route.ts (GET, PATCH, DELETE) — model: asset (maintenance assets)
+- Created /src/app/api/inventory/grn/[id]/route.ts (GET, PATCH, DELETE) — model: goodsReceivedNote (include PO+lines), auth: admin/gm/manager, cache: inventory
+- Created /src/app/api/fixed-assets/depreciation/[id]/route.ts (GET, PATCH, DELETE) — model: depreciationEntry (include asset), auth: admin/gm/manager, withRetry, cache: maintenance
+- Ran eslint on all 17 new files: 0 errors
+
+Stage Summary:
+- Added [id] routes with GET, PATCH, DELETE for 17 models
+- All routes follow existing patterns: requireAuth, caching (afterMutation), broadcastEvent, isPoolTimeoutError/poolTimeoutResponse
+- Next.js 16 style params: { params: Promise<{ id: string }> } with const { id } = await params
+- Auth restrictions match parent routes (e.g., payroll uses admin/gm, overtime uses admin/gm/manager)
+- withRetry used for models that use it in parent routes (overtimeEntry, fixedAsset, bankAccount, profitCenter, depreciationEntry)
+- Lint: 0 errors on all new files
+
+---
+Task ID: 1
+Agent: api-routes-creator
+Task: Create API routes for models with no existing API (RatePlan, DailyRate, Outlet, MenuItem, SalaryStructure, BankTransaction, BankTransfer, SecurityEvent, AssetDisposal, LostFound)
+
+Work Log:
+- Created /src/app/api/rate-plans/route.ts (GET with active/channel/roomTypeId filters, POST)
+- Created /src/app/api/rate-plans/[id]/route.ts (GET, PATCH with allowedFields whitelist, DELETE)
+- Created /src/app/api/rate-plans/daily-rates/route.ts (GET with ratePlanId/dateFrom/dateTo filters, POST)
+- Created /src/app/api/rate-plans/daily-rates/[id]/route.ts (GET, PATCH with date conversion, DELETE)
+- Created /src/app/api/outlets/route.ts (GET with type/active filters, POST)
+- Created /src/app/api/outlets/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/outlets/menu-items/route.ts (GET with outletId/category/available filters, POST)
+- Created /src/app/api/outlets/menu-items/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/salary-structures/route.ts (GET with employeeId/payFrequency filters, POST)
+- Created /src/app/api/salary-structures/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/bank-accounts/transactions/route.ts (GET with bankAccountId/type/status/date filters, POST)
+- Created /src/app/api/bank-accounts/transactions/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/bank-accounts/transfers/route.ts (GET with fromAccountId/toAccountId/status/date filters, POST)
+- Created /src/app/api/bank-accounts/transfers/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/security-events/route.ts (GET with type/level/userId/limit filters, POST - global, no propertyId)
+- Created /src/app/api/fixed-assets/disposals/route.ts (GET with assetId filter, POST)
+- Created /src/app/api/fixed-assets/disposals/[id]/route.ts (GET, PATCH, DELETE)
+- Created /src/app/api/lost-found/route.ts (GET with status/category/roomId filters, POST with date handling)
+- Created /src/app/api/lost-found/[id]/route.ts (GET, PATCH with foundDate/claimDate conversion, DELETE)
+
+Stage Summary:
+- Created 19 new API route files covering 10 previously missing models
+- All routes follow existing patterns with requireAuth, propertyId, caching, broadcastEvent
+- SecurityEvent route is global (no propertyId filter) per model design
+- Next.js 16 param style used: `{ params: Promise<{ id: string }> }` with `const { id } = await params`
+- PATCH routes use allowedFields whitelist pattern for safe updates
+- TypeScript type check: 0 new errors in created files
