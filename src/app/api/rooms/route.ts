@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
   try {
     const body = await req.json()
-    const { number, typeId, status, floor, wing, notes } = body
+    const { number, typeId, status, floor, wing, notes, view, maxOccupancy, extraBed } = body
 
     // Validate required fields
     if (!number || !typeId || !status || floor === undefined) {
@@ -194,6 +194,7 @@ export async function POST(req: NextRequest) {
           status,
           floor,
           wing: wing || null,
+          view: view || null,
           notes: notes || null,
           propertyId,
         },

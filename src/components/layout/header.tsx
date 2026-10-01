@@ -62,6 +62,19 @@ import {
 } from '@/components/ui/command'
 import { toast } from 'sonner'
 
+// ─── Property Switcher Role Check ────────────────────────────────────────
+// Safety check: canSwitchProperty from the store + user must have admin/gm role
+// or be a super admin email. This prevents the switcher from showing if a
+// stale canSwitchProperty=true was loaded from a previous admin session.
+const SUPER_ADMIN_EMAILS_HEADER = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+const ROLE_LEVELS_HEADER: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
+function userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
+  if (!canSwitchProperty) return false
+  if (!userRole) return false
+  if (userEmail && SUPER_ADMIN_EMAILS_HEADER.has(userEmail.toLowerCase())) return true
+  return (ROLE_LEVELS_HEADER[userRole.toLowerCase()] ?? 0) >= 4
+}
+
 // ─── Quick Search Dialog ────────────────────────────────────────────
 function QuickSearchDialog() {
   const { searchOpen, setSearchOpen, navigateTo } = useNavigationStore()
@@ -400,6 +413,7 @@ function UserMenu() {
   const { setTheme, resolvedTheme } = useTheme()
   const { user, logout } = useAuthStore()
   const { activeProperty, properties, setActiveProperty, canSwitchProperty } = usePropertyStore()
+  const showPropSwitch = userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
   const { saveToBackend } = useSettingsStore()
   const { navigateTo } = useNavigationStore()
   const [mounted, setMounted] = React.useState(false)
@@ -489,7 +503,7 @@ function UserMenu() {
           <DropdownMenuSeparator />
 
           {/* Property Switcher — visible to admin/gm (role level >= 4) */}
-          {canSwitchProperty && properties.length > 1 && (
+          {showPropSwitch && properties.length > 1 && (
           <>
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="cursor-pointer">
@@ -652,6 +666,7 @@ export function AppHeader() {
   const { activeProperty, canSwitchProperty } = usePropertyStore()
   const { preferences } = usePreferencesStore()
   const { user } = useAuthStore()
+  const showPropSwitch = userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'
@@ -717,7 +732,7 @@ export function AppHeader() {
             variant="outline"
             className={cn(
               'gap-1.5 px-2 py-0.5 text-xs font-medium border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300',
-              canSwitchProperty && 'cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors'
+              showPropSwitch && 'cursor-pointer hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors'
             )}
           >
             <Building2 className="size-3" />

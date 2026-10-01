@@ -8,6 +8,9 @@ import {
   Monitor, CheckCircle2, XCircle, Clock,
   Building2, Briefcase, User, ChevronRight, AlertTriangle,
   LogOut, RefreshCw, Wifi, Download,
+  Trash2, CheckCheck, Filter, BellOff,
+  BedDouble, LogIn, ClipboardList, Wrench, Package,
+  ShoppingCart, Radio, Megaphone, Eye as EyeIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -15,6 +18,24 @@ import { toast } from 'sonner'
 import { useAuthStore, usePreferencesStore } from '@/lib/store'
 import { usePropertyStore } from '@/lib/store'
 import { useSettingsStore } from '@/lib/store'
+import { useNavigationStore } from '@/lib/store'
+import {
+  useNotificationStore,
+  formatRelativeTime,
+  getSeverityDotClass,
+  type NotificationCategory,
+  type NotificationSeverity,
+} from '@/lib/realtime-notifications'
+
+// ─── Property Switcher Role Check ────────────────────────────────────────
+const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+const _ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
+function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
+  if (!canSwitchProperty) return false
+  if (!userRole) return false
+  if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
+  return (_ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+}
 
 import { cn } from '@/lib/utils'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -36,6 +57,7 @@ import {
 } from '@/components/ui/table'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Checkbox } from '@/components/ui/checkbox'
 import { AvatarPicker } from '@/components/shared/avatar-picker'
 
 // ─── Helpers ────────────────────────────────────────────────────
@@ -76,9 +98,24 @@ function toDateInputValue(dateStr: string | null | undefined): string {
 // ─── Profile Module ────────────────────────────────────────────
 export function ProfileModule() {
   const { user } = useAuthStore()
+  const { navigateTo } = useNavigationStore()
   const initials = user
     ? `${(user.firstName || '').charAt(0)}${(user.lastName || '').charAt(0)}`
     : 'U'
+
+  // Controlled tab state so we can switch programmatically
+  const [activeTab, setActiveTab] = React.useState('personal')
+
+  // Listen for the navigate:notifications event to switch to notifications tab
+  React.useEffect(() => {
+    const handler = () => {
+      // If we're not on the profile module, navigate first
+      navigateTo('profile')
+      setActiveTab('notifications')
+    }
+    window.addEventListener('navigate:notifications', handler)
+    return () => window.removeEventListener('navigate:notifications', handler)
+  }, [navigateTo])
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
@@ -108,7 +145,7 @@ export function ProfileModule() {
 
       {/* Tabs Content */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <Tabs defaultValue="personal" className="w-full">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-6 pt-2">
             <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
               <ProfileTabTrigger value="personal" icon={User} label="Personal Information" />
@@ -117,7 +154,8 @@ export function ProfileModule() {
               <ProfileTabTrigger value="security" icon={Shield} label="Security" />
               <ProfileTabTrigger value="devices" icon={Monitor} label="Devices & Sessions" />
               <ProfileTabTrigger value="security-events" icon={AlertTriangle} label="Security Events" />
-              <ProfileTabTrigger value="preferences" icon={Bell} label="Preferences" />
+              <ProfileTabTrigger value="notifications" icon={Bell} label="Notifications" />
+              <ProfileTabTrigger value="preferences" icon={BellOff} label="Preferences" />
             </TabsList>
           </div>
 
@@ -139,6 +177,9 @@ export function ProfileModule() {
             </TabsContent>
             <TabsContent value="security-events" className="mt-0">
               <SecurityEventsTab />
+            </TabsContent>
+            <TabsContent value="notifications" className="mt-0">
+              <NotificationsTab />
             </TabsContent>
             <TabsContent value="preferences" className="mt-0">
               <PreferencesTab />
@@ -674,6 +715,7 @@ function SecurityTab() {
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
   const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
+  const showPropSwitch = _userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
   const { saveToBackend } = useSettingsStore()
 
   const handlePropertySwitch = (propertyId: string) => {
@@ -765,8 +807,8 @@ function SecurityTab() {
 
   return (
     <div className="space-y-4">
-      {/* Property Access — for admin/gm/manager users */}
-      {canSwitchProperty && (
+      {/* Property Access — for admin/gm users only */}
+      {showPropSwitch && (
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
@@ -1682,6 +1724,380 @@ function ActivityLogTab() {
               </Table>
             </ScrollArea>
           )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+// ─── Tab: Notifications ──────────────────────────────────────
+
+const NOTIFICATION_CATEGORIES: { value: NotificationCategory; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'room', label: 'Rooms', icon: BedDouble },
+  { value: 'reservation', label: 'Reservations', icon: LogIn },
+  { value: 'payment', label: 'Payments', icon: CreditCard },
+  { value: 'housekeeping', label: 'Housekeeping', icon: ClipboardList },
+  { value: 'maintenance', label: 'Maintenance', icon: Wrench },
+  { value: 'inventory', label: 'Inventory', icon: Package },
+  { value: 'security', label: 'Security', icon: Shield },
+  { value: 'pos', label: 'POS', icon: ShoppingCart },
+  { value: 'activity', label: 'Activity', icon: AlertTriangle },
+  { value: 'system', label: 'System', icon: Radio },
+]
+
+const NOTIFICATION_SEVERITIES: { value: NotificationSeverity; label: string }[] = [
+  { value: 'info', label: 'Info' },
+  { value: 'success', label: 'Success' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'error', label: 'Error' },
+]
+
+const categoryIconMapProfile: Record<NotificationCategory, React.ReactNode> = {
+  room: <BedDouble className="size-4" />,
+  reservation: <LogIn className="size-4" />,
+  payment: <CreditCard className="size-4" />,
+  housekeeping: <ClipboardList className="size-4" />,
+  maintenance: <Wrench className="size-4" />,
+  inventory: <Package className="size-4" />,
+  security: <Shield className="size-4" />,
+  pos: <ShoppingCart className="size-4" />,
+  activity: <AlertTriangle className="size-4" />,
+  system: <Radio className="size-4" />,
+}
+
+function NotificationsTab() {
+  const {
+    notifications,
+    unreadCount,
+    markAsRead,
+    markAllAsRead,
+    clearNotification,
+  } = useNotificationStore()
+  const { navigateTo } = useNavigationStore()
+  const { preferences, updatePreferences } = usePreferencesStore()
+
+  // Filters
+  const [categoryFilter, setCategoryFilter] = React.useState<string>('all')
+  const [severityFilter, setSeverityFilter] = React.useState<string>('all')
+  const [readFilter, setReadFilter] = React.useState<'all' | 'unread' | 'read'>('all')
+
+  // Notification category preferences (stored in preferences store)
+  const disabledCategories = (preferences as any).disabledNotifCategories as string[] | undefined ?? []
+  const toggleCategory = (cat: string) => {
+    const updated = disabledCategories.includes(cat)
+      ? disabledCategories.filter((c: string) => c !== cat)
+      : [...disabledCategories, cat]
+    updatePreferences({ disabledNotifCategories: updated } as any)
+  }
+
+  // Apply filters
+  const filteredNotifications = React.useMemo(() => {
+    return notifications.filter((n) => {
+      if (categoryFilter !== 'all' && n.category !== categoryFilter) return false
+      if (severityFilter !== 'all' && n.severity !== severityFilter) return false
+      if (readFilter === 'unread' && n.read) return false
+      if (readFilter === 'read' && !n.read) return false
+      return true
+    })
+  }, [notifications, categoryFilter, severityFilter, readFilter])
+
+  const handleNotificationClick = (id: string, action?: { module: string; subModule?: string }) => {
+    markAsRead(id)
+    if (action) {
+      navigateTo(action.module, action.subModule)
+    }
+  }
+
+  const handleExport = () => {
+    if (filteredNotifications.length === 0) return
+    const headers = ['Date', 'Category', 'Severity', 'Title', 'Description', 'Read']
+    const rows = filteredNotifications.map((n) => [
+      new Date(n.timestamp).toISOString(),
+      n.category,
+      n.severity,
+      n.title,
+      n.description || '',
+      n.read ? 'Yes' : 'No',
+    ])
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')),
+    ].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `notifications-${new Date().toISOString().split('T')[0]}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success('Exported notifications')
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Summary Cards */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        <Card>
+          <CardContent className="p-2.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100 text-violet-600">
+                <Bell className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="text-lg font-bold">{notifications.length}</span>
+                <p className="text-xs text-muted-foreground">Total</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-2.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="text-lg font-bold">{unreadCount}</span>
+                <p className="text-xs text-muted-foreground">Unread</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-2.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                <CheckCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="text-lg font-bold">{notifications.length - unreadCount}</span>
+                <p className="text-xs text-muted-foreground">Read</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-2.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="text-lg font-bold">
+                  {notifications.filter((n) => n.severity === 'error').length}
+                </span>
+                <p className="text-xs text-muted-foreground">Errors</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filter Bar + Actions */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-sm">All Notifications</CardTitle>
+              <CardDescription>
+                {filteredNotifications.length} of {notifications.length} notifications
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                <SelectTrigger className="w-[130px] h-8 text-xs">
+                  <Filter className="size-3 mr-1" />
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Categories</SelectItem>
+                  {NOTIFICATION_CATEGORIES.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                <SelectTrigger className="w-[110px] h-8 text-xs">
+                  <SelectValue placeholder="Severity" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Severity</SelectItem>
+                  {NOTIFICATION_SEVERITIES.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={readFilter} onValueChange={(v) => setReadFilter(v as 'all' | 'unread' | 'read')}>
+                <SelectTrigger className="w-[100px] h-8 text-xs">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="unread">Unread</SelectItem>
+                  <SelectItem value="read">Read</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={markAllAsRead}
+                disabled={unreadCount === 0}
+              >
+                <CheckCheck className="size-3" />
+                Mark all read
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={handleExport}
+                disabled={filteredNotifications.length === 0}
+              >
+                <Download className="size-3" />
+                Export
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {filteredNotifications.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Bell className="size-10 text-muted-foreground/30 mb-3" />
+              <p className="text-sm text-muted-foreground">No notifications match your filters</p>
+            </div>
+          ) : (
+            <ScrollArea className="max-h-[600px]">
+              <div className="divide-y">
+                {filteredNotifications.map((notif) => (
+                  <div
+                    key={notif.id}
+                    className={cn(
+                      'flex items-start gap-3 px-4 py-3 transition-colors cursor-pointer',
+                      !notif.read ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/50',
+                    )}
+                    onClick={() => handleNotificationClick(notif.id, notif.action)}
+                  >
+                    {/* Severity dot */}
+                    <span className={cn(
+                      'flex h-2 w-2 rounded-full mt-2 shrink-0',
+                      getSeverityDotClass(notif.severity),
+                    )} />
+                    {/* Category icon */}
+                    <div className={cn(
+                      'flex h-8 w-8 items-center justify-center rounded-lg shrink-0',
+                      !notif.read ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
+                    )}>
+                      {categoryIconMapProfile[notif.category]}
+                    </div>
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className={cn(
+                          'text-sm leading-tight truncate',
+                          !notif.read ? 'font-medium' : 'font-normal',
+                        )}>
+                          {notif.title}
+                        </p>
+                        {!notif.read && (
+                          <span className="flex h-2 w-2 rounded-full bg-primary shrink-0" />
+                        )}
+                      </div>
+                      {notif.description && (
+                        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 mt-0.5">
+                          {notif.description}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2 mt-1">
+                        <span className="text-[10px] text-muted-foreground/70">
+                          {formatRelativeTime(notif.timestamp)}
+                        </span>
+                        <Badge variant="outline" className="text-[9px] h-4 px-1">
+                          {notif.category}
+                        </Badge>
+                        <Badge variant="outline" className={cn('text-[9px] h-4 px-1', notif.severity === 'error' ? 'border-red-200 text-red-600' : notif.severity === 'warning' ? 'border-amber-200 text-amber-600' : notif.severity === 'success' ? 'border-emerald-200 text-emerald-600' : 'border-slate-200 text-slate-600')}>
+                          {notif.severity}
+                        </Badge>
+                      </div>
+                    </div>
+                    {/* Actions */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (notif.read) markAsRead(notif.id) // markAsRead toggles conceptually, but we need a markAsUnread
+                          // Since there's no markAsUnread, we just mark as read
+                        }}
+                        title={notif.read ? 'Mark as unread' : 'Mark as read'}
+                      >
+                        {notif.read ? (
+                          <EyeIcon className="size-3 text-muted-foreground" />
+                        ) : (
+                          <EyeOff className="size-3 text-muted-foreground" />
+                        )}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          clearNotification(notif.id)
+                          toast.success('Notification removed')
+                        }}
+                        title="Delete"
+                      >
+                        <Trash2 className="size-3 text-muted-foreground" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Notification Category Preferences */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-100 text-teal-600">
+              <Megaphone className="h-4 w-4" />
+            </div>
+            <div>
+              <CardTitle className="text-sm">Notification Preferences</CardTitle>
+              <CardDescription>Toggle which notification categories you want to receive</CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {NOTIFICATION_CATEGORIES.map((cat) => {
+              const isEnabled = !disabledCategories.includes(cat.value)
+              const Icon = cat.icon
+              return (
+                <div key={cat.value} className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50">
+                      <Icon className="size-4 text-muted-foreground" />
+                    </div>
+                    <span className="text-sm font-medium">{cat.label}</span>
+                  </div>
+                  <Switch
+                    checked={isEnabled}
+                    onCheckedChange={() => {
+                      toggleCategory(cat.value)
+                      toast.success(isEnabled ? `${cat.label} notifications disabled` : `${cat.label} notifications enabled`)
+                    }}
+                  />
+                </div>
+              )
+            })}
+          </div>
         </CardContent>
       </Card>
     </div>

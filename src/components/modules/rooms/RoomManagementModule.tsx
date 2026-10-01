@@ -1,21 +1,25 @@
 'use client'
 
-import React from 'react'
+import React, { useState } from 'react'
 import { useNavigationStore } from '@/lib/store'
 import { RoomBoard } from './RoomBoard'
 import { RoomTypesView } from './RoomTypesView'
 import { RestrictionsView } from './RestrictionsView'
+import { FloorsView } from './FloorsView'
 import { Button } from '@/components/ui/button'
-import { BedDouble, CalendarDays, LayoutGrid, Tags, ShieldAlert, Plus, Layers } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { BedDouble, CalendarDays, LayoutGrid, Tags, ShieldAlert, Plus, Layers, Building2, Search, Download, RefreshCw } from 'lucide-react'
 
 const SUB_TABS = [
   { id: 'room-board', label: 'Room Board', icon: LayoutGrid },
   { id: 'room-types', label: 'Room Types', icon: Tags },
   { id: 'restrictions', label: 'Restrictions', icon: ShieldAlert },
+  { id: 'floors', label: 'Floors', icon: Building2 },
 ] as const
 
 export default function RoomManagementModule() {
   const { activeSubModule, setActiveSubModule, navigateTo } = useNavigationStore()
+  const [searchTerm, setSearchTerm] = useState('')
 
   // Determine which sub-view to show
   const activeView = activeSubModule && SUB_TABS.some(t => t.id === activeSubModule)
@@ -51,6 +55,41 @@ export default function RoomManagementModule() {
           })}
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {/* Search input */}
+          <div className="relative hidden sm:flex items-center">
+            <Search className="absolute left-2 size-3 text-muted-foreground pointer-events-none" />
+            <Input
+              placeholder="Search rooms..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value)
+                window.dispatchEvent(new CustomEvent('room:search', { detail: e.target.value }))
+              }}
+              className="h-7 w-[140px] pl-7 text-xs"
+            />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-xs text-muted-foreground"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('room:export'))
+            }}
+          >
+            <Download className="size-3.5" />
+            <span className="hidden sm:inline">Export</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-xs text-muted-foreground"
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('room:refresh'))
+            }}
+          >
+            <RefreshCw className="size-3.5" />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -91,6 +130,7 @@ export default function RoomManagementModule() {
         {activeView === 'room-board' && <RoomBoard />}
         {activeView === 'room-types' && <RoomTypesView />}
         {activeView === 'restrictions' && <RestrictionsView />}
+        {activeView === 'floors' && <FloorsView />}
       </div>
     </div>
   )

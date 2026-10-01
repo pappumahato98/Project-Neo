@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo, useCallback } from 'react'
+import React, { useState, useMemo, useCallback, useEffect } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
@@ -41,6 +41,8 @@ import {
   XCircle,
   Loader2,
   Layers,
+  Search,
+  Download,
 } from 'lucide-react'
 
 // ─── Types ─────────────────────────────────────────────────────
@@ -303,21 +305,30 @@ function RoomCell({
 }
 
 // ─── Legend Bar ────────────────────────────────────────────────
-function LegendBar({ statusBreakdown }: { statusBreakdown: Record<string, number> }) {
+function LegendBar({ statusBreakdown, onStatusClick, activeStatus }: { statusBreakdown: Record<string, number>; onStatusClick?: (status: string) => void; activeStatus?: string }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {ALL_STATUSES.map((status) => {
         const config = STATUS_CONFIG[status]
         if (!config) return null
         const count = statusBreakdown[status] || 0
+        const isActive = activeStatus === status
         return (
-          <div key={status} className="flex items-center gap-1.5">
+          <button
+            key={status}
+            onClick={() => onStatusClick?.(status)}
+            className={cn(
+              'flex items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors',
+              onStatusClick && 'cursor-pointer hover:bg-accent',
+              isActive && 'bg-accent ring-1 ring-ring'
+            )}
+          >
             <div className={cn('size-2.5 rounded-sm', config.dot)} />
             <span className="text-xs font-medium">{config.label}</span>
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-bold">
+            <Badge variant="secondary" className={cn('text-[10px] px-1.5 py-0 h-4 font-bold', isActive && 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300')}>
               {count}
             </Badge>
-          </div>
+          </button>
         )
       })}
     </div>
@@ -585,6 +596,9 @@ export function RoomBoard() {
     status: 'all',
   })
 
+  // Search state
+  const [searchTerm, setSearchTerm] = useState('')
+
   // Create room dialog state
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -595,6 +609,9 @@ export function RoomBoard() {
     wing: '',
     status: 'vacant_clean',
     notes: '',
+    view: '',
+    maxOccupancy: 2,
+    extraBed: '0',
   })
 
   // Floor selection state for create dialog
@@ -634,8 +651,9 @@ export function RoomBoard() {
     if (filters.wing !== 'all') rooms = rooms.filter(r => r.wing === filters.wing)
     if (filters.roomType !== 'all') rooms = rooms.filter(r => r.type.code === filters.roomType)
     if (filters.status !== 'all') rooms = rooms.filter(r => r.status === filters.status)
+    if (searchTerm) rooms = rooms.filter(r => r.number.toLowerCase().includes(searchTerm.toLowerCase()) || r.type.name.toLowerCase().includes(searchTerm.toLowerCase()))
     return rooms
-  }, [data, filters])
+  }, [data, filters, searchTerm])
 
   // Group rooms by floor
   const roomsByFloor = useMemo(() => {
@@ -655,18 +673,63 @@ export function RoomBoard() {
   }, [data])
 
   // Listen for custom event from RoomManagementModule header "Add Room" button
-  React.useEffect(() => {
+  useEffect(() => {
     const handler = () => setCreateDialogOpen(true)
     window.addEventListener('room:create', handler)
     return () => window.removeEventListener('room:create', handler)
   }, [])
 
   // Listen for custom event from RoomManagementModule header "Bulk Add" button
-  React.useEffect(() => {
+  useEffect(() => {
     const handler = () => setBulkDialogOpen(true)
     window.addEventListener('room:bulk-create', handler)
     return () => window.removeEventListener('room:bulk-create', handler)
   }, [])
+
+  // Listen for search event
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const term = (e as CustomEvent).detail || ''
+      setSearchTerm(term)
+    }
+    window.addEventListener('room:search', handler)
+    return () => window.removeEventListener('room:search', handler)
+  }, [])
+
+  // Listen for refresh event
+  useEffect(() => {
+    const handler = () => refetch()
+    window.addEventListener('room:refresh', handler)
+    return () => window.removeEventListener('room:refresh', handler)
+  }, [refetch])
+
+  // Listen for export event
+  useEffect(() => {
+    const handler = () => {
+      if (!data) return
+      const headers = ['Number', 'Type', 'Floor', 'Wing', 'Status', 'MaxOccupancy', 'Notes']
+      const rows = data.rooms.map(r => [
+        r.number,
+        r.type.name,
+        r.floor,
+        r.wing || '',
+        r.status,
+        r.type.maxOccupancy,
+        '',
+      ])
+      const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `rooms_export_${new Date().toISOString().slice(0, 10)}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success(`Exported ${data.rooms.length} rooms`)
+    }
+    window.addEventListener('room:export', handler)
+    return () => window.removeEventListener('room:export', handler)
+  }, [data])
 
   const toggleFloor = (floor: number) => {
     setExpandedFloors(prev => {
@@ -704,11 +767,14 @@ export function RoomBoard() {
           wing: newRoom.wing || undefined,
           status: newRoom.status,
           notes: newRoom.notes || undefined,
+          view: newRoom.view || undefined,
+          maxOccupancy: newRoom.maxOccupancy || undefined,
+          extraBed: newRoom.extraBed !== '0' ? parseInt(newRoom.extraBed) : undefined,
         }),
       })
       toast.success(`Room ${newRoom.number} created successfully`)
       setCreateDialogOpen(false)
-      setNewRoom({ number: '', typeId: '', floor: 1, wing: '', status: 'vacant_clean', notes: '' })
+      setNewRoom({ number: '', typeId: '', floor: 1, wing: '', status: 'vacant_clean', notes: '', view: '', maxOccupancy: 2, extraBed: '0' })
       setIsNewFloor(false)
       setNewFloorValue('')
       refetch()
@@ -818,7 +884,9 @@ export function RoomBoard() {
           {/* Legend Bar + Action Buttons */}
           <div className="flex items-center justify-between">
             <div className="rounded-lg border bg-card p-2.5 flex-1">
-              <LegendBar statusBreakdown={data.statusBreakdown} />
+              <LegendBar statusBreakdown={data.statusBreakdown} onStatusClick={(status) => {
+                setFilters(prev => ({ ...prev, status: prev.status === status ? 'all' : status }))
+              }} activeStatus={filters.status !== 'all' ? filters.status : undefined} />
             </div>
             <div className="flex items-center gap-1.5 ml-2">
               <Button
@@ -1040,7 +1108,14 @@ export function RoomBoard() {
             </div>
             <div className="space-y-2">
               <Label>Room Type *</Label>
-              <Select value={newRoom.typeId} onValueChange={(v) => setNewRoom(prev => ({ ...prev, typeId: v }))}>
+              <Select value={newRoom.typeId} onValueChange={(v) => {
+                const selectedType = data?.roomTypes.find(rt => rt.id === v)
+                setNewRoom(prev => ({
+                  ...prev,
+                  typeId: v,
+                  maxOccupancy: selectedType?.maxOccupancy || prev.maxOccupancy,
+                }))
+              }}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select room type" />
                 </SelectTrigger>
@@ -1131,6 +1206,48 @@ export function RoomBoard() {
                   <SelectItem value="out_of_inventory">Out of Inventory</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Room View</Label>
+              <Select value={newRoom.view} onValueChange={(v) => setNewRoom(prev => ({ ...prev, view: v }))}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select view" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">None</SelectItem>
+                  <SelectItem value="ocean">Ocean</SelectItem>
+                  <SelectItem value="garden">Garden</SelectItem>
+                  <SelectItem value="city">City</SelectItem>
+                  <SelectItem value="pool">Pool</SelectItem>
+                  <SelectItem value="mountain">Mountain</SelectItem>
+                  <SelectItem value="courtyard">Courtyard</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Max Occupancy</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={newRoom.maxOccupancy}
+                  onChange={(e) => setNewRoom(prev => ({ ...prev, maxOccupancy: parseInt(e.target.value) || 1 }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Extra Bed</Label>
+                <Select value={newRoom.extraBed} onValueChange={(v) => setNewRoom(prev => ({ ...prev, extraBed: v }))}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">None</SelectItem>
+                    <SelectItem value="1">1</SelectItem>
+                    <SelectItem value="2">2</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Notes</Label>
