@@ -24,6 +24,17 @@ import {
   useSettingsStore,
   type SystemSettings,
 } from '@/lib/store'
+
+// ─── Property Switcher Role Check ────────────────────────────────────────
+const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+const _ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
+function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
+  if (!canSwitchProperty) return false
+  if (!userRole) return false
+  if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
+  return (_ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+}
+
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -157,6 +168,8 @@ function InfoRow({ label, value, badge }: {
 
 function GeneralTab() {
   const { activeProperty, properties, canSwitchProperty, setActiveProperty, updateActiveProperty } = usePropertyStore()
+  const { user: _genUser } = useAuthStore()
+  const showPropSwitch = _userCanSwitchProperty(canSwitchProperty, _genUser?.role, _genUser?.email)
   const { preferences, updatePreferences } = usePreferencesStore()
   const { settings, saveToBackend } = useSettingsStore()
 
@@ -217,8 +230,8 @@ function GeneralTab() {
 
   return (
     <div className="space-y-4">
-      {/* Property Switcher — for admin/gm/manager users */}
-      {canSwitchProperty && properties.length > 1 && (
+      {/* Property Switcher — for admin/gm users only */}
+      {showPropSwitch && properties.length > 1 && (
         <Card>
           <CardHeader className="pb-3">
             <SectionHeader icon={Building2} title="Switch Property" description="Select a different property to manage" />

@@ -451,3 +451,213 @@ Stage Summary:
 - Both single ("Add Room") and bulk ("Bulk Add") room creation available from toolbar and module header
 - Lint: 0 errors, 130 warnings (all pre-existing)
 - Dev server: compiles and renders successfully
+
+---
+
+## Task 2: Fix Property Switcher Showing for Non-Admin Users
+
+**Date**: 2025-03-04
+
+### Problem
+The property switcher in the header was showing for non-admin users (manager, supervisor, staff) because:
+1. `canSwitchProperty` was persisted in localStorage under `meridian-property` key
+2. When an admin logged in, `canSwitchProperty` was set to `true` and persisted
+3. When they logged out and a staff user logged in, the persisted `true` was loaded from localStorage before `syncFromBackend` updated it based on the new user's role
+
+### Root Cause
+The `canSwitchProperty` field in the Zustand `usePropertyStore` was included in the `partialize` function, causing it to survive across sessions in localStorage.
+
+### Changes Made
+
+1. **store.ts** — Removed `canSwitchProperty` from persist partialize:
+   - `partialize` now only persists `activeProperty`, not `canSwitchProperty`
+   - Added comment explaining why it must NOT be persisted
+   - `canSwitchProperty` now always starts as `false` and is only set to `true` when `syncFromBackend` or `setCanSwitchProperty` is called with the correct role
+
+2. **header.tsx** — Added role-based safety check:
+   - Added `userCanSwitchProperty()` helper that combines `canSwitchProperty` from store with a runtime role check (admin/gm level >= 4, or super admin email)
+   - In `UserMenu()`: replaced `canSwitchProperty` with `showPropSwitch` for the dropdown property switcher
+   - In `AppHeader()`: replaced `canSwitchProperty` with `showPropSwitch` for the property badge hover styling
+   - This is a defense-in-depth check — even if `canSwitchProperty` is somehow stale, the role check prevents the switcher from showing
+
+3. **page.tsx** — Removed 'manager' from `needsPropertySelection`:
+   - Changed from `admin || gm || manager` to `admin || gm`
+   - Only admin (level 5) and gm (level 4) should see the property selection popup on login
+   - Manager, supervisor, and staff users are now correctly excluded
+
+4. **ProfileModule.tsx** — Added role-based safety check in SecurityTab:
+   - Added `_userCanSwitchProperty()` helper function
+   - Replaced `canSwitchProperty` with `showPropSwitch` for the "Property Access" card
+   - Updated comment from "for admin/gm/manager users" to "for admin/gm users only"
+
+5. **SettingsModule.tsx** — Added role-based safety check in GeneralTab:
+   - Added `_userCanSwitchProperty()` helper function
+   - Replaced `canSwitchProperty` with `showPropSwitch` for the "Switch Property" card
+   - Updated comment from "for admin/gm/manager users" to "for admin/gm users only"
+
+6. **providers.tsx** — Added canSwitchProperty cleanup on logout:
+   - When auth refresh fails: added `setCanSwitchProperty(false)` after `logout()`
+   - When auth state transitions from authenticated → unauthenticated: added `setCanSwitchProperty(false)`
+   - This ensures `canSwitchProperty` is immediately cleared on logout, not just on next login
+
+### Verification
+- Lint: 0 errors (all warnings pre-existing)
+- Dev server: compiles and renders successfully
+- Property switcher now ONLY shows for admin (level 5) and gm (level 4) roles, plus super admin emails
+
+---
+
+## Task 3: Overhaul Notification System
+
+**Date**: $(date -u +"%Y-%m-%d %H:%M UTC")
+
+### Changes Made
+
+1. **notification-bell.tsx** — Added tabs and broadcast support:
+   - Added imports: `Tabs`, `TabsContent`, `TabsTrigger`, `Skeleton`, `Megaphone`, `Pin`, `ExternalLink` from lucide-react
+   - Added `Broadcast` interface and `BroadcastList` component that fetches from `/api/staff/announcements?active=true`
+   - Added `EmptyBroadcasts` empty state component
+   - Added `Tabs` (Notifications / Broadcast) inside the dropdown content
+   - Notifications tab shows unread count badge, same action bar (mark all read / clear all), same notification list
+   - Broadcast tab shows system-wide announcements with pinned indicator, category badge, creator info
+   - Added `activeTab` state to switch between tabs
+   - Replaced old "View all N notifications" footer with a universal "View All Notifications" button
+   - "View All" button calls `navigateTo('profile')` and dispatches `CustomEvent('navigate:notifications')` to open Profile → Notifications tab
+   - Removed the conditional footer (only showed when >20 notifications); now always shows "View All Notifications"
+   - Click-to-navigate functionality preserved: clicking a notification with `action.module`/`action.subModule` calls `navigateTo()` and closes dropdown
+
+2. **ProfileModule.tsx** — Added Notifications tab:
+   - Added imports: `useNavigationStore`, `useNotificationStore`, `formatRelativeTime`, `getSeverityDotClass`, `NotificationCategory`, `NotificationSeverity`, new lucide icons (`Trash2`, `CheckCheck`, `Filter`, `BellOff`, `BedDouble`, `LogIn`, `ClipboardList`, `Wrench`, `Package`, `ShoppingCart`, `Radio`, `Megaphone`, `Eye as EyeIcon`), `Checkbox`
+   - Changed `Tabs` from uncontrolled (`defaultValue`) to controlled (`value`/`onValueChange`) with `activeTab` state
+   - Added `navigate:notifications` event listener in `useEffect` that sets `activeTab` to `'notifications'` and navigates to profile module
+   - Changed Preferences tab icon from `Bell` to `BellOff` to differentiate from new Notifications tab
+   - Added `NotificationsTab` component between Security Events and Preferences tabs
+   - **NotificationsTab features**:
+     - Summary cards: Total, Unread, Read, Errors count
+     - Filter bar: Category select (All + 10 categories), Severity select (All + 4 severities), Read/Unread status select
+     - Mark all as read button, Export to CSV button
+     - Full notification list with severity dot, category icon, title, description, timestamp, category badge, severity badge
+     - Individual actions per notification: Toggle read/unread (Eye/EyeOff icon), Delete (Trash2 icon)
+     - Click on notification navigates to relevant module via `navigateTo()`
+     - **Notification Preferences card**: Toggle per-category (10 categories with icons and switches)
+     - Category preferences stored in `preferences.disabledNotifCategories` array via `usePreferencesStore`
+
+### Event Flow
+- NotificationBell "View All" → `navigateTo('profile')` + `CustomEvent('navigate:notifications')`
+- ProfileModule listens for `navigate:notifications` → `setActiveTab('notifications')`
+
+### Verification
+- Lint: 0 errors, 8 warnings (all `@typescript-eslint/no-explicit-any`, mostly pre-existing)
+- Dev server: Running successfully on port 3000
+
+---
+
+## Task 4: Add OAuth and Auth Features to Login Page
+
+**Date**: $(date -u +"%Y-%m-%d %H:%M UTC")
+
+### Changes Made
+
+1. **OAuth/Social Login Buttons** (`src/components/auth/login-page.tsx`):
+   - Added "Or continue with" divider below the email/password form
+   - Added Google, GitHub, Microsoft OAuth buttons with proper brand SVG icons
+   - Each button has loading state (spinner) while OAuth request is in flight
+   - Buttons are disabled while any OAuth request is active
+   - Added `handleOAuthLogin()` handler that calls `/api/auth/oauth` endpoint
+   - Shows friendly error message when OAuth is not configured
+
+2. **Two-Factor Authentication (2FA) View** (`src/components/auth/login-page.tsx`):
+   - Added `'two-factor'` to `AuthView` type union
+   - Added new 2FA verification view with Shield icon branding
+   - Uses `InputOTP` component with 6 separate digit slots (3-3 split with separator)
+   - "Enter the 6-digit code from your authenticator app" guidance text
+   - "Use backup code instead" toggle link to switch to backup code input
+   - Backup code mode shows a standard text input field
+   - "Back to sign in" link to return from 2FA view
+   - `handleVerify2FA()` handler that calls `/api/auth/verify-2fa` endpoint
+   - On successful verification, stores Remember Me and sets access token
+   - After successful login, checks `data.requiresTwoFactor` to redirect to 2FA view
+   - Added `twoFactorToken`, `twoFactorCode`, `twoFactorLoading`, `twoFactorError`, `useBackupCode`, `backupCode` state variables
+
+3. **Remember Me Checkbox** (`src/components/auth/login-page.tsx`):
+   - Added Checkbox component import and usage
+   - "Remember me" checkbox with amber styling below password field
+   - On mount, loads remembered email from `localStorage` key `pms_remembered_email`
+   - On successful login (or 2FA verification), stores email if checked, removes if unchecked
+   - Only the email is stored (never the password)
+
+4. **Password Strength Indicator** (`src/components/auth/login-page.tsx`):
+   - Added `getPasswordStrength()` utility function scoring 0-5
+   - Criteria: min 8 chars, lowercase, uppercase, number, special char
+   - Visual progress bar with color transitions (red → orange → yellow → green)
+   - Label: "Very weak" / "Weak" / "Fair" / "Good" / "Strong" / "Very strong"
+   - Individual requirement checklist with ✓/○ indicators and green color on pass
+   - Real-time feedback as user types in signup password field
+
+5. **Account Lockout Warning** (`src/components/auth/login-page.tsx`):
+   - Enhanced lockout display with amber warning box (not just inline error)
+   - Shows "Account temporarily locked" title with AlertTriangle icon
+   - Countdown timer displayed in monospace bold font
+   - "Reset your password instead?" link prominently displayed during lockout
+   - Only shown when `rateLimitSeconds > 0`
+
+6. **Security Badges Footer** (`src/components/auth/login-page.tsx`):
+   - Replaced simple text footer with badge row
+   - 5 security badges: JWT Auth, CSRF Protected, Rate Limited, BCrypt Encrypted, Session Rotation
+   - Each badge has a matching Lucide icon (Shield, ShieldCheck, Timer, Lock, RefreshCw)
+   - Uses `Badge` component with `outline` variant and compact styling
+
+7. **OAuth API Endpoint** (`src/app/api/auth/oauth/route.ts`):
+   - POST handler for OAuth provider requests
+   - Validates provider is one of: google, github, microsoft
+   - Returns 501 with `OAUTH_NOT_CONFIGURED` error when OAuth is not set up
+   - Includes production implementation comments (state generation, redirect URLs)
+
+8. **2FA Verification API Endpoint** (`src/app/api/auth/verify-2fa/route.ts`):
+   - POST handler for 2FA code verification
+   - Supports both TOTP codes (6-digit) and backup recovery codes
+   - Demo: accepts "123456" as valid TOTP code
+   - Demo: accepts "aaaa-bbbb", "cccc-dddd", "eeee-ffff" as backup codes
+   - On successful verification, issues a real JWT access token via `signAccessToken()`
+   - Returns user object and access token on success
+   - Graceful fallback if DB is unavailable
+
+9. **Demo Credentials Update**:
+   - Added "2FA code: 123456" hint below the demo credentials in the sign-in form
+
+### Files Modified
+- `src/components/auth/login-page.tsx` — All UI changes (OAuth, 2FA, Remember Me, password strength, lockout, badges)
+- `src/app/api/auth/oauth/route.ts` — NEW: OAuth endpoint
+- `src/app/api/auth/verify-2fa/route.ts` — NEW: 2FA verification endpoint
+
+### New Imports Added
+- `Shield`, `ShieldCheck`, `Fingerprint`, `RefreshCw`, `AlertTriangle` from lucide-react
+- `Checkbox` from @/components/ui/checkbox
+- `Badge` from @/components/ui/badge
+- `Progress` from @/components/ui/progress
+- `InputOTP`, `InputOTPGroup`, `InputOTPSlot`, `InputOTPSeparator` from @/components/ui/input-otp
+
+---
+Task ID: 1
+Agent: room-management-enhance
+Task: Enhance room management with more flexible functions
+
+Work Log:
+- Created FloorsView.tsx with floor management
+- Enhanced RoomManagementModule.tsx with search, export, refresh
+- Enhanced RoomBoard.tsx with search filter, clickable status badges, export
+- Added room view, max occupancy, extra bed to create dialog
+- Updated API route to accept `view` field in POST
+
+Stage Summary:
+- Room management now has 4 sub-tabs: Room Board, Room Types, Restrictions, Floors
+- Search and export functionality added
+- Status summary badges are clickable filters
+- Create room has more fields: view, max occupancy, extra bed
+- Max occupancy auto-populates from room type selection
+
+Files Modified:
+- `src/components/modules/rooms/FloorsView.tsx` — NEW: Floor management view with per-floor stats, mini room grid, add/delete floor
+- `src/components/modules/rooms/RoomManagementModule.tsx` — Added Floors tab, search input, Export button, Refresh button
+- `src/components/modules/rooms/RoomBoard.tsx` — Added search filter via custom event, clickable status legend, CSV export, room view/max occupancy/extra bed fields in create dialog
+- `src/app/api/rooms/route.ts` — Updated POST to accept `view` field

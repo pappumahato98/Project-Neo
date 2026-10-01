@@ -216,7 +216,9 @@ export const usePropertyStore = create<PropertyState>()(
       name: 'meridian-property',
       partialize: (state) => ({
         activeProperty: state.activeProperty,
-        canSwitchProperty: state.canSwitchProperty,
+        // canSwitchProperty is NOT persisted — it must be re-evaluated from
+        // the current user's role on every session to avoid stale true values
+        // when a non-admin user logs in after an admin session.
       }),
     }
   )

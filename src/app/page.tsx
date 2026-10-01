@@ -57,9 +57,10 @@ export default function Home() {
     setPropertySelected(true)
   }
 
-  // Determine if user needs property selection (admin/gm/manager with full access)
+  // Determine if user needs property selection (admin/gm with full access)
+  // Only admin (level 5) and gm (level 4) can switch properties — not manager/supervisor/staff.
   const needsPropertySelection = isAuthenticated && (
-    user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'
+    user?.role === 'admin' || user?.role === 'gm'
   ) && !propertySelected
 
   // Load modules on demand based on auth state

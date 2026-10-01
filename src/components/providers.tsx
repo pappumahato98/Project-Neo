@@ -110,6 +110,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         } else {
           // Refresh failed — clear persisted state silently (no redirect)
           useAuthStore.getState().logout()
+          usePropertyStore.getState().setCanSwitchProperty(false)
           setAccessToken(null)
           setCsrfToken(null)
           // Clear stale cookies
@@ -159,6 +160,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
         setTimeout(() => {
           useSettingsStore.getState().syncFromBackend(true)
         }, 1_000)
+      } else if (prev.isAuthenticated && !state.isAuthenticated) {
+        // User logged out — clear canSwitchProperty so it doesn't persist
+        usePropertyStore.getState().setCanSwitchProperty(false)
       }
     })
     return unsub
