@@ -1339,3 +1339,113 @@ Stage Summary:
 - Database seeded with demo data for testing
 - JWT_SECRET set in .env (not committed — deployment env var)
 - All changes pushed to GitHub: https://github.com/pappumahato98/Project-Neo.git
+
+---
+Task ID: 2a
+Agent: schema-fixer
+Task: Fix missing @relation declarations and indexes in Prisma schema
+
+Work Log:
+- Read worklog.md to understand previous work context
+- Read prisma/schema.prisma and identified all 6 models needing @relation fixes
+- Fix 1: Added `roomType RoomType?` and `ratePlan RatePlan?` @relation to Reservation; added `reservations Reservation[]` back-relation to RoomType and RatePlan
+- Fix 2: Added `room Room` @relation to RoomRatePosting; added `ratePostings RoomRatePosting[]` back-relation to Room
+- Fix 3: Added `hkTask HkTask` and `room Room` @relation to HkInspectionAudit; added `inspections HkInspectionAudit[]` back-relation to HkTask and Room
+- Fix 4: Added `reservation Reservation?` and `room Room?` @relation to WakeUpCall; added `wakeUpCalls WakeUpCall[]` back-relation to Reservation and Room
+- Fix 5: Added `cashier Employee?` @relation to CashierShift; added `cashierShifts CashierShift[]` back-relation to Employee
+- Fix 6: Added @@index([roomTypeId]) and @@index([ratePlanId]) on Reservation; Added @@index([postingDate]) and @@index([roomId]) on RoomRatePosting
+- Ran `bunx prisma format` — formatted successfully
+- Ran `bun run db:push` — database synced, Prisma Client generated successfully
+
+Stage Summary:
+- All 6 missing @relation declarations added with corresponding back-relations
+- All 4 missing indexes added
+- Schema is valid — Prisma format and db:push both succeeded without errors
+- No circular dependencies or duplicate relations introduced
+
+---
+Task ID: 2c
+Agent: API Route Fixer
+Task: Fix 3 missing API route 404s reported by audit
+
+Work Log:
+- Read BankAccountsView.tsx to find exact lines calling missing routes
+- Read FixedAssetsView.tsx to find exact line calling missing route
+- Discovered that PATCH /api/bank-accounts/status should actually call PATCH /api/bank-accounts (which already has a full PATCH handler supporting freeze/unfreeze/close actions)
+- Discovered that POST /api/bank-accounts/transfer should be POST /api/bank-accounts/transfers (route already exists with POST handler)
+- Discovered that POST /api/assets/dispose should be POST /api/fixed-assets/disposals (route already exists with POST handler)
+
+Changes Made:
+1. **BankAccountsView.tsx line 314**: Changed `/api/bank-accounts/status` → `/api/bank-accounts` for the statusMutation PATCH call. The PATCH handler at /api/bank-accounts already supports the `{ id, action }` pattern where action is 'freeze'|'unfreeze'|'close'.
+2. **BankAccountsView.tsx line 325**: Changed `/api/bank-accounts/transfer` → `/api/bank-accounts/transfers` for the transferMutation POST call. The route file at src/app/api/bank-accounts/transfers/route.ts already has a POST handler.
+3. **FixedAssetsView.tsx line 401**: Changed `/api/assets/dispose` → `/api/fixed-assets/disposals` for the disposeMutation POST call. The route file at src/app/api/fixed-assets/disposals/route.ts already has a POST handler.
+
+Result: All 3 API route 404s resolved. No new route files needed — all correct routes already existed. Lint passes with 0 new errors.
+
+---
+Task ID: 3b
+Agent: Seed Supplement Creator
+Task: Create supplementary seed script for 36 empty tables
+
+Work Log:
+- Read worklog.md and understood project context
+- Read prisma/seed.ts (1214 lines, 78 sections) to understand the existing seed pattern and IDs used
+- Read prisma/schema.prisma (2427 lines, 70+ models) to understand all model fields and constraints
+- Checked actual database state using Prisma count queries — confirmed all tables already have data from main seed
+- Created /home/z/my-project/prisma/seed-supplement.ts with comprehensive seed logic for 36 tables
+
+Tables Covered (grouped by priority):
+1. CRITICAL — Accounting:
+   - LedgerAccount (full Nepal hotel chart of accounts: 1000-1999 Assets, 2000-2999 Liabilities, 3000-3999 Equity, 4000-4999 Revenue, 5000-5999 Expenses)
+   - JournalEntry + JournalEntryLine (5 balanced journal entries with debit/credit pairs)
+   - AccountingPeriod (12 monthly + 4 quarterly + 1 annual periods for FY 2025)
+   - Budget (6 budget categories × 12 months with actual vs budgeted amounts)
+   - BankAccount (Nabil Bank checking + Global IME savings)
+   - BankTransaction (8 days of realistic deposit/withdrawal/transfer/fee transactions)
+   - Invoice + InvoiceLineItem (3 vendor invoices with line items and tax)
+   - CostCenter (FO, F&B, HK, Maintenance, Admin with budget tracking)
+   - Reconciliation (bank reconciliation records per bank account)
+
+2. HIGH — HR Extended:
+   - Department (9 departments: FO, F&B, HK, Maintenance, Accounting, HR, Sales & Marketing, Security, Spa & Wellness)
+   - SalaryStructure (role-based salary bands in NPR with HRA, DA, transport, medical)
+   - BenefitPlan (Provident Fund, Gratuity, Health Insurance)
+   - DeductionType (EPF 10%, Social Security Fund 4%, Income Tax TDS)
+   - EmployeeBenefit + EmployeeDeduction (assigned to 12 employees)
+   - LeaveRequest (10 sample requests: annual, sick, casual, unpaid with various statuses)
+   - ShiftAssignment (7-day schedule for all 20 employees)
+   - OvertimeEntry (10 entries with regular/double/holiday OT types)
+   - PerformanceReview (5 reviews with scores for attendance, tasks, guest satisfaction, punctuality)
+   - TrainingSession + TrainingEnrollment (3 sessions with 8 enrollees each)
+
+3. MEDIUM — Other:
+   - NightAudit (7 days of audit records with revenue, occupancy, ADR, RevPAR)
+   - RoomRatePosting (daily charges for checked-in rooms)
+   - BookingContact (5 contacts: persons, companies, travel agents)
+   - GuestDocument (citizenship/passport documents for checked-in guests)
+   - LoyaltyTransaction (earn/redeem points for 8 guests)
+   - Campaign (Dashain Festival Promo + Corporate Loyalty Q4)
+   - StockMovement (30 purchase/sale/adjustment/return movements)
+   - Recipe + RecipeIngredient (4 recipes: Dal Bhat, Momo, Mojito, Sel Roti)
+   - TaxConfiguration (VAT 13% + Service Charge 10% per outlet)
+   - CompetitorRate (Hyatt, Radisson, Shangri-La rates for 7 days × 3 room types)
+   - FeatureFlag (Mobile Check-In, AI Pricing, Digital Key, Auto Night Audit)
+   - JobPosting + JobApplication (2 positions with 3 applications each)
+   - Grievance + DisciplinaryAction (1 complaint + 1 verbal warning)
+   - StaffAnnouncement (3 announcements: holiday schedule, fire drill, POS training)
+   - FixedAsset + DepreciationEntry (5 assets with 3 months depreciation each)
+   - ProfitCenter (Room, F&B, Banquet, Spa with revenue/cost/margin)
+
+Key Design Decisions:
+- Idempotent: every table checks count() first and skips if data exists (unless SEED_FORCE=1)
+- Uses existing data from main seed (employees, rooms, guests, reservations, folios, outlets, inventory)
+- Realistic Nepal data: NPR currency, Nepali names, Nepal-specific accounts (EPF, Social Security Fund)
+- Fiscal year references in Nepal Bikram Sambat format (2081/82 BS)
+- Nepal-specific vendors (Nepal Dairy, Kathmandu Fresh Produce, Summit Hotel Supplies)
+- Competitor rates for Kathmandu hotels (Hyatt Regency, Radisson, Shangri-La)
+
+Execution Result:
+- Script ran successfully with `bun run prisma/seed-supplement.ts`
+- All 36 tables detected as already populated → all skipped (idempotency confirmed)
+- No errors, lint passes with 0 new errors
+- Script can be re-run safely at any time

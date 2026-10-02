@@ -398,7 +398,7 @@ export function FixedAssetsView() {
 
   const disposeMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/assets/dispose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      apiFetch('/api/fixed-assets/disposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset disposal recorded successfully')
       queryClient.invalidateQueries({ queryKey: ['assets'] })
