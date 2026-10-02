@@ -311,7 +311,7 @@ export function BankAccountsView() {
 
   const statusMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/bank-accounts/status', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      apiFetch('/api/bank-accounts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: (_, variables) => {
       const action = variables.action as string
       toast.success(`Account ${action === 'freeze' ? 'frozen' : action === 'unfreeze' ? 'unfrozen' : 'closed'}`)
@@ -322,7 +322,7 @@ export function BankAccountsView() {
 
   const transferMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/bank-accounts/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      apiFetch('/api/bank-accounts/transfers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Transfer initiated')
       queryClient.invalidateQueries({ queryKey: ['bank-transfers'] })
