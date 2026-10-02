@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "NODE_OPTIONS='--max-old-space-size=384' next dev -p 3000 -H 0.0.0.0",
+    "dev": "NODE_OPTIONS='--max-old-space-size=768' next dev -p 3000 -H 0.0.0.0",
     "dev:hot": "NODE_OPTIONS='--max-old-space-size=2048' next dev -p 3000 -H 0.0.0.0 --webpack",
     "build": "NODE_OPTIONS='--max-old-space-size=1024' prisma generate && NODE_OPTIONS='--max-old-space-size=1024' next build",
     "start": "node scripts/fix-schema.js 2>&1; npx prisma db push 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
