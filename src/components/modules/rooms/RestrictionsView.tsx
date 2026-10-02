@@ -642,7 +642,7 @@ export function RestrictionsView() {
           <DialogHeader>
             <DialogTitle>Edit Room Restriction</DialogTitle>
             <DialogDescription>
-              {editingRestriction && `Editing restriction for ${editingRestriction.roomType.name} on ${format(new Date(editingRestriction.date), 'MMMM d, yyyy')}`}
+              {editingRestriction && `Editing restriction for ${editingRestriction.roomType?.name ?? ''} on ${format(new Date(editingRestriction.date), 'MMMM d, yyyy')}`}
             </DialogDescription>
           </DialogHeader>
           {editingRestriction && (

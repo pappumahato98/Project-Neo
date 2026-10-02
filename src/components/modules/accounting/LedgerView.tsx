@@ -372,7 +372,7 @@ export function LedgerView() {
       rows,
       `statement-${a.code}-${startDate}-to-${endDate}`,
       {
-        title: `Account: ${a.code} - ${a.name}\nPeriod: ${statementData.period.startDate || 'All'} to ${statementData.period.endDate || 'All'}\nOpening Balance: ${statementData.openingBalance}`,
+        title: `Account: ${a.code} - ${a.name}\nPeriod: ${statementData.period?.startDate || 'All'} to ${statementData.period?.endDate || 'All'}\nOpening Balance: ${statementData.openingBalance}`,
         footerRows: [['Closing Balance', '', '', '', '', '', statementData.closingBalance]],
       },
     )
@@ -717,12 +717,12 @@ export function LedgerView() {
                   <Card className="print:shadow-none print:border-none">
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm">
-                        {statementData.account.code} — {statementData.account.name}
+                        {statementData.account?.code ?? ''} — {statementData.account?.name ?? ''}
                       </CardTitle>
                       <p className="text-xs text-muted-foreground">
-                        Period: {statementData.period.startDate || 'Beginning'} to {statementData.period.endDate || 'Present'}
+                        Period: {statementData.period?.startDate || 'Beginning'} to {statementData.period?.endDate || 'Present'}
                         {' · '}
-                        <span className="capitalize">{statementData.account.type}</span>
+                        <span className="capitalize">{statementData.account?.type ?? ''}</span>
                       </p>
                     </CardHeader>
                     <CardContent className="space-y-3">

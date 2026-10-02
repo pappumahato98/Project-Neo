@@ -499,10 +499,10 @@ function TaskDetailDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BedDouble className="h-5 w-5 text-primary" />
-            Room {task.room.number} — Task Details
+            Room {task.room?.number ?? 'N/A'} — Task Details
           </DialogTitle>
           <DialogDescription>
-            Floor {task.room.floor}{task.room.wing ? ` · ${task.room.wing} Wing` : ''} · {task.room.type.name}
+            Floor {task.room?.floor ?? ''}{task.room?.wing ? ` · ${task.room?.wing} Wing` : ''} · {task.room?.type?.name ?? ''}
           </DialogDescription>
         </DialogHeader>
 
@@ -593,7 +593,7 @@ function AttendantView({ tasks }: { tasks: HkTask[] }) {
               <div key={task.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
                 <div className="flex items-center gap-2">
                   <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="font-medium">Room {task.room.number}</span>
+                  <span className="font-medium">Room {task.room?.number ?? 'N/A'}</span>
                 </div>
                 <StatusBadge status={task.status} />
               </div>
@@ -620,7 +620,7 @@ function TaskCard({ task, onClick }: { task: HkTask; onClick: () => void }) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BedDouble className="h-4 w-4 text-muted-foreground" />
-            <span className="font-semibold text-sm">Room {task.room.number}</span>
+            <span className="font-semibold text-sm">Room {task.room?.number ?? 'N/A'}</span>
             <Badge variant="outline" className="text-xs font-normal">{formatTaskType(task.taskType)}</Badge>
           </div>
         </div>

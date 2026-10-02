@@ -263,7 +263,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
     queryFn: async () => {
       if (!reservationData?.guest?.id) return null
       try {
-        return await apiFetch(`/api/guests/${reservationData.guest.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string; guestName?: string; status?: string }>
+        return await apiFetch(`/api/guests/${reservationData.guest?.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string; guestName?: string; status?: string }>
       } catch {
         return null
       }
@@ -405,7 +405,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
   // Sidebar data
   const sidebarGuestName = useMemo(() => {
     if (reservationData?.guest) {
-      return `${reservationData.guest.firstName} ${reservationData.guest.lastName}`
+      return `${reservationData.guest?.firstName ?? ''} ${reservationData.guest?.lastName ?? ''}`
     }
     if (isDirectWalkIn && (guestFirstName || guestLastName)) {
       return `${guestFirstName} ${guestLastName}`.trim()
@@ -419,7 +419,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
 
   const sidebarGuestContact = useMemo(() => {
     if (reservationData?.guest) {
-      return { email: reservationData.guest.email, phone: reservationData.guest.phone }
+      return { email: reservationData.guest?.email ?? '', phone: reservationData.guest?.phone ?? '' }
     }
     if (isDirectWalkIn) {
       return { email: guestEmail || null, phone: guestPhone || null }
@@ -791,26 +791,26 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
           <Card className="p-2.5">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-teal-600 flex items-center justify-center text-white text-lg font-bold shrink-0 shadow-sm">
-                {reservationData.guest.firstName[0]}{reservationData.guest.lastName[0]}
+                {reservationData.guest?.firstName?.[0] ?? ''}{reservationData.guest?.lastName?.[0] ?? ''}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-sm font-bold">{reservationData.guest.firstName} {reservationData.guest.lastName}</p>
-                  {reservationData.guest.vipLevel && reservationData.guest.vipLevel !== 'none' && (
+                  <p className="text-sm font-bold">{reservationData.guest?.firstName ?? ''} {reservationData.guest?.lastName ?? ''}</p>
+                  {reservationData.guest?.vipLevel && reservationData.guest?.vipLevel !== 'none' && (
                     <Badge className="h-5 text-[10px] px-1.5 bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800">
-                      <Crown className="w-3 h-3 mr-0.5" /> VIP {reservationData.guest.vipLevel}
+                      <Crown className="w-3 h-3 mr-0.5" /> VIP {reservationData.guest?.vipLevel}
                     </Badge>
                   )}
                 </div>
                 <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5 flex-wrap">
-                  {reservationData.guest.email && (
-                    <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{reservationData.guest.email}</span>
+                  {reservationData.guest?.email && (
+                    <span className="flex items-center gap-1"><Mail className="w-3 h-3" />{reservationData.guest?.email}</span>
                   )}
-                  {reservationData.guest.phone && (
-                    <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{reservationData.guest.phone}</span>
+                  {reservationData.guest?.phone && (
+                    <span className="flex items-center gap-1"><Phone className="w-3 h-3" />{reservationData.guest?.phone}</span>
                   )}
-                  {reservationData.guest.nationality && (
-                    <span className="flex items-center gap-1"><Building className="w-3 h-3" />{reservationData.guest.nationality}</span>
+                  {reservationData.guest?.nationality && (
+                    <span className="flex items-center gap-1"><Building className="w-3 h-3" />{reservationData.guest?.nationality}</span>
                   )}
                 </div>
               </div>
@@ -1018,12 +1018,12 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center shrink-0 shadow-sm">
-                <span className="text-sm font-bold text-white">{reservationData.room.number}</span>
+                <span className="text-sm font-bold text-white">{reservationData.room?.number ?? 'N/A'}</span>
               </div>
               <div>
-                <p className="text-sm font-semibold">{reservationData.room.type.name}</p>
+                <p className="text-sm font-semibold">{reservationData.room?.type?.name ?? ''}</p>
                 <p className="text-xs text-muted-foreground">
-                  Floor {reservationData.room.floor} · {reservationData.room.type.bedConfig}
+                  Floor {reservationData.room?.floor ?? ''} · {reservationData.room?.type?.bedConfig ?? ''}
                 </p>
               </div>
             </div>

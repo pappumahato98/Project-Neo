@@ -102,28 +102,28 @@ function PayslipDocument({ data }: { data: PayslipData }) {
             <div className="flex items-center gap-2">
               <User className="h-4 w-4 text-muted-foreground" />
               <span className="text-muted-foreground">Name:</span>
-              <span className="font-medium">{data.employee.name}</span>
+              <span className="font-medium">{data.employee?.name}</span>
             </div>
             <div className="flex items-center gap-2">
               <Building2 className="h-4 w-4 text-muted-foreground" />
               <span className="text-muted-foreground">Department:</span>
-              <span className="font-medium">{data.employee.department}</span>
+              <span className="font-medium">{data.employee?.department}</span>
             </div>
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-muted-foreground" />
               <span className="text-muted-foreground">Employee ID:</span>
-              <span className="font-mono text-xs">{data.employee.id}</span>
+              <span className="font-mono text-xs">{data.employee?.id}</span>
             </div>
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-muted-foreground" />
               <span className="text-muted-foreground">Designation:</span>
-              <span className="font-medium">{data.employee.position}</span>
+              <span className="font-medium">{data.employee?.position}</span>
             </div>
-            {data.employee.hireDate && (
+            {data.employee?.hireDate && (
               <div className="flex items-center gap-2 col-span-2">
                 <Calendar className="h-4 w-4 text-muted-foreground" />
                 <span className="text-muted-foreground">Hire Date:</span>
-                <span className="font-medium">{data.employee.hireDate}</span>
+                <span className="font-medium">{data.employee?.hireDate}</span>
               </div>
             )}
           </div>
@@ -215,12 +215,12 @@ function PayslipDocument({ data }: { data: PayslipData }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.deductions.items.length === 0 ? (
+                {(data.deductions?.items ?? []).length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={2} className="text-xs text-muted-foreground text-center">No deductions</TableCell>
                   </TableRow>
                 ) : (
-                  data.deductions.items.map(d => (
+                  (data.deductions?.items ?? []).map(d => (
                     <TableRow key={d.id}>
                       <TableCell className="text-xs">{d.name}</TableCell>
                       <TableCell className="text-right text-xs font-mono">{formatNPR(d.amount)}</TableCell>

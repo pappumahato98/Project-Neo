@@ -99,12 +99,12 @@ const BALANCE_FILTER_OPTIONS: { value: BalanceFilter; label: string }[] = [
 // ─── Helpers ────────────────────────────────────────────────────────────
 
 function getOutstandingBalance(res: InHouseReservation): number {
-  return res.folios.reduce((sum, f) => sum + (f.balance > 0 ? f.balance : 0), 0)
+  return (res.folios ?? []).reduce((sum, f) => sum + (f.balance > 0 ? f.balance : 0), 0)
     || (res.totalAmount - res.paidAmount)
 }
 
 function getLastPayment(res: InHouseReservation): string | null {
-  const allPayments = res.folios.flatMap((f) => f.payments || [])
+  const allPayments = (res.folios ?? []).flatMap((f) => f.payments || [])
   if (allPayments.length === 0) return null
   const latest = allPayments.reduce((a, b) =>
     new Date(a.createdAt) > new Date(b.createdAt) ? a : b
@@ -342,7 +342,7 @@ export function SettlementView() {
       for (let i = 0; i < allOutstanding.length; i++) {
         const res = allOutstanding[i]
         // Process each folio with a positive balance
-        const foliosToSettle = res.folios.filter((f) => f.balance > 0)
+        const foliosToSettle = (res.folios ?? []).filter((f) => f.balance > 0)
         if (foliosToSettle.length === 0) {
           results.push({ reservation: res, success: false, error: 'No folio with balance found' })
           continue
@@ -360,7 +360,7 @@ export function SettlementView() {
         const allSuccess = folioResults.every(r => r.status === 'fulfilled')
         if (allSuccess) {
           results.push({ reservation: res, success: true })
-          toast.success(`Settled ${i + 1} of ${allOutstanding.length}: Room ${res.room.number}`)
+          toast.success(`Settled ${i + 1} of ${allOutstanding.length}: Room ${res.room?.number ?? '?'}`)
         } else {
           results.push({ reservation: res, success: false, error: 'Payment failed on one or more folios' })
         }
@@ -388,7 +388,7 @@ export function SettlementView() {
   const handleSettleClick = (res: InHouseReservation) => {
     setSelectedReservation(res)
     // Default to the first folio with a positive balance, or the first folio
-    const folioWithBalance = res.folios.find((f) => f.balance > 0) || res.folios[0]
+    const folioWithBalance = (res.folios ?? []).find((f) => f.balance > 0) || res.folios?.[0]
     setSelectedFolioId(folioWithBalance?.id || null)
     const balance = folioWithBalance?.balance ?? getOutstandingBalance(res)
     setPaymentAmount(String(balance))
@@ -399,7 +399,7 @@ export function SettlementView() {
 
   const handleProcessPayment = () => {
     if (!selectedReservation) return
-    const folioId = selectedFolioId || selectedReservation.folios[0]?.id
+    const folioId = selectedFolioId || selectedReservation.folios?.[0]?.id
     if (!folioId) {
       toast.error('No folio found for this reservation')
       return
@@ -469,9 +469,9 @@ export function SettlementView() {
   const handleViewFolio = (res: InHouseReservation) => {
     useFolioContextStore.getState().setFolioContext({
       reservationId: res.id,
-      guestId: res.guest.id,
-      guestName: `${res.guest.firstName} ${res.guest.lastName}`.trim(),
-      roomNumber: res.room.number,
+      guestId: res.guest?.id ?? '',
+      guestName: `${res.guest?.firstName ?? ''} ${res.guest?.lastName ?? ''}`.trim(),
+      roomNumber: res.room?.number ?? '',
       confirmationNo: res.confirmationNo,
     })
     navigateTo('front-desk', 'folio')
@@ -481,7 +481,7 @@ export function SettlementView() {
 
   const selectedBalance = selectedReservation
     ? (selectedFolioId
-        ? selectedReservation.folios.find((f) => f.id === selectedFolioId)?.balance ?? 0
+        ? (selectedReservation.folios ?? []).find((f) => f.id === selectedFolioId)?.balance ?? 0
         : getOutstandingBalance(selectedReservation))
     : 0
 
@@ -689,9 +689,9 @@ export function SettlementView() {
                         <TableCell>
                           {res.room ? (
                             <RoomTypeBedBadge
-                              typeName={res.room.type.name}
-                              bedConfig={res.room.type.bedConfig}
-                              typeCode={res.room.type.code}
+                              typeName={res.room.type?.name ?? ''}
+                              bedConfig={res.room.type?.bedConfig ?? ''}
+                              typeCode={res.room.type?.code ?? ''}
                               pax={res.adults + res.children}
                             />
                           ) : null}
@@ -797,26 +797,26 @@ export function SettlementView() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>{selectedReservation.room ? `Room ${selectedReservation.room.number} · ${selectedReservation.room.type.name}` : 'Unassigned Room'}</span>
+                  <span>{selectedReservation.room ? `Room ${selectedReservation.room.number} · ${selectedReservation.room.type?.name ?? ''}` : 'Unassigned Room'}</span>
                   <span className="font-mono">{selectedReservation.confirmationNo}</span>
                 </div>
 
                 {/* Folio selector when multiple folios exist */}
-                {selectedReservation.folios.length > 1 && (
+                {(selectedReservation.folios ?? []).length > 1 && (
                   <>
                     <Separator />
                     <div className="space-y-1.5">
                       <Label className="text-xs font-medium text-muted-foreground">Settle Folio</Label>
                       <Select value={selectedFolioId || ''} onValueChange={(v) => {
                         setSelectedFolioId(v)
-                        const f = selectedReservation.folios.find((f) => f.id === v)
+                        const f = (selectedReservation.folios ?? []).find((f) => f.id === v)
                         if (f) setPaymentAmount(String(f.balance))
                       }}>
                         <SelectTrigger className="h-8 text-sm">
                           <SelectValue placeholder="Select folio..." />
                         </SelectTrigger>
                         <SelectContent>
-                          {selectedReservation.folios
+                          {(selectedReservation.folios ?? [])
                             .filter((f) => f.balance > 0)
                             .map((f) => (
                               <SelectItem key={f.id} value={f.id}>
@@ -833,7 +833,7 @@ export function SettlementView() {
                 <Separator />
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-muted-foreground">
-                    {selectedReservation.folios.length > 1 ? 'Selected Folio Balance' : 'Outstanding Balance'}
+                    {(selectedReservation.folios ?? []).length > 1 ? 'Selected Folio Balance' : 'Outstanding Balance'}
                   </span>
                   <span className="text-xl font-bold text-red-600 dark:text-red-400">
                     {formatCurrency(selectedBalance)}

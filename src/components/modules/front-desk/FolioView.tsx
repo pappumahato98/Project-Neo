@@ -181,11 +181,11 @@ function guestFullName(g: FolioGuest | null | undefined): string {
 }
 
 function folioCharges(f: Folio): number {
-  return f.transactions.reduce((s, t) => s + t.totalAmount, 0)
+  return (f.transactions ?? []).reduce((s, t) => s + t.totalAmount, 0)
 }
 
 function folioPayments(f: Folio): number {
-  return f.payments.reduce((s, p) => s + p.amount, 0)
+  return (f.payments ?? []).reduce((s, p) => s + p.amount, 0)
 }
 
 function folioOutstanding(f: Folio): number {
@@ -197,7 +197,7 @@ function isVoidedTransaction(t: FolioTransaction): boolean {
 }
 
 function isVoidedPayment(p: FolioPayment): boolean {
-  return p.amount === 0 && p.reference?.includes('[VOIDED')
+  return p.amount === 0 && (p.reference?.includes('[VOIDED') ?? false)
 }
 
 function useDebounce<T>(value: T, delay: number): T {
@@ -234,7 +234,7 @@ async function exportTransactionsExcel(folio: Folio, transactions: FolioTransact
   }
 
   const guestName = guestFullName(folio.guest)
-  const confNo = folio.reservation.confirmationNo
+  const confNo = folio.reservation?.confirmationNo ?? ''
 
   await exportToExcel(
     headers,
@@ -356,7 +356,7 @@ export function FolioView() {
       type: 'folio',
       id: f.id,
       label: guestFullName(f.guest),
-      sublabel: `Room ${f.reservation.room?.number || '?'} · ${f.reservation.confirmationNo} · ${formatCurrency(folioOutstanding(f))}`,
+      sublabel: `Room ${f.reservation?.room?.number || '?'} · ${f.reservation?.confirmationNo ?? ''} · ${formatCurrency(folioOutstanding(f))}`,
       balance: folioOutstanding(f),
     }))
   }, [searchData])
@@ -384,7 +384,7 @@ export function FolioView() {
   const totalCharges = activeFolio ? folioCharges(activeFolio) : 0
   const totalPayments = activeFolio ? folioPayments(activeFolio) : 0
   const outstandingBalance = totalCharges - totalPayments
-  const creditLimit = activeFolio?.reservation.creditLimit || 15000
+  const creditLimit = activeFolio?.reservation?.creditLimit || 15000
   const creditPct = creditLimit > 0 ? Math.min((outstandingBalance / creditLimit) * 100, 100) : 0
 
   // Charge tax preview
@@ -428,7 +428,9 @@ export function FolioView() {
       meta?: string
     }> = []
 
-    activeFolio.transactions.forEach((t) => {
+    const activeTxns = activeFolio.transactions ?? []
+    const activePays = activeFolio.payments ?? []
+    activeTxns.forEach((t) => {
       items.push({
         id: t.id,
         type: 'charge',
@@ -439,7 +441,7 @@ export function FolioView() {
       })
     })
 
-    activeFolio.payments.forEach((p) => {
+    activePays.forEach((p) => {
       items.push({
         id: p.id,
         type: 'payment',
@@ -627,18 +629,18 @@ export function FolioView() {
   const handlePrintFolio = () => {
     if (!activeFolio) return
     const guestName = guestFullName(activeFolio.guest)
-    const roomNum = activeFolio.reservation.room?.number || 'N/A'
-    const confNo = activeFolio.reservation.confirmationNo
+    const roomNum = activeFolio.reservation?.room?.number || 'N/A'
+    const confNo = activeFolio.reservation?.confirmationNo ?? ''
     const charges = folioCharges(activeFolio)
     const payments = folioPayments(activeFolio)
     const balance = charges - payments
 
-    const txnRows = activeFolio.transactions
+    const txnRows = (activeFolio.transactions ?? [])
       .filter(t => !isVoidedTransaction(t))
       .map(t => `<tr><td>${formatDateTime(t.createdAt)}</td><td>${t.description}</td><td style="text-align:right">${formatCurrency(t.totalAmount)}</td></tr>`)
       .join('')
 
-    const payRows = activeFolio.payments
+    const payRows = (activeFolio.payments ?? [])
       .filter(p => !isVoidedPayment(p))
       .map(p => `<tr><td>${formatDateTime(p.createdAt)}</td><td>${PAYMENT_METHOD_LABELS[p.paymentMethod] || p.paymentMethod}</td><td style="text-align:right">-${formatCurrency(p.amount)}</td></tr>`)
       .join('')
@@ -1084,7 +1086,7 @@ export function FolioView() {
               {/* Transaction Selection */}
               <div className="max-h-60 overflow-y-auto rounded-lg border p-2">
                 <div className="divide-y">
-                  {activeFolio.transactions
+                  {(activeFolio.transactions ?? [])
                     .filter((t) => !isVoidedTransaction(t))
                     .map((txn) => (
                       <label
@@ -1122,7 +1124,7 @@ export function FolioView() {
                         </span>
                       </label>
                     ))}
-                  {activeFolio.transactions.filter((t) => !isVoidedTransaction(t)).length === 0 && (
+                  {(activeFolio.transactions ?? []).filter((t) => !isVoidedTransaction(t)).length === 0 && (
                     <div className="px-3 py-8 text-center text-sm text-muted-foreground">
                       No non-voided charges on this folio
                     </div>
@@ -1141,7 +1143,7 @@ export function FolioView() {
                   <span className="text-sm font-medium">Amount to Split</span>
                   <span className="text-lg font-bold text-primary">
                     {formatCurrency(
-                      activeFolio.transactions
+                      (activeFolio.transactions ?? [])
                         .filter((t) => splitSelectedTxnIds.has(t.id))
                         .reduce((sum, t) => sum + t.totalAmount, 0),
                     )}
@@ -1222,7 +1224,7 @@ export function FolioView() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Room:</span>
-                  <span>{activeFolio.reservation.room?.number || 'N/A'}</span>
+                  <span>{activeFolio.reservation?.room?.number || 'N/A'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Balance:</span>
@@ -1332,13 +1334,13 @@ function FolioList({ folios, loading, sortField, sortDir, handleSort, onSelect }
                   <TableCell className="font-medium">
                     <div className="flex items-center gap-2">
                       <span>{guestFullName(f.guest)}</span>
-                      {f.guest.vipLevel !== 'none' && (
+                      {f.guest?.vipLevel !== 'none' && (
                         <Badge className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">VIP</Badge>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-xs">{f.reservation.room?.number || '—'}</TableCell>
-                  <TableCell className="text-xs font-mono">{f.reservation.confirmationNo}</TableCell>
+                  <TableCell className="text-xs">{f.reservation?.room?.number || '—'}</TableCell>
+                  <TableCell className="text-xs font-mono">{f.reservation?.confirmationNo ?? ''}</TableCell>
                   <TableCell>
                     <Badge variant="secondary" className="text-[10px]">
                       {FOLIO_TYPE_LABELS[f.folioType] || f.folioType}
@@ -1374,12 +1376,12 @@ function FolioList({ folios, loading, sortField, sortDir, handleSort, onSelect }
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-semibold text-xs truncate">{guestFullName(f.guest)}</span>
-                      {f.guest.vipLevel !== 'none' && (
+                      {f.guest?.vipLevel !== 'none' && (
                         <Badge className="text-[9px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">VIP</Badge>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Room {f.reservation.room?.number || '—'} · {f.reservation.confirmationNo}
+                      Room {f.reservation?.room?.number || '—'} · {f.reservation?.confirmationNo ?? ''}
                     </p>
                   </div>
                   <StatusBadge status={f.status} />
@@ -1436,7 +1438,7 @@ function FolioDetailPanel({
   onExportCsv: (folio: Folio, filteredTxns: FolioTransaction[]) => void
   onPostToRoom: () => void
 }) {
-  const ratePerNight = folio.reservation.roomRate
+  const ratePerNight = folio.reservation?.roomRate ?? 0
 
   // ─── Transaction Filters State ──────────────────────────────
   const [txTypeFilter, setTxTypeFilter] = useState('all')
@@ -1445,7 +1447,7 @@ function FolioDetailPanel({
 
   // ─── Filtered & sorted transactions ──────────────────────────
   const filteredTransactions = useMemo(() => {
-    let txns = folio.transactions
+    let txns = folio.transactions ?? []
     if (txTypeFilter !== 'all') {
       txns = txns.filter((t) => t.transactionType === txTypeFilter)
     }
@@ -1460,7 +1462,7 @@ function FolioDetailPanel({
       txns = txns.filter((t) => new Date(t.createdAt) <= to)
     }
     return txns
-  }, [folio.transactions, txTypeFilter, dateFrom, dateTo])
+  }, [folio.transactions ?? [], txTypeFilter, dateFrom, dateTo])
 
   // ─── Running balance computation ────────────────────────────
   const transactionsWithRunningBalance = useMemo(() => {
@@ -1498,7 +1500,7 @@ function FolioDetailPanel({
               variant="outline"
               size="sm"
               className="h-7 text-xs"
-              onClick={() => onViewGuestLedger(folio.guest.id, guestFullName(folio.guest))}
+              onClick={() => onViewGuestLedger(folio.guest?.id ?? '', guestFullName(folio.guest))}
             >
               <BookOpen className="h-3.5 w-3.5 mr-1" /> View Ledger
             </Button>
@@ -1507,11 +1509,11 @@ function FolioDetailPanel({
               size="sm"
               className="h-7 text-xs"
               onClick={() => onViewInHouse(
-                folio.reservation.id,
-                folio.guest.id,
+                folio.reservation?.id ?? '',
+                folio.guest?.id ?? '',
                 guestFullName(folio.guest),
-                folio.reservation.room?.number || '',
-                folio.reservation.confirmationNo,
+                folio.reservation?.room?.number || '',
+                folio.reservation?.confirmationNo ?? '',
                 folio.id,
               )}
             >
@@ -1529,7 +1531,7 @@ function FolioDetailPanel({
                     {guestFullName(folio.guest)}
                   </h3>
                 )}
-                {folio.guest.vipLevel !== 'none' && (
+                {folio.guest?.vipLevel && folio.guest?.vipLevel !== 'none' && (
                   <Badge className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 gap-1">
                     <Shield className="size-3" /> VIP
                   </Badge>
@@ -1547,15 +1549,15 @@ function FolioDetailPanel({
                   <>
                     <span className="flex items-center gap-1">
                       <BedDouble className="size-3.5" />
-                      Room {folio.reservation.room?.number || '—'}
+                      Room {folio.reservation?.room?.number || '—'}
                     </span>
                     <Separator orientation="vertical" className="h-4" />
                     <span className="flex items-center gap-1">
                       <CalendarDays className="size-3.5" />
-                      {formatDate(folio.reservation.checkIn)} → {formatDate(folio.reservation.checkOut)}
+                      {formatDate(folio.reservation?.checkIn ?? '')} → {formatDate(folio.reservation?.checkOut ?? '')}
                     </span>
                     <Separator orientation="vertical" className="h-4" />
-                    <span className="font-mono">{folio.reservation.confirmationNo}</span>
+                    <span className="font-mono">{folio.reservation?.confirmationNo ?? ''}</span>
                     {ratePerNight > 0 && (
                       <>
                         <Separator orientation="vertical" className="h-4" />
@@ -1683,14 +1685,14 @@ function FolioDetailPanel({
                 className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-2.5 text-sm"
               >
                 <FileText className="size-4 mr-1.5" />
-                Charges ({folio.transactions.length})
+                Charges ({(folio.transactions ?? []).length})
               </TabsTrigger>
               <TabsTrigger
                 value="payments"
                 className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4 py-2.5 text-sm"
               >
                 <CreditCard className="size-4 mr-1.5" />
-                Payments ({folio.payments.length})
+                Payments ({(folio.payments ?? []).length})
               </TabsTrigger>
               <TabsTrigger
                 value="activity"
@@ -1717,7 +1719,7 @@ function FolioDetailPanel({
                   <Skeleton key={i} className="h-12 w-full" />
                 ))}
               </div>
-            ) : !folio.transactions.length ? (
+            ) : !(folio.transactions ?? []).length ? (
               <div className="py-16 flex flex-col items-center text-center text-muted-foreground">
                 <Receipt className="size-10 mb-2 opacity-30" />
                 <p className="text-sm">No charges posted yet</p>
@@ -1768,7 +1770,7 @@ function FolioDetailPanel({
                     </button>
                   )}
                   <div className="flex-1" />
-                  <span className="text-[11px] text-muted-foreground">{filteredTransactions.length} of {folio.transactions.length}</span>
+                  <span className="text-[11px] text-muted-foreground">{filteredTransactions.length} of {(folio.transactions ?? []).length}</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1883,7 +1885,7 @@ function FolioDetailPanel({
                   <Skeleton key={i} className="h-12 w-full" />
                 ))}
               </div>
-            ) : !folio.payments.length ? (
+            ) : !(folio.payments ?? []).length ? (
               <div className="py-16 flex flex-col items-center text-center text-muted-foreground">
                 <DollarSign className="size-10 mb-2 opacity-30" />
                 <p className="text-sm">No payments recorded yet</p>
@@ -1906,7 +1908,7 @@ function FolioDetailPanel({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {folio.payments.map((pay) => {
+                      {(folio.payments ?? []).map((pay) => {
                         const voided = isVoidedPayment(pay)
                         return (
                           <TableRow key={pay.id} className={voided ? 'opacity-40' : ''}>
@@ -1946,7 +1948,7 @@ function FolioDetailPanel({
 
                 {/* Mobile Cards */}
                 <div className="md:hidden divide-y max-h-96 overflow-y-auto">
-                  {folio.payments.map((pay) => {
+                  {(folio.payments ?? []).map((pay) => {
                     const voided = isVoidedPayment(pay)
                     return (
                       <div key={pay.id} className={cn('p-3 space-y-1.5', voided && 'opacity-40')}>

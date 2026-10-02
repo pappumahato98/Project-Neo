@@ -753,7 +753,7 @@ export function WorkflowView() {
                       {selectedItem.room ? (
                         <span className="inline-flex items-center gap-1">
                           <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
-                          Room {selectedItem.room.number} (F{selectedItem.room.floor}{selectedItem.room.wing ? ` · ${selectedItem.room.wing}` : ''})
+                          Room {selectedItem.room?.number ?? 'N/A'} (F{selectedItem.room?.floor ?? ''}{selectedItem.room?.wing ? ` · ${selectedItem.room?.wing}` : ''})
                         </span>
                       ) : '—'}
                     </span>

@@ -344,7 +344,7 @@ export function DeparturesView() {
     const headers = ['Room', 'Guest', 'Confirmation', 'Check-Out', 'Balance', 'Status']
     const rows = departures.map((d) => [
       d.room?.number ?? 'Unassigned',
-      `${d.guest.firstName} ${d.guest.lastName}`,
+      `${d.guest?.firstName ?? ''} ${d.guest?.lastName ?? ''}`,
       d.confirmationNo,
       d.checkOut,
       String(getBalance(d)),
@@ -481,7 +481,7 @@ export function DeparturesView() {
     if (!receiptData) return
     const printWindow = window.open('', '_blank', 'width=400,height=600')
     if (!printWindow) { toast.error('Please allow popups to print receipts'); return }
-    const guestName = `${receiptData.guest.firstName} ${receiptData.guest.lastName}`
+    const guestName = `${receiptData.guest?.firstName ?? ''} ${receiptData.guest?.lastName ?? ''}`
     const roomNum = receiptData.room?.number ?? 'N/A'
     const roomType = receiptData.room?.type?.name ?? ''
     const balance = getBalance(receiptData)
@@ -650,8 +650,8 @@ export function DeparturesView() {
                         {/* Guest */}
                         <TableCell>
                           <div className="flex items-center gap-1.5">
-                            <span className="font-medium">{dep.guest.firstName} {dep.guest.lastName}</span>
-                            {dep.guest.vipLevel !== 'none' && (
+                            <span className="font-medium">{dep.guest?.firstName ?? ''} {dep.guest?.lastName ?? ''}</span>
+                            {(dep.guest?.vipLevel ?? 'none') !== 'none' && (
                               <Badge className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-0">VIP</Badge>
                             )}
                             {isOverdue && (
@@ -667,7 +667,7 @@ export function DeparturesView() {
                         {/* Type & Pax */}
                         <TableCell>
                           {dep.room ? (
-                            <RoomTypeBedBadge typeName={dep.room.type.name} bedConfig={dep.room.type.bedConfig} typeCode={dep.room.type.code} pax={(dep.adults ?? 1) + (dep.children ?? 0)} />
+                            <RoomTypeBedBadge typeName={dep.room.type?.name ?? ''} bedConfig={dep.room.type?.bedConfig} typeCode={dep.room.type?.code ?? ''} pax={(dep.adults ?? 1) + (dep.children ?? 0)} />
                           ) : null}
                         </TableCell>
                         {/* Check-out */}
@@ -782,7 +782,7 @@ export function DeparturesView() {
             <DialogTitle>Folio Review</DialogTitle>
             <DialogDescription>
               {selectedDeparture && (
-                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
+                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type?.name ?? ''} bedConfig={selectedDeparture.room.type?.bedConfig} typeCode={selectedDeparture.room.type?.code ?? ''} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest?.firstName ?? ''} {selectedDeparture.guest?.lastName ?? ''}</>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -801,7 +801,7 @@ export function DeparturesView() {
                   <TableBody>
                     {/* Show mock folio items based on reservation data */}
                     <TableRow>
-                      <TableCell className="text-sm">Room Charge ({selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />})</TableCell>
+                      <TableCell className="text-sm">Room Charge ({selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type?.name ?? ''} bedConfig={selectedDeparture.room.type?.bedConfig} typeCode={selectedDeparture.room.type?.code ?? ''} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />})</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{formatDate(selectedDeparture.checkIn)}</TableCell>
                       <TableCell className="text-right text-sm font-medium text-red-600">
                         {formatCurrency(selectedDeparture.totalAmount)}
@@ -871,7 +871,7 @@ export function DeparturesView() {
             <DialogTitle>Request Late Checkout</DialogTitle>
             <DialogDescription>
               {selectedDeparture && (
-                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type.name} bedConfig={selectedDeparture.room.type.bedConfig} typeCode={selectedDeparture.room.type.code} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}</>
+                <>Room {selectedDeparture.room?.number ?? 'N/A'} {selectedDeparture.room && <RoomTypeBedBadge typeName={selectedDeparture.room.type?.name ?? ''} bedConfig={selectedDeparture.room.type?.bedConfig} typeCode={selectedDeparture.room.type?.code ?? ''} pax={(selectedDeparture.adults ?? 1) + (selectedDeparture.children ?? 0)} inline />} — {selectedDeparture.guest?.firstName ?? ''} {selectedDeparture.guest?.lastName ?? ''}</>
               )}
             </DialogDescription>
           </DialogHeader>
@@ -1015,7 +1015,7 @@ export function DeparturesView() {
               {/* Guest & Room Info */}
               <div className="rounded-lg bg-muted/50 p-3 space-y-1 text-sm">
                 <p className="font-semibold">
-                  {selectedDeparture.guest.firstName} {selectedDeparture.guest.lastName}
+                  {selectedDeparture.guest?.firstName ?? ''} {selectedDeparture.guest?.lastName ?? ''}
                 </p>
                 <p className="text-muted-foreground">
                   Room {selectedDeparture.room?.number ?? 'N/A'} • {selectedDeparture.confirmationNo}
@@ -1095,14 +1095,14 @@ export function DeparturesView() {
               <div className="rounded-lg bg-muted/50 p-4 space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Guest:</span>
-                  <span className="font-semibold">{receiptData.guest.firstName} {receiptData.guest.lastName}</span>
+                  <span className="font-semibold">{receiptData.guest?.firstName ?? ''} {receiptData.guest?.lastName ?? ''}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Room:</span>
                   <span className="font-medium">
                     {receiptData.room?.number ?? 'N/A'}
                     {receiptData.room?.type && (
-                      <> (<RoomTypeBedBadge typeName={receiptData.room.type.name} bedConfig={receiptData.room.type.bedConfig} typeCode={receiptData.room.type.code} pax={(receiptData.adults ?? 1) + (receiptData.children ?? 0)} inline />)</>
+                      <> (<RoomTypeBedBadge typeName={receiptData.room.type?.name ?? ''} bedConfig={receiptData.room.type?.bedConfig} typeCode={receiptData.room.type?.code ?? ''} pax={(receiptData.adults ?? 1) + (receiptData.children ?? 0)} inline />)</>
                     )}
                   </span>
                 </div>
@@ -1131,7 +1131,7 @@ export function DeparturesView() {
                     <span className="text-muted-foreground">
                       Room Charge
                       {receiptData.room?.type && (
-                        <> (<RoomTypeBedBadge typeName={receiptData.room.type.name} bedConfig={receiptData.room.type.bedConfig} typeCode={receiptData.room.type.code} pax={(receiptData.adults ?? 1) + (receiptData.children ?? 0)} inline />)</>
+                        <> (<RoomTypeBedBadge typeName={receiptData.room.type?.name ?? ''} bedConfig={receiptData.room.type?.bedConfig} typeCode={receiptData.room.type?.code ?? ''} pax={(receiptData.adults ?? 1) + (receiptData.children ?? 0)} inline />)</>
                       )}
                     </span>
                     <span>{formatCurrency(receiptData.totalAmount)}</span>

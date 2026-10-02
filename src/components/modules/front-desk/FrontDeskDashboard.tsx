@@ -729,9 +729,9 @@ export function FrontDeskDashboard() {
                     <TableBody>
                       {upcomingArrivals.map((arrival) => {
                         const guestName = arrival.guest
-                          ? `${arrival.guest.firstName} ${arrival.guest.lastName}`
+                          ? `${arrival.guest.firstName ?? ''} ${arrival.guest.lastName ?? ''}`
                           : 'Unknown Guest'
-                        const isVip = arrival.guest?.vipLevel && arrival.guest.vipLevel !== 'none'
+                        const isVip = arrival.guest?.vipLevel && arrival.guest?.vipLevel !== 'none'
 
                         return (
                           <TableRow key={arrival.id} onClick={() => handleArrivalClick(arrival)} className="cursor-pointer hover:bg-muted/50 transition-colors">
@@ -752,9 +752,9 @@ export function FrontDeskDashboard() {
                             <TableCell>
                               {arrival.room ? (
                                 <span className="text-sm">
-                                  {arrival.room.number}
+                                  {arrival.room?.number ?? ''}
                                   <span className="text-muted-foreground text-xs ml-1">
-                                    ({arrival.room.type.code})
+                                    ({arrival.room?.type?.code ?? ''})
                                   </span>
                                 </span>
                               ) : (

@@ -115,11 +115,11 @@ function RoomInspectionCard({
               <BedDouble className="h-5 w-5 text-green-600" />
             </div>
             <div>
-              <p className="font-semibold text-sm">Room {task.room.number}</p>
+              <p className="font-semibold text-sm">Room {task.room?.number ?? 'N/A'}</p>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span>Floor {task.room.floor}</span>
+                <span>Floor {task.room?.floor ?? ''}</span>
                 <span>·</span>
-                <span>{task.room.type.name}</span>
+                <span>{task.room?.type?.name ?? ''}</span>
                 {task.assignedTo && (
                   <>
                     <span>·</span>
@@ -379,7 +379,7 @@ function InspectionDialog({
       invalidate.afterRoomStatusChange(queryClient)
       queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
       queryClient.invalidateQueries({ queryKey: ['inspection-audit'] })
-      toast.success(`Room ${task?.room.number} inspection passed`)
+      toast.success(`Room ${task?.room?.number ?? 'N/A'} inspection passed`)
       resetAndClose()
     },
     onError: (err: Error) => {
@@ -415,7 +415,7 @@ function InspectionDialog({
       invalidate.afterRoomStatusChange(queryClient)
       queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
       queryClient.invalidateQueries({ queryKey: ['inspection-audit'] })
-      toast.info(`Room ${task?.room.number} rejected & reassigned for cleaning`)
+      toast.info(`Room ${task?.room?.number ?? 'N/A'} rejected & reassigned for cleaning`)
       resetAndClose()
     },
     onError: (err: Error) => {
@@ -463,10 +463,10 @@ function InspectionDialog({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-purple-600" />
-              Inspect Room {task.room.number}
+              Inspect Room {task.room?.number ?? 'N/A'}
             </DialogTitle>
             <DialogDescription className="mt-1">
-              Floor {task.room.floor}{task.room.wing ? ` · ${task.room.wing} Wing` : ''} · {task.room.type.name}
+              Floor {task.room?.floor ?? ''}{task.room?.wing ? ` · ${task.room?.wing} Wing` : ''} · {task.room?.type?.name ?? ''}
               {task.assignedTo ? ` · Cleaned by ${task.assignedTo}` : ''}
             </DialogDescription>
           </DialogHeader>

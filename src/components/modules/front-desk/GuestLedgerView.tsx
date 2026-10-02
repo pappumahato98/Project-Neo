@@ -882,11 +882,11 @@ export function GuestLedgerView() {
       toast.error('Please allow pop-ups to print')
       return
     }
-    const guestName = `${ledger.guest.firstName} ${ledger.guest.lastName}`
+    const guestName = `${ledger.guest?.firstName ?? ''} ${ledger.guest?.lastName ?? ''}`
     const dateStr = formatDateShort(new Date())
     // Compute running balance
     let runningBalance = 0
-    const txRows = ledger.transactions.map((tx) => {
+    const txRows = (ledger.transactions ?? []).map((tx) => {
       if (tx.type === 'charge') {
         runningBalance += tx.totalAmount
       } else {
@@ -901,7 +901,7 @@ export function GuestLedgerView() {
         <td style="text-align:right">${formatCurrency(runningBalance)}</td>
       </tr>`
     }).join('')
-    const summary = ledger.summary
+    const summary = ledger.summary ?? { totalCharges: 0, totalPayments: 0, balance: 0, aging: {} }
     printWindow.document.write(`<!DOCTYPE html>
 <html>
 <head>
@@ -960,7 +960,7 @@ export function GuestLedgerView() {
   const handleExport = useCallback(async () => {
     if (!ledger) return
     const headers = ['Date', 'Type', 'Category', 'Description', 'Confirmation#', 'Room', 'Amount', 'Tax', 'Total']
-    const rows = ledger.transactions.map((tx) => [
+    const rows = (ledger.transactions ?? []).map((tx) => [
       tx.createdAt,
       tx.type,
       tx.transactionType,
@@ -971,7 +971,7 @@ export function GuestLedgerView() {
       tx.taxAmount,
       tx.totalAmount,
     ])
-    await exportToExcel(headers, rows, `guest-ledger-${ledger.guest.firstName}-${ledger.guest.lastName}`)
+    await exportToExcel(headers, rows, `guest-ledger-${ledger.guest?.firstName ?? ''}-${ledger.guest?.lastName ?? ''}`)
     toast.success('Ledger exported as Excel')
   }, [ledger])
 
@@ -1139,7 +1139,7 @@ export function GuestLedgerView() {
         <h1 className="text-xl font-bold">Meridian Hotel — Guest Ledger</h1>
         {ledger && (
           <p className="text-sm mt-1">
-            {ledger.guest.firstName} {ledger.guest.lastName}
+            {ledger.guest?.firstName ?? ''} {ledger.guest?.lastName ?? ''}
             {dateFrom && dateTo && ` · ${formatDate(dateFrom)} – ${formatDate(dateTo)}`}
           </p>
         )}
@@ -1160,9 +1160,9 @@ export function GuestLedgerView() {
 
       {selectedGuestId && ledger && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
-          <GuestInfoCard guest={ledger.guest} />
+          <GuestInfoCard guest={ledger.guest ?? null} />
           <div className="lg:col-span-2">
-            <SummaryCards summary={ledger.summary} />
+            <SummaryCards summary={ledger.summary ?? { totalCharges: 0, totalPayments: 0, balance: 0, aging: {} }} />
           </div>
         </div>
       )}
@@ -1389,14 +1389,14 @@ export function GuestLedgerView() {
 
             {/* ─── Aging Tab ───────────────────────────────── */}
             <TabsContent value="aging" className="mt-4">
-              <AgingTab summary={ledger.summary} stays={ledger.stays} onNavigateToFolio={handleNavigateToFolio} onNavigateToReservation={handleNavigateToReservation} />
+              <AgingTab summary={ledger.summary ?? { totalCharges: 0, totalPayments: 0, balance: 0, aging: {} }} stays={ledger.stays ?? []} onNavigateToFolio={handleNavigateToFolio} onNavigateToReservation={handleNavigateToReservation} />
             </TabsContent>
           </Tabs>
         </div>
       )}
 
       {/* ─── Full Transaction Table (all, below tabs) ─────── */}
-      {selectedGuestId && ledger && ledger.transactions.length > 0 && (
+      {selectedGuestId && ledger && (ledger.transactions ?? []).length > 0 && (
         <Card className="rounded-xl border bg-card shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">All Transactions</CardTitle>
@@ -1418,7 +1418,7 @@ export function GuestLedgerView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {ledger.transactions.map((tx) => (
+                  {(ledger.transactions ?? []).map((tx) => (
                     <TableRow key={tx.id}>
                       <TableCell className="text-xs whitespace-nowrap">
                         {formatDate(tx.createdAt)}

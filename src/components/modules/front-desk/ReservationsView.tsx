@@ -1370,30 +1370,30 @@ export function ReservationsView() {
                       <Avatar className="size-12 shrink-0">
                         <AvatarFallback className={cn(
                           'text-sm font-bold',
-                          selectedReservation.guest.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
-                          selectedReservation.guest.vipLevel === 'gold' && 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-                          selectedReservation.guest.vipLevel === 'silver' && 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
-                          (!selectedReservation.guest.vipLevel || selectedReservation.guest.vipLevel === 'none') && 'bg-muted text-muted-foreground'
+                          selectedReservation.guest?.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
+                          selectedReservation.guest?.vipLevel === 'gold' && 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
+                          selectedReservation.guest?.vipLevel === 'silver' && 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                          (!selectedReservation.guest?.vipLevel || selectedReservation.guest?.vipLevel === 'none') && 'bg-muted text-muted-foreground'
                         )}>
-                          {(selectedReservation.guest.firstName || '').charAt(0)}{(selectedReservation.guest.lastName || '').charAt(0)}
+                          {(selectedReservation.guest?.firstName || '').charAt(0)}{(selectedReservation.guest?.lastName || '').charAt(0)}
                         </AvatarFallback>
                       </Avatar>
                       <div className="grid grid-cols-1 gap-1.5 text-sm flex-1 min-w-0">
                         <div>
-                          <span className="font-medium">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</span>
-                          {selectedReservation.guest.vipLevel !== 'none' && (
+                          <span className="font-medium">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</span>
+                          {selectedReservation.guest?.vipLevel && selectedReservation.guest?.vipLevel !== 'none' && (
                             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 ml-2">
-                              {selectedReservation.guest.vipLevel.toUpperCase()}
+                              {selectedReservation.guest?.vipLevel.toUpperCase()}
                             </Badge>
                           )}
                         </div>
                         <div>
                           <span className="text-muted-foreground">Email: </span>
-                          <span>{selectedReservation.guest.email || '—'}</span>
+                          <span>{selectedReservation.guest?.email || '—'}</span>
                         </div>
                         <div>
                           <span className="text-muted-foreground">Phone: </span>
-                          <span>{selectedReservation.guest.phone || '—'}</span>
+                          <span>{selectedReservation.guest?.phone || '—'}</span>
                         </div>
                       </div>
                     </div>
@@ -1412,7 +1412,7 @@ export function ReservationsView() {
                       <span className="text-muted-foreground">Room: </span>
                       <span className="font-medium">{selectedReservation.room?.number || 'Unassigned'}</span>
                       {selectedReservation.room && (
-                        <span className="text-muted-foreground"> ({selectedReservation.room.type.name})</span>
+                        <span className="text-muted-foreground"> ({selectedReservation.room?.type?.name ?? ''})</span>
                       )}
                     </div>
                     <div>
@@ -1454,8 +1454,8 @@ export function ReservationsView() {
                     </div>
                     <div>
                       <span className="text-muted-foreground">Folio Balance: </span>
-                      <button onClick={() => handleViewFolio(selectedReservation)} className={selectedReservation.folios[0]?.balance > selectedReservation.creditLimit ? 'text-red-600 font-bold' : 'text-emerald-600 hover:underline font-medium'}>
-                        {formatCurrency(selectedReservation.folios[0]?.balance || 0)}
+                      <button onClick={() => handleViewFolio(selectedReservation)} className={(selectedReservation.folios?.[0]?.balance ?? 0) > selectedReservation.creditLimit ? 'text-red-600 font-bold' : 'text-emerald-600 hover:underline font-medium'}>
+                        {formatCurrency(selectedReservation.folios?.[0]?.balance || 0)}
                       </button>
                     </div>
                     <div>
@@ -1547,8 +1547,8 @@ export function ReservationsView() {
                 <div className="text-sm">
                   {selectedReservation?.room ? (
                     <>
-                      <span className="font-medium">{selectedReservation.room.number}</span>
-                      <RoomTypeBedBadge typeName={selectedReservation.room.type.name} bedConfig={selectedReservation.room.type.bedConfig} typeCode={selectedReservation.room.type.code} pax={selectedReservation.adults + selectedReservation.children} className="ml-2" />
+                      <span className="font-medium">{selectedReservation.room?.number ?? 'N/A'}</span>
+                      <RoomTypeBedBadge typeName={selectedReservation.room?.type?.name ?? ''} bedConfig={selectedReservation.room?.type?.bedConfig ?? ''} typeCode={selectedReservation.room?.type?.code ?? ''} pax={selectedReservation.adults + selectedReservation.children} className="ml-2" />
                     </>
                   ) : (
                     <span className="text-muted-foreground">No room assigned</span>
@@ -1969,7 +1969,7 @@ export function ReservationsView() {
                   <span className="text-muted-foreground text-xs">Guest</span>
                   <p className="font-medium">
                     {selectedReservation.guest
-                      ? `${selectedReservation.guest.firstName} ${selectedReservation.guest.lastName}`
+                      ? `${selectedReservation.guest?.firstName ?? ''} ${selectedReservation.guest?.lastName ?? ''}`
                       : 'N/A'}
                   </p>
                 </div>
@@ -1990,7 +1990,7 @@ export function ReservationsView() {
                     <span className="text-muted-foreground text-xs">Room</span>
                     <p className="font-medium">
                       {selectedReservation.room
-                        ? <span className="flex items-center gap-1.5">{selectedReservation.room.number} <RoomTypeBedBadge typeName={selectedReservation.room.type.name} bedConfig={selectedReservation.room.type.bedConfig} typeCode={selectedReservation.room.type.code} pax={selectedReservation.adults + selectedReservation.children} inline /></span>
+                        ? <span className="flex items-center gap-1.5">{selectedReservation.room?.number ?? 'N/A'} <RoomTypeBedBadge typeName={selectedReservation.room?.type?.name ?? ''} bedConfig={selectedReservation.room?.type?.bedConfig ?? ''} typeCode={selectedReservation.room?.type?.code ?? ''} pax={selectedReservation.adults + selectedReservation.children} inline /></span>
                         : 'To be assigned'}
                     </p>
                   </div>

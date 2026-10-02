@@ -1900,11 +1900,11 @@ export function CalendarView() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-sm font-semibold">
-                              {selectedReservation.guest.firstName}{' '}
-                              {selectedReservation.guest.lastName}
+                              {selectedReservation.guest?.firstName ?? ''}{' '}
+                              {selectedReservation.guest?.lastName ?? ''}
                             </span>
-                            {selectedReservation.guest.vipLevel &&
-                              selectedReservation.guest.vipLevel !== 'none' && (
+                            {selectedReservation.guest?.vipLevel &&
+                              selectedReservation.guest?.vipLevel !== 'none' && (
                                 <Badge
                                   variant="secondary"
                                   className="text-[9px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
@@ -1914,16 +1914,16 @@ export function CalendarView() {
                               )}
                           </div>
                           <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
-                            {selectedReservation.guest.phone && (
+                            {selectedReservation.guest?.phone && (
                               <span className="flex items-center gap-1">
                                 <Phone className="size-3" />
-                                {selectedReservation.guest.phone}
+                                {selectedReservation.guest?.phone ?? ''}
                               </span>
                             )}
-                            {selectedReservation.guest.email && (
+                            {selectedReservation.guest?.email && (
                               <span className="flex items-center gap-1 truncate">
                                 <Mail className="size-3" />
-                                <span className="truncate">{selectedReservation.guest.email}</span>
+                                <span className="truncate">{selectedReservation.guest?.email ?? ''}</span>
                               </span>
                             )}
                           </div>
