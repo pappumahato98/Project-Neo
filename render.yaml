@@ -7,6 +7,16 @@
 # Deploy: Push this file to GitHub, then connect your repo on Render.
 # Render will auto-detect this config file.
 
+databases:
+  # ─── PostgreSQL Database ────────────────────────────────────────
+  # Render's free PostgreSQL instance (expires after 90 days on free plan).
+  # The INTERNAL_DATABASE_URL is automatically set by Render when the
+  # database is linked to the web service below.
+  - name: project-neo-db
+    plan: free
+    databaseName: meridian_pms
+    user: meridian_app
+
 services:
   # ─── Web Service (your Next.js app) ────────────────────────────────
   - type: web
@@ -17,15 +27,19 @@ services:
     startCommand: npm run start
     envVars:
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: project-neo-db
+          property: connectionString
       - key: JWT_SECRET
         generateValue: true
       - key: KEEP_ALIVE
         value: "true"
       - key: NODE_ENV
         value: production
+      - key: SEED_FORCE
+        value: "0"
 
-  # ─── Cron Job (keeps web service awake) ────────────────────────────
+  # ─── Cron Job (keeps web service awake) ───────────────────────────
   # Pings /api/ping every 14 minutes to prevent Render free-tier sleep.
   # This is an EXTERNAL ping — it works even when the web service is sleeping,
   # because Render's cron runner is a separate process.

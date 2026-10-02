@@ -62,12 +62,33 @@ const pickN = <T>(arr: T[], n: number): T[] => {
 // ─── Main handler ─────────────────────────────────────────────────────────
 
 export async function POST(req: NextRequest) {
-  // Auth check — require admin or gm (bypassed for initial seed with ?seed=true query)
+  // Auth check — require admin or gm
+  // Bypassed for:
+  //   1. ?seed=true query param (explicit seed mode)
+  //   2. Empty database (first-time auto-seed — no users to authenticate as)
   let authUser: { userId: string; firstName: string; lastName: string } | null = null
-  if (req.nextUrl.searchParams.get('seed') !== 'true') {
-    const auth = await requireAuth(req, ['admin', 'gm', 'manager'])
-    if (auth instanceof NextResponse) return auth
-    authUser = { userId: auth.user.userId, firstName: auth.user.firstName, lastName: auth.user.lastName }
+  const isSeedMode = req.nextUrl.searchParams.get('seed') === 'true'
+
+  if (!isSeedMode) {
+    // Check if database is empty — allow seed without auth if no users exist
+    let dbIsEmpty = false
+    try {
+      const userCount = await db.authUser.count()
+      if (userCount === 0) {
+        dbIsEmpty = true
+      }
+    } catch {
+      // If we can't query, assume DB might be empty and allow seed
+      dbIsEmpty = true
+    }
+
+    if (dbIsEmpty) {
+      authUser = { userId: 'system', firstName: 'System', lastName: 'Auto-Seeder' }
+    } else {
+      const auth = await requireAuth(req, ['admin', 'gm', 'manager'])
+      if (auth instanceof NextResponse) return auth
+      authUser = { userId: auth.user.userId, firstName: auth.user.firstName, lastName: auth.user.lastName }
+    }
   } else {
     // Use a default system user for seed mode
     authUser = { userId: 'system', firstName: 'System', lastName: 'Seeder' }

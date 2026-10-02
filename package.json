@@ -5,9 +5,9 @@
   "scripts": {
     "dev": "NODE_OPTIONS='--max-old-space-size=768' next dev -p 3000 -H 0.0.0.0",
     "dev:hot": "NODE_OPTIONS='--max-old-space-size=2048' next dev -p 3000 -H 0.0.0.0 --webpack",
-    "build": "NODE_OPTIONS='--max-old-space-size=1024' prisma generate && NODE_OPTIONS='--max-old-space-size=1024' next build",
-    "start": "node scripts/fix-schema.js 2>&1; npx prisma db push 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
-    "postinstall": "prisma generate",
+    "build": "node scripts/setup-prisma.js && NODE_OPTIONS='--max-old-space-size=1024' prisma generate && NODE_OPTIONS='--max-old-space-size=1024' next build",
+    "start": "node scripts/setup-prisma.js 2>&1; node scripts/fix-schema.js 2>&1; node scripts/db-migrate.js 2>&1; node scripts/auto-seed.js 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "postinstall": "node scripts/setup-prisma.js && prisma generate",
     "lint": "eslint .",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
