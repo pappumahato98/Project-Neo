@@ -1517,3 +1517,35 @@ Stage Summary:
 - "Failed to load" error is caused by server OOM crash, not data issues
 - All 617 database records across all tables are accessible via API
 - OOM mitigation: reduced Node heap to 768MB, cpus:1, workerThreads:false
+
+---
+Task ID: 13
+Agent: Main Orchestrator
+Task: Fix database data not fetching on deployed Render site
+
+Work Log:
+- Visited deployed site at https://project-neo-pep5.onrender.com/
+- Discovered /api/properties returns {"error":"Authentication required"} 
+- Investigated full data fetch flow: page load → login → auth token → API calls
+- Found root causes:
+  1. SQLite database is ephemeral on Render (lost on each deploy)
+  2. Prisma schema hardcoded to sqlite provider (fails with postgresql:// URL)
+  3. No PostgreSQL database configured on Render
+  4. No auto-seeding on deploy (empty tables = no data)
+  5. /api/seed required auth even for empty database
+- Created scripts/setup-prisma.js: Dynamically switches Prisma provider based on DATABASE_URL
+- Created scripts/db-migrate.js: Runs migrate deploy (PostgreSQL) or db push (SQLite)
+- Created scripts/auto-seed.js: Auto-seeds empty database on first deploy
+- Created prisma/seed.js: Production-ready JavaScript seeder (359 lines)
+- Updated render.yaml: Added PostgreSQL database resource, linked DATABASE_URL
+- Updated package.json: Added setup-prisma + migrate + auto-seed to commands
+- Updated /api/seed route: Allow unauthenticated seeding when DB is empty
+- All scripts tested locally and working
+- Lint passes with 0 errors
+- Committed and pushed to GitHub (82db034)
+
+Stage Summary:
+- Deployed site should now work after Render rebuilds with new config
+- User needs to: (1) Set up PostgreSQL on Render via render.yaml, (2) Trigger re-deploy
+- Auto-seeding will populate database on first startup
+- Default login: admin@meridian.com / admin123
