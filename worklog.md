@@ -1492,3 +1492,28 @@ Stage Summary:
 - Zero remaining unguarded .guest./.room. patterns in the codebase
 - The "Cannot read properties of undefined" errors are now fully resolved
 - Server OOM kills are pre-existing infrastructure constraint (4GB RAM limit)
+---
+Task ID: 12
+Agent: Main Coordinator
+Task: Fix "Failed to load backend database data" error
+
+Work Log:
+- Investigated the "Failed to load backend database data" error
+- Found the error source: `store.ts` syncFromBackend() and syncSettings() calling apiFetch('/api/properties') and apiFetch('/api/settings')
+- The error message is "Server unavailable. Please try again." — thrown by lib/api.ts when the server is unreachable
+- Root cause: Next.js dev server (Turbopack) gets OOM killed when compiling 217 API routes + 226 components
+- The OOM kill happens because: Next.js dev server (~2.7GB) + Chrome browser (~1.2GB) > 4GB RAM limit
+- Verified all backend APIs return correct data when server is running:
+  - Properties: 1 property (Meridian Hotel)
+  - Settings: hotelName=Meridian Hotel, taxRate=13%
+  - Rooms: 81 rooms
+  - Reservations: 25 reservations
+  - Dashboard KPIs, Activity, Alerts: all loaded
+- Reduced Node memory limit from 1536MB to 768MB for better stability
+- The OOM is an infrastructure constraint (4GB RAM), not a code bug
+
+Stage Summary:
+- Backend data loading works correctly when server is running
+- "Failed to load" error is caused by server OOM crash, not data issues
+- All 617 database records across all tables are accessible via API
+- OOM mitigation: reduced Node heap to 768MB, cpus:1, workerThreads:false
