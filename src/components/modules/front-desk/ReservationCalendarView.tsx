@@ -980,23 +980,23 @@ export function ReservationCalendarView() {
                       <div>
                         <span className="text-muted-foreground">Name: </span>
                         <span className="font-medium">
-                          {selectedReservation.guest.firstName} {selectedReservation.guest.lastName}
+                          {selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}
                         </span>
-                        {selectedReservation.guest.vipLevel !== 'none' && (
+                        {selectedReservation.guest?.vipLevel !== 'none' && (
                           <Star className="inline size-3.5 text-amber-500 fill-amber-500 ml-1 -mt-0.5" />
                         )}
                       </div>
                       <div>
                         <span className="text-muted-foreground">Email: </span>
-                        <span>{selectedReservation.guest.email || '—'}</span>
+                        <span>{selectedReservation.guest?.email ?? '—'}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground">Phone: </span>
-                        <span>{selectedReservation.guest.phone || '—'}</span>
+                        <span>{selectedReservation.guest?.phone ?? '—'}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground">VIP: </span>
-                        <span className="capitalize">{selectedReservation.guest.vipLevel}</span>
+                        <span className="capitalize">{selectedReservation.guest?.vipLevel ?? ''}</span>
                       </div>
                     </div>
                   ) : (

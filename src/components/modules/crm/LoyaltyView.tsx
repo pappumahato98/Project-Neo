@@ -159,7 +159,7 @@ export function LoyaltyView() {
     description: t.description || `${t.type} transaction`,
     points: t.points,
     date: t.createdAt.slice(0, 10),
-    guestName: `${t.guest.firstName} ${t.guest.lastName}`,
+    guestName: `${t.guest?.firstName ?? ''} ${t.guest?.lastName ?? ''}`,
   }))
 
   // Default selected guest to first member with points

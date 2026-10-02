@@ -196,17 +196,17 @@ export function InHouseView() {
   const filteredReservations = useMemo(() => {
     let filtered = reservations
     if (floorFilter !== 'all') {
-      filtered = filtered.filter((r) => r.room.floor === Number(floorFilter))
+      filtered = filtered.filter((r) => r.room?.floor === Number(floorFilter))
     }
     if (vipOnlyFilter) {
-      filtered = filtered.filter((r) => r.guest.vipLevel && r.guest.vipLevel !== 'none')
+      filtered = filtered.filter((r) => r.guest?.vipLevel && r.guest?.vipLevel !== 'none')
     }
     return filtered
   }, [reservations, floorFilter, vipOnlyFilter])
 
   // ── Stats (computed from full list, not filtered) ──────────
   const totalGuests = reservations.length
-  const vipCount = reservations.filter((r) => r.guest.vipLevel && r.guest.vipLevel !== 'none').length
+  const vipCount = reservations.filter((r) => r.guest?.vipLevel && r.guest?.vipLevel !== 'none').length
   const creditWarnings = reservations.filter((r) => {
     const balance = r.folios[0]?.balance || 0
     return balance >= r.creditLimit * 0.8 && balance < r.creditLimit
@@ -453,7 +453,7 @@ export function InHouseView() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             reservationId: reservation.id,
-            guestId: reservation.guest.id,
+            guestId: reservation.guest?.id,
             folioType: 'guest',
           }),
         })
@@ -557,9 +557,9 @@ export function InHouseView() {
     const { setFolioContext } = useFolioContextStore.getState()
     setFolioContext({
       reservationId: reservation.id,
-      guestId: reservation.guest.id,
-      guestName: `${reservation.guest.firstName} ${reservation.guest.lastName}`,
-      roomNumber: reservation.room.number,
+      guestId: reservation.guest?.id,
+      guestName: `${reservation.guest?.firstName ?? ''} ${reservation.guest?.lastName ?? ''}`,
+      roomNumber: reservation.room?.number ?? 'N/A',
       confirmationNo: reservation.confirmationNo,
       folioId: reservation.folios[0]?.id,
     })
@@ -604,14 +604,14 @@ export function InHouseView() {
         delete next[selectedReservation.id]
         return next
       })
-      toast.success(`Wake-up call cancelled for Room ${selectedReservation.room.number}`)
+      toast.success(`Wake-up call cancelled for Room ${selectedReservation.room?.number ?? 'N/A'}`)
     } else {
       setWakeUpCalls((prev) => ({
         ...prev,
         [selectedReservation.id]: { time: wakeUpTime, note: wakeUpNote, set: true },
       }))
-      toast.success(`Wake-up call set for ${selectedReservation.guest.firstName} ${selectedReservation.guest.lastName} at ${wakeUpTime}`, {
-        description: `Room ${selectedReservation.room.number}`,
+      toast.success(`Wake-up call set for ${selectedReservation.guest?.firstName ?? ''} ${selectedReservation.guest?.lastName ?? ''} at ${wakeUpTime}`, {
+        description: `Room ${selectedReservation.room?.number ?? 'N/A'}`,
       })
     }
     setWakeUpDialogOpen(false)
@@ -768,8 +768,8 @@ export function InHouseView() {
                           </TableCell>
                           <TableCell className="font-bold font-mono">
                           <div className="flex items-center gap-1">
-                            {res.room.number}
-                            <RoomTypeBedBadge typeName={res.room.type.name} bedConfig={res.room.type.bedConfig} typeCode={res.room.type.code} inline />
+                            {res.room?.number ?? 'N/A'}
+                            <RoomTypeBedBadge typeName={res.room?.type?.name ?? ''} bedConfig={res.room?.type?.bedConfig ?? ''} typeCode={res.room?.type?.code ?? ''} inline />
                             {wakeUpCalls[res.id]?.set && (
                               <span className="relative flex size-4 items-center justify-center">
                                 <span className="absolute inline-flex h-3 w-3 rounded-full bg-amber-400 opacity-75 animate-ping" />
@@ -780,8 +780,8 @@ export function InHouseView() {
                         </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
-                              <span className="font-medium">{res.guest.firstName} {res.guest.lastName}</span>
-                              {res.guest.vipLevel !== 'none' && (
+                              <span className="font-medium">{res.guest?.firstName ?? ''} {res.guest?.lastName ?? ''}</span>
+                              {res.guest?.vipLevel !== 'none' && (
                                 <Badge className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                                   VIP
                                 </Badge>
@@ -818,10 +818,10 @@ export function InHouseView() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            {res.guest.vipLevel !== 'none' ? (
+                            {res.guest?.vipLevel !== 'none' ? (
                               <Badge className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                                 <Crown className="size-3 mr-0.5" />
-                                {res.guest.vipLevel.toUpperCase()}
+                                {(res.guest?.vipLevel ?? '').toUpperCase()}
                               </Badge>
                             ) : (
                               <span className="text-muted-foreground">—</span>
@@ -840,9 +840,9 @@ export function InHouseView() {
                                       <BedDouble className="size-3.5 text-primary" />
                                     </div>
                                     <div>
-                                      <p className="text-xs font-semibold">{res.guest.firstName} {res.guest.lastName}</p>
+                                      <p className="text-xs font-semibold">{res.guest?.firstName ?? ''} {res.guest?.lastName ?? ''}</p>
                                       <p className="text-[10px] text-muted-foreground">
-                                        {res.confirmationNo} · {res.room.type.name} <RoomTypeBedBadge typeName={res.room.type.name} bedConfig={res.room.type.bedConfig} typeCode={res.room.type.code} inline /> · Floor {res.room.floor}{res.room.wing ? ` · ${res.room.wing}` : ''}
+                                        {res.confirmationNo} · {res.room?.type?.name ?? ''} <RoomTypeBedBadge typeName={res.room?.type?.name ?? ''} bedConfig={res.room?.type?.bedConfig ?? ''} typeCode={res.room?.type?.code ?? ''} inline /> · Floor {res.room?.floor ?? ''}{res.room?.wing ? ` · ${res.room?.wing}` : ''}
                                       </p>
                                     </div>
                                   </div>
@@ -1015,16 +1015,16 @@ export function InHouseView() {
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <BedDouble className="size-5 text-primary" />
-                    <span>{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</span>
-                    {selectedReservation.guest.vipLevel !== 'none' && (
+                    <span>{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</span>
+                    {selectedReservation.guest?.vipLevel !== 'none' && (
                       <Badge className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700">
                         <Crown className="size-3 mr-0.5" />
-                        {selectedReservation.guest.vipLevel.toUpperCase()}
+                        {(selectedReservation.guest?.vipLevel ?? '').toUpperCase()}
                       </Badge>
                     )}
                   </DialogTitle>
                   <DialogDescription>
-                    Room {selectedReservation.room.number} — {selectedReservation.confirmationNo}
+                    Room {selectedReservation.room?.number ?? 'N/A'} — {selectedReservation.confirmationNo}
                   </DialogDescription>
                 </DialogHeader>
 
@@ -1038,15 +1038,15 @@ export function InHouseView() {
                     <div className="rounded-md bg-muted/50 p-2.5">
                       <p className="text-muted-foreground text-[10px] uppercase tracking-wider mb-0.5">Room Type</p>
                       <div className="flex items-center gap-1.5">
-                        <p className="font-medium text-xs">{selectedReservation.room.type.name}</p>
-                        <RoomTypeBedBadge typeName={selectedReservation.room.type.name} bedConfig={selectedReservation.room.type.bedConfig} typeCode={selectedReservation.room.type.code} />
+                        <p className="font-medium text-xs">{selectedReservation.room?.type?.name ?? ''}</p>
+                        <RoomTypeBedBadge typeName={selectedReservation.room?.type?.name ?? ''} bedConfig={selectedReservation.room?.type?.bedConfig ?? ''} typeCode={selectedReservation.room?.type?.code ?? ''} />
                       </div>
                     </div>
                     <div className="rounded-md bg-muted/50 p-2.5">
                       <p className="text-muted-foreground text-[10px] uppercase tracking-wider mb-0.5">Floor / Wing</p>
                       <p className="font-medium text-xs">
-                        Floor {selectedReservation.room.floor}
-                        {selectedReservation.room.wing ? ` · ${selectedReservation.room.wing}` : ''}
+                        Floor {selectedReservation.room?.floor ?? ''}
+                        {selectedReservation.room?.wing ? ` · ${selectedReservation.room?.wing}` : ''}
                       </p>
                     </div>
                     <div className="rounded-md bg-muted/50 p-2.5">
@@ -1191,8 +1191,8 @@ export function InHouseView() {
           {selectedReservation && (
             <div className="space-y-4">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="font-semibold">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</p>
-                <p className="text-muted-foreground">Room {selectedReservation.room.number} · {selectedReservation.confirmationNo}</p>
+                <p className="font-semibold">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</p>
+                <p className="text-muted-foreground">Room {selectedReservation.room?.number ?? 'N/A'} · {selectedReservation.confirmationNo}</p>
               </div>
 
               {/* Quick charge buttons */}
@@ -1286,11 +1286,11 @@ export function InHouseView() {
           {selectedReservation && (
             <div className="space-y-4">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="font-semibold">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</p>
+                <p className="font-semibold">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</p>
                 <p className="text-muted-foreground">
-                  Current Room: <span className="font-mono font-bold">{selectedReservation.room.number}</span>
-                  {' · '}{selectedReservation.room.type.name} <RoomTypeBedBadge typeName={selectedReservation.room.type.name} bedConfig={selectedReservation.room.type.bedConfig} typeCode={selectedReservation.room.type.code} inline />
-                  {' · '}Floor {selectedReservation.room.floor}
+                  Current Room: <span className="font-mono font-bold">{selectedReservation.room?.number ?? 'N/A'}</span>
+                  {' · '}{selectedReservation.room?.type?.name ?? ''} <RoomTypeBedBadge typeName={selectedReservation.room?.type?.name ?? ''} bedConfig={selectedReservation.room?.type?.bedConfig ?? ''} typeCode={selectedReservation.room?.type?.code ?? ''} inline />
+                  {' · '}Floor {selectedReservation.room?.floor ?? ''}
                 </p>
               </div>
 
@@ -1304,7 +1304,7 @@ export function InHouseView() {
                     {vacantRoomsData && vacantRoomsData.length > 0 ? (
                       vacantRoomsData.map((room) => (
                         <SelectItem key={room.id} value={room.id}>
-                          Room {room.number} — {room.type.name} <RoomTypeBedBadge typeName={room.type.name} bedConfig={room.type.bedConfig} typeCode={room.type.code} inline /> (Floor {room.floor}
+                          Room {room.number ?? 'N/A'} — {room.type?.name ?? ''} <RoomTypeBedBadge typeName={room.type?.name ?? ''} bedConfig={room.type?.bedConfig ?? ''} typeCode={room.type?.code ?? ''} inline /> (Floor {room.floor ?? ''}
                           {room.wing ? ` · ${room.wing}` : ''})
                         </SelectItem>
                       ))
@@ -1348,8 +1348,8 @@ export function InHouseView() {
           {selectedReservation && (
             <div className="space-y-4">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="font-semibold">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</p>
-                <p className="text-muted-foreground">Room {selectedReservation.room.number}</p>
+                <p className="font-semibold">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</p>
+                <p className="text-muted-foreground">Room {selectedReservation.room?.number ?? 'N/A'}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4 text-sm">
@@ -1434,8 +1434,8 @@ export function InHouseView() {
           {selectedReservation && (
             <div className="space-y-4">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="font-semibold">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</p>
-                <p className="text-muted-foreground">Room {selectedReservation.room.number}</p>
+                <p className="font-semibold">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</p>
+                <p className="text-muted-foreground">Room {selectedReservation.room?.number ?? 'N/A'}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4 text-sm">
@@ -1535,9 +1535,9 @@ export function InHouseView() {
               <div className="space-y-2">
                 <p>
                   You are about to check out{' '}
-                  <span className="font-semibold">{selectedReservation?.guest.firstName} {selectedReservation?.guest.lastName}</span>
+                  <span className="font-semibold">{selectedReservation?.guest?.firstName ?? ''} {selectedReservation?.guest?.lastName ?? ''}</span>
                   {' '}from Room{' '}
-                  <span className="font-semibold">{selectedReservation?.room.number}</span>.
+                  <span className="font-semibold">{selectedReservation?.room?.number ?? 'N/A'}</span>.
                 </p>
                 <p>
                   The room will be set to <span className="font-medium">vacant/dirty</span> for housekeeping.
@@ -1594,8 +1594,8 @@ export function InHouseView() {
           {selectedReservation && (
             <div className="space-y-4">
               <div className="rounded-md bg-muted/50 p-3 text-sm">
-                <p className="font-semibold">{selectedReservation.guest.firstName} {selectedReservation.guest.lastName}</p>
-                <p className="text-muted-foreground">Room {selectedReservation.room.number} · {selectedReservation.confirmationNo}</p>
+                <p className="font-semibold">{selectedReservation.guest?.firstName ?? ''} {selectedReservation.guest?.lastName ?? ''}</p>
+                <p className="text-muted-foreground">Room {selectedReservation.room?.number ?? 'N/A'} · {selectedReservation.confirmationNo}</p>
               </div>
 
               {selectedReservation.notes && (

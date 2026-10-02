@@ -479,7 +479,7 @@ export function RoomRatePostingPage() {
   }, [navigateTo])
 
   const handleViewFolioForPosted = useCallback((rec: PostedRateRecord) => {
-    if (rec.reservation.guest && rec.reservation.room && rec.folio) {
+    if (rec.reservation?.guest && rec.reservation?.room && rec.folio) {
       setFolioContext({
         reservationId: rec.reservationId,
         guestId: rec.reservation.guest.id,
@@ -1248,7 +1248,7 @@ function PostedRow({
   isVoiding: boolean
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
-  const guestName = rec.reservation.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
+  const guestName = rec.reservation?.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
 
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
@@ -1261,7 +1261,7 @@ function PostedRow({
       onDoubleClick={handleDoubleClick}
     >
       <TableCell className="text-xs font-semibold">
-        {rec.reservation.room ? (
+        {rec.reservation?.room ? (
           <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{rec.reservation.room.number}</span>
         ) : '—'}
       </TableCell>
@@ -1364,7 +1364,7 @@ function AllPostedRow({
   onVoid: () => void
   isVoiding: boolean
 }) {
-  const guestName = rec.reservation.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
+  const guestName = rec.reservation?.guest ? `${rec.reservation.guest.firstName} ${rec.reservation.guest.lastName}` : '—'
   const [dropdownOpen, setDropdownOpen] = useState(false)
 
   const handleDoubleClick = useCallback((e: React.MouseEvent) => {
@@ -1381,7 +1381,7 @@ function AllPostedRow({
         <Badge variant="secondary" className="h-5 text-[10px] px-1.5 bg-emerald-50 text-emerald-700 border-emerald-200">Posted</Badge>
       </TableCell>
       <TableCell className="text-xs font-semibold">
-        {rec.reservation.room ? <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{rec.reservation.room.number}</span> : '—'}
+        {rec.reservation?.room ? <span className="flex items-center gap-1"><BedDouble className="size-3 text-muted-foreground" />{rec.reservation.room.number}</span> : '—'}
       </TableCell>
       <TableCell className="text-xs font-medium truncate max-w-[100px]" title={guestName}>{guestName}</TableCell>
       <TableCell className="text-xs text-muted-foreground">{formatDate(rec.postingDate)}</TableCell>

@@ -284,7 +284,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     queryFn: async () => {
       if (!reservationData?.guest?.id) return null
       try {
-        return await apiFetch(`/api/guests/${reservationData.guest.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string }>
+        return await apiFetch(`/api/guests/${reservationData.guest?.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string }>
       } catch {
         return null
       }
@@ -446,7 +446,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
   // Sidebar data
   const sidebarGuestName = useMemo(() => {
     if (reservationData?.guest) {
-      return `${reservationData.guest.firstName} ${reservationData.guest.lastName}`
+      return `${reservationData.guest?.firstName ?? ''} ${reservationData.guest?.lastName ?? ''}`
     }
     if (isDirectWalkIn && (guestFirstName || guestLastName)) {
       return `${guestFirstName} ${guestLastName}`.trim()
@@ -460,7 +460,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
   const sidebarGuestContact = useMemo(() => {
     if (reservationData?.guest) {
-      return { email: reservationData.guest.email, phone: reservationData.guest.phone }
+      return { email: reservationData.guest?.email ?? '', phone: reservationData.guest?.phone ?? '' }
     }
     if (isDirectWalkIn) {
       return { email: guestEmail || null, phone: guestPhone || null }
@@ -802,8 +802,8 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       <InfoItem label="Confirmation #" value={reservationData.confirmationNo} />
                       <InfoItem label="Status"><StatusBadge status={reservationData.status} /></InfoItem>
-                      <InfoItem label="Guest" value={reservationData.guest ? `${reservationData.guest.firstName} ${reservationData.guest.lastName}` : '—'} />
-                      <InfoItem label="Room" value={reservationData.room ? `${reservationData.room.number} — ${reservationData.room.type.name}` : '—'} />
+                      <InfoItem label="Guest" value={reservationData.guest ? `${reservationData.guest?.firstName ?? ''} ${reservationData.guest?.lastName ?? ''}` : '—'} />
+                      <InfoItem label="Room" value={reservationData.room ? `${reservationData.room?.number ?? ''} — ${reservationData.room?.type?.name ?? ''}` : '—'} />
                       <InfoItem label="Stay" value={`${formatDate(reservationData.checkIn)} → ${formatDate(reservationData.checkOut)}`} />
                       <InfoItem label="Rate" value={`${formatCurrency(reservationData.roomRate)}/night`} />
                     </div>
@@ -1038,7 +1038,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <InfoItem label="Guest" value={`${reservationData.guest?.firstName || ''} ${reservationData.guest?.lastName || ''}`} />
                         <InfoItem label="Confirmation" value={reservationData.confirmationNo} />
-                        {reservationData.room && <InfoItem label="Room" value={`${reservationData.room.number} — ${reservationData.room.type.name}`} />}
+                        {reservationData.room && <InfoItem label="Room" value={`${reservationData.room?.number ?? ''} — ${reservationData.room?.type?.name ?? ''}`} />}
                         <InfoItem label="Stay" value={`${formatDate(reservationData.checkIn)} → ${formatDate(reservationData.checkOut)}`} />
                         <InfoItem label="Rate" value={`${formatCurrency(reservationData.roomRate)}/night`} />
                         {reservationData.specialRequests && <InfoItem label="Requests" value={reservationData.specialRequests} />}
@@ -1498,16 +1498,16 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center shrink-0 shadow-sm">
-                <span className="text-sm font-bold text-white">{reservationData.room.number}</span>
+                <span className="text-sm font-bold text-white">{reservationData.room?.number ?? 'N/A'}</span>
               </div>
               <div>
-                <p className="text-sm font-semibold">{reservationData.room.type.name}</p>
+                <p className="text-sm font-semibold">{reservationData.room?.type?.name ?? ''}</p>
                 <p className="text-xs text-muted-foreground">
-                  Floor {reservationData.room.floor} · {reservationData.room.type.bedConfig}
+                  Floor {reservationData.room?.floor ?? ''} · {reservationData.room?.type?.bedConfig ?? ''}
                 </p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => handleSelectRoom(reservationData.room.id)}>
+            <Button variant="outline" size="sm" onClick={() => handleSelectRoom(reservationData.room?.id)}>
               Use Assigned Room
             </Button>
           </div>

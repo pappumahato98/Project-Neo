@@ -691,8 +691,8 @@ export function ArrivalsView() {
                     <p className="text-sm font-medium mt-0.5">
                       {selectedArrival.room ? (
                         <>
-                          {selectedArrival.room.number}
-                          <RoomTypeBedBadge typeName={selectedArrival.room.type.name} bedConfig={selectedArrival.room.type.bedConfig} typeCode={selectedArrival.room.type.code} pax={selectedArrival.adults + selectedArrival.children} inline className="ml-1" />
+                          {selectedArrival.room?.number ?? ''}
+                          <RoomTypeBedBadge typeName={selectedArrival.room?.type?.name ?? ''} bedConfig={selectedArrival.room?.type?.bedConfig ?? ''} typeCode={selectedArrival.room?.type?.code ?? ''} pax={selectedArrival.adults + selectedArrival.children} inline className="ml-1" />
                         </>
                       ) : (
                         <span className="text-amber-600 dark:text-amber-400">Unassigned</span>
@@ -700,7 +700,7 @@ export function ArrivalsView() {
                     </p>
                     {selectedArrival.room && (
                       <p className="text-xs text-muted-foreground">
-                        Floor {selectedArrival.room.floor}{selectedArrival.room.wing ? ` · Wing ${selectedArrival.room.wing}` : ''}
+                        Floor {selectedArrival.room?.floor ?? ''}{selectedArrival.room?.wing ? ` · Wing ${selectedArrival.room?.wing}` : ''}
                       </p>
                     )}
                   </div>
@@ -881,7 +881,7 @@ export function ArrivalsView() {
                   {selectedArrival.guest ? `${selectedArrival.guest.firstName} ${selectedArrival.guest.lastName}` : 'Guest'}
                 </p>
                 <p className="text-muted-foreground">
-                  <span className="flex items-center gap-1">Room {selectedArrival.room?.number || selectedRoomId ? selectedArrival.room?.number : 'To be assigned'} {selectedArrival.room && <RoomTypeBedBadge typeName={selectedArrival.room.type.name} bedConfig={selectedArrival.room.type.bedConfig} typeCode={selectedArrival.room.type.code} pax={selectedArrival.adults + selectedArrival.children} inline />}</span>
+                  <span className="flex items-center gap-1">Room {selectedArrival.room?.number || selectedRoomId ? selectedArrival.room?.number : 'To be assigned'} {selectedArrival.room && <RoomTypeBedBadge typeName={selectedArrival.room?.type?.name ?? ''} bedConfig={selectedArrival.room?.type?.bedConfig ?? ''} typeCode={selectedArrival.room?.type?.code ?? ''} pax={selectedArrival.adults + selectedArrival.children} inline />}</span>
                 </p>
                 <p className="text-muted-foreground">
                   {formatDate(selectedArrival.checkIn)} → {formatDate(selectedArrival.checkOut)}

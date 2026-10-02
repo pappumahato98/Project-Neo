@@ -360,7 +360,7 @@ export function JournalView() {
     setFormLines(entry.lines.map(l => ({
       tempId: l.id,
       lineId: l.id,
-      accountId: l.account.id,
+      accountId: l.account?.id,
       subAccountId: l.subAccount?.id || '',
       ledgerFolio: l.ledgerFolio || '',
       debit: l.debit > 0 ? String(l.debit) : '',
@@ -942,7 +942,7 @@ export function JournalView() {
                                       <TableRow key={line.id}>
                                         <TableCell className="text-[11px] text-center">{idx + 1}</TableCell>
                                         <TableCell className="font-mono text-[11px]">
-                                          {line.account.code} — {line.account.name}
+                                          {line.account?.code ?? ''} — {line.account?.name ?? ''}
                                         </TableCell>
                                         <TableCell className="text-[11px] text-muted-foreground hidden sm:table-cell">
                                           {line.subAccount ? `${line.subAccount.code} — ${line.subAccount.name}` : '—'}
@@ -1408,7 +1408,7 @@ export function JournalView() {
                   <TableBody>
                     {savedEntry.lines.map((line, idx) => (
                       <TableRow key={idx}>
-                        <TableCell className="text-[10px] font-mono">{line.account.code} — {line.account.name}</TableCell>
+                        <TableCell className="text-[10px] font-mono">{line.account?.code ?? ''} — {line.account?.name ?? ''}</TableCell>
                         <TableCell className="text-[10px] text-right font-mono">
                           {line.debit > 0 ? `Rs ${line.debit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
                         </TableCell>
@@ -1519,8 +1519,8 @@ export function JournalView() {
                         <TableRow key={line.id}>
                           <TableCell className="text-[11px] text-center text-muted-foreground">{idx + 1}</TableCell>
                           <TableCell>
-                            <div className="text-[11px] font-mono">{line.account.code}</div>
-                            <div className="text-[11px]">{line.account.name}</div>
+                            <div className="text-[11px] font-mono">{line.account?.code ?? ''}</div>
+                            <div className="text-[11px]">{line.account?.name ?? ''}</div>
                             {line.remarks && <div className="text-[10px] text-muted-foreground mt-0.5 italic">{line.remarks}</div>}
                           </TableCell>
                           <TableCell className="text-[11px] hidden sm:table-cell">

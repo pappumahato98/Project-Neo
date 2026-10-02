@@ -143,7 +143,7 @@ function nightsBetween(start: string | Date, end: string | Date): number {
 }
 
 function getCreditStatus(res: SettlementDeparture) {
-  const balance = res.folios[0]?.balance || 0
+  const balance = res.folios?.[0]?.balance || 0
   const limit = res.creditLimit || 15000
   const pct = limit > 0 ? (balance / limit) * 100 : 0
   if (pct >= 100) return { pct, status: 'breach' as const, color: 'text-red-600' }
@@ -238,7 +238,7 @@ export function DepartureSettlementView() {
     queryKey: ['settlement-other-folios', selectedDeparture?.guest?.id, selectedDeparture?.id],
     queryFn: async () => {
       if (!selectedDeparture?.guest?.id) return { folios: [] }
-      const params = new URLSearchParams({ guestId: selectedDeparture.guest.id })
+      const params = new URLSearchParams({ guestId: selectedDeparture.guest?.id ?? '' })
       return apiFetch<{ folios: OtherFolio[] }>(`/api/folio?${params.toString()}`)
     },
     enabled: settlementDialogOpen && !!selectedDeparture?.guest?.id,
@@ -269,11 +269,11 @@ export function DepartureSettlementView() {
 
   // ─── Helpers ──────────────────────────────────────────────────────────
 
-  const getBalance = (dep: SettlementDeparture) => dep.folios[0]?.balance || 0
+  const getBalance = (dep: SettlementDeparture) => dep.folios?.[0]?.balance || 0
 
   const guestName = (dep: SettlementDeparture) =>
     dep.guest
-      ? `${dep.guest.firstName || ''} ${dep.guest.lastName || ''}`.trim() || 'Unknown'
+      ? `${dep.guest?.firstName || ''} ${dep.guest?.lastName || ''}`.trim() || 'Unknown'
       : 'Unknown'
 
   const roomNumber = (dep: SettlementDeparture) => dep.room?.number || '—'
@@ -295,12 +295,12 @@ export function DepartureSettlementView() {
       if (d.room?.floor !== Number(floorFilter)) return false
     }
     if (vipOnlyFilter) {
-      if (!d.guest?.vipLevel || d.guest.vipLevel === 'none') return false
+      if (!d.guest?.vipLevel || d.guest?.vipLevel === 'none') return false
     }
     if (search) {
       const s = search.toLowerCase()
       const gName = d.guest
-        ? `${d.guest.firstName || ''} ${d.guest.lastName || ''}`.toLowerCase().trim()
+        ? `${d.guest?.firstName || ''} ${d.guest?.lastName || ''}`.toLowerCase().trim()
         : ''
       const room = (d.room?.number || '').toLowerCase()
       const conf = (d.confirmationNo || '').toLowerCase()
@@ -465,7 +465,7 @@ export function DepartureSettlementView() {
 
   const handleRecordPayment = () => {
     if (!selectedDeparture) return
-    const folioId = selectedDeparture.folios[0]?.id
+    const folioId = selectedDeparture.folios?.[0]?.id
     if (!folioId) {
       toast.error('No folio found for this reservation')
       return
@@ -525,13 +525,13 @@ export function DepartureSettlementView() {
   }
 
   const ensureFolioAndPostCharge = async (dep: SettlementDeparture) => {
-    let folioId = dep.folios[0]?.id
+    let folioId = dep.folios?.[0]?.id
     if (!folioId && dep.guest?.id) {
       try {
         const data = await apiFetch('/api/folio', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ reservationId: dep.id, guestId: dep.guest.id, folioType: 'guest' }),
+          body: JSON.stringify({ reservationId: dep.id, guestId: dep.guest?.id ?? '', folioType: 'guest' }),
         })
         folioId = data.folio?.id
         if (!folioId) throw new Error('Folio creation failed')
@@ -548,7 +548,7 @@ export function DepartureSettlementView() {
 
   const submitCharge = () => {
     if (!selectedDeparture || !chargeAmount || !chargeDesc) return
-    const folio = selectedDeparture.folios[0]
+    const folio = selectedDeparture.folios?.[0]
     if (!folio) { ensureFolioAndPostCharge(selectedDeparture); return }
     postChargeMutation.mutate({ folioId: folio.id, transactionType: chargeType, description: chargeDesc, amount: parseFloat(chargeAmount) })
   }
@@ -612,8 +612,8 @@ export function DepartureSettlementView() {
   const grandTotal = currentBalance + otherBillsTotal
 
   // Charges & payments from folio transactions
-  const folioTransactions = selectedDeparture?.folios[0]?.transactions || []
-  const folioPayments = selectedDeparture?.folios[0]?.payments || []
+  const folioTransactions = selectedDeparture?.folios?.[0]?.transactions || []
+  const folioPayments = selectedDeparture?.folios?.[0]?.payments || []
   const totalCharges = folioTransactions.reduce((sum, t) => sum + t.totalAmount, 0) + (selectedDeparture?.totalAmount || 0)
   const totalPaid = folioPayments.reduce((sum, p) => sum + p.amount, 0) + (selectedDeparture?.paidAmount || 0)
 
@@ -796,9 +796,9 @@ export function DepartureSettlementView() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <span className="font-medium">{guestName(dep)}</span>
-                            {dep.guest?.vipLevel && dep.guest.vipLevel !== 'none' && (
+                            {dep.guest?.vipLevel && dep.guest?.vipLevel !== 'none' && (
                               <Badge className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                                <Crown className="size-2.5 mr-0.5" />{dep.guest.vipLevel.toUpperCase()}
+                                <Crown className="size-2.5 mr-0.5" />{dep.guest?.vipLevel?.toUpperCase()}
                               </Badge>
                             )}
                           </div>
@@ -922,7 +922,7 @@ export function DepartureSettlementView() {
               <div className="rounded-lg bg-muted/50 p-4 space-y-1.5 text-sm">
                 <p className="font-semibold text-base">{guestName(selectedDeparture)}</p>
                 <p className="text-muted-foreground">
-                  Room {roomNumber(selectedDeparture)} {selectedDeparture.room?.type?.name ? `(${selectedDeparture.room.type.name})` : ''} • {selectedDeparture.confirmationNo}
+                  Room {roomNumber(selectedDeparture)} {selectedDeparture.room?.type?.name ? `(${selectedDeparture.room?.type?.name})` : ''} • {selectedDeparture.confirmationNo}
                 </p>
                 <p className="text-muted-foreground">
                   {formatDate(selectedDeparture.checkIn)} → {formatDate(selectedDeparture.checkOut)}

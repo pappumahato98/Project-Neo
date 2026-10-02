@@ -205,7 +205,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
     queryFn: async () => {
       if (!reservationData?.guest?.id) return null
       try {
-        return await apiFetch(`/api/guests/${reservationData.guest.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string }>
+        return await apiFetch(`/api/guests/${reservationData.guest?.id}/stays`) as Array<{ id: string; checkIn: string; checkOut: string; roomNumber: string }>
       } catch {
         return null
       }
@@ -458,8 +458,8 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                         <span className="text-xs text-muted-foreground">Status</span>
                         <p className="text-sm font-medium flex items-center gap-1"><StatusBadge status={reservationData.status} /></p>
                       </div>
-                      <InfoItem label="Guest" value={reservationData.guest ? `${reservationData.guest.firstName} ${reservationData.guest.lastName}` : '-'} />
-                      <InfoItem label="Room" value={reservationData.room ? <span className="flex items-center gap-1.5">{reservationData.room.number} <RoomTypeBedBadge typeName={reservationData.room.type.name} bedConfig={reservationData.room.type.bedConfig} typeCode={reservationData.room.type.code} pax={reservationData.adults + reservationData.children} inline /></span> : '-'} />
+                      <InfoItem label="Guest" value={reservationData.guest ? `${reservationData.guest?.firstName ?? ''} ${reservationData.guest?.lastName ?? ''}` : '-'} />
+                      <InfoItem label="Room" value={reservationData.room ? <span className="flex items-center gap-1.5">{reservationData.room?.number ?? ''} <RoomTypeBedBadge typeName={reservationData.room?.type?.name ?? ''} bedConfig={reservationData.room?.type?.bedConfig ?? ''} typeCode={reservationData.room?.type?.code ?? ''} pax={reservationData.adults + reservationData.children} inline /></span> : '-'} />
                       <InfoItem label="Stay" value={`${formatDate(reservationData.checkIn)} → ${formatDate(reservationData.checkOut)}`} />
                       <InfoItem label="Rate" value={`${formatCurrency(reservationData.roomRate)}/night`} />
                     </div>
@@ -640,22 +640,22 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-semibold truncate">
-                              {reservationData.guest ? `${reservationData.guest.firstName} ${reservationData.guest.lastName}` : 'Unknown Guest'}
-                              {reservationData.guest?.vipLevel && reservationData.guest.vipLevel !== 'none' && (
+                              {reservationData.guest ? `${reservationData.guest?.firstName ?? ''} ${reservationData.guest?.lastName ?? ''}` : 'Unknown Guest'}
+                              {reservationData.guest?.vipLevel && reservationData.guest?.vipLevel !== 'none' && (
                                 <Badge className="text-[9px] h-4 px-1.5 bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800 ml-2">
                                   <Crown className="w-2.5 h-2.5 mr-0.5" /> VIP
                                 </Badge>
                               )}
                             </p>
                             <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                              {reservationData.guest?.email && <><Mail className="w-3 h-3" /><span className="truncate">{reservationData.guest.email}</span></>}
+                              {reservationData.guest?.email && <><Mail className="w-3 h-3" /><span className="truncate">{reservationData.guest?.email}</span></>}
                             </div>
                           </div>
                         </div>
 
                         {/* Detail grid */}
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs mb-2">
-                          <InfoItem label="Room" value={reservationData.room ? <span className="flex items-center gap-1.5">{reservationData.room.number} <RoomTypeBedBadge typeName={reservationData.room.type.name} bedConfig={reservationData.room.type.bedConfig} typeCode={reservationData.room.type.code} pax={reservationData.adults + reservationData.children} inline /></span> : 'Not assigned'} />
+                          <InfoItem label="Room" value={reservationData.room ? <span className="flex items-center gap-1.5">{reservationData.room?.number ?? ''} <RoomTypeBedBadge typeName={reservationData.room?.type?.name ?? ''} bedConfig={reservationData.room?.type?.bedConfig ?? ''} typeCode={reservationData.room?.type?.code ?? ''} pax={reservationData.adults + reservationData.children} inline /></span> : 'Not assigned'} />
                           <InfoItem label="Stay" value={`${formatDateShort(reservationData.checkIn)} → ${formatDateShort(reservationData.checkOut)}`} />
                           <InfoItem label="Rate" value={`${formatCurrency(reservationData.roomRate)}/night`} />
                           <InfoItem label="Pax" value={
