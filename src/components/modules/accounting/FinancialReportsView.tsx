@@ -987,7 +987,7 @@ export function FinancialReportsView() {
       : true
 
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-6 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Page Header */}
       <div>
         <h1 className="text-lg font-semibold tracking-tight">Financial Reports</h1>

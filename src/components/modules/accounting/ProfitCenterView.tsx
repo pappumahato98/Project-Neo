@@ -229,7 +229,7 @@ export function ProfitCenterView() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
         <div className="flex items-center justify-between">
           <Skeleton className="h-8 w-52" />
           <Skeleton className="h-7 w-36" />
@@ -255,7 +255,7 @@ export function ProfitCenterView() {
 
   if (isError) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load profit center data" />
       </div>
     )
@@ -264,7 +264,7 @@ export function ProfitCenterView() {
   // ── Render ────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
 
       {/* ── Header ────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
