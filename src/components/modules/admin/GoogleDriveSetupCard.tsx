@@ -7,14 +7,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import { Progress } from '@/components/ui/progress'
 import {
   HardDrive, CheckCircle, XCircle, AlertCircle, Loader2,
   Upload, FolderOpen, RefreshCw, ExternalLink, Shield,
-  FileText, Database, ChevronRight, Key, Copy, Eye, EyeOff,
+  Database, ChevronRight, Key, Copy, Eye, EyeOff,
+  Users, Link2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -46,32 +46,9 @@ interface SetupValidation {
   envVarToSet?: { name: string; valuePreview: string }
 }
 
-// ─── Setup Steps ────────────────────────────────────────────────────
+// ─── Constants ──────────────────────────────────────────────────────
 
-const SETUP_STEPS = [
-  {
-    step: 1,
-    title: 'Download Your Key',
-    description: 'Go to Google Cloud Console → IAM → Service Accounts → meridian-drive → Keys → Add Key → JSON → Download',
-    link: 'https://console.cloud.google.com/iam-admin/serviceaccounts?project=meridian-erp-510507',
-    linkLabel: 'Open Google Cloud Console',
-    icon: Key,
-  },
-  {
-    step: 2,
-    title: 'Paste the JSON Key',
-    description: 'Open the downloaded file, copy ALL its content, and paste it below.',
-    icon: Copy,
-  },
-  {
-    step: 3,
-    title: 'Share a Drive Folder',
-    description: 'Create "Meridian-ERP" folder in Google Drive. Share it with the service account email (Editor access).',
-    link: 'https://drive.google.com',
-    linkLabel: 'Open Google Drive',
-    icon: FolderOpen,
-  },
-]
+const SERVICE_ACCOUNT_EMAIL = 'meridian-drive@meridian-erp-510507.iam.gserviceaccount.com'
 
 // ─── Component ──────────────────────────────────────────────────────
 
@@ -101,7 +78,7 @@ export function GoogleDriveSetupCard() {
     onSuccess: (data) => {
       if (data.valid) {
         toast.success('Google Drive connected successfully!')
-        setActiveStep(3)
+        setActiveStep(2)
         refetchStatus()
       } else {
         toast.error(data.error || 'Validation failed')
@@ -134,7 +111,7 @@ export function GoogleDriveSetupCard() {
       reader.onload = (ev) => {
         const text = ev.target?.result as string
         setKeyJson(text)
-        setActiveStep(2)
+        setActiveStep(1)
         toast.info('Key file loaded! Click "Connect" to validate.')
       }
       reader.readAsText(file)
@@ -156,7 +133,7 @@ export function GoogleDriveSetupCard() {
       reader.onload = (ev) => {
         const text = ev.target?.result as string
         setKeyJson(text)
-        setActiveStep(2)
+        setActiveStep(1)
         toast.info('Key file loaded! Click "Connect" to validate.')
       }
       reader.readAsText(file)
@@ -172,7 +149,6 @@ export function GoogleDriveSetupCard() {
   }
 
   const isConnected = status?.configured && status?.connected
-  const serviceAccountEmail = 'meridian-drive@meridian-erp-510507.iam.gserviceaccount.com'
 
   // ─── Render: Connected State ────────────────────────────────────────
   if (isConnected) {
@@ -198,7 +174,7 @@ export function GoogleDriveSetupCard() {
             <div className="flex items-center gap-2 text-xs">
               <Shield className="size-3 text-muted-foreground" />
               <span className="text-muted-foreground">Service Account:</span>
-              <span className="font-mono text-[11px]">{status.serviceAccount?.email || serviceAccountEmail}</span>
+              <span className="font-mono text-[11px]">{status.serviceAccount?.email || SERVICE_ACCOUNT_EMAIL}</span>
             </div>
             {status.storage?.usageFormatted && (
               <div className="flex items-center gap-2 text-xs">
@@ -259,171 +235,116 @@ export function GoogleDriveSetupCard() {
               <HardDrive className="size-4 text-amber-600" />
             </div>
             Google Drive
-            <Badge variant="outline" className="text-[10px]">Not Connected</Badge>
+            <Badge variant="outline" className="text-[10px]">Setup Required</Badge>
           </CardTitle>
         </div>
-        <CardDescription>1-Click Setup — just paste your service account key</CardDescription>
+        <CardDescription>2 steps to connect — key is already configured!</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Progress Steps */}
         <div className="space-y-2">
-          <Progress value={(activeStep / 3) * 100} className="h-1.5" />
+          <Progress value={(activeStep / 2) * 100} className="h-1.5" />
           <div className="flex justify-between text-[10px] text-muted-foreground">
-            <span className={cn(activeStep >= 1 && 'text-amber-600 font-medium')}>Get Key</span>
-            <span className={cn(activeStep >= 2 && 'text-amber-600 font-medium')}>Paste Key</span>
-            <span className={cn(activeStep >= 3 && 'text-emerald-600 font-medium')}>Share Folder</span>
+            <span className={cn(activeStep >= 1 && 'text-amber-600 font-medium')}>Create Shared Drive</span>
+            <span className={cn(activeStep >= 2 && 'text-emerald-600 font-medium')}>Add Service Account</span>
           </div>
         </div>
 
         <Separator />
 
-        {/* Step 1: Download Key */}
-        <div className={cn('space-y-2 rounded-lg border p-3 transition-colors', activeStep === 1 ? 'border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-900/20' : 'border-border')}>
+        {/* Step 1: Create Shared Drive */}
+        <div className={cn('space-y-3 rounded-lg border p-3 transition-colors', 'border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-900/20')}>
           <div className="flex items-center gap-2">
-            {activeStep > 1 ? <CheckCircle className="size-4 text-emerald-500" /> : <Key className="size-4 text-amber-500" />}
-            <p className="text-sm font-medium">Step 1: Download Your Key</p>
+            <Users className="size-4 text-amber-500" />
+            <p className="text-sm font-medium">Step 1: Create a Shared Drive</p>
           </div>
           <p className="text-xs text-muted-foreground">
-            Go to Google Cloud Console → IAM → Service Accounts → <span className="font-mono">meridian-drive</span> → Keys → Add Key → JSON
+            Service accounts <strong>must use a Shared Drive</strong> (not My Drive) — they have no personal storage quota.
           </p>
+          <div className="space-y-1.5 rounded-md border p-2 text-[10px] text-muted-foreground">
+            <p>1. Open Google Drive → <strong>Shared Drives</strong> → Click <strong>&quot;+ New&quot;</strong></p>
+            <p>2. Name it <code className="bg-muted px-1 rounded">Meridian ERP Data</code></p>
+            <p>3. Click <strong>Create</strong></p>
+          </div>
           <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" asChild>
-            <a href="https://console.cloud.google.com/iam-admin/serviceaccounts?project=meridian-erp-510507" target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="size-3" /> Open Console
+            <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="size-3" /> Open Google Drive
             </a>
           </Button>
         </div>
 
-        {/* Step 2: Paste Key */}
-        <div className={cn('space-y-3 rounded-lg border p-3 transition-colors', activeStep === 2 ? 'border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-900/20' : 'border-border')}>
+        {/* Step 2: Add Service Account */}
+        <div className={cn('space-y-3 rounded-lg border p-3 transition-colors', 'border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-900/20')}>
           <div className="flex items-center gap-2">
-            {activeStep > 2 ? <CheckCircle className="size-4 text-emerald-500" /> : <Copy className="size-4 text-amber-500" />}
-            <p className="text-sm font-medium">Step 2: Paste or Drop the JSON Key</p>
+            <Shield className="size-4 text-amber-500" />
+            <p className="text-sm font-medium">Step 2: Add Service Account as Member</p>
           </div>
-
-          {/* File Upload Option */}
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => document.getElementById('gdrive-key-upload')?.click()}>
-              <Upload className="size-3" /> Upload File
-            </Button>
-            <input
-              id="gdrive-key-upload"
-              type="file"
-              accept=".json"
-              className="hidden"
-              onChange={handleFileUpload}
-            />
-            <span className="text-[10px] text-muted-foreground self-center">or paste below:</span>
+          <div className="space-y-1.5 rounded-md border p-2 text-[10px] text-muted-foreground">
+            <p>1. Open the Shared Drive → Click <strong>&quot;Manage members&quot;</strong> (or Add members)</p>
+            <p>2. Add the email below with <Badge variant="outline" className="text-[9px] mx-0.5">Contributor</Badge> or <Badge variant="outline" className="text-[9px] mx-0.5">Editor</Badge> access</p>
+            <p>3. That&apos;s it! Backups, documents, and reports will be stored there automatically</p>
           </div>
-
-          {/* Drag & Drop / Paste area */}
-          <div
-            className={cn(
-              'rounded-lg border-2 border-dashed p-3 transition-colors',
-              isDragging ? 'border-amber-400 bg-amber-100/50' : 'border-muted-foreground/20',
-            )}
-            onDrop={handleDrop}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-          >
-            <Textarea
-              placeholder='Drag & drop the JSON file here, or paste its content...'
-              className={cn(
-                'min-h-[80px] font-mono text-[11px] resize-none border-0 p-0 focus-visible:ring-0',
-                !showKey && keyJson ? 'filter blur-sm' : '',
-              )}
-              value={keyJson}
-              onChange={(e) => {
-                setKeyJson(e.target.value)
-                if (e.target.value.trim()) setActiveStep(2)
-              }}
-            />
-            {keyJson && (
-              <div className="mt-2 flex items-center justify-between">
-                <Badge variant="outline" className="text-[10px]">
-                  {keyJson.length.toLocaleString()} chars
-                </Badge>
-                <Button variant="ghost" size="sm" className="h-6 text-[10px] gap-1" onClick={() => setShowKey(!showKey)}>
-                  {showKey ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-                  {showKey ? 'Hide' : 'Show'}
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/* Connect Button */}
-          <Button
-            className="w-full gap-1.5 bg-amber-600 text-white hover:bg-amber-700"
-            onClick={handleConnect}
-            disabled={!keyJson.trim() || validateMutation.isPending}
-          >
-            {validateMutation.isPending ? (
-              <><Loader2 className="size-4 animate-spin" /> Validating & Testing...</>
-            ) : (
-              <><ChevronRight className="size-4" /> Connect Google Drive</>
-            )}
-          </Button>
-
-          {/* Validation Error */}
-          {validateMutation.isError && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-2 dark:border-red-800 dark:bg-red-950/20">
-              <XCircle className="size-4 shrink-0 text-red-500" />
-              <p className="text-xs text-red-700 dark:text-red-400">
-                {validateMutation.error?.message || 'Validation failed. Check your key file.'}
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Step 3: Share Folder */}
-        <div className={cn('space-y-2 rounded-lg border p-3 transition-colors', activeStep === 3 ? 'border-emerald-300 bg-emerald-50/50 dark:border-emerald-700 dark:bg-emerald-900/20' : 'border-border')}>
-          <div className="flex items-center gap-2">
-            <FolderOpen className="size-4 text-emerald-500" />
-            <p className="text-sm font-medium">Step 3: Share a Drive Folder</p>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Service accounts need a <strong>shared folder</strong> to store files. You have 2 options:
-          </p>
-          <div className="space-y-2 rounded-md border p-2">
-            <p className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">Option A — Create a Shared Drive (Recommended)</p>
-            <p className="text-[10px] text-muted-foreground">Google Drive → Shared Drives → New → Name it &quot;Meridian ERP Data&quot; → Add the service account as Editor</p>
-          </div>
-          <div className="space-y-2 rounded-md border p-2">
-            <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">Option B — Share a Regular Folder</p>
-            <p className="text-[10px] text-muted-foreground">Create &quot;Meridian-ERP&quot; folder in My Drive → Right-click → Share → Add the email below as Editor</p>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">Share with this service account:</p>
           <div className="flex items-center gap-2 rounded-md bg-muted p-2">
             <Shield className="size-3 shrink-0 text-muted-foreground" />
-            <code className="min-w-0 flex-1 text-[11px] break-all">{serviceAccountEmail}</code>
+            <code className="min-w-0 flex-1 text-[11px] break-all select-all">{SERVICE_ACCOUNT_EMAIL}</code>
             <Button variant="ghost" size="sm" className="h-6 shrink-0 text-[10px]" onClick={() => {
-              navigator.clipboard.writeText(serviceAccountEmail)
-              toast.success('Email copied!')
+              navigator.clipboard.writeText(SERVICE_ACCOUNT_EMAIL)
+              toast.success('Email copied to clipboard!')
             }}>
               <Copy className="size-3" />
-            </Button>
-          </div>
-          <div className="flex gap-2 mt-1">
-            <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" asChild>
-              <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="size-3" /> Open Google Drive
-              </a>
             </Button>
           </div>
         </div>
 
         <Separator />
+
+        {/* Key file section (collapsible) */}
+        <details className="group">
+          <summary className="flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronRight className="size-3 transition-transform group-open:rotate-90" />
+            Key file (already configured)
+          </summary>
+          <div className="mt-2 space-y-2">
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => document.getElementById('gdrive-key-upload')?.click()}>
+                <Upload className="size-3" /> Upload New Key
+              </Button>
+              <input id="gdrive-key-upload" type="file" accept=".json" className="hidden" onChange={handleFileUpload} />
+            </div>
+            <div
+              className={cn('rounded-lg border-2 border-dashed p-2 transition-colors', isDragging ? 'border-amber-400 bg-amber-100/50' : 'border-muted-foreground/20')}
+              onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}
+            >
+              <Textarea
+                placeholder='Drag & drop the JSON file here, or paste content...'
+                className={cn('min-h-[60px] font-mono text-[10px] resize-none border-0 p-0 focus-visible:ring-0', !showKey && keyJson ? 'filter blur-sm' : '')}
+                value={keyJson}
+                onChange={(e) => { setKeyJson(e.target.value) }}
+              />
+              {keyJson && (
+                <div className="mt-1 flex items-center justify-between">
+                  <Badge variant="outline" className="text-[10px]">{keyJson.length.toLocaleString()} chars</Badge>
+                  <Button variant="ghost" size="sm" className="h-6 text-[10px] gap-1" onClick={() => setShowKey(!showKey)}>
+                    {showKey ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                    {showKey ? 'Hide' : 'Show'}
+                  </Button>
+                </div>
+              )}
+            </div>
+            {keyJson && (
+              <Button className="w-full gap-1.5 bg-amber-600 text-white hover:bg-amber-700 text-xs h-8" onClick={handleConnect} disabled={validateMutation.isPending}>
+                {validateMutation.isPending ? <><Loader2 className="size-3 animate-spin" /> Validating...</> : <><Link2 className="size-3" /> Update Key & Test</>}
+              </Button>
+            )}
+          </div>
+        </details>
 
         {/* Service Account Email (always visible) */}
         <div className="flex items-center gap-2 rounded-lg bg-muted/50 p-2">
           <Shield className="size-3 text-muted-foreground" />
           <span className="text-[10px] text-muted-foreground">Service Account:</span>
-          <code className="flex-1 text-[10px] font-mono truncate">{serviceAccountEmail}</code>
+          <code className="flex-1 text-[10px] font-mono truncate">{SERVICE_ACCOUNT_EMAIL}</code>
         </div>
-
-        {/* Help text */}
-        <p className="text-[10px] text-center text-muted-foreground">
-          Need help? Call <code className="font-mono">GET /api/drive/setup</code> for step-by-step instructions
-        </p>
       </CardContent>
     </Card>
   )
