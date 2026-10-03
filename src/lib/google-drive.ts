@@ -1,35 +1,84 @@
 /**
- * Google Drive Client Library — Service Account Authentication.
+ * Google Drive Client Library — Simplified Service Account Auth.
  *
- * Provides an authenticated Google Drive client and utility functions
- * for uploading, listing, creating, downloading, and deleting files
- * in Google Drive. Uses Service Account credentials from environment
- * variables (GOOGLE_SERVICE_ACCOUNT_EMAIL, GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY).
+ * TWO WAYS TO CONFIGURE (pick whichever is easier):
+ *
+ * Option 1 — Single env var (EASIEST):
+ *   GOOGLE_DRIVE_KEY_JSON = entire service account JSON file content
+ *   (Just copy-paste the JSON from the Google Cloud download)
+ *
+ * Option 2 — Two env vars (original):
+ *   GOOGLE_SERVICE_ACCOUNT_EMAIL = service account email
+ *   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY = private key (with \\n escapes)
  *
  * Features:
- *   - Missing credentials handled gracefully (returns null with warning)
+ *   - Graceful handling of missing credentials
  *   - Rate-limiting retry with exponential backoff
- *   - Proper TypeScript types throughout
- *   - JSDoc on all public functions
+ *   - Auto folder structure creation
+ *   - TypeScript types throughout
  */
 
 import { google, drive_v3 } from 'googleapis'
 
 // ─── Environment Configuration ─────────────────────────────────────
 
-/** Service account email for Google Drive API */
+/** Full service account JSON (Option 1 — single env var) */
+const KEY_JSON = process.env.GOOGLE_DRIVE_KEY_JSON ?? ''
+/** Service account email (Option 2) */
 const SERVICE_ACCOUNT_EMAIL = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? ''
-/** Service account private key for Google Drive API */
+/** Service account private key (Option 2) */
 const SERVICE_ACCOUNT_PRIVATE_KEY = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? ''
 /** Optional: shared Drive ID to scope all operations */
 const SHARED_DRIVE_ID = process.env.GOOGLE_SHARED_DRIVE_ID ?? ''
 
+// ─── Credential Parsing ─────────────────────────────────────────────
+
+interface ServiceAccountCredentials {
+  client_email: string
+  private_key: string
+  project_id?: string
+}
+
+/** Parse credentials from either env var format */
+function parseCredentials(): ServiceAccountCredentials | null {
+  // Option 1: Single JSON env var
+  if (KEY_JSON) {
+    try {
+      const parsed = JSON.parse(KEY_JSON) as ServiceAccountCredentials
+      if (parsed.client_email && parsed.private_key) {
+        return parsed
+      }
+      console.warn('[google-drive] GOOGLE_DRIVE_KEY_JSON is missing client_email or private_key')
+      return null
+    } catch (err) {
+      console.error('[google-drive] Failed to parse GOOGLE_DRIVE_KEY_JSON:', err)
+      return null
+    }
+  }
+
+  // Option 2: Two separate env vars
+  if (SERVICE_ACCOUNT_EMAIL && SERVICE_ACCOUNT_PRIVATE_KEY) {
+    return {
+      client_email: SERVICE_ACCOUNT_EMAIL,
+      private_key: SERVICE_ACCOUNT_PRIVATE_KEY,
+    }
+  }
+
+  return null
+}
+
 /**
  * Check whether Google Drive credentials are configured.
- * Returns true only if both required env vars are present.
+ * Works with either env var format.
  */
 export function isGoogleDriveConfigured(): boolean {
-  return !!(SERVICE_ACCOUNT_EMAIL && SERVICE_ACCOUNT_PRIVATE_KEY)
+  return parseCredentials() !== null
+}
+
+/** Get the service account email for display purposes */
+export function getServiceAccountEmail(): string {
+  const creds = parseCredentials()
+  return creds?.client_email ?? ''
 }
 
 // ─── Retry Helper ──────────────────────────────────────────────────
@@ -37,14 +86,6 @@ export function isGoogleDriveConfigured(): boolean {
 const MAX_RETRIES = 3
 const BASE_DELAY_MS = 500
 
-/**
- * Retry a function with exponential backoff for Google API rate limits.
- * Google APIs return HTTP 429 or 403 with rateLimitExceeded on throttle.
- *
- * @param fn - Async function to retry
- * @returns Result of the function
- * @throws Last error if all retries exhausted
- */
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   let lastError: unknown
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -60,11 +101,9 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
           err.message.includes('rateLimitExceeded') ||
           err.message.includes('user rate limit exceeded')
         )
-      if (!isRateLimit || attempt >= MAX_RETRIES) {
-        throw err
-      }
+      if (!isRateLimit || attempt >= MAX_RETRIES) throw err
       const delay = BASE_DELAY_MS * Math.pow(2, attempt)
-      console.warn(`[google-drive] Rate limited, retrying in ${delay}ms (attempt ${attempt + 1}/${MAX_RETRIES})...`)
+      console.warn(`[google-drive] Rate limited, retry in ${delay}ms (${attempt + 1}/${MAX_RETRIES})...`)
       await new Promise(r => setTimeout(r, delay))
     }
   }
@@ -74,27 +113,25 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 // ─── Client Initialization ─────────────────────────────────────────
 
 /**
- * Get an authenticated Google Drive client using Service Account credentials.
+ * Get an authenticated Google Drive client.
  *
- * The service account must have access to the target folder/drive.
- * Set environment variables:
- *   - GOOGLE_SERVICE_ACCOUNT_EMAIL: the service account email
- *   - GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: the PEM private key (with \n escapes)
- *   - GOOGLE_SHARED_DRIVE_ID (optional): shared Drive ID to scope operations
+ * Uses GOOGLE_DRIVE_KEY_JSON (preferred) or
+ * GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.
  *
  * @returns Authenticated Drive client, or null if credentials are missing
  */
 export function getDriveClient(): drive_v3.Drive | null {
-  if (!isGoogleDriveConfigured()) {
-    console.warn('[google-drive] Credentials not configured. Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY env vars.')
+  const creds = parseCredentials()
+  if (!creds) {
+    console.warn('[google-drive] Not configured. Set GOOGLE_DRIVE_KEY_JSON or GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.')
     return null
   }
 
   try {
     const auth = new google.auth.JWT(
-      SERVICE_ACCOUNT_EMAIL,
+      creds.client_email,
       undefined,
-      SERVICE_ACCOUNT_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      creds.private_key.replace(/\\n/g, '\n'),
       ['https://www.googleapis.com/auth/drive'],
     )
 
@@ -107,31 +144,20 @@ export function getDriveClient(): drive_v3.Drive | null {
 
 // ─── Type Definitions ──────────────────────────────────────────────
 
-/** Options for uploading a file to Google Drive */
 export interface UploadFileOptions {
-  /** File name in Google Drive */
   name: string
-  /** File content as string or Buffer */
   content: string | Buffer
-  /** MIME type (e.g. 'application/json', 'application/pdf') */
   mimeType: string
-  /** Parent folder ID (optional — defaults to root or shared drive) */
   parentId?: string
 }
 
-/** Options for listing files in a folder */
 export interface ListFilesOptions {
-  /** Parent folder ID to list (optional) */
   parentId?: string
-  /** Search query (Google Drive query syntax, optional) */
   query?: string
-  /** Maximum number of results per page (default 100) */
   pageSize?: number
-  /** Fields to include in the response */
   fields?: string
 }
 
-/** Result from listing files */
 export interface DriveFile {
   id: string
   name: string
@@ -146,16 +172,7 @@ export interface DriveFile {
 
 // ─── File Operations ───────────────────────────────────────────────
 
-/**
- * Upload a file to Google Drive.
- *
- * Creates a new file with the given content. If a file with the same
- * name already exists in the target folder, it creates a new version.
- *
- * @param drive - Authenticated Drive client from getDriveClient()
- * @param options - Upload options (name, content, mimeType, parentId)
- * @returns Google Drive file ID and web link, or null on failure
- */
+/** Upload a file to Google Drive */
 export async function uploadFile(
   drive: drive_v3.Drive,
   options: UploadFileOptions,
@@ -166,9 +183,7 @@ export async function uploadFile(
     return await withRetry(async () => {
       const media = {
         mimeType,
-        body: typeof content === 'string'
-          ? content
-          : Buffer.from(content).toString('utf-8'),
+        body: typeof content === 'string' ? content : Buffer.from(content).toString('utf-8'),
       }
 
       const fileMetadata: drive_v3.Schema$File = {
@@ -176,7 +191,6 @@ export async function uploadFile(
         ...(parentId ? { parents: [parentId] } : {}),
       }
 
-      // If using a shared drive and no parent specified, add the shared drive ID
       if (!parentId && SHARED_DRIVE_ID) {
         fileMetadata.parents = [SHARED_DRIVE_ID]
       }
@@ -188,29 +202,16 @@ export async function uploadFile(
         ...(SHARED_DRIVE_ID ? { supportsAllDrives: true, includeItemsFromAllDrives: true } : {}),
       })
 
-      if (!res.data.id) {
-        console.error('[google-drive] Upload succeeded but no file ID returned')
-        return null
-      }
-
-      return {
-        id: res.data.id,
-        webViewLink: res.data.webViewLink ?? '',
-      }
+      if (!res.data.id) return null
+      return { id: res.data.id, webViewLink: res.data.webViewLink ?? '' }
     })
   } catch (err) {
-    console.error(`[google-drive] Failed to upload file "${name}":`, err)
+    console.error(`[google-drive] Upload failed "${name}":`, err)
     return null
   }
 }
 
-/**
- * List files in a Google Drive folder.
- *
- * @param drive - Authenticated Drive client
- * @param options - List options (parentId, query, pageSize, fields)
- * @returns Array of DriveFile objects
- */
+/** List files in a Google Drive folder */
 export async function listFiles(
   drive: drive_v3.Drive,
   options: ListFilesOptions = {},
@@ -219,15 +220,10 @@ export async function listFiles(
 
   try {
     return await withRetry(async () => {
-      // Build query string
       let q = ''
-      if (parentId) {
-        q += `'${parentId}' in parents`
-      }
-      if (query) {
-        q += (q ? ' and ' : '') + query
-      }
-      q += (q ? ' and ' : '') + "trashed = false"
+      if (parentId) q += `'${parentId}' in parents`
+      if (query) q += (q ? ' and ' : '') + query
+      q += (q ? ' and ' : '') + 'trashed = false'
 
       const res = await drive.files.list({
         q: q || undefined,
@@ -242,19 +238,12 @@ export async function listFiles(
       return (res.data.files ?? []) as DriveFile[]
     })
   } catch (err) {
-    console.error('[google-drive] Failed to list files:', err)
+    console.error('[google-drive] List files failed:', err)
     return []
   }
 }
 
-/**
- * Create a folder in Google Drive.
- *
- * @param drive - Authenticated Drive client
- * @param name - Folder name
- * @param parentId - Parent folder ID (optional)
- * @returns Created folder ID, or null on failure
- */
+/** Create a folder in Google Drive */
 export async function createFolder(
   drive: drive_v3.Drive,
   name: string,
@@ -263,11 +252,8 @@ export async function createFolder(
   try {
     return await withRetry(async () => {
       const parents: string[] = []
-      if (parentId) {
-        parents.push(parentId)
-      } else if (SHARED_DRIVE_ID) {
-        parents.push(SHARED_DRIVE_ID)
-      }
+      if (parentId) parents.push(parentId)
+      else if (SHARED_DRIVE_ID) parents.push(SHARED_DRIVE_ID)
 
       const res = await drive.files.create({
         requestBody: {
@@ -282,30 +268,18 @@ export async function createFolder(
       return res.data.id ?? null
     })
   } catch (err) {
-    console.error(`[google-drive] Failed to create folder "${name}":`, err)
+    console.error(`[google-drive] Create folder failed "${name}":`, err)
     return null
   }
 }
 
-/**
- * Find or create a folder in Google Drive (idempotent).
- *
- * Searches for a folder by name in the given parent. If found, returns
- * its ID. If not, creates it and returns the new ID. This is safe to
- * call multiple times — it will not create duplicates.
- *
- * @param drive - Authenticated Drive client
- * @param name - Folder name to find or create
- * @param parentId - Parent folder ID (optional)
- * @returns Folder ID (existing or newly created), or null on failure
- */
+/** Find or create a folder (idempotent — safe to call multiple times) */
 export async function findOrCreateFolder(
   drive: drive_v3.Drive,
   name: string,
   parentId?: string,
 ): Promise<string | null> {
   try {
-    // Search for existing folder
     const existingFiles = await listFiles(drive, {
       parentId,
       query: `name = '${name.replace(/'/g, "\\'")}' and mimeType = 'application/vnd.google-apps.folder'`,
@@ -317,21 +291,14 @@ export async function findOrCreateFolder(
       return existingFiles[0].id
     }
 
-    // Folder doesn't exist — create it
     return await createFolder(drive, name, parentId)
   } catch (err) {
-    console.error(`[google-drive] Failed to find or create folder "${name}":`, err)
+    console.error(`[google-drive] Find/create folder failed "${name}":`, err)
     return null
   }
 }
 
-/**
- * Download a file from Google Drive by its ID.
- *
- * @param drive - Authenticated Drive client
- * @param fileId - Google Drive file ID
- * @returns File content as Buffer, or null on failure
- */
+/** Download a file from Google Drive by ID */
 export async function downloadFile(
   drive: drive_v3.Drive,
   fileId: string,
@@ -339,29 +306,18 @@ export async function downloadFile(
   try {
     return await withRetry(async () => {
       const res = await drive.files.get(
-        {
-          fileId,
-          alt: 'media',
-          ...(SHARED_DRIVE_ID ? { supportsAllDrives: true } : {}),
-        },
+        { fileId, alt: 'media', ...(SHARED_DRIVE_ID ? { supportsAllDrives: true } : {}) },
         { responseType: 'arraybuffer' },
       )
-
       return Buffer.from(res.data as ArrayBuffer)
     })
   } catch (err) {
-    console.error(`[google-drive] Failed to download file "${fileId}":`, err)
+    console.error(`[google-drive] Download failed "${fileId}":`, err)
     return null
   }
 }
 
-/**
- * Delete a file from Google Drive by its ID.
- *
- * @param drive - Authenticated Drive client
- * @param fileId - Google Drive file ID
- * @returns True if deleted, false on failure
- */
+/** Delete a file from Google Drive by ID */
 export async function deleteFile(
   drive: drive_v3.Drive,
   fileId: string,
@@ -375,18 +331,12 @@ export async function deleteFile(
     })
     return true
   } catch (err) {
-    console.error(`[google-drive] Failed to delete file "${fileId}":`, err)
+    console.error(`[google-drive] Delete failed "${fileId}":`, err)
     return false
   }
 }
 
-/**
- * Get a file's metadata by ID.
- *
- * @param drive - Authenticated Drive client
- * @param fileId - Google Drive file ID
- * @returns File metadata, or null on failure
- */
+/** Get a file's metadata by ID */
 export async function getFileMetadata(
   drive: drive_v3.Drive,
   fileId: string,
@@ -401,18 +351,12 @@ export async function getFileMetadata(
       return res.data as DriveFile
     })
   } catch (err) {
-    console.error(`[google-drive] Failed to get file metadata for "${fileId}":`, err)
+    console.error(`[google-drive] Get metadata failed "${fileId}":`, err)
     return null
   }
 }
 
-/**
- * Build the standard Meridian-ERP folder structure in Google Drive.
- * Creates: Meridian-ERP/Backups, Meridian-ERP/Documents, Meridian-ERP/Reports
- *
- * @param drive - Authenticated Drive client
- * @returns Object with folder IDs for each section, or nulls on failure
- */
+/** Build the Meridian-ERP folder structure (auto-creates on first use) */
 export async function ensureMeridianFolderStructure(drive: drive_v3.Drive): Promise<{
   rootId: string | null
   backupsId: string | null
@@ -420,9 +364,7 @@ export async function ensureMeridianFolderStructure(drive: drive_v3.Drive): Prom
   reportsId: string | null
 }> {
   const rootId = await findOrCreateFolder(drive, 'Meridian-ERP')
-  if (!rootId) {
-    return { rootId: null, backupsId: null, documentsId: null, reportsId: null }
-  }
+  if (!rootId) return { rootId: null, backupsId: null, documentsId: null, reportsId: null }
 
   const [backupsId, documentsId, reportsId] = await Promise.all([
     findOrCreateFolder(drive, 'Backups', rootId),
