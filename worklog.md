@@ -1706,3 +1706,30 @@ Stage Summary:
 - Beautiful setup wizard UI in Admin > Integrations page
 - All API routes updated with simplified messaging
 - User only needs to: (1) Download key from Google Cloud Console, (2) Paste in UI, (3) Share Drive folder
+
+---
+Task ID: 2
+Agent: Main
+Task: Configure Google Drive service account key and fix connection issues
+
+Work Log:
+- Read the uploaded service account JSON key file from /home/z/my-project/upload/
+- Validated the JSON key — client_email and private_key confirmed
+- Set GOOGLE_DRIVE_KEY_JSON in .env with the compact JSON key
+- Tested connection with JWT auth → 401 error (token issue)
+- Switched to GoogleAuth (google.auth.GoogleAuth) → connection works!
+- Created Meridian-ERP folder structure (Backups, Documents, Reports)
+- Discovered service accounts have no storage quota → can't upload files to own space
+- Tested Shared Drive ID from user's link → it's a "project" type, not a shared drive
+- Service account can't create shared drives (403)
+- Updated Step 3 instructions with two options: Shared Drive (recommended) or Shared Folder
+- Fixed google-drive.ts to use GoogleAuth instead of JWT for auto token refresh
+- Build verified, lint clean, pushed to GitHub
+
+Stage Summary:
+- GOOGLE_DRIVE_KEY_JSON configured in .env ✅
+- GoogleAuth connection works ✅ (JWT had 401 issues)
+- Folder creation works ✅
+- File upload requires shared folder/drive (service account has no quota)
+- User needs to create a Shared Drive or share a folder with the service account
+- Build passes, pushed to GitHub ✅
