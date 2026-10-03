@@ -1,7 +1,7 @@
 'use client'
 
 import React, { createContext, useContext, useCallback, useState } from 'react'
-import { useRealtime } from '@/hooks/use-realtime'
+import { useRealtimeProvider as useRealtime } from '@/hooks/use-realtime'
 import { usePropertyStore, useAuthStore } from '@/lib/store'
 
 interface RealtimeEvent {
