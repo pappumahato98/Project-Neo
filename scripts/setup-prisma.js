@@ -19,10 +19,13 @@ const path = require('path')
 const SCHEMA_PATH = path.join(__dirname, '..', 'prisma', 'schema.prisma')
 
 function main() {
-  const dbUrl = process.env.DATABASE_URL || ''
+  // NEON_DATABASE_URL takes precedence over DATABASE_URL
+  const neonUrl = process.env.NEON_DATABASE_URL || ''
+  const dbUrl = neonUrl || process.env.DATABASE_URL || ''
   const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
   const provider = isPostgres ? 'postgresql' : 'sqlite'
 
+  console.log(`[setup-prisma] NEON_DATABASE_URL=${neonUrl ? 'postgresql://***' : '(not set)'}`)
   console.log(`[setup-prisma] DATABASE_URL=${dbUrl ? (isPostgres ? 'postgresql://***' : 'file:***') : '(not set)'}`)
   console.log(`[setup-prisma] Provider: ${provider}`)
 

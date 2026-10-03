@@ -1,6 +1,45 @@
 # Project Worklog
 
 ---
+Task ID: 4
+Agent: Webhook System Builder
+Task: Create webhook notification system for external service integrations (Slack, Zapier, custom endpoints)
+
+Work Log:
+- Added `WebhookSubscription` and `WebhookDelivery` models to `prisma/schema.prisma` with indexes and cascade delete
+- Ran `bun run db:push` successfully to sync schema
+- Created `/src/lib/webhooks.ts` — Webhook Engine with:
+  - `triggerWebhook(event, data, propertyId?)` — Main fire-and-forget trigger function
+  - `signPayload(payload, secret)` — HMAC-SHA256 signature generation
+  - `verifySignature(payload, signature, secret)` — Timing-safe signature verification
+  - `generateSecret()` — Secure random secret generation
+  - 16 defined event types (WEBHOOK_EVENTS constant)
+  - Retry logic with exponential backoff (3 retries, 1s/2s/4s delays)
+  - Automatic deactivation after 10 consecutive failures
+  - Delivery logging with status codes, duration, and truncated responses
+- Created `/src/app/api/webhooks/route.ts` — Webhook Management API:
+  - GET: List all webhook subscriptions (admin only, with filtering by active/propertyId)
+  - POST: Create new webhook subscription (admin only, HTTPS validation, auto-generate secret)
+- Created `/src/app/api/webhooks/[id]/route.ts` — Single Webhook API:
+  - GET: Get webhook details + recent 20 deliveries
+  - PUT: Update webhook (URL, events, active, headers, secret, name)
+  - DELETE: Delete webhook and all deliveries (cascade)
+  - POST: Test webhook (send test event)
+  - PATCH: Regenerate signing secret
+- Created `/src/app/api/webhooks/[id]/deliveries/route.ts` — Delivery History:
+  - GET: Paginated delivery history with filtering by event/success
+  - Returns summary (no full payload) for performance
+- Created `/src/app/api/webhooks/events/route.ts` — Available Events:
+  - GET: List all 16 event types with descriptions, categories, and example data
+  - Grouped by category (Front Desk, Reservations, Billing, Rooms, Housekeeping, CRM, Accounting, Operations)
+
+Stage Summary:
+- Webhook system is fully functional with 4 API routes and 1 engine library
+- All routes require admin auth via `requireAuth`
+- Lint passes with 0 errors (only pre-existing warnings)
+- Payload format: `{ id, type, timestamp, propertyId, data }` with HMAC-SHA256 signature in `X-Webhook-Signature` header
+
+---
 Task ID: 0
 Agent: Main Orchestrator
 Task: Initial codebase exploration and planning
@@ -1549,3 +1588,56 @@ Stage Summary:
 - User needs to: (1) Set up PostgreSQL on Render via render.yaml, (2) Trigger re-deploy
 - Auto-seeding will populate database on first startup
 - Default login: admin@meridian.com / admin123
+
+---
+
+Task ID: 2
+Agent: google-drive-integrator
+Date: 2026-10-03
+
+### Summary
+Created Google Drive API integration for the hotel PMS project — a client library and 4 API route endpoints for database backup, guest document management, report export, and connection status.
+
+### Files Created
+
+1. **`/src/lib/google-drive.ts`** — Google Drive Client Library
+   - `getDriveClient()` — Returns authenticated Drive client using Service Account (JWT) from `GOOGLE_SERVICE_ACCOUNT_EMAIL` + `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` env vars
+   - `uploadFile(drive, { name, content, mimeType, parentId? })` — Upload file to Google Drive
+   - `listFiles(drive, { parentId?, query?, pageSize?, fields? })` — List files in a folder with query support
+   - `createFolder(drive, name, parentId?)` — Create a folder
+   - `findOrCreateFolder(drive, name, parentId?)` — Idempotent find-or-create folder
+   - `downloadFile(drive, fileId)` — Download a file by ID (returns Buffer)
+   - `deleteFile(drive, fileId)` — Delete a file by ID
+   - `getFileMetadata(drive, fileId)` — Get file metadata
+   - `ensureMeridianFolderStructure(drive)` — Creates Meridian-ERP/{Backups,Documents,Reports} structure
+   - `isGoogleDriveConfigured()` — Check if env vars are set
+   - Handles missing credentials gracefully (returns null with console.warn)
+   - Retry with exponential backoff on rate limiting (429, rateLimitExceeded)
+   - Supports Shared Drives via `GOOGLE_SHARED_DRIVE_ID` env var
+   - Full TypeScript types for all options and return values
+
+2. **`/src/app/api/drive/backup/route.ts`** — Database Backup to Google Drive
+   - **POST**: Requires admin auth. Exports 26 database tables as JSON (users, properties, rooms, roomTypes, reservations, guests, folios, folioTransactions, ratePlans, dailyRates, outlets, menuItems, hkTasks, employees, vendors, purchaseOrders, invoices, inventoryItems, activityLogs, securityEvents, guestDocuments, roomRestrictions, nightAudits, cashierShifts, channels, departments). Creates backup folder `Meridian-ERP/Backups/YYYY-MM-DD/`. Uploads as `backup-YYYY-MM-DDTHH-MM-SS.json`. Returns file ID, URL, size, table counts.
+   - **GET**: Requires admin auth. Lists recent backups from Google Drive, iterating date folders and returning file metadata.
+
+3. **`/src/app/api/drive/documents/route.ts`** — Guest Document Management
+   - **POST**: Uploads a document for a guest. Accepts base64-encoded content with docType (invoice, id_copy, contract, passport, etc.). Stores in `Meridian-ERP/Documents/{guestName}/`. Records in GuestDocument table if reservationId provided (uses filePath for Drive link). Returns file ID, URL, and optional DB record.
+   - **GET**: Lists documents from DB (default) or Google Drive. DB source: filters by guestId/reservationId/docType with reservation+guest includes. Drive source: lists files in guest folder or all guest folders.
+
+4. **`/src/app/api/drive/reports/route.ts`** — Report Export to Google Drive
+   - **POST**: Exports a report to Google Drive. Supported types: daily-arrival, daily-departure, room-status, revenue, occupancy, night-audit, folio, guest-list, housekeeping, custom. Stores in `Meridian-ERP/Reports/{reportType}/`. Supports JSON and CSV output formats. Custom content can be provided as base64. Report generators query the database for the relevant data (arrivals/departures by date, room status with occupancy, revenue from folio transactions, occupancy rates).
+   - **GET**: Lists exported reports. Optional reportType filter. Returns files grouped by report type folder.
+
+5. **`/src/app/api/drive/status/route.ts`** — Google Drive Connection Status
+   - **GET**: Requires admin/gm auth. Checks if Google Drive is configured (env vars present). If configured, tests connection via Drive About API. Returns service account info, storage quota (usage/limit/remaining with formatted bytes), folder structure (Meridian-ERP root + Backups + Documents + Reports with counts), and shared drive info. If not configured, returns required/optional env var documentation.
+
+### API Patterns
+- All routes use `requireAuth` with appropriate role restrictions
+- All routes use `resolvePropertyId` for multi-tenancy where applicable
+- All routes handle Google Drive not configured gracefully (503 with clear message, not crash)
+- All routes set `maxDuration = 60` for serverless timeout
+- Error responses include `error` and `detail` fields
+- Consistent JSDoc comments on all public functions and endpoints
+
+### Lint Result
+0 errors, 0 warnings on all new files

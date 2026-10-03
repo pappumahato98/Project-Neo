@@ -1,10 +1,15 @@
 /**
- * Prisma Client — SQLite Database Connection.
+ * Prisma Client — Multi-Provider Database Connection.
+ *
+ * Supports:
+ *   - SQLite (file:) — Local development
+ *   - Neon PostgreSQL (neon.tech) — Production (serverless, pooled)
+ *   - Any PostgreSQL (postgresql://) — Self-hosted / Render / Supabase
  *
  * Features:
  *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
- *   - DATABASE_URL from .env or process.env
+ *   - NEON_DATABASE_URL takes precedence over DATABASE_URL for runtime
  *   - Health check and diagnostics
  *   - Connection pool retry logic (pass-through for SQLite)
  *   - Schema sync support
@@ -27,12 +32,20 @@ let _db: PrismaClient | undefined
 
 // ─── Database URL Resolution ──────────────────────────────────────────
 // DATABASE_URL is set by:
-//   1. process.env at runtime (primary — from .env or production config)
-//   2. .env file (loaded by Next.js)
+//   1. NEON_DATABASE_URL (takes precedence — Neon pooled connection)
+//   2. process.env.DATABASE_URL (primary — from .env or production config)
+//   3. .env file (loaded by Next.js)
 //
-// Supports both PostgreSQL (postgresql://) and SQLite (file:) URLs.
+// Supports Neon PostgreSQL, any PostgreSQL, and SQLite (file:).
 
 function resolveDbUrl(): string {
+  // Neon URL takes precedence for runtime
+  const neonUrl = process.env.NEON_DATABASE_URL || ''
+  if (neonUrl) {
+    console.log('[db] Using NEON_DATABASE_URL (Neon PostgreSQL)')
+    return neonUrl
+  }
+
   const envUrl = process.env.DATABASE_URL || ''
   if (envUrl) return envUrl
 

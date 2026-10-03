@@ -2424,3 +2424,41 @@ model ApiKey {
   @@index([active])
   @@index([keyHash])
 }
+
+// ─── WEBHOOKS ────────────────────────────────────────────────────
+model WebhookSubscription {
+  id          String   @id @default(cuid())
+  name        String   // Display name
+  url         String   // Target URL (HTTPS required)
+  secret      String   // HMAC signing secret
+  events      String   // Comma-separated event types: check_in,check_out,reservation_created,payment_received,room_status_change,housekeeping_completed,folio_closed,guest_created
+  active      Boolean  @default(true)
+  headers     String?  // JSON string of custom headers
+  lastSentAt  DateTime?
+  lastStatus  String?  // success, failed, timeout
+  failCount   Int      @default(0)
+  propertyId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id            String   @id @default(cuid())
+  subscriptionId String
+  event         String   // Event type
+  payload       String   // JSON payload
+  statusCode    Int?     // HTTP response status
+  response      String?  // Response body (truncated)
+  duration      Int?     // ms
+  success       Boolean
+  error         String?
+  createdAt     DateTime @default(now())
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId])
+  @@index([createdAt])
+  @@index([event])
+}
