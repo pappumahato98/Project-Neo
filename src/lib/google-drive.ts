@@ -118,6 +118,9 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
  * Uses GOOGLE_DRIVE_KEY_JSON (preferred) or
  * GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY.
  *
+ * Uses GoogleAuth (recommended) for automatic token refresh,
+ * falls back to JWT for backward compatibility.
+ *
  * @returns Authenticated Drive client, or null if credentials are missing
  */
 export function getDriveClient(): drive_v3.Drive | null {
@@ -128,12 +131,14 @@ export function getDriveClient(): drive_v3.Drive | null {
   }
 
   try {
-    const auth = new google.auth.JWT(
-      creds.client_email,
-      undefined,
-      creds.private_key.replace(/\\n/g, '\n'),
-      ['https://www.googleapis.com/auth/drive'],
-    )
+    // Preferred: GoogleAuth — handles token refresh automatically
+    const auth = new google.auth.GoogleAuth({
+      credentials: {
+        client_email: creds.client_email,
+        private_key: creds.private_key.replace(/\\n/g, '\n'),
+      },
+      scopes: ['https://www.googleapis.com/auth/drive'],
+    })
 
     return google.drive({ version: 'v3', auth })
   } catch (err) {

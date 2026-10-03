@@ -381,8 +381,17 @@ export function GoogleDriveSetupCard() {
             <p className="text-sm font-medium">Step 3: Share a Drive Folder</p>
           </div>
           <p className="text-xs text-muted-foreground">
-            Create a <span className="font-mono">Meridian-ERP</span> folder in Google Drive. Share it with:
+            Service accounts need a <strong>shared folder</strong> to store files. You have 2 options:
           </p>
+          <div className="space-y-2 rounded-md border p-2">
+            <p className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">Option A — Create a Shared Drive (Recommended)</p>
+            <p className="text-[10px] text-muted-foreground">Google Drive → Shared Drives → New → Name it &quot;Meridian ERP Data&quot; → Add the service account as Editor</p>
+          </div>
+          <div className="space-y-2 rounded-md border p-2">
+            <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">Option B — Share a Regular Folder</p>
+            <p className="text-[10px] text-muted-foreground">Create &quot;Meridian-ERP&quot; folder in My Drive → Right-click → Share → Add the email below as Editor</p>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">Share with this service account:</p>
           <div className="flex items-center gap-2 rounded-md bg-muted p-2">
             <Shield className="size-3 shrink-0 text-muted-foreground" />
             <code className="min-w-0 flex-1 text-[11px] break-all">{serviceAccountEmail}</code>
@@ -393,12 +402,13 @@ export function GoogleDriveSetupCard() {
               <Copy className="size-3" />
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground">Give <Badge variant="outline" className="text-[9px]">Editor</Badge> access</p>
-          <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" asChild>
-            <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="size-3" /> Open Google Drive
-            </a>
-          </Button>
+          <div className="flex gap-2 mt-1">
+            <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" asChild>
+              <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="size-3" /> Open Google Drive
+              </a>
+            </Button>
+          </div>
         </div>
 
         <Separator />
