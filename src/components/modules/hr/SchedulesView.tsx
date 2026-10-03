@@ -106,7 +106,7 @@ function fetchShiftAssignments(startDate: string, endDate: string, department?: 
 
 function LoadingSkeleton() {
   return (
-    <div className="space-y-3 p-6">
+    <div className="space-y-3 p-3 sm:p-4 md:p-6">
       <Skeleton className="h-5 w-48" />
       <Skeleton className="h-7 w-64" />
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -351,7 +351,7 @@ export function SchedulesView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

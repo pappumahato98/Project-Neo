@@ -336,7 +336,7 @@ export function EmployeeDocumentsView() {
   // ── Loading Skeleton ──────────────────────────────────────
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6">
+      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6">
         <Skeleton className="h-8 w-64" />
         <div className="grid gap-2 sm:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -349,7 +349,7 @@ export function EmployeeDocumentsView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

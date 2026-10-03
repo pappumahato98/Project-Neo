@@ -996,7 +996,7 @@ export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps
   // ─── Render ─────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Step Indicator */}
       <Card className="shrink-0">
         <CardContent className="py-4">

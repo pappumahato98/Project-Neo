@@ -158,7 +158,7 @@ export function ShiftExchangeView() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+      <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
         <div className="flex items-center justify-between">
           <div><Skeleton className="h-5 w-36" /><Skeleton className="h-3 w-64 mt-1" /></div>
           <Skeleton className="h-9 w-40" />
@@ -174,7 +174,7 @@ export function ShiftExchangeView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
