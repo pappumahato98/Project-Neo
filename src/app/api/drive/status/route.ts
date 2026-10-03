@@ -130,7 +130,7 @@ export async function GET(request: NextRequest) {
       configured: true,
       connected: true,
       serviceAccount: {
-        email: getServiceAccountEmail() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? '',
+        email: (getServiceAccountEmail() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL) ?? '',
         user: userEmail,
         displayName,
       },
