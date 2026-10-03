@@ -1,13 +1,13 @@
 /**
- * /api/drive/setup — Google Drive Setup Wizard
+ * /api/drive/setup — Google Drive Setup Wizard (1-Click)
  *
  * GET: Returns step-by-step setup instructions and current status
- * POST: Validates and saves Google Drive credentials (tests connection)
+ * POST: Validates and tests Google Drive credentials
  *
- * This endpoint makes Google Drive setup dead simple:
- *   1. Visit GET /api/drive/setup → Get instructions
- *   2. Download service account key from Google Cloud
- *   3. POST the JSON to /api/drive/setup → Auto-validate + test
+ * 1-Click Setup:
+ *   1. Download the JSON key from Google Cloud Console
+ *   2. POST the JSON to this endpoint → Auto-validate + test
+ *   3. Set GOOGLE_DRIVE_KEY_JSON env var → Done!
  *
  * Auth: Admin only (for security)
  */
@@ -16,44 +16,27 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getDriveClient, isGoogleDriveConfigured, getServiceAccountEmail, ensureMeridianFolderStructure } from '@/lib/google-drive'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
-// ─── Setup Instructions ────────────────────────────────────────────
+// ─── Setup Instructions (Simplified) ────────────────────────────────
 
 const SETUP_STEPS = [
   {
     step: 1,
-    title: 'Go to Google Cloud Console',
-    description: 'Open https://console.cloud.google.com and sign in with your Google account.',
-    action: 'https://console.cloud.google.com',
+    title: 'Download Your Key',
+    description: 'Go to Google Cloud Console → IAM → Service Accounts → meridian-drive → Keys → Add Key → JSON → Download the file.',
+    link: 'https://console.cloud.google.com/iam-admin/serviceaccounts?project=meridian-erp-510507',
+    linkLabel: 'Open Google Cloud Console',
   },
   {
     step: 2,
-    title: 'Create a Project (or select existing)',
-    description: 'Click "Select a project" → "New Project" → Name it "Meridian ERP" → Create.',
+    title: 'Paste the JSON Key',
+    description: 'Open the downloaded file, copy ALL its content, and POST it to this endpoint as { "keyJson": "..." } or set it as GOOGLE_DRIVE_KEY_JSON env var.',
   },
   {
     step: 3,
-    title: 'Enable Google Drive API',
-    description: 'Go to APIs & Services → Library → Search "Google Drive API" → Enable it.',
-  },
-  {
-    step: 4,
-    title: 'Create a Service Account',
-    description: 'Go to IAM & Admin → Service Accounts → Create Service Account → Name it "meridian-drive" → Create and Continue → Done.',
-  },
-  {
-    step: 5,
-    title: 'Download the Key JSON',
-    description: 'Click the service account → Keys tab → Add Key → Create new key → JSON → Download. This is the file you\'ll paste in step 6.',
-  },
-  {
-    step: 6,
     title: 'Share a Drive Folder',
-    description: 'Create a folder in Google Drive called "Meridian-ERP". Share it with the service account email (found in the JSON file). Give "Editor" access.',
-  },
-  {
-    step: 7,
-    title: 'Save the Key',
-    description: 'Copy the ENTIRE content of the JSON file and set it as the GOOGLE_DRIVE_KEY_JSON environment variable. Or POST it to this endpoint to validate first.',
+    description: 'Create "Meridian-ERP" folder in Google Drive. Share it with the service account email (Editor access).',
+    link: 'https://drive.google.com',
+    linkLabel: 'Open Google Drive',
   },
 ]
 
@@ -64,7 +47,7 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
 
   const configured = isGoogleDriveConfigured()
-  const email = getServiceAccountEmail()
+  const email = getServiceAccountEmail() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || ''
 
   // If already configured, test the connection
   let connectionTest: 'not_tested' | 'success' | 'failed' = 'not_tested'
@@ -91,26 +74,19 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     status: configured ? 'configured' : 'not_configured',
-    serviceAccountEmail: email || undefined,
+    serviceAccountEmail: email || 'meridian-drive@meridian-erp-510507.iam.gserviceaccount.com',
     connectionTest,
     folderStructure: connectionTest === 'success' ? folderStructure : undefined,
     setupSteps: SETUP_STEPS,
-    envVarOptions: {
-      option1: {
-        name: 'GOOGLE_DRIVE_KEY_JSON',
-        description: 'Paste the ENTIRE service account JSON file content (easiest!)',
-        example: '{"type":"service_account","project_id":"meridian-erp","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\\n...","client_email":"meridian-drive@meridian-erp.iam.gserviceaccount.com",...}',
-      },
-      option2: {
-        name: 'GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY',
-        description: 'Two separate env vars (original method)',
-      },
+    envVar: {
+      name: 'GOOGLE_DRIVE_KEY_JSON',
+      description: 'Paste the ENTIRE service account JSON key file content (easiest — just 1 env var!)',
     },
     nextStep: configured
       ? (connectionTest === 'success'
         ? 'Google Drive is connected! Use /api/drive/backup, /api/drive/documents, /api/drive/reports.'
         : 'Credentials are set but connection failed. Check the service account has access to the Drive folder.')
-      : 'Follow the setup steps above, then POST the key JSON to this endpoint to validate.',
+      : 'Follow the 3 setup steps above, then POST the key JSON to this endpoint to validate.',
   })
 }
 
@@ -124,8 +100,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
 
     // Accept either:
-    // 1. { keyJson: "{...}" } — the full JSON string
-    // 2. { email: "...", privateKey: "..." } — separate fields
+    // 1. { keyJson: "{...}" } — the full JSON string (RECOMMENDED)
+    // 2. { email: "...", privateKey: "..." } — separate fields (alternative)
     let keyJson = ''
     let email = ''
     let privateKey = ''
@@ -160,7 +136,6 @@ export async function POST(req: NextRequest) {
     }
 
     // Test the credentials by creating a temporary client
-    // We set the env var temporarily to test
     const originalKeyJson = process.env.GOOGLE_DRIVE_KEY_JSON
     const originalEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL
     const originalPrivateKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
@@ -198,7 +173,7 @@ export async function POST(req: NextRequest) {
           '5. Use /api/drive/reports to export reports',
         ],
         envVarToSet: keyJson
-          ? { name: 'GOOGLE_DRIVE_KEY_JSON', valuePreview: keyJson.substring(0, 50) + '...' }
+          ? { name: 'GOOGLE_DRIVE_KEY_JSON', valuePreview: keyJson.substring(0, 80) + '...' }
           : { name: 'GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY', valuePreview: email },
       })
     } finally {
@@ -213,6 +188,7 @@ export async function POST(req: NextRequest) {
       valid: false,
       error: 'Validation failed',
       detail: msg.slice(0, 500),
+      hint: 'Make sure the Google Drive API is enabled in your Google Cloud project and the service account has access.',
     }, { status: 500 })
   }
 }

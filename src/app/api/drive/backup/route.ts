@@ -164,7 +164,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         error: 'Google Drive is not configured',
-        detail: 'Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY environment variables.',
+        detail: 'Set GOOGLE_DRIVE_KEY_JSON (paste entire service account JSON key file) to enable Google Drive.',
       },
       { status: 503 },
     )
@@ -254,7 +254,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         configured: false,
-        message: 'Google Drive is not configured. Set GOOGLE_SERVICE_ACCOUNT_EMAIL and GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY environment variables.',
+        message: 'Google Drive is not configured. Set GOOGLE_DRIVE_KEY_JSON to enable.',
       },
       { status: 200 },
     )

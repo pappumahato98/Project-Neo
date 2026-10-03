@@ -12,6 +12,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import {
   getDriveClient,
   isGoogleDriveConfigured,
+  getServiceAccountEmail,
   findOrCreateFolder,
   listFiles,
   ensureMeridianFolderStructure,
@@ -42,13 +43,13 @@ export async function GET(request: NextRequest) {
       configured: false,
       connected: false,
       message: 'Google Drive is not configured.',
-      detail: 'Set the following environment variables to enable Google Drive integration:',
+      detail: 'Set GOOGLE_DRIVE_KEY_JSON (paste entire JSON key file) to enable Google Drive.',
+      setupEndpoint: '/api/drive/setup',
       requiredVars: [
-        'GOOGLE_SERVICE_ACCOUNT_EMAIL — Service account email address',
-        'GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY — PEM private key (with \\n escapes)',
+        'GOOGLE_DRIVE_KEY_JSON — Paste the entire service account JSON key file (easiest!)',
       ],
-      optionalVars: [
-        'GOOGLE_SHARED_DRIVE_ID — Shared Drive ID to scope all operations (optional)',
+      alternativeVars: [
+        'GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY — Two separate env vars',
       ],
     })
   }
@@ -129,7 +130,7 @@ export async function GET(request: NextRequest) {
       configured: true,
       connected: true,
       serviceAccount: {
-        email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? '',
+        email: getServiceAccountEmail() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? '',
         user: userEmail,
         displayName,
       },

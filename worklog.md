@@ -1676,3 +1676,33 @@ Stage Summary:
 - Neon: Serverless driver, connection pooling, cold-start optimized
 - Google Drive: Backup, document storage, report export
 - Webhooks: 16 event types, HMAC signing, retry logic, auto-deactivation
+
+---
+Task ID: 1
+Agent: Main
+Task: Simplify Google Drive integration to 1-click setup
+
+Work Log:
+- Read current Google Drive integration files (google-drive.ts, all API routes, .env)
+- Updated .env with user's service account email: meridian-drive@meridian-erp-510507.iam.gserviceaccount.com
+- Simplified .env comments to show 1-CLICK SETUP with just GOOGLE_DRIVE_KEY_JSON
+- Created GoogleDriveSetupCard.tsx component with full 1-click setup wizard UI
+  - 3-step progress bar (Get Key → Paste Key → Share Folder)
+  - Drag & drop file upload or paste JSON key
+  - Auto-validation via POST /api/drive/setup
+  - Connected state showing folder structure, storage, backup button
+  - Copy service account email button
+  - Show/hide key toggle for security
+- Updated IntegrationsView.tsx to show Google Drive at top with custom setup card
+- Updated all Drive API routes to use simplified messaging (GOOGLE_DRIVE_KEY_JSON instead of 2 separate vars)
+- Updated drive/status/route.ts to use getServiceAccountEmail() and reference setup endpoint
+- Updated drive/setup/route.ts with simplified 3-step instructions and better error hints
+- Lint check passed (0 errors)
+- Dev server running, GET / 200 confirmed
+
+Stage Summary:
+- Google Drive is now truly 1-click: just paste the JSON key file content
+- Service account email pre-configured: meridian-drive@meridian-erp-510507.iam.gserviceaccount.com
+- Beautiful setup wizard UI in Admin > Integrations page
+- All API routes updated with simplified messaging
+- User only needs to: (1) Download key from Google Cloud Console, (2) Paste in UI, (3) Share Drive folder
