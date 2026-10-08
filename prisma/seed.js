@@ -318,11 +318,11 @@ async function main() {
 
   // ─── 16. Channels ─────────────────────────────────────────
   await db.channel.createMany({ data: [
-    { name: 'Direct Booking', code: 'DIRECT', type: 'direct', commissionRate: 0, active: true, propertyId: prop1.id },
-    { name: 'Booking.com', code: 'BKC', type: 'ota', commissionRate: 15, active: true, propertyId: prop1.id },
-    { name: 'Expedia', code: 'EXP', type: 'ota', commissionRate: 18, active: true, propertyId: prop1.id },
-    { name: 'Agoda', code: 'AGO', type: 'ota', commissionRate: 12, active: true, propertyId: prop1.id },
-    { name: 'MakeMyTrip', code: 'MMT', type: 'ota', commissionRate: 15, active: true, propertyId: prop1.id },
+    { name: 'Direct Booking', type: 'direct', commissionRate: 0, status: 'connected', propertyId: prop1.id },
+    { name: 'Booking.com', type: 'ota', commissionRate: 15, status: 'connected', propertyId: prop1.id },
+    { name: 'Expedia', type: 'ota', commissionRate: 18, status: 'connected', propertyId: prop1.id },
+    { name: 'Agoda', type: 'ota', commissionRate: 12, status: 'connected', propertyId: prop1.id },
+    { name: 'MakeMyTrip', type: 'ota', commissionRate: 15, status: 'connected', propertyId: prop1.id },
   ]})
   console.log('  ✅ Channels')
 

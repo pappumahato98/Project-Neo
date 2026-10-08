@@ -44,15 +44,6 @@ services:
       - key: SEED_FORCE
         value: "0"
 
-      # ── Google Drive Integration ─────────────────────────────
-      # Set these from Google Cloud Console → Service Accounts
-      # - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
-      #   sync: false
-      # - key: GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
-      #   sync: false
-      # - key: GOOGLE_SHARED_DRIVE_ID
-      #   sync: false
-
   # ─── Cron Job (keeps web service awake) ───────────────────────────
   # Pings /api/ping every 14 minutes to prevent Render free-tier sleep.
   - type: cron
@@ -65,19 +56,3 @@ services:
     envVars:
       - key: RENDER_EXTERNAL_URL
         sync: false
-
-  # ─── Daily Backup Cron (Google Drive) ────────────────────────────
-  # Triggers a database backup to Google Drive at 2 AM UTC daily.
-  # Requires GOOGLE_SERVICE_ACCOUNT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
-  - type: cron
-    name: daily-backup
-    runtime: node
-    plan: free
-    schedule: "0 2 * * *"  # Daily at 2 AM UTC
-    buildCommand: "echo 'backup cron ready'"
-    startCommand: "curl -sf -X POST -H 'Authorization: Bearer $BACKUP_TOKEN' $RENDER_EXTERNAL_URL/api/drive/backup || echo 'backup failed'"
-    envVars:
-      - key: RENDER_EXTERNAL_URL
-        sync: false
-      - key: BACKUP_TOKEN
-        sync: false  # Set to a valid JWT for admin user

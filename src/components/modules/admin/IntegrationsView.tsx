@@ -16,11 +16,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   Globe, CreditCard, Calculator, MessageSquare, RefreshCw, Link2, Unlink,
   CheckCircle, XCircle, Settings2, Activity, Webhook, ArrowRightLeft, Eye,
-  Save, HardDrive,
+  Save,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { GoogleDriveSetupCard } from './GoogleDriveSetupCard'
+
 
 interface Integration {
   id: string; name: string; category: string; icon: typeof Globe; color: string; bg: string
@@ -44,7 +44,7 @@ export function IntegrationsView() {
   const qc = useQueryClient()
   const [integrations, setIntegrations] = useState<Integration[]>(DEFAULT_INTEGRATIONS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [showGoogleDrive, setShowGoogleDrive] = useState(true)
+
 
   const selected = integrations.find(i => i.id === selectedId)
 
@@ -116,17 +116,6 @@ export function IntegrationsView() {
           <p className="text-sm text-muted-foreground">Connect external services and channels</p>
         </div>
       </div>
-
-      {/* Google Drive — Always visible at top with 1-click setup */}
-      {showGoogleDrive && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <HardDrive className="size-4 text-amber-600" />
-            <h2 className="text-lg font-semibold">Cloud Storage</h2>
-          </div>
-          <GoogleDriveSetupCard />
-        </div>
-      )}
 
       <Tabs defaultValue="all" className="space-y-4">
         <TabsList className="flex-wrap">
