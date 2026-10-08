@@ -110,7 +110,7 @@ async function main() {
   const createdPeriods = await Promise.all(
     periods.map((p) =>
       db.accountingPeriod.upsert({
-        where: { period: p.period },
+        where: { period_propertyId: { period: p.period, propertyId: 'prop-1' } },
         update: {},
         create: {
           period: p.period,
@@ -122,6 +122,7 @@ async function main() {
           closedAt: p.status === "closed" ? new Date(p.end + "T18:00:00") : null,
           openingTrialBalance: null,
           notes: p.status === "open" ? "Current open period for July 2025" : `Closed period - ${p.period}`,
+          propertyId: 'prop-1',
         },
       })
     )

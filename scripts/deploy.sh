@@ -6,6 +6,8 @@
 #   VERCEL_TOKEN=xxx RENDER_API_KEY=xxx bash scripts/deploy.sh         # deploy both
 #   VERCEL_TOKEN=xxx bash scripts/deploy.sh vercel                      # Vercel only
 #   RENDER_API_KEY=xxx bash scripts/deploy.sh render                    # Render only
+#   bash scripts/deploy.sh nginx                                        # nginx production setup
+#   bash scripts/deploy.sh full                                         # all: vercel + render + nginx
 #   bash scripts/deploy.sh                                               # interactive (prompts for tokens)
 #
 # Token sources:
@@ -59,10 +61,13 @@ echo ""
 TARGETS=("${@:-vercel render}")
 DO_VERCEL=false
 DO_RENDER=false
+DO_NGINX=false
 for t in "${TARGETS[@]}"; do
   case "$t" in
     vercel) DO_VERCEL=true ;;
     render) DO_RENDER=true ;;
+    nginx)  DO_NGINX=true ;;
+    full)   DO_VERCEL=true; DO_RENDER=true; DO_NGINX=true ;;
   esac
 done
 
@@ -204,6 +209,33 @@ fi
 if [ "$DO_RENDER" = true ]; then
   echo ""
   deploy_render || ERRORS=$((ERRORS + 1))
+  echo ""
+fi
+
+# ═══════════════════════════════════════════════════════════════════════
+# NGINX SETUP
+# ═══════════════════════════════════════════════════════════════════════
+deploy_nginx() {
+  echo -e "${BOLD}━━━ Setting up nginx for Production ━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
+  echo ""
+
+  if [ "$EUID" -ne 0 ]; then
+    echo -e "  ${AMBER}⚠ nginx setup requires root. Run with sudo.${RESET}"
+    echo -e "  ${DIM}sudo bash scripts/setup-nginx.sh${RESET}"
+    return 1
+  fi
+
+  bash scripts/setup-nginx.sh --ssl || {
+    echo -e "  ${AMBER}⚠ nginx setup encountered issues. See above.${RESET}"
+    return 1
+  }
+
+  echo -e "  ${GREEN}${BOLD}✓ nginx configured for production${RESET}"
+}
+
+if [ "$DO_NGINX" = true ]; then
+  echo ""
+  deploy_nginx || ERRORS=$((ERRORS + 1))
   echo ""
 fi
 

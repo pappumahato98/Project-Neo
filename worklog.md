@@ -1733,3 +1733,95 @@ Stage Summary:
 - File upload requires shared folder/drive (service account has no quota)
 - User needs to create a Shared Drive or share a folder with the service account
 - Build passes, pushed to GitHub ✅
+
+---
+Task ID: 3
+Agent: Nginx Configuration Builder
+Task: Install and configure nginx with operational features
+
+Work Log:
+- Created `/nginx/` directory structure with `sites-available/`, `sites-enabled/`, `snippets/` subdirectories
+- Created `nginx/nginx.conf` — Main nginx configuration with:
+  - Worker processes auto, worker_rlimit_nofile 65535, worker_connections 1024
+  - Gzip compression for text/css/js/json/svg/xml/fonts (level 6, min 256 bytes)
+  - Three rate limiting zones: general (10r/s), auth (2r/s), api (30r/s) + connection limit (50/IP)
+  - Cloudflare + private network real IP configuration
+  - Custom log format with upstream response timing (rt, uct, uht, urt)
+  - Upstream definitions for nextjs_app (:3000) and realtime_service (:3004)
+  - Open file cache, TCP optimizations, timeout settings
+- Created `nginx/snippets/security-headers.conf` — Reusable security headers:
+  - X-Frame-Options SAMEORIGIN, X-Content-Type-Options nosniff, X-XSS-Protection
+  - Referrer-Policy strict-origin-when-cross-origin
+  - Content-Security-Policy for Next.js (scripts, styles, connections, images, fonts)
+  - Permissions-Policy (camera, microphone, geolocation, payment, fullscreen, clipboard)
+  - Cross-Origin-Opener-Policy, Cross-Origin-Resource-Policy, Cross-Origin-Embedder-Policy
+- Created `nginx/snippets/proxy-params.conf` — Reusable proxy parameters:
+  - X-Forwarded headers (For, Proto, Host, Port)
+  - WebSocket upgrade header (Connection $connection_upgrade)
+  - Timeouts (connect 60s, send 60s, read 300s for SSE/long-polling)
+  - Buffers, next-upstream failover (error, timeout, 502, 503, 504)
+- Created `nginx/sites-available/meridian-pms.conf` — HTTP site config:
+  - Listen port 80, server_name meridianhotel.com www.meridianhotel.com
+  - HTTP→HTTPS redirect (commented for dev, uncomment for production)
+  - WebSocket upgrade map ($http_upgrade → $connection_upgrade)
+  - Health check endpoint (/health → /api/health)
+  - Socket.io location with 3600s timeout and no buffering
+  - Auth endpoints with strict rate limiting (2r/s, burst 5)
+  - API endpoints with moderate rate limiting (30r/s, burst 50)
+  - Static asset caching (1y immutable for /_next/static, 7d for images)
+  - JSON error pages for 429 and 50x
+  - Hidden files denied
+- Created `nginx/sites-available/meridian-pms-ssl.conf` — HTTPS site config:
+  - HTTP→HTTPS redirect block with ACME challenge support
+  - Listen 443 ssl http2
+  - Let's Encrypt certificate paths
+  - Modern TLS: TLSv1.2 + TLSv1.3 only, Mozilla Modern cipher suite
+  - HSTS: 6 months + includeSubDomains + preload
+  - OCSP stapling with Cloudflare/Google resolvers
+  - SSL session cache (10m shared, 1d timeout, no tickets)
+  - Same proxy/rate-limit/caching config as HTTP version
+- Created `scripts/setup-nginx.sh` — Full nginx setup script:
+  - Installs nginx on Ubuntu/Debian if not present
+  - Deploys all config files (nginx.conf, snippets, site configs)
+  - Creates symlinks from sites-available to sites-enabled
+  - Supports --ssl flag for HTTPS setup, --check for status check
+  - Tests nginx config before proceeding
+  - Sets up log rotation (30 days, daily, compressed)
+  - Configures systemd with security hardening override (ProtectSystem, PrivateTmp, etc.)
+  - Auto-restart on failure with 5s delay
+- Updated `scripts/deploy.sh` — Added nginx deployment option:
+  - New `nginx` and `full` deployment targets
+  - `deploy_nginx()` function that calls setup-nginx.sh --ssl
+  - Root check with helpful error message
+- Updated `Caddyfile` — Enhanced development gateway with operational features:
+  - Global JSON logging with file rotation (10mb, 5 files)
+  - Security headers (X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, Referrer-Policy, Permissions-Policy, -Server)
+  - Gzip compression (minimum 256 bytes)
+  - Rate limit policy headers on /api/* routes
+  - Static file caching (1y immutable for assets, 7d for images)
+  - Health check endpoint (/health → 200 OK)
+  - WebSocket upgrade support on XTransformPort routes
+  - Dedicated Socket.io route to port 3004 with 3600s timeout
+  - Auth endpoint routes with rate limit headers
+  - JSON error responses for 4xx and 5xx errors
+- Created `nginx/README.md` — Comprehensive documentation covering:
+  - Directory structure and quick start
+  - Configuration architecture and relationships
+  - Rate limiting details with tuning instructions
+  - SSL setup with Let's Encrypt (two methods)
+  - Static file caching strategy
+  - WebSocket/Socket.io configuration
+  - Security headers reference
+  - Performance tuning recommendations (workers, buffers, keepalive, brotli, monitoring)
+  - Caddy→nginx migration guide with key differences
+  - Troubleshooting common issues and useful commands
+
+Stage Summary:
+- Complete production-ready nginx configuration suite created in `/nginx/` directory
+- Three-tier rate limiting (general 10r/s, auth 2r/s, api 30r/s) protects all endpoints
+- Modern TLS configuration (TLSv1.2+1.3, Mozilla Modern ciphers, HSTS, OCSP stapling)
+- Comprehensive security headers including CSP tailored for Next.js
+- Automated setup script with idempotent deployment, log rotation, and systemd hardening
+- Caddy dev gateway enhanced with security headers, compression, caching, health check, and JSON errors
+- Deploy script extended with nginx and full deployment targets
+- Full documentation for production deployment and Caddy→nginx migration

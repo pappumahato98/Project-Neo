@@ -1,27 +1,162 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Caddyfile — Meridian Hotel PMS Development Gateway
+#
+# This is the development gateway (Caddy on port 81).
+# For production, use the nginx configuration in /nginx/ directory.
+# ═══════════════════════════════════════════════════════════════════════════
+
+{
+    # Global options
+    admin off
+
+    # Logging
+    log {
+        format json
+        output file /var/log/caddy/access.log {
+            roll_size 10mb
+            roll_keep 5
+        }
+    }
+}
+
 :81 {
-	@transform_port_query {
-		query XTransformPort=*
-	}
+    # ── Security Headers ────────────────────────────────────────────────
+    header {
+        # Prevent clickjacking
+        X-Frame-Options "SAMEORIGIN"
 
-	handle @transform_port_query {
-		reverse_proxy localhost:{query.XTransformPort} {
-			header_up Host {host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Real-IP {remote_host}
-			health_timeout 5s
-		}
-	}
+        # Prevent MIME type sniffing
+        X-Content-Type-Options "nosniff"
 
-	handle {
-		reverse_proxy localhost:3000 {
-			header_up Host {host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Real-IP {remote_host}
-			transport http {
-				read_timeout 300s
-			}
-		}
-	}
+        # XSS Protection
+        X-XSS-Protection "1; mode=block"
+
+        # Referrer Policy
+        Referrer-Policy "strict-origin-when-cross-origin"
+
+        # Permissions Policy
+        Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=(self)"
+
+        # Remove server header
+        -Server
+    }
+
+    # ── Compression ─────────────────────────────────────────────────────
+    encode gzip {
+        minimum_length 256
+    }
+
+    # ── Rate Limiting Headers (informational, actual limiting in nginx) ─
+    header /api/* X-RateLimit-Policy "general=10r/s; auth=2r/s; api=30r/s"
+
+    # ── Static File Caching ─────────────────────────────────────────────
+    @static path *.ico *.jpg *.jpeg *.png *.gif *.svg *.webp *.woff *.woff2 *.ttf *.eot *.otf
+    header @static Cache-Control "public, max-age=31536000, immutable"
+
+    @nextStatic path /_next/static/*
+    header @nextStatic Cache-Control "public, max-age=31536000, immutable"
+
+    @nextImage path /_next/image*
+    header @nextImage Cache-Control "public, max-age=604800"
+
+    # ── Health Check Endpoint ────────────────────────────────────────────
+    handle /health {
+        respond "OK" 200
+    }
+
+    # ── XTransformPort Query Parameter Routing ──────────────────────────
+    @transform_port_query {
+        query XTransformPort=*
+    }
+
+    handle @transform_port_query {
+        reverse_proxy localhost:{query.XTransformPort} {
+            header_up Host {host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+            health_timeout 5s
+
+            # WebSocket support
+            header_up Connection {>Connection}
+            header_up Upgrade {>Upgrade}
+        }
+    }
+
+    # ── WebSocket / Socket.io Route → Realtime Service (port 3004) ──────
+    handle /socket.io/* {
+        reverse_proxy localhost:3004 {
+            header_up Host {host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+
+            # WebSocket upgrade support
+            header_up Connection {>Connection}
+            header_up Upgrade {>Upgrade}
+
+            transport http {
+                read_timeout 3600s
+                write_timeout 3600s
+            }
+        }
+    }
+
+    # ── Auth Endpoints (with rate limit headers) ────────────────────────
+    handle /api/auth/login* {
+        header X-RateLimit-Limit "2"
+        header X-RateLimit-Category "auth"
+        reverse_proxy localhost:3000 {
+            header_up Host {host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+            transport http {
+                read_timeout 60s
+            }
+        }
+    }
+
+    handle /api/auth/signup* {
+        header X-RateLimit-Limit "2"
+        header X-RateLimit-Category "auth"
+        reverse_proxy localhost:3000 {
+            header_up Host {host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+            transport http {
+                read_timeout 60s
+            }
+        }
+    }
+
+    # ── Default: Proxy to Next.js on port 3000 ──────────────────────────
+    handle {
+        reverse_proxy localhost:3000 {
+            header_up Host {host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Real-IP {remote_host}
+            transport http {
+                read_timeout 300s
+            }
+        }
+    }
+
+    # ── Error Handling ──────────────────────────────────────────────────
+    handle_errors {
+        @4xx expression {http.error.status_code} >= 400 && {http.error.status_code} < 500
+        @5xx expression {http.error.status_code} >= 500
+
+        handle @4xx {
+            header Content-Type application/json
+            respond `{"error":"Client error","status":{http.error.status_code},"message":"{http.error.status_code} {http.error.msg}"}` {http.error.status_code}
+        }
+
+        handle @5xx {
+            header Content-Type application/json
+            respond `{"error":"Server error","status":{http.error.status_code},"message":"The server is temporarily unable to handle the request."}` {http.error.status_code}
+        }
+    }
 }

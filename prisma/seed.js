@@ -328,8 +328,12 @@ async function main() {
 
   // ─── 17. Activity Logs ────────────────────────────────────
   const activityTypes = ['check_in','check_out','reservation','room_change','payment','room_status_change']
+  const activityModules = ['Front Desk','Front Desk','Front Desk','Housekeeping','Accounting','Rooms']
+  const userNames = { [adminId]: 'Rajesh Sharma', [gmId]: 'Sita Thapa', [staffId]: 'Hari Bahadur' }
   for (let i = 0; i < 30; i++) {
-    await db.activityLog.create({ data: { userId: pick([adminId, gmId, staffId]), action: pick(activityTypes), details: `Automated log entry ${i + 1}`, propertyId: prop1.id }})
+    const uid = pick([adminId, gmId, staffId])
+    const actIdx = Math.floor(Math.random() * activityTypes.length)
+    await db.activityLog.create({ data: { userId: uid, userName: userNames[uid] || 'Staff', action: activityTypes[actIdx], module: activityModules[actIdx], details: `Automated log entry ${i + 1}`, propertyId: prop1.id }})
   }
   console.log('  ✅ Activity logs')
 
