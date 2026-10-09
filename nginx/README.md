@@ -2,6 +2,45 @@
 
 Production-ready nginx configuration for the Meridian Hotel Property Management System.
 
+## User-Space Installation (Sandbox/Dev)
+
+nginx has been built from source and installed in user space for non-root environments:
+
+- **Binary**: `/home/z/.local/nginx/sbin/nginx`
+- **Config**: `/home/z/.local/nginx/conf/nginx.conf`
+- **Logs**: `/home/z/.local/nginx/logs/`
+- **Version**: nginx/1.27.4
+- **Listen Port**: 8080 (non-root)
+- **Features**: PCRE2 (rewrite), zlib (gzip), no SSL
+
+### Quick Commands
+
+```bash
+# Start nginx
+/home/z/.local/nginx/sbin/nginx
+
+# Stop nginx
+/home/z/.local/nginx/sbin/nginx -s stop
+
+# Reload config (zero downtime)
+/home/z/.local/nginx/sbin/nginx -s reload
+
+# Test config syntax
+/home/z/.local/nginx/sbin/nginx -t
+
+# Or use the manager script
+bash /home/z/my-project/scripts/nginx-manager.sh {start|stop|restart|reload|status|test}
+```
+
+### Architecture (Sandbox)
+
+```
+Client → nginx (:8080) → Next.js (:3000)
+                        → Realtime Service (:3004, Socket.io)
+```
+
+The Caddy gateway (:81) continues to operate independently. nginx on port 8080 provides an alternative reverse proxy path with additional features like gzip compression, upstream keepalive, and custom log formats.
+
 ## Directory Structure
 
 ```

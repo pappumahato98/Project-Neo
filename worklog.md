@@ -1901,3 +1901,117 @@ Stage Summary:
 - Caddy dev gateway enhanced with security headers, compression, caching, health check, and JSON errors
 - Deploy script extended with nginx and full deployment targets
 - Full documentation for production deployment and Caddy→nginx migration
+
+---
+Task ID: 6
+Agent: Nginx Install Agent
+Task: Install and run nginx as a live reverse proxy in front of Next.js
+
+Work Log:
+- Checked for existing nginx: not found in system PATH
+- Downloaded nginx 1.27.4 source from nginx.org
+- Configured build with system PCRE2 and zlib libraries (enables rewrite + gzip modules)
+- Built nginx from source with `make -j$(nproc)` and installed to `/home/z/.local/nginx`
+- Verified binary: nginx/1.27.4 with PCRE2 + zlib support
+- Created custom nginx.conf at `/home/z/.local/nginx/conf/nginx.conf` with:
+  - Listen on port 8080 (non-root compatible)
+  - Upstream definitions: `nextjs_app` (127.0.0.1:3000) and `realtime_service` (127.0.0.1:3004)
+  - WebSocket upgrade map for Socket.io (`$connection_upgrade`)
+  - Security headers: X-Frame-Options, X-Content-Type-Options, X-XSS-Protection, Referrer-Policy, Permissions-Policy
+  - Gzip compression: level 6, min 256 bytes, all standard MIME types
+  - Static asset caching: `/_next/static/` with 1-year immutable, `/_next/image` with 7-day
+  - WebSocket/Socket.io proxy to realtime service with 3600s timeouts
+  - Auth endpoint detection with stricter timeouts
+  - Health check endpoint (`/health`) returning "OK"
+  - Nginx status endpoint (`/nginx_status`)
+  - Custom JSON error pages for 502/503/504
+  - Upstream keepalive (32 connections to Next.js, 16 to realtime)
+  - Hidden file denial (`location ~ /\.`)
+  - Custom log format with request timing
+- Started nginx: master + worker processes running
+- All verification tests passed:
+  - Health check: returns "OK" on port 8080
+  - Main page: HTTP 200, 42KB HTML served through proxy
+  - API proxy: `/api/ping` returns status ok, `/api/health` responds
+  - Security headers: all 5 headers present on proxied responses
+  - Gzip compression: Content-Encoding: gzip confirmed
+  - Static asset caching: Cache-Control: public, max-age=31536000, immutable
+  - WebSocket proxy: Socket.io polling handshake works through nginx
+  - Config syntax: test passes
+- Created management script: `/home/z/my-project/scripts/nginx-manager.sh` with start/stop/restart/reload/status/test
+- Updated nginx/README.md with user-space installation documentation
+
+Stage Summary:
+- nginx 1.27.4 built from source and installed at `/home/z/.local/nginx/` (user-space, no root required)
+- Running as live reverse proxy on port 8080, proxying to Next.js (3000) and Socket.io (3004)
+- Full feature set: gzip compression, security headers, WebSocket upgrade, static caching, upstream keepalive
+- Caddy gateway (:81) continues to operate independently; nginx on 8080 is an alternative proxy path
+- Management script available at scripts/nginx-manager.sh for start/stop/reload operations
+
+---
+Task ID: 5
+Agent: Database Migration Agent
+Task: Convert database from SQLite to PostgreSQL (Neon-compatible)
+
+Work Log:
+- Read existing prisma/schema.prisma (2448 lines, 90+ models) — confirmed fully PostgreSQL-compatible:
+  - All IDs use `@id @default(cuid())` (not autoincrement)
+  - No `Json` type fields (uses String for JSON data)
+  - No `@@fulltext` indexes
+  - No `@map`/`@@map` annotations
+  - All `Float` fields work identically in PostgreSQL (maps to double precision)
+  - `DateTime @default(now())` works in both
+  - `onDelete: Cascade/Restrict` supported in both
+- Changed `prisma/schema.prisma` datasource: `provider = "sqlite"` → `provider = "postgresql"`, added `directUrl = env("DATABASE_DIRECT_URL")` for Neon
+- Updated `prisma/migrations/migration_lock.toml`: `provider = "sqlite"` → `provider = "postgresql"`
+- Updated `src/lib/db.ts`:
+  - Enhanced module documentation with Neon connection URL details (pooled vs direct)
+  - Added `resolveDirectUrl()` function for DATABASE_DIRECT_URL support
+  - Enhanced `getDbDiagnostics()` to include directUrl and neonUrl status
+  - Added note about directUrl being configured in schema.prisma (auto-read by Prisma)
+- Updated `.env.example`:
+  - Added DATABASE_URL (Neon pooled connection template)
+  - Added DATABASE_DIRECT_URL (Neon direct connection template)
+  - Added NEON_DATABASE_URL (alternative override)
+  - Added NEON_API_KEY (for programmatic project management)
+  - Added SQLite legacy fallback section (commented out)
+  - Comprehensive documentation comments for each variable
+- Created `scripts/setup-neon.sh` (8-step automated setup):
+  1. Checks/installs Neon CLI
+  2. Authenticates with Neon (browser or API key)
+  3. Creates Neon project "meridian-pms"
+  4. Gets pooled and direct connection strings
+  5. Updates .env file (with backup)
+  6. Generates Prisma client and pushes schema
+  7. Seeds database with initial data
+  8. Shows connection info and next steps
+- Created `scripts/migrate-to-neon.ts` (full SQLite→Neon migration):
+  - Reads SQLite database via better-sqlite3 or sqlite3 CLI
+  - Connects to Neon PostgreSQL via Prisma
+  - Migrates all 90+ tables in FK-safe order
+  - Converts SQLite data types (0/1 booleans, date strings)
+  - Batch insertion with configurable batch size
+  - Row-by-row fallback for error isolation
+  - Data integrity verification (count comparison)
+  - Dry-run mode support
+  - Comprehensive summary output
+- Updated `package.json`:
+  - Added `neon:setup` script (runs setup-neon.sh)
+  - Added `neon:migrate` script (runs migrate-to-neon.ts)
+  - Added `neon:seed` script (seeds with SEED_FORCE=1)
+  - Added `neon:push` script (runs prisma db push)
+  - `@neondatabase/serverless` already present at ^1.2.0
+- Updated `scripts/setup-prisma.js`:
+  - Now defaults to PostgreSQL (not SQLite) when no URL detected
+  - Manages directUrl line: adds for PostgreSQL, removes for SQLite
+  - Proper handling of SQLite legacy fallback
+- Ran `bun run lint`: 0 errors, 137 warnings (all pre-existing)
+
+Stage Summary:
+- Prisma schema fully converted from SQLite to PostgreSQL provider
+- Neon-compatible with both pooled (DATABASE_URL) and direct (DATABASE_DIRECT_URL) connections
+- All schema features confirmed PostgreSQL-compatible (no syntax changes needed)
+- Complete automated setup pipeline: `bun run neon:setup`
+- Data migration tool: `bun run neon:migrate` (SQLite → Neon)
+- Backward compatibility: setup-prisma.js can still switch to SQLite for local dev
+- No `bun run db:push` executed (requires actual PostgreSQL/Neon connection)

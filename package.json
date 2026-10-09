@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "NODE_OPTIONS='--max-old-space-size=768' next dev -p 3000 -H 0.0.0.0",
+    "dev": "NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0",
     "dev:hot": "NODE_OPTIONS='--max-old-space-size=2048' next dev -p 3000 -H 0.0.0.0 --webpack",
     "build": "node scripts/setup-prisma.js && NODE_OPTIONS='--max-old-space-size=1024' prisma generate && NODE_OPTIONS='--max-old-space-size=1024' next build",
     "start": "node scripts/setup-prisma.js 2>&1; node scripts/fix-schema.js 2>&1; node scripts/db-migrate.js 2>&1; node scripts/auto-seed.js 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
@@ -16,6 +16,14 @@
     "db:status": "prisma migrate status",
     "db:reset": "prisma migrate reset",
     "db:seed": "node prisma/seed.js",
+    "db:switch-sqlite": "node scripts/switch-db.js sqlite",
+    "db:switch-postgres": "node scripts/switch-db.js postgres",
+    "db:switch-neon": "node scripts/switch-db.js postgres",
+    "db:switch-status": "node scripts/switch-db.js status",
+    "neon:setup": "bash scripts/setup-neon.sh",
+    "neon:migrate": "bun run scripts/migrate-to-neon.ts",
+    "neon:seed": "SEED_FORCE=1 node prisma/seed.js",
+    "neon:push": "prisma db push",
     "vercel-build": "prisma generate && next build"
   },
   "dependencies": {

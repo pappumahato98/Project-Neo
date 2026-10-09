@@ -2,17 +2,23 @@
  * Prisma Client — Multi-Provider Database Connection.
  *
  * Supports:
- *   - SQLite (file:) — Local development
  *   - Neon PostgreSQL (neon.tech) — Production (serverless, pooled)
  *   - Any PostgreSQL (postgresql://) — Self-hosted / Render / Supabase
+ *   - SQLite (file:) — Local development (legacy fallback)
  *
  * Features:
  *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
  *   - NEON_DATABASE_URL takes precedence over DATABASE_URL for runtime
+ *   - DATABASE_DIRECT_URL for Neon migrations (non-pooled connection)
  *   - Health check and diagnostics
  *   - Connection pool retry logic (pass-through for SQLite)
  *   - Schema sync support
+ *
+ * Neon Connection URLs:
+ *   - DATABASE_URL       = pooled connection  (postgresql://user:pass@ep-xxx.pooler.neon.tech/db)
+ *   - DATABASE_DIRECT_URL = direct connection (postgresql://user:pass@ep-xxx.neon.tech/db)
+ *   - NEON_DATABASE_URL  = alias for DATABASE_URL (takes precedence)
  *
  * This module is the SINGLE source of truth for database connections.
  * All API routes should use: import { db } from '@/lib/db'
@@ -52,6 +58,29 @@ function resolveDbUrl(): string {
   // Fallback: if no URL is configured, log a warning
   console.warn('[db] DATABASE_URL is not set. Database operations will fail.')
   return ''
+}
+
+/**
+ * Resolve the direct (non-pooled) database URL.
+ * Used by Prisma for migrations and DDL operations that need
+ * a direct connection (not through PgBouncer).
+ *
+ * For Neon:
+ *   DATABASE_DIRECT_URL = direct connection (no pooler)
+ *   Falls back to DATABASE_URL if not set
+ */
+function resolveDirectUrl(): string | undefined {
+  const directUrl = process.env.DATABASE_DIRECT_URL || ''
+  if (directUrl) {
+    console.log('[db] Using DATABASE_DIRECT_URL for migrations')
+    return directUrl
+  }
+
+  // For Neon, the direct URL is required for migrations.
+  // If not set, fall back to the resolved URL (may not work with PgBouncer)
+  const resolvedUrl = resolveDbUrl()
+  if (resolvedUrl) return resolvedUrl
+  return undefined
 }
 
 /** Check if the URL points to a PostgreSQL database */
@@ -94,6 +123,10 @@ const DB_URL = (() => {
   } else {
     // Ensure process.env.DATABASE_URL is always set for Prisma internals
     process.env.DATABASE_URL = url
+
+    // Log the active provider for easy debugging
+    const provider = isSqliteUrl(url) ? 'SQLite' : isPostgresUrl(url) ? 'PostgreSQL' : 'Unknown'
+    console.log(`[db] Active provider: ${provider} — URL: ${url.replace(/\/\/[^:]+:[^@]+@/, '//***:***@')}`)
   }
 
   return url
@@ -131,6 +164,10 @@ function getDb(): PrismaClient {
     log: ['error'] as const,
   })
 
+  // Note: directUrl is configured in prisma/schema.prisma as env("DATABASE_DIRECT_URL")
+  // Prisma reads it automatically at generate time and runtime.
+  // No need to set it programmatically here.
+
   // Cache on globalThis for dev hot-reload survival
   if (process.env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = _db
@@ -155,11 +192,14 @@ export const db = new Proxy({} as PrismaClient, {
 
 // ─── Health Check & Diagnostics ───────────────────────────────────────
 export function getDbDiagnostics() {
+  const directUrl = process.env.DATABASE_DIRECT_URL || ''
   return {
     isSQLite: isSqliteUrl(DB_URL),
     isPostgres: isPostgresUrl(DB_URL),
     dbUrl: DB_URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@'), // redact credentials
+    directUrl: directUrl ? directUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '(not set)',
     envUrl: (process.env.DATABASE_URL || '').replace(/\/\/[^:]+:[^@]+@/, '//***:***@'),
+    neonUrl: (process.env.NEON_DATABASE_URL || '') ? 'set' : '(not set)',
     urlMatches: DB_URL === (process.env.DATABASE_URL || ''),
   }
 }
