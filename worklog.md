@@ -1,6 +1,38 @@
 # Project Worklog
 
 ---
+Task ID: 5-8
+Agent: Main Agent
+Task: Configure Neon PostgreSQL, install nginx, create dual-database system, push to GitHub
+
+Work Log:
+- Converted Prisma schema from sqlite to postgresql (provider + directUrl)
+- Discovered sandbox has no root/Docker for PostgreSQL installation
+- Created dual-database switching system: scripts/switch-db.js
+  - node scripts/switch-db.js sqlite → Switch to SQLite for local dev
+  - node scripts/switch-db.js postgres → Switch to PostgreSQL/Neon for production
+  - node scripts/switch-db.js status → Show current provider
+- Reverted schema to SQLite for local dev compatibility
+- Created scripts/setup-neon.sh for automated Neon project setup
+- Created scripts/migrate-to-neon.ts for SQLite→Neon data migration
+- Added npm scripts: db:switch-sqlite, db:switch-postgres, neon:setup, neon:migrate
+- Built nginx 1.27.4 from source at /home/z/.local/nginx/ (no root needed)
+  - Configured on port 8080 with security headers, gzip, static caching
+  - WebSocket proxy for Socket.io, health check at /health
+  - Custom JSON error pages for 502/503/504
+- Updated .env.example with comprehensive Neon/SQLite configurations
+- Enhanced src/lib/db.ts with directUrl and Neon diagnostics
+- Verified nginx → Next.js proxy chain working (port 8080 → 3000)
+- Tested API endpoints through both direct and nginx proxy
+- Committed and pushed to GitHub (commit ca6433f)
+
+Stage Summary:
+- Dual-database system: SQLite for dev, Neon PostgreSQL for production (switchable)
+- nginx running as live reverse proxy on port 8080
+- Production server runs with --max-old-space-size=256 to avoid OOM in 4GB sandbox
+- All changes pushed to github.com/pappumahato98/Project-Neo (commit ca6433f)
+
+---
 Task ID: 1
 Agent: Main Agent
 Task: Remove Google Drive integration and all related files/code
