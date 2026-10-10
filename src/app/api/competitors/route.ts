@@ -104,36 +104,37 @@ export async function POST(request: NextRequest) {
       return cachedError('Invalid source. Must be manual, ota, scraping, or api', 400)
     }
 
-    // Upsert on unique constraint [competitorName, roomType, date]
-    const record = await db.competitorRate.upsert({
-      where: {
-        competitorName_roomType_date: {
-          competitorName,
-          roomType,
-          date,
-        },
-      },
-      update: {
-        rate: parseFloat(rate),
-        currency: currency || 'NPR',
-        source: source || 'manual',
-        occupancyPct: occupancyPct !== undefined && occupancyPct !== null
-          ? parseFloat(occupancyPct)
-          : null,
-      },
-      create: {
-        propertyId,
-        competitorName,
-        roomType,
-        date,
-        rate: parseFloat(rate),
-        currency: currency || 'NPR',
-        source: source || 'manual',
-        occupancyPct: occupancyPct !== undefined && occupancyPct !== null
-          ? parseFloat(occupancyPct)
-          : null,
-      },
+    // Use findFirst + update/create instead of upsert to avoid
+    // PostgreSQL ON CONFLICT errors with compound unique constraints.
+    const existing = await db.competitorRate.findFirst({
+      where: { competitorName, roomType, date },
     })
+    const parsedRate = parseFloat(rate)
+    const parsedOccupancy = occupancyPct !== undefined && occupancyPct !== null
+      ? parseFloat(occupancyPct)
+      : null
+    const record = existing
+      ? await db.competitorRate.update({
+          where: { id: existing.id },
+          data: {
+            rate: parsedRate,
+            currency: currency || 'NPR',
+            source: source || 'manual',
+            occupancyPct: parsedOccupancy,
+          },
+        })
+      : await db.competitorRate.create({
+          data: {
+            propertyId,
+            competitorName,
+            roomType,
+            date,
+            rate: parsedRate,
+            currency: currency || 'NPR',
+            source: source || 'manual',
+            occupancyPct: parsedOccupancy,
+          },
+        })
 
     afterMutation('revenue')
     broadcastEvent('competitor-rate:upserted', record)

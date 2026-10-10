@@ -108,11 +108,15 @@ async function main() {
   ];
 
   const createdPeriods = await Promise.all(
-    periods.map((p) =>
-      db.accountingPeriod.upsert({
-        where: { period_propertyId: { period: p.period, propertyId: 'prop-1' } },
-        update: {},
-        create: {
+    periods.map(async (p) => {
+      // Use findFirst + create instead of upsert to avoid
+      // PostgreSQL ON CONFLICT errors with compound unique constraints.
+      const existing = await db.accountingPeriod.findFirst({
+        where: { period: p.period, propertyId: 'prop-1' },
+      })
+      if (existing) return existing
+      return db.accountingPeriod.create({
+        data: {
           period: p.period,
           periodType: p.periodType,
           startDate: new Date(p.start),
@@ -125,7 +129,7 @@ async function main() {
           propertyId: 'prop-1',
         },
       })
-    )
+    })
   );
 
   console.log(`   ✅ Created ${createdPeriods.length} accounting periods`);

@@ -306,22 +306,36 @@ export async function PUT(request: NextRequest) {
         const serialized = serializeValue(value)
         const category = KEY_CATEGORY_MAP[key] || 'general'
 
-        return withRetry(() => db.systemSetting.upsert({
-          where: { key_propertyId: { key, propertyId } },
-          update: {
-            value: serialized,
-            type,
-            category,
-            updatedAt: new Date(),
-          },
-          create: {
-            propertyId,
-            category,
-            key,
-            value: serialized,
-            type,
-          },
-        }))
+        // Use findFirst + update/create instead of upsert to avoid
+        // PostgreSQL ON CONFLICT errors when the @@unique constraint
+        // hasn't been created in the database yet (common after prisma db push
+        // without full migrations on Supabase/Render).
+        return withRetry(async () => {
+          const existing = await db.systemSetting.findFirst({
+            where: { key, propertyId },
+          })
+          if (existing) {
+            await db.systemSetting.update({
+              where: { id: existing.id },
+              data: {
+                value: serialized,
+                type,
+                category,
+                updatedAt: new Date(),
+              },
+            })
+          } else {
+            await db.systemSetting.create({
+              data: {
+                propertyId,
+                category,
+                key,
+                value: serialized,
+                type,
+              },
+            })
+          }
+        })
       })
     )
 

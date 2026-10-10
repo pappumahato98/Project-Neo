@@ -251,22 +251,22 @@ async function fetchKpisLive(
   const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1)
 
   const [totalRooms, occupiedRooms, vacantClean, yesterdayAudit, roomStatusBreakdown, arrivals, departures] =
-    await withPoolRetry(() => Promise.all([
-      db.room.count({ where: { propertyId } }),
-      db.room.count({ where: { propertyId, status: 'occupied' } }),
-      db.room.count({ where: { propertyId, status: 'vacant_clean' } }),
-      db.nightAudit.findFirst({
+    await Promise.all([
+      withPoolRetry(() => db.room.count({ where: { propertyId } })).catch(() => 0),
+      withPoolRetry(() => db.room.count({ where: { propertyId, status: 'occupied' } })).catch(() => 0),
+      withPoolRetry(() => db.room.count({ where: { propertyId, status: 'vacant_clean' } })).catch(() => 0),
+      withPoolRetry(() => db.nightAudit.findFirst({
         where: { propertyId, status: 'completed', businessDate: yesterday },
         orderBy: { businessDate: 'desc' },
-      }),
-      db.room.groupBy({ by: ['status'], where: { propertyId }, _count: { status: true } }),
-      db.reservation.count({
+      })).catch(() => null),
+      withPoolRetry(() => db.room.groupBy({ by: ['status'], where: { propertyId }, _count: { status: true } })).catch(() => []),
+      withPoolRetry(() => db.reservation.count({
         where: { propertyId, checkIn: { gte: today, lt: tomorrow }, status: 'confirmed' },
-      }),
-      db.reservation.count({
+      })).catch(() => 0),
+      withPoolRetry(() => db.reservation.count({
         where: { propertyId, checkOut: { gte: today, lt: tomorrow }, status: 'checked_in' },
-      }),
-    ]))
+      })).catch(() => 0),
+    ])
 
   const occupancy = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0
   const occupancyTrend = yesterdayAudit?.occupancy
@@ -443,16 +443,23 @@ export async function fetchActivity(req?: NextRequest): Promise<ActivityData> {
   const cacheKey = propertyCacheKey('dashboard:activity', propertyId)
 
   return getOrSet(cacheKey, async () => {
+    // Fetch each data source independently with error isolation.
+    // If one query fails (e.g. missing column in PostgreSQL), the others
+    // still return data instead of the entire activity feed failing.
     const [recentReservations, recentTransactions, recentPosOrders, recentWorkOrders] =
-      await withPoolRetry(() => Promise.all([
-        db.reservation.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 3, include: { guest: true, room: true } }),
-        db.folioTransaction.findMany({
+      await Promise.all([
+        withPoolRetry(() => db.reservation.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 3, include: { guest: true, room: true } }))
+          .catch((e) => { console.warn('[activity] reservations query failed:', e instanceof Error ? e.message : String(e)); return [] }),
+        withPoolRetry(() => db.folioTransaction.findMany({
           where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2,
           include: { folio: { include: { reservation: { include: { guest: true } } } } },
-        }),
-        db.posOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2, include: { outlet: true } }),
-        db.workOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2 }),
-      ]))
+        }))
+          .catch((e) => { console.warn('[activity] folioTransactions query failed:', e instanceof Error ? e.message : String(e)); return [] }),
+        withPoolRetry(() => db.posOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2, include: { outlet: true } }))
+          .catch((e) => { console.warn('[activity] posOrders query failed:', e instanceof Error ? e.message : String(e)); return [] }),
+        withPoolRetry(() => db.workOrder.findMany({ where: { propertyId }, orderBy: { createdAt: 'desc' }, take: 2 }))
+          .catch((e) => { console.warn('[activity] workOrders query failed:', e instanceof Error ? e.message : String(e)); return [] }),
+      ])
 
     const recentActivity = [
       ...recentReservations.map((r) => ({

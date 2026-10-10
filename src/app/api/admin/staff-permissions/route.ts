@@ -353,24 +353,36 @@ export async function PUT(request: NextRequest) {
     }
 
     // Upsert custom permissions into SystemSetting
+    // Use findFirst + update/create instead of upsert to avoid
+    // PostgreSQL ON CONFLICT errors when the @@unique constraint
+    // hasn't been created in the database yet.
     const propertyId = await resolvePropertyId(request)
     const serializedValue = JSON.stringify(permissions)
-    await db.systemSetting.upsert({
-      where: { key_propertyId: { key: permissionKey(userId), propertyId } },
-      update: {
-        value: serializedValue,
-        type: 'json',
-        updatedAt: new Date(),
-      },
-      create: {
-        propertyId,
-        category: 'security',
-        key: permissionKey(userId),
-        value: serializedValue,
-        type: 'json',
-        description: `Custom permission overrides for user ${user.email}`,
-      },
+    const permKey = permissionKey(userId)
+    const existingPerm = await db.systemSetting.findFirst({
+      where: { key: permKey, propertyId },
     })
+    if (existingPerm) {
+      await db.systemSetting.update({
+        where: { id: existingPerm.id },
+        data: {
+          value: serializedValue,
+          type: 'json',
+          updatedAt: new Date(),
+        },
+      })
+    } else {
+      await db.systemSetting.create({
+        data: {
+          propertyId,
+          category: 'security',
+          key: permKey,
+          value: serializedValue,
+          type: 'json',
+          description: `Custom permission overrides for user ${user.email}`,
+        },
+      })
+    }
 
     afterMutation('settings')
 

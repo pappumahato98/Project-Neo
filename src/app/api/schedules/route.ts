@@ -75,20 +75,14 @@ export async function POST(request: NextRequest) {
         const dateObj = new Date(date)
         const dayStart = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate())
 
-        const record = await db.shiftAssignment.upsert({
-          where: {
-            employeeId_date: { employeeId, date: dayStart },
-          },
-          create: {
-            propertyId,
-            employeeId,
-            date: dayStart,
-            shiftType,
-          },
-          update: {
-            shiftType,
-          },
+        // Use findFirst + update/create instead of upsert to avoid
+        // PostgreSQL ON CONFLICT errors with compound unique constraints.
+        const existing = await db.shiftAssignment.findFirst({
+          where: { employeeId, date: dayStart },
         })
+        const record = existing
+          ? await db.shiftAssignment.update({ where: { id: existing.id }, data: { shiftType } })
+          : await db.shiftAssignment.create({ data: { propertyId, employeeId, date: dayStart, shiftType } })
         results.push(record)
       }
 
@@ -106,20 +100,14 @@ export async function POST(request: NextRequest) {
     const dateObj = new Date(date)
     const dayStart = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate())
 
-    const record = await db.shiftAssignment.upsert({
-      where: {
-        employeeId_date: { employeeId, date: dayStart },
-      },
-      create: {
-        propertyId,
-        employeeId,
-        date: dayStart,
-        shiftType,
-      },
-      update: {
-        shiftType,
-      },
+    // Use findFirst + update/create instead of upsert to avoid
+    // PostgreSQL ON CONFLICT errors with compound unique constraints.
+    const existing = await db.shiftAssignment.findFirst({
+      where: { employeeId, date: dayStart },
     })
+    const record = existing
+      ? await db.shiftAssignment.update({ where: { id: existing.id }, data: { shiftType } })
+      : await db.shiftAssignment.create({ data: { propertyId, employeeId, date: dayStart, shiftType } })
 
     afterMutation('schedules')
     broadcastEvent('schedules:updated', record)
