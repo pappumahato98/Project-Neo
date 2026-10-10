@@ -225,8 +225,8 @@ export function ProfileModule() {
         {/* Desktop Two-Tier Tab Bar */}
         <div className="hidden sm:block shrink-0 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
           {/* Tier 1: Main group tabs */}
-          <div className="px-3 sm:px-6 pt-2">
-            <div className="flex items-center gap-1">
+          <div className="px-3 sm:px-6 pt-3 pb-1">
+            <div className="flex items-center gap-2">
               {PROFILE_TAB_GROUPS.map((group) => {
                 const GroupIcon = group.icon
                 const isActive = activeGroup === group.id
@@ -240,7 +240,7 @@ export function ProfileModule() {
                       if (firstTab) setActiveTab(firstTab.id)
                     }}
                     className={cn(
-                      'relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-all duration-150',
+                      'relative flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-all duration-150',
                       isActive
                         ? 'bg-primary text-primary-foreground shadow-sm'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -258,8 +258,8 @@ export function ProfileModule() {
             const group = PROFILE_TAB_GROUPS.find(g => g.id === activeGroup)
             if (!group || group.tabs.length <= 1) return null
             return (
-              <div className="px-3 sm:px-6 pb-1 pt-1">
-                <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
+              <div className="px-3 sm:px-6 pb-2 pt-1.5">
+                <TabsList className="justify-start overflow-x-auto h-auto gap-2 p-0 bg-transparent">
                   {group.tabs.map((tab) => (
                     <ProfileTabTrigger key={tab.id} value={tab.id} icon={tab.icon} label={tab.label} />
                   ))}
@@ -312,7 +312,7 @@ function ProfileTabTrigger({
       <TooltipTrigger asChild>
         <TabsTrigger
           value={value}
-          className="relative flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm whitespace-nowrap"
+          className="relative flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm whitespace-nowrap"
         >
           <Icon className="h-4 w-4 shrink-0" />
           <span className="hidden md:inline">{label}</span>
@@ -992,12 +992,13 @@ function SecurityTab() {
                 value={passwords.currentPassword}
                 onChange={(e) => handlePasswordChange('currentPassword', e.target.value)}
                 placeholder="Enter current password"
+                className="pr-10"
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
                 onClick={() => toggleShowPassword('current')}
               >
                 {showPasswords.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1014,12 +1015,13 @@ function SecurityTab() {
                 value={passwords.newPassword}
                 onChange={(e) => handlePasswordChange('newPassword', e.target.value)}
                 placeholder="Enter new password"
+                className="pr-10"
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
                 onClick={() => toggleShowPassword('new')}
               >
                 {showPasswords.new ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1042,12 +1044,13 @@ function SecurityTab() {
                 value={passwords.confirmPassword}
                 onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)}
                 placeholder="Confirm new password"
+                className="pr-10"
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
                 onClick={() => toggleShowPassword('confirm')}
               >
                 {showPasswords.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
