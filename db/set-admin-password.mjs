@@ -1,8 +1,14 @@
 import bcrypt from 'bcryptjs'
 import { PrismaClient } from '@prisma/client'
 
-const SUPABASE_DIRECT = 'postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:5432/postgres'
-const prisma = new PrismaClient({ datasources: { db: { url: SUPABASE_DIRECT } } })
+// ─── Configuration from Environment Variables ──────────────────────
+const DATABASE_URL = process.env.DATABASE_URL || ''
+if (!DATABASE_URL) {
+  console.error('Missing DATABASE_URL env var')
+  process.exit(1)
+}
+
+const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } })
 
 const ADMIN_EMAIL = process.argv[2] || 'admin@meridian.com'
 const ADMIN_PASSWORD = process.argv[3] || 'Admin@123'

@@ -18,16 +18,10 @@
     "db:seed": "node prisma/seed.js",
     "db:switch-sqlite": "node scripts/switch-db.js sqlite",
     "db:switch-postgres": "node scripts/switch-db.js postgres",
-    "db:switch-neon": "node scripts/switch-db.js postgres",
     "db:switch-status": "node scripts/switch-db.js status",
-    "neon:setup": "bash scripts/setup-neon.sh",
-    "neon:migrate": "bun run scripts/migrate-to-neon.ts",
-    "neon:seed": "SEED_FORCE=1 node prisma/seed.js",
-    "neon:push": "prisma db push",
     "vercel-build": "prisma generate && next build"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.2.0",
     "@prisma/client": "6.19.2",
     "@radix-ui/react-accordion": "^1.2.11",
     "@radix-ui/react-alert-dialog": "^1.1.14",

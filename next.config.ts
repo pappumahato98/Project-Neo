@@ -23,12 +23,13 @@ const nextConfig: NextConfig = {
   // Webpack fallback config (used with --webpack flag or next build)
   webpack: (config, { isServer }) => {
     config.resolve = config.resolve || {}
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      // ioredis is not used (in-memory store); prevent bundling entirely
-      ioredis: false,
-    }
     if (!isServer) {
+      // Prevent ioredis from being bundled on the client
+      // (it's a server-only package that uses Node.js streams)
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        ioredis: false,
+      }
       config.optimization = {
         ...config.optimization,
         splitChunks: {

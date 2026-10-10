@@ -1,18 +1,16 @@
 # ─── Render.com Deployment Configuration ──────────────────────────────
 #
-# This file configures the web service, PostgreSQL database, and cron job.
+# This file configures the web service, Supabase PostgreSQL, Redis cache,
+# and cron job.
 #
 # Deploy: Push this file to GitHub, then connect your repo on Render.
 # Render will auto-detect this config file.
 
 databases:
-  # ─── PostgreSQL Database (Neon is preferred — see env vars below) ───
-  # Render's free PostgreSQL (expires after 90 days on free plan).
-  # For production, use Neon instead (set NEON_DATABASE_URL).
-  - name: project-neo-db
+  # ─── Render Redis Cache ─────────────────────────────────────────────
+  - name: project-neo-redis
     plan: free
-    databaseName: meridian_pms
-    user: meridian_app
+    type: redis
 
 services:
   # ─── Web Service (Next.js app) ────────────────────────────────────
@@ -23,14 +21,30 @@ services:
     buildCommand: npm run build
     startCommand: npm run start
     envVars:
-      # ── Database ──────────────────────────────────────────────
+      # ── Supabase Database (PRIMARY) ─────────────────────────────
+      # Set these manually from Supabase Dashboard → Settings → Database
       - key: DATABASE_URL
+        sync: false
+        # Pooled connection via Supavisor (port 6543)
+        # Value: postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres
+      - key: DATABASE_DIRECT_URL
+        sync: false
+        # Direct connection for migrations (port 5432)
+        # Value: postgresql://postgres:[pw]@db.[ref].supabase.co:5432/postgres
+
+      # ── Supabase Realtime ───────────────────────────────────────
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+
+      # ── Redis Cache ─────────────────────────────────────────────
+      - key: REDIS_URL
         fromDatabase:
-          name: project-neo-db
+          name: project-neo-redis
           property: connectionString
-      # Neon PostgreSQL (PREFERRED — set this to override Render's PG)
-      # - key: NEON_DATABASE_URL
-      #   sync: false  # Set manually from https://neon.tech
 
       # ── Authentication ────────────────────────────────────────
       - key: JWT_SECRET

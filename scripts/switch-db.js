@@ -4,7 +4,7 @@
  *
  * Usage:
  *   node scripts/switch-db.js sqlite      # Switch to SQLite (local dev)
- *   node scripts/switch-db.js postgres    # Switch to PostgreSQL/Neon (production)
+ *   node scripts/switch-db.js postgres    # Switch to PostgreSQL/Supabase (production)
  *   node scripts/switch-db.js status      # Show current provider
  *
  * After switching, run: npx prisma generate
@@ -69,9 +69,7 @@ function showStatus() {
   if (fs.existsSync(envPath)) {
     const env = fs.readFileSync(envPath, 'utf8')
     const dbUrl = env.match(/DATABASE_URL=(.+)/)?.[1] || 'not set'
-    const neonUrl = env.match(/NEON_DATABASE_URL=(.+)/)?.[1] || 'not set'
     console.log(`\nDATABASE_URL: ${dbUrl.slice(0, 50)}${dbUrl.length > 50 ? '...' : ''}`)
-    console.log(`NEON_DATABASE_URL: ${neonUrl === 'not set' ? 'not set' : 'configured'}`)
   }
 
   console.log(`\nTo switch: node scripts/switch-db.js <sqlite|postgres>`)

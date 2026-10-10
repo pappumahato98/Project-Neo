@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { hasPostgresConfigured, hasDatabaseConfigured } from '@/lib/env'
-import { isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { isPoolTimeoutError, poolTimeoutResponse, getDbDiagnostics } from '@/lib/db'
 
 // Cache DB check for 2 minutes (Render health checks every ~15-30s)
 let _lastCheck: { ok: boolean; detail: string; ts: number } | null = null
@@ -18,7 +18,12 @@ export async function GET() {
   } else if (!hasDatabaseConfigured()) {
     checks.push({ name: 'DATABASE_URL', ok: false, detail: 'invalid format' })
   } else {
-    checks.push({ name: 'DATABASE_URL', ok: true, detail: dbUrl.startsWith('file:') ? 'SQLite' : 'PostgreSQL' })
+    const diag = getDbDiagnostics()
+    checks.push({
+      name: 'DATABASE_URL',
+      ok: true,
+      detail: diag.isSupabase ? 'Supabase PostgreSQL' : diag.isPostgres ? 'PostgreSQL' : 'SQLite',
+    })
   }
 
   // 2. JWT Auth configuration
@@ -32,7 +37,35 @@ export async function GET() {
   // 3. App mode
   checks.push({ name: 'app.auth', ok: true, detail: 'JWT (self-contained)' })
 
-  // 4. DB connectivity — only checked every 2 minutes
+  // 4. Supabase Realtime configuration
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  if (supabaseUrl) {
+    checks.push({ name: 'supabase.realtime', ok: true, detail: 'configured' })
+  } else {
+    checks.push({ name: 'supabase.realtime', ok: false, detail: 'NEXT_PUBLIC_SUPABASE_URL not set' })
+  }
+
+  // 5. Redis Cache configuration
+  const redisUrl = process.env.REDIS_URL
+  if (redisUrl) {
+    try {
+      const { getStore, isDistributedStore } = await import('@/lib/redis')
+      const store = await getStore()
+      const ping = await store.ping()
+      const distributed = await isDistributedStore()
+      checks.push({
+        name: 'redis.cache',
+        ok: ping,
+        detail: distributed ? 'Redis (distributed)' : 'in-memory (fallback)',
+      })
+    } catch {
+      checks.push({ name: 'redis.cache', ok: false, detail: 'connection error' })
+    }
+  } else {
+    checks.push({ name: 'redis.cache', ok: true, detail: 'in-memory (no REDIS_URL)' })
+  }
+
+  // 6. DB connectivity — only checked every 2 minutes
   if (hasDatabaseConfigured()) {
     const now = Date.now()
     if (!_lastCheck || (now - _lastCheck.ts) > CHECK_TTL) {

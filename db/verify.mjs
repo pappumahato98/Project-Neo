@@ -1,10 +1,15 @@
 import { PrismaClient } from '@prisma/client'
 
-const prisma = new PrismaClient({
-  datasources: { db: { url: 'postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:6543/postgres' } }
-})
+// ─── Configuration from Environment Variables ──────────────────────
+const DATABASE_URL = process.env.DATABASE_URL || ''
+if (!DATABASE_URL) {
+  console.error('Missing DATABASE_URL env var')
+  process.exit(1)
+}
 
-console.log('Testing PgBouncer connection...')
+const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } })
+
+console.log('Testing database connection...')
 const counts = {}
 const models = ['property','roomType','room','guest','reservation','folio','folioTransaction','posOrder','employee','nightAudit','systemSetting','authUser','workOrder','hkTask','inventoryItem','vendor']
 for (const m of models) {
@@ -33,7 +38,7 @@ console.log(`  arrivals today: ${arrivals}`)
 console.log(`  departures today: ${departures}`)
 console.log(`  settings: ${settings.length}`)
 
-// Test auth user lookup (the one we synced)
+// Test auth user lookup
 console.log('\nTesting auth user lookup...')
 const admin = await prisma.authUser.findFirst({ where: { role: 'admin', active: true } })
 console.log(`  Admin: ${admin.email} (id: ${admin.id})`)

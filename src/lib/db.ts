@@ -2,23 +2,21 @@
  * Prisma Client — Multi-Provider Database Connection.
  *
  * Supports:
- *   - Neon PostgreSQL (neon.tech) — Production (serverless, pooled)
- *   - Any PostgreSQL (postgresql://) — Self-hosted / Render / Supabase
+ *   - Supabase PostgreSQL — Production (pooled connection via Supavisor)
+ *   - Any PostgreSQL (postgresql://) — Self-hosted / Render
  *   - SQLite (file:) — Local development (legacy fallback)
  *
  * Features:
  *   - Lazy initialization via Proxy (avoids env-loading race conditions)
  *   - Global singleton in development (prevents multiple clients on hot-reload)
- *   - NEON_DATABASE_URL takes precedence over DATABASE_URL for runtime
- *   - DATABASE_DIRECT_URL for Neon migrations (non-pooled connection)
+ *   - DATABASE_DIRECT_URL for Supabase migrations (non-pooled connection)
  *   - Health check and diagnostics
  *   - Connection pool retry logic (pass-through for SQLite)
  *   - Schema sync support
  *
- * Neon Connection URLs:
- *   - DATABASE_URL       = pooled connection  (postgresql://user:pass@ep-xxx.pooler.neon.tech/db)
- *   - DATABASE_DIRECT_URL = direct connection (postgresql://user:pass@ep-xxx.neon.tech/db)
- *   - NEON_DATABASE_URL  = alias for DATABASE_URL (takes precedence)
+ * Supabase Connection URLs:
+ *   - DATABASE_URL       = pooled connection  (postgresql://user:pass@aws-0-region.pooler.supabase.com:6543/postgres)
+ *   - DATABASE_DIRECT_URL = direct connection (postgresql://user:pass@db.project-ref.supabase.co:5432/postgres)
  *
  * This module is the SINGLE source of truth for database connections.
  * All API routes should use: import { db } from '@/lib/db'
@@ -38,20 +36,12 @@ let _db: PrismaClient | undefined
 
 // ─── Database URL Resolution ──────────────────────────────────────────
 // DATABASE_URL is set by:
-//   1. NEON_DATABASE_URL (takes precedence — Neon pooled connection)
-//   2. process.env.DATABASE_URL (primary — from .env or production config)
-//   3. .env file (loaded by Next.js)
+//   1. process.env.DATABASE_URL (primary — from .env or production config)
+//   2. .env file (loaded by Next.js)
 //
-// Supports Neon PostgreSQL, any PostgreSQL, and SQLite (file:).
+// Supports Supabase PostgreSQL, any PostgreSQL, and SQLite (file:).
 
 function resolveDbUrl(): string {
-  // Neon URL takes precedence for runtime
-  const neonUrl = process.env.NEON_DATABASE_URL || ''
-  if (neonUrl) {
-    console.log('[db] Using NEON_DATABASE_URL (Neon PostgreSQL)')
-    return neonUrl
-  }
-
   const envUrl = process.env.DATABASE_URL || ''
   if (envUrl) return envUrl
 
@@ -63,9 +53,9 @@ function resolveDbUrl(): string {
 /**
  * Resolve the direct (non-pooled) database URL.
  * Used by Prisma for migrations and DDL operations that need
- * a direct connection (not through PgBouncer).
+ * a direct connection (not through Supavisor/PgBouncer).
  *
- * For Neon:
+ * For Supabase:
  *   DATABASE_DIRECT_URL = direct connection (no pooler)
  *   Falls back to DATABASE_URL if not set
  */
@@ -76,8 +66,7 @@ function resolveDirectUrl(): string | undefined {
     return directUrl
   }
 
-  // For Neon, the direct URL is required for migrations.
-  // If not set, fall back to the resolved URL (may not work with PgBouncer)
+  // If not set, fall back to the resolved URL (may not work with pooler)
   const resolvedUrl = resolveDbUrl()
   if (resolvedUrl) return resolvedUrl
   return undefined
@@ -93,10 +82,15 @@ function isSqliteUrl(url: string): boolean {
   return url.startsWith('file:')
 }
 
+/** Check if the URL points to a Supabase database */
+function isSupabaseUrl(url: string): boolean {
+  return url.includes('.supabase.co') || url.includes('.supabase.com')
+}
+
 /**
  * Get the runtime DATABASE_URL, adding pgbouncer=true in production.
  *
- * Render (and many cloud hosts) put PostgreSQL behind PgBouncer for
+ * Supabase (and many cloud hosts) put PostgreSQL behind Supavisor/PgBouncer for
  * connection pooling. PgBouncer in transaction mode does NOT support
  * prepared statements, causing "prepared statement does not exist" errors.
  *
@@ -125,7 +119,7 @@ const DB_URL = (() => {
     process.env.DATABASE_URL = url
 
     // Log the active provider for easy debugging
-    const provider = isSqliteUrl(url) ? 'SQLite' : isPostgresUrl(url) ? 'PostgreSQL' : 'Unknown'
+    const provider = isSqliteUrl(url) ? 'SQLite' : isSupabaseUrl(url) ? 'Supabase PostgreSQL' : isPostgresUrl(url) ? 'PostgreSQL' : 'Unknown'
     console.log(`[db] Active provider: ${provider} — URL: ${url.replace(/\/\/[^:]+:[^@]+@/, '//***:***@')}`)
   }
 
@@ -196,10 +190,10 @@ export function getDbDiagnostics() {
   return {
     isSQLite: isSqliteUrl(DB_URL),
     isPostgres: isPostgresUrl(DB_URL),
+    isSupabase: isSupabaseUrl(DB_URL),
     dbUrl: DB_URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@'), // redact credentials
     directUrl: directUrl ? directUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '(not set)',
     envUrl: (process.env.DATABASE_URL || '').replace(/\/\/[^:]+:[^@]+@/, '//***:***@'),
-    neonUrl: (process.env.NEON_DATABASE_URL || '') ? 'set' : '(not set)',
     urlMatches: DB_URL === (process.env.DATABASE_URL || ''),
   }
 }
