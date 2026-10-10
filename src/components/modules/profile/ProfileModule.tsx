@@ -158,6 +158,15 @@ export function ProfileModule() {
     return () => window.removeEventListener('navigate:notifications', handler)
   }, [navigateTo])
 
+  // Derive which group is active based on the active sub-tab
+  const activeGroup = React.useMemo(() => {
+    return PROFILE_TAB_GROUPS.find(g => g.tabs.some(t => t.id === activeTab))?.id ?? 'profile'
+  }, [activeTab])
+
+  const handleTabChange = React.useCallback((tabId: string) => {
+    setActiveTab(tabId)
+  }, [])
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Page Header */}
@@ -186,10 +195,10 @@ export function ProfileModule() {
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 min-h-0 flex flex-col">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 min-h-0 flex flex-col">
         {/* Mobile Tab Selector (Select dropdown) */}
         <div className="sm:hidden shrink-0 border-b bg-background px-3 py-2">
-          <Select value={activeTab} onValueChange={setActiveTab}>
+          <Select value={activeTab} onValueChange={handleTabChange}>
             <SelectTrigger className="w-full h-10">
               <SelectValue />
             </SelectTrigger>
@@ -213,24 +222,51 @@ export function ProfileModule() {
           </Select>
         </div>
 
-        {/* Desktop Grouped Tab Bar */}
+        {/* Desktop Two-Tier Tab Bar */}
         <div className="hidden sm:block shrink-0 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+          {/* Tier 1: Main group tabs */}
           <div className="px-3 sm:px-6 pt-2">
-            <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
-              {PROFILE_TAB_GROUPS.map((group) => (
-                <React.Fragment key={group.id}>
-                  {/* Group separator label */}
-                  <span className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 select-none">
-                    <group.icon className="h-3 w-3" />
+            <div className="flex items-center gap-1">
+              {PROFILE_TAB_GROUPS.map((group) => {
+                const GroupIcon = group.icon
+                const isActive = activeGroup === group.id
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => {
+                      // Switch to the first tab in this group
+                      const firstTab = group.tabs[0]
+                      if (firstTab) setActiveTab(firstTab.id)
+                    }}
+                    className={cn(
+                      'relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-all duration-150',
+                      isActive
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    )}
+                  >
+                    <GroupIcon className="h-4 w-4 shrink-0" />
                     <span className="hidden md:inline">{group.label}</span>
-                  </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          {/* Tier 2: Sub-tabs for the active group */}
+          {(() => {
+            const group = PROFILE_TAB_GROUPS.find(g => g.id === activeGroup)
+            if (!group || group.tabs.length <= 1) return null
+            return (
+              <div className="px-3 sm:px-6 pb-1 pt-1">
+                <TabsList className="w-full justify-start overflow-x-auto h-auto gap-1 p-0 bg-transparent">
                   {group.tabs.map((tab) => (
                     <ProfileTabTrigger key={tab.id} value={tab.id} icon={tab.icon} label={tab.label} />
                   ))}
-                </React.Fragment>
-              ))}
-            </TabsList>
-          </div>
+                </TabsList>
+              </div>
+            )
+          })()}
         </div>
 
         {/* Tab Content */}
