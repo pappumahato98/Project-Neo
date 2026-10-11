@@ -994,15 +994,13 @@ function SecurityTab() {
                 placeholder="Enter current password"
                 className="pr-10"
               />
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center h-5 w-5 text-muted-foreground hover:text-foreground"
                 onClick={() => toggleShowPassword('current')}
               >
                 {showPasswords.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
+              </button>
             </div>
           </div>
 
@@ -1017,15 +1015,13 @@ function SecurityTab() {
                 placeholder="Enter new password"
                 className="pr-10"
               />
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center h-5 w-5 text-muted-foreground hover:text-foreground"
                 onClick={() => toggleShowPassword('new')}
               >
                 {showPasswords.new ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
+              </button>
             </div>
             {passwords.newPassword && passwords.newPassword.length < 8 && (
               <p className="text-xs text-destructive flex items-center gap-1">
@@ -1046,15 +1042,13 @@ function SecurityTab() {
                 placeholder="Confirm new password"
                 className="pr-10"
               />
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 p-0 hover:bg-transparent"
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center h-5 w-5 text-muted-foreground hover:text-foreground"
                 onClick={() => toggleShowPassword('confirm')}
               >
                 {showPasswords.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
+              </button>
             </div>
             {passwords.confirmPassword && passwords.newPassword !== passwords.confirmPassword && (
               <p className="text-xs text-destructive flex items-center gap-1">

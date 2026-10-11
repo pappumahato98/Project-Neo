@@ -449,20 +449,13 @@ function UserMenu() {
   }
 
   const handleSwitchProperty = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
-    } catch {
-      // Logout endpoint unreachable — clear local state anyway
-    }
-    // Clear auth store
-    useAuthStore.getState().logout()
-    // Clear Supabase access token and CSRF token
-    setAccessToken(null)
-    setCsrfToken(null)
-    // Dispatch property:switch so the PropertySelectorDialog appears after re-login
+    // Don't log out — the user stays authenticated, they just pick a new property.
+    // Dispatch property:switch so the PropertySelectorDialog appears.
+    // page.tsx will catch this event, clear the localStorage flag,
+    // and set propertySelected = false → PropertySelectorDialog renders.
     window.dispatchEvent(new CustomEvent('property:switch'))
     toast.info('Switching property…', {
-      description: 'You will be redirected to log in again.',
+      description: 'Select a property to continue.',
       duration: 3000,
     })
   }

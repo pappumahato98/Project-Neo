@@ -79,6 +79,34 @@ async function main() {
   const prop1 = await db.property.create({ data: { id: 'prop-1', name: 'Meridian Hotel', code: 'MH', address: 'Thamel, Kathmandu', city: 'Kathmandu', country: 'Nepal', currency: 'NPR', taxRate: 13, serviceCharge: 10, starRating: 5, totalRooms: 81, phone: '+977-1-4567890', email: 'info@meridianhotel.com' }})
   console.log('  ✅ Property')
 
+  // ─── 2b. Employees ─────────────────────────────────────────
+  // Seed Employee records linked to the auth users for Staff Management module
+  await db.employee.createMany({ data: [
+    { id: 'emp-001', propertyId: prop1.id, firstName: 'Rajesh', lastName: 'Sharma', email: 'admin@meridian.com', department: 'Management', position: 'General Manager', role: 'admin', hireDate: daysFromNow(-365 * 3), salary: 85000, status: 'active' },
+    { id: 'emp-002', propertyId: prop1.id, firstName: 'Sita', lastName: 'Thapa', email: 'gm@meridian.com', department: 'Management', position: 'Deputy GM', role: 'gm', hireDate: daysFromNow(-365 * 2), salary: 72000, status: 'active' },
+    { id: 'emp-003', propertyId: prop1.id, firstName: 'Hari', lastName: 'Bahadur', email: 'staff@meridian.com', department: 'Front Desk', position: 'Receptionist', role: 'staff', hireDate: daysFromNow(-365), salary: 25000, status: 'active' },
+    { id: 'emp-004', propertyId: prop1.id, firstName: 'Ram', lastName: 'Kumar', email: 'ram@meridian.com', department: 'Housekeeping', position: 'HK Supervisor', role: 'staff', hireDate: daysFromNow(-300), salary: 28000, status: 'active' },
+    { id: 'emp-005', propertyId: prop1.id, firstName: 'Anita', lastName: 'Gurung', email: 'anita@meridian.com', department: 'F&B', position: 'F&B Manager', role: 'manager', hireDate: daysFromNow(-365 * 2), salary: 55000, status: 'active' },
+    { id: 'emp-006', propertyId: prop1.id, firstName: 'Prakash', lastName: 'Rai', email: 'prakash@meridian.com', department: 'Front Desk', position: 'FD Supervisor', role: 'supervisor', hireDate: daysFromNow(-400), salary: 32000, status: 'active' },
+    { id: 'emp-007', propertyId: prop1.id, firstName: 'Maya', lastName: 'Jha', email: 'maya@meridian.com', department: 'Front Desk', position: 'Night Auditor', role: 'staff', hireDate: daysFromNow(-200), salary: 26000, status: 'active' },
+    { id: 'emp-008', propertyId: prop1.id, firstName: 'Dipak', lastName: 'Maharjan', email: 'dipak@meridian.com', department: 'Housekeeping', position: 'Room Attendant', role: 'staff', hireDate: daysFromNow(-150), salary: 20000, status: 'active' },
+    { id: 'emp-009', propertyId: prop1.id, firstName: 'Sunita', lastName: 'Ranjit', email: 'sunita@meridian.com', department: 'Housekeeping', position: 'Laundry Attendant', role: 'staff', hireDate: daysFromNow(-180), salary: 19000, status: 'active' },
+    { id: 'emp-010', propertyId: prop1.id, firstName: 'Bijay', lastName: 'Shrestha', email: 'bijay@meridian.com', department: 'Housekeeping', position: 'HK Manager', role: 'manager', hireDate: daysFromNow(-365 * 2), salary: 48000, status: 'active' },
+    { id: 'emp-011', propertyId: prop1.id, firstName: 'Kriti', lastName: 'Basnet', email: 'kriti@meridian.com', department: 'F&B', position: 'Waitress', role: 'staff', hireDate: daysFromNow(-90), salary: 18000, status: 'active' },
+    { id: 'emp-012', propertyId: prop1.id, firstName: 'Suresh', lastName: 'Tamang', email: 'suresh@meridian.com', department: 'F&B', position: 'Chef', role: 'staff', hireDate: daysFromNow(-365), salary: 35000, status: 'active' },
+    { id: 'emp-013', propertyId: prop1.id, firstName: 'Nisha', lastName: 'Adhikari', email: 'nisha@meridian.com', department: 'F&B', position: 'F&B Supervisor', role: 'supervisor', hireDate: daysFromNow(-250), salary: 30000, status: 'active' },
+    { id: 'emp-014', propertyId: prop1.id, firstName: 'Ramesh', lastName: 'Karki', email: 'ramesh@meridian.com', department: 'Accounting', position: 'Accountant', role: 'staff', hireDate: daysFromNow(-365), salary: 32000, status: 'active' },
+    { id: 'emp-015', propertyId: prop1.id, firstName: 'Gita', lastName: 'Poudel', email: 'gita@meridian.com', department: 'Accounting', position: 'Cashier', role: 'staff', hireDate: daysFromNow(-200), salary: 22000, status: 'active' },
+    { id: 'emp-016', propertyId: prop1.id, firstName: 'Arjun', lastName: 'Lama', email: 'arjun@meridian.com', department: 'Maintenance', position: 'Technician', role: 'staff', hireDate: daysFromNow(-160), salary: 24000, status: 'active' },
+    { id: 'emp-017', propertyId: prop1.id, firstName: 'Kalpana', lastName: 'Dahal', email: 'kalpana@meridian.com', department: 'Front Desk', position: 'Bell Desk', role: 'staff', hireDate: daysFromNow(-120), salary: 18000, status: 'active' },
+    { id: 'emp-018', propertyId: prop1.id, firstName: 'Manish', lastName: 'Newar', email: 'manish@meridian.com', department: 'Security', position: 'Security Guard', role: 'staff', hireDate: daysFromNow(-300), salary: 22000, status: 'active' },
+    { id: 'emp-019', propertyId: prop1.id, firstName: 'Pema', lastName: 'Sherpa', email: 'pema@meridian.com', department: 'Front Desk', position: 'Concierge', role: 'supervisor', hireDate: daysFromNow(-350), salary: 30000, status: 'active' },
+    { id: 'emp-020', propertyId: prop1.id, firstName: 'Sandhya', lastName: 'Khadka', email: 'sandhya@meridian.com', department: 'Spa & Wellness', position: 'Spa Therapist', role: 'staff', hireDate: daysFromNow(-100), salary: 25000, status: 'on_leave' },
+    { id: 'emp-021', propertyId: prop1.id, firstName: 'Dilip', lastName: 'Malla', email: 'dilip@meridian.com', department: 'Sales & Marketing', position: 'Sales Executive', role: 'staff', hireDate: daysFromNow(-80), salary: 28000, status: 'active' },
+    { id: 'emp-022', propertyId: prop1.id, firstName: 'Laxmi', lastName: 'Thapa', email: 'laxmi@meridian.com', department: 'Sales & Marketing', position: 'Sales Manager', role: 'manager', hireDate: daysFromNow(-365 * 2), salary: 52000, status: 'active' },
+  ]})
+  console.log('  ✅ Employees')
+
   // ─── 3. System Settings ───────────────────────────────────
   await db.systemSetting.createMany({ data: [
     { category: 'general', key: 'hotelName', value: 'Meridian Hotel', propertyId: prop1.id },
@@ -341,6 +369,7 @@ async function main() {
   const summary = {
     users: await db.authUser.count(),
     properties: await db.property.count(),
+    employees: await db.employee.count(),
     rooms: await db.room.count(),
     roomTypes: await db.roomType.count(),
     guests: await db.guest.count(),
