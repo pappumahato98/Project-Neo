@@ -38,9 +38,10 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { formatCurrency, formatDate, formatDateShort, formatDateTime, getTodayString, nightsBetween } from '@/lib/format'
+import { formatCurrency, formatDate, formatDateShort, formatDateTime, getTodayString, nightsBetween, formatCurrencyCompact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { useNavigationStore, useSettingsStore, usePropertyStore, useFrontDeskContextStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -235,6 +236,7 @@ function toDateString(d: Date): string {
 // ─── Component ──────────────────────────────────────────────────────────
 
 export function ReservationsView() {
+  const isMobile = useIsMobile()
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
@@ -1167,9 +1169,66 @@ export function ReservationsView() {
         </div>
       </div>
 
-      {/* Reservations Table */}
+      {/* Reservations Table / Mobile Cards */}
       <Card className="py-0">
         <CardContent className="p-0">
+          {isMobile ? (
+            /* ── Mobile Card View ─────────────────────────────────── */
+            <div className="divide-y divide-border">
+              {isLoading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="p-4 space-y-2">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-32" />
+                  </div>
+                ))
+              ) : reservations.length === 0 ? (
+                <div className="py-12 text-center text-muted-foreground">
+                  <CalendarRange className="size-8 mx-auto mb-2 text-muted-foreground/50" />
+                  <span>No reservations found</span>
+                </div>
+              ) : (
+                reservations.map((res) => (
+                  <div
+                    key={res.id}
+                    className={cn(
+                      "p-4 cursor-pointer active:bg-muted/50 transition-colors",
+                      selectedIds.has(res.id) && "bg-primary/5",
+                    )}
+                    onClick={() => { setSelectedReservation(res); setDetailOpen(true) }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-medium text-muted-foreground">
+                            {res.reservationNumber || res.confirmationNo}
+                          </span>
+                          <StatusBadge status={res.status} />
+                        </div>
+                        <p className="font-medium text-sm mt-1 truncate">
+                          {res.guest ? `${res.guest.firstName} ${res.guest.lastName}` : 'No guest'}
+                          {res.guest?.vipLevel && res.guest.vipLevel !== 'none' && (
+                            <Badge variant="secondary" className="text-[10px] px-1 py-0 ml-1 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">VIP</Badge>
+                          )}
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold shrink-0">{formatCurrencyCompact(res.totalAmount)}</span>
+                    </div>
+                    <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+                      <span>{res.room ? res.room.number : <span className="text-amber-600 dark:text-amber-400">Unassigned</span>}</span>
+                      <span>→</span>
+                      <span>{formatDateShort(res.checkIn)}</span>
+                      <span>–</span>
+                      <span>{formatDateShort(res.checkOut)}</span>
+                      {res.source && <span className="capitalize">{res.source.replace('_', ' ')}</span>}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+          /* ── Desktop Table View ────────────────────────────────── */
           <div className="rounded-md overflow-x-auto">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
@@ -1180,15 +1239,15 @@ export function ReservationsView() {
                       onCheckedChange={toggleSelectAll}
                     />
                   </TableHead>
-                  <TableHead className="w-[140px]">Reservation #</TableHead>
-                  <TableHead className="min-w-[180px]">Guest</TableHead>
-                  <TableHead className="w-[80px]">Room</TableHead>
+                  <TableHead className="w-[130px]">Reservation #</TableHead>
+                  <TableHead className="min-w-[160px]">Guest</TableHead>
+                  <TableHead className="min-w-[120px]">Room</TableHead>
                   <TableHead className="w-[100px] hidden md:table-cell">Check-in</TableHead>
                   <TableHead className="w-[100px] hidden md:table-cell">Check-out</TableHead>
                   <TableHead className="w-[110px]">Status</TableHead>
                   <TableHead className="w-[90px] hidden lg:table-cell">Source</TableHead>
-                  <TableHead className="w-[100px] text-right">Amount</TableHead>
-                  <TableHead className="w-[50px]"></TableHead>
+                  <TableHead className="w-[120px] text-right pr-4">Amount</TableHead>
+                  <TableHead className="w-[40px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1213,26 +1272,30 @@ export function ReservationsView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  reservations.map((res) => (
+                  reservations.map((res, idx) => (
                     <TableRow
                       key={res.id}
-                      className={cn("cursor-pointer hover:bg-muted/50", selectedIds.has(res.id) && "bg-primary/5")}
+                      className={cn(
+                        "cursor-pointer hover:bg-muted/50 transition-colors",
+                        idx % 2 === 1 && "bg-muted/20",
+                        selectedIds.has(res.id) && "bg-primary/5",
+                      )}
                       onClick={() => {
                         setSelectedReservation(res)
                         setDetailOpen(true)
                       }}
                     >
-                      <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="pl-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={selectedIds.has(res.id)}
                           onCheckedChange={() => toggleSelect(res.id)}
                         />
                       </TableCell>
-                      <TableCell className="font-mono text-xs font-medium">
+                      <TableCell className="font-mono text-xs font-medium py-3">
                         {res.reservationNumber || res.confirmationNo}
                       </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
+                      <TableCell className="py-3">
+                        <div className="flex items-center gap-2 min-w-0">
                           {res.guest ? (
                             <>
                               <Avatar className="size-7 shrink-0">
@@ -1246,7 +1309,7 @@ export function ReservationsView() {
                                   {(res.guest.firstName || '').charAt(0)}{(res.guest.lastName || '').charAt(0)}
                                 </AvatarFallback>
                               </Avatar>
-                              <span className="font-medium truncate">{res.guest.firstName} {res.guest.lastName}</span>
+                              <span className="font-medium truncate max-w-[140px]">{res.guest.firstName} {res.guest.lastName}</span>
                               {res.guest.vipLevel !== 'none' && (
                                 <Badge variant="secondary" className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 shrink-0">
                                   VIP
@@ -1258,33 +1321,32 @@ export function ReservationsView() {
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="py-3">
                         {res.room ? (
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 px-2 font-medium text-xs"
+                            className="h-7 px-1.5 font-medium text-xs"
                             onClick={(e) => { e.stopPropagation(); navigateTo('rooms', 'room-board') }}
                           >
-                            <span className="flex items-center gap-1">
-                              {res.room.number}
-                              <RoomTypeBedBadge typeName={res.room.type.name} bedConfig={res.room.type.bedConfig} typeCode={res.room.type.code} pax={res.adults + res.children} inline />
-                            </span>
+                            <span className="font-semibold">{res.room.number}</span>
+                            <span className="mx-0.5 text-muted-foreground/40">·</span>
+                            <RoomTypeBedBadge typeName={res.room.type.name} bedConfig={res.room.type.bedConfig} typeCode={res.room.type.code} pax={res.adults + res.children} inline />
                           </Button>
                         ) : (
                           <span className="text-amber-600 dark:text-amber-400 text-xs">Unassigned</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs hidden md:table-cell">{formatDate(res.checkIn)}</TableCell>
-                      <TableCell className="text-xs hidden md:table-cell">{formatDate(res.checkOut)}</TableCell>
-                      <TableCell>
+                      <TableCell className="text-xs hidden md:table-cell py-3">{formatDate(res.checkIn)}</TableCell>
+                      <TableCell className="text-xs hidden md:table-cell py-3">{formatDate(res.checkOut)}</TableCell>
+                      <TableCell className="py-3">
                         <StatusBadge status={res.status} />
                       </TableCell>
-                      <TableCell className="text-xs capitalize hidden lg:table-cell">{res.source?.replace('_', ' ')}</TableCell>
-                      <TableCell className="text-right font-medium">
+                      <TableCell className="text-xs capitalize hidden lg:table-cell py-3">{res.source?.replace('_', ' ')}</TableCell>
+                      <TableCell className="text-right font-medium pr-4 py-3 tabular-nums">
                         {formatCurrency(res.totalAmount)}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="py-3">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
                             <Button variant="ghost" size="icon" className="size-8">
@@ -1344,6 +1406,7 @@ export function ReservationsView() {
               </TableBody>
             </Table>
           </div>
+          )}
         </CardContent>
       </Card>
 

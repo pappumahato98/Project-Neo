@@ -24,12 +24,12 @@ export function RoomTypeBedBadge({ typeName, bedConfig, typeCode, pax, className
 
   if (inline) {
     return (
-      <span className={cn('text-[10px] font-mono font-medium tracking-wide', className)}>
+      <span className={cn('text-[10px] font-mono font-medium tracking-wide ml-1', className)}>
         {typeShortcut && <span className="text-muted-foreground">{typeShortcut}</span>}
-        {typeShortcut && bedName && <span className="text-muted-foreground/60"> #</span>}
-        {bedName && <span className="text-muted-foreground">{bedName}</span>}
+        {typeShortcut && bedName && <span className="text-muted-foreground/60 ml-0.5"> #</span>}
+        {bedName && <span className="text-muted-foreground ml-0.5">{bedName}</span>}
         {(typeShortcut || bedName) && pax !== undefined && pax > 0 && (
-          <span className="text-red-500 dark:text-red-400 font-semibold ml-0.5"> +{pax}</span>
+          <span className="text-red-500 dark:text-red-400 font-semibold ml-1"> +{pax}</span>
         )}
       </span>
     )
