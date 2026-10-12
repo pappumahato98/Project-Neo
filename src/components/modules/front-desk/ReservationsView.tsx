@@ -1895,7 +1895,7 @@ export function ReservationsView() {
 
       {/* ─── Add Note Dialog ─────────────────────────────────────────── */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Add Note — {selectedReservation?.confirmationNo}</DialogTitle>
             <DialogDescription>This note will be appended to the existing reservation notes.</DialogDescription>
@@ -1932,7 +1932,7 @@ export function ReservationsView() {
 
       {/* ─── Print Confirmation Dialog ───────────────────────────────── */}
       <Dialog open={printOpen} onOpenChange={setPrintOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Reservation Confirmation</DialogTitle>
             <DialogDescription>Review the confirmation details before printing.</DialogDescription>
@@ -2064,7 +2064,7 @@ export function ReservationsView() {
 
       {/* ─── Room/Date Conflict Dialog ──────────────────────────────── */}
       <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
               <AlertTriangle className="size-5" />

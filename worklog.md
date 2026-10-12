@@ -2047,3 +2047,58 @@ Stage Summary:
 - Data migration tool: `bun run neon:migrate` (SQLite → Neon)
 - Backward compatibility: setup-prisma.js can still switch to SQLite for local dev
 - No `bun run db:push` executed (requires actual PostgreSQL/Neon connection)
+
+---
+Task ID: 1
+Agent: Main
+Task: Fix reservation calendar grid: sticky columns/cells hiding on scroll + desktop overlap issues
+
+Work Log:
+- Analyzed both CalendarView.tsx (2531 lines, active calendar) and ReservationCalendarView.tsx (1272 lines, secondary)
+- Identified root causes:
+  1. CalendarView.tsx: Room labels (sticky left-0 z-10) same z-index as reservation blocks (z-10) — blocks overlap room labels on scroll
+  2. CalendarView.tsx: Date cells container had overflow-hidden — clipping reservation blocks
+  3. CalendarView.tsx: Reservation blocks hover:z-20 exceeded room label z-10 — hover overlaps labels
+  4. CalendarView.tsx: Bottom legend bar z-10 same as room labels — stacking conflict
+  5. CalendarView.tsx: Toolbar center/right sections had shrink-0 — causing overflow on smaller desktops
+  6. ReservationCalendarView.tsx: Date headers OUTSIDE scrollable container — don't scroll horizontally
+  7. ReservationCalendarView.tsx: Room labels had z-10 but no sticky left-0 — scroll away horizontally
+  8. ReservationCalendarView.tsx: Header was outside overflow container — sticky didn't work
+  9. ReservationCalendarView.tsx: Date headers used marginLeft:200 offset instead of proper sticky grid
+  10. ReservationsView.tsx: Dialogs used max-w-md without sm: prefix — could overflow on mobile
+
+- Fixed CalendarView.tsx:
+  - Room labels z-index: z-10 → z-20 (above reservation blocks)
+  - Reservation blocks hover: hover:z-20 → hover:z-[15] (below room labels)
+  - Date cells container: removed overflow-hidden (was clipping blocks)
+  - Bottom legend bar: z-10 → z-20 (same level as room labels)
+  - Toolbar center section: removed shrink-0 (allows flex-wrap)
+  - Toolbar right section: removed shrink-0 (allows flex-wrap)
+
+- Fixed ReservationCalendarView.tsx:
+  - Restructured grid: moved date headers INSIDE the scrollable container (single overflow-auto div)
+  - Room labels: added sticky left-0, z-10 → z-20 (stays visible during horizontal scroll)
+  - Date header row: sticky top-0 z-30 (stays visible during vertical scroll)
+  - Corner cell: sticky left-0 z-40 (stays visible during both horizontal AND vertical scroll)
+  - Date headers: removed marginLeft:200 (no longer needed with sticky corner cell)
+  - Container: overflow-hidden → removed, now overflow-auto on the unified container
+
+- Fixed ReservationsView.tsx:
+  - Dialog max-w-md → sm:max-w-md (3 dialogs: Add Note, Print Confirmation, Conflict)
+
+- Z-index hierarchy (both calendar components):
+  - Corner cell: z-40 (top-left, always visible)
+  - Date header row: z-30 (top, stays during vertical scroll)
+  - Room labels: z-20 (left, stays during horizontal scroll)
+  - Bottom legend: z-20 (bottom, stays during vertical scroll)
+  - Reservation blocks hover: z-[15] (elevated but below sticky elements)
+  - Reservation blocks: z-10 (default content layer)
+
+- Lint: 0 errors, 137 warnings (all pre-existing)
+- Compilation: GET / 200 confirmed
+
+Stage Summary:
+- Calendar grid sticky columns/cells now properly visible during both horizontal and vertical scroll
+- Desktop overlap fixed: toolbar wraps properly, z-index hierarchy prevents visual conflicts
+- Reservation blocks no longer clip or overlap sticky room labels
+- All dialogs properly responsive with sm:max-w-* prefix

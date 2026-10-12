@@ -1346,7 +1346,7 @@ export function CalendarView() {
           </div>
 
           {/* Center: Navigation pills + View toggle */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {/* < Today > pill navigation */}
             <div className="flex items-center bg-gray-100 dark:bg-gray-900 rounded-full p-0.5">
               <button
@@ -1403,7 +1403,7 @@ export function CalendarView() {
           </div>
 
           {/* Right side: Floor filter, BS/AD, New Booking */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5">
             {/* Floor filter — with clear button */}
             {floorFilter !== 'all' ? (
               <Tooltip>
@@ -1634,7 +1634,7 @@ export function CalendarView() {
                         {/* ─── Room Label (sticky left, below header) ──────────────── */}
                         <div
                           className={cn(
-                            'sticky left-0 z-10 border-r border-gray-200 dark:border-gray-800 shrink-0 flex items-center gap-1.5 sm:gap-2.5 px-1.5 sm:px-3',
+                            'sticky left-0 z-20 border-r border-gray-200 dark:border-gray-800 shrink-0 flex items-center gap-1.5 sm:gap-2.5 px-1.5 sm:px-3',
                             roomIdx % 2 === 0
                               ? 'bg-white dark:bg-gray-950'
                               : 'bg-gray-50 dark:bg-gray-900/50',
@@ -1665,7 +1665,7 @@ export function CalendarView() {
                         {/* ─── Date Cells ────────────────────────────────── */}
                         <div
                           className={cn(
-                            'relative flex shrink-0 overflow-hidden',
+                            'relative flex shrink-0',
                             dragReservation && dragOverRoomId === room.id && 'ring-2 ring-blue-300/60 dark:ring-blue-600/40 ring-inset',
                           )}
                           onDragOver={(e) => {
@@ -1765,7 +1765,7 @@ export function CalendarView() {
                                       'absolute top-[3px] rounded-lg border-l-[3px] px-1 sm:px-2 py-0.5 sm:py-1 cursor-grab active:cursor-grabbing transition-all z-10',
                                       dragReservation && dragReservation.id !== res.id && 'pointer-events-none',
                                       'text-[10px] sm:text-xs font-medium leading-tight overflow-hidden whitespace-nowrap',
-                                      'shadow-sm hover:shadow-md hover:z-20 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                      'shadow-sm hover:shadow-md hover:z-[15] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                                       colorClass,
                                       hoverClass,
                                       dragReservation?.id === res.id ? 'opacity-40 scale-95' : 'opacity-90 hover:opacity-100',
@@ -1843,7 +1843,7 @@ export function CalendarView() {
                 {/* Grid width is handled by CSS flex — no spacer needed */}
 
                 {/* ─── Bottom Legend Bar (clean, light) ────────────────── */}
-                <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-950 border-t border-gray-200 dark:border-gray-800 text-[10px] shrink-0 sticky bottom-0 z-10">
+                <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-950 border-t border-gray-200 dark:border-gray-800 text-[10px] shrink-0 sticky bottom-0 z-20">
                   <div className="flex items-center gap-2">
                     {LEGEND_ITEMS.map((item) => (
                       <div key={item.key} className="flex items-center gap-1">

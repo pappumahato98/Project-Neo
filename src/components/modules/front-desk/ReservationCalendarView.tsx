@@ -556,7 +556,7 @@ export function ReservationCalendarView() {
 
   // ─── Render: Date Header ──────────────────────────────────────
   const renderDateHeaders = () => (
-    <div className="flex" style={{ marginLeft: 200 }}>
+    <div className="flex">
       {dates.map((date, i) => {
         const isTodayCol = isToday(date)
         const isWeekendCol = isWeekend(date)
@@ -614,7 +614,7 @@ export function ReservationCalendarView() {
       >
         {/* Sticky room label */}
         <div
-          className="flex-shrink-0 flex items-center gap-2 px-2 border-r border-border bg-background z-10"
+          className="flex-shrink-0 sticky left-0 flex items-center gap-2 px-2 border-r border-border bg-background z-20"
           style={{ width: 200 }}
         >
           <span className={cn('inline-block w-2 h-2 rounded-full flex-shrink-0', statusColor)} />
@@ -901,28 +901,29 @@ export function ReservationCalendarView() {
       </Card>
 
       {/* ─── Calendar Grid (Desktop) ─── */}
-      <div className="hidden md:block rounded-lg border border-border overflow-hidden bg-background">
-        {/* Corner + Date Headers */}
-        <div className="sticky top-0 z-30 bg-background border-b-2 border-border">
-          {/* Corner cell */}
-          <div className="flex">
-            <div
-              className="flex-shrink-0 flex items-center justify-center border-r border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider"
-              style={{ width: 200, height: 56 }}
-            >
-              <BedDouble className="size-4 mr-1" />
-              Rooms
-            </div>
-            {renderDateHeaders()}
-          </div>
-        </div>
-
-        {/* Scrollable grid */}
+      <div className="hidden md:block rounded-lg border border-border bg-background">
+        {/* Single scrollable container with both header and rows */}
         <div
           ref={gridRef}
-          className="overflow-x-auto overflow-y-auto"
+          className="overflow-auto"
           style={{ maxHeight: 'calc(100vh - 320px)', minHeight: 300 }}
         >
+          {/* Corner + Date Headers — sticky top so they stay visible on vertical scroll */}
+          <div className="sticky top-0 z-30 bg-background border-b-2 border-border">
+            <div className="flex">
+              {/* Corner cell — sticky both left AND top */}
+              <div
+                className="flex-shrink-0 sticky left-0 flex items-center justify-center border-r border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider z-40"
+                style={{ width: 200, height: 56 }}
+              >
+                <BedDouble className="size-4 mr-1" />
+                Rooms
+              </div>
+              {renderDateHeaders()}
+            </div>
+          </div>
+
+          {/* Room rows */}
           {rooms.length === 0 ? (
             <div className="flex items-center justify-center py-16 text-muted-foreground">
               <div className="flex flex-col items-center gap-2">
