@@ -79,12 +79,13 @@ const statusColors: Record<string, string> = {
 // ── Period months ────────────────────────────────────────────
 const periodMonths = Array.from({ length: 12 }, (_, i) => {
   const m = String(i + 1).padStart(2, '0')
-  return { value: `2025-${m}`, label: new Date(2025, i).toLocaleString('en', { month: 'long', year: 'numeric' }) }
+  const year = new Date().getFullYear()
+  return { value: `${year}-${m}`, label: new Date(year, i).toLocaleString('en', { month: 'long', year: 'numeric' }) }
 })
 
 export function BudgetView() {
   const queryClient = useQueryClient()
-  const [fiscalYear, setFiscalYear] = useState('2025')
+  const [fiscalYear, setFiscalYear] = useState(() => String(new Date().getFullYear()))
   const [department, setDepartment] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -93,7 +94,7 @@ export function BudgetView() {
 
   // Form state
   const [formName, setFormName] = useState('')
-  const [formFiscalYear, setFormFiscalYear] = useState('2025')
+  const [formFiscalYear, setFormFiscalYear] = useState(() => String(new Date().getFullYear()))
   const [formPeriod, setFormPeriod] = useState('')
   const [formDepartment, setFormDepartment] = useState('')
   const [formAccountId, setFormAccountId] = useState('')
@@ -161,7 +162,7 @@ export function BudgetView() {
   })
 
   const resetForm = () => {
-    setFormName(''); setFormFiscalYear('2025'); setFormPeriod('')
+    setFormName(''); setFormFiscalYear(String(new Date().getFullYear())); setFormPeriod('')
     setFormDepartment(''); setFormAccountId(''); setFormAmount('');
     setFormNotes(''); setAccountSearch('')
   }

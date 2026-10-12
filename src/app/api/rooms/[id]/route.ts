@@ -158,11 +158,11 @@ export async function PATCH(
     // ── Log the status change to activity log ──
     if (updateData.status !== undefined && updateData.status !== room.status) {
       try {
-        const userId = (auth as { userId?: string }).userId || 'system'
+        const userId = auth.user?.userId || 'system'
         await db.activityLog.create({
           data: {
             userId,
-            userName: 'System',
+            userName: auth.user ? `${auth.user.firstName} ${auth.user.lastName}` : 'System',
             action: 'room_status_change',
             module: 'rooms',
             details: `Room ${room.number}: ${room.status} → ${updateData.status}${updateData.notes ? ` (${updateData.notes})` : ''}${force ? ' [FORCED]' : ''}`,

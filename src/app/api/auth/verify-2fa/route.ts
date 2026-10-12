@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     // and issue a real access token
     try {
       // Try to find the admin user for demo purposes
-      const adminUser = await db.user.findFirst({
+      const adminUser = await db.authUser.findFirst({
         where: { email: 'admin@meridian.com' },
       })
 

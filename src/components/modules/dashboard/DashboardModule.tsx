@@ -636,7 +636,7 @@ function ActionCardsRow({ data }: { data: DashboardData }) {
       description: `${data.kpis.totalRooms} rooms tracked`,
       icon: Bed,
       iconBg: '#14B8A6',
-      onClick: () => navigateTo('operations', 'rooms'),
+      onClick: () => navigateTo('rooms', 'room-board'),
     },
     {
       title: 'Alerts',

@@ -62,7 +62,7 @@ function extractUserId(req: NextRequest): string | null {
 async function findUserById(id: string): Promise<SessionUser | null> {
   const user = await db.authUser.findUnique({ where: { id } })
   if (!user) return null
-  const { password: _pw, ...safeUser } = user
+  const { passwordHash: _pw, ...safeUser } = user
   return safeUser as SessionUser
 }
 

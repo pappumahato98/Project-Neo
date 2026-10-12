@@ -416,7 +416,7 @@ export function EmployeesView() {
                       <div className="flex items-center gap-2">
                         <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
                           <span className="text-[10px] font-bold text-blue-600">
-                            {emp.firstName[0]}{emp.lastName[0]}
+                            {(emp.firstName || '').charAt(0)}{(emp.lastName || '').charAt(0)}
                           </span>
                         </div>
                         <div className="min-w-0">
@@ -487,7 +487,7 @@ export function EmployeesView() {
               <div className="flex items-center gap-3">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
                   <span className="text-lg font-bold text-blue-600">
-                    {detailEmployee.firstName[0]}{detailEmployee.lastName[0]}
+                    {(detailEmployee.firstName || '').charAt(0)}{(detailEmployee.lastName || '').charAt(0)}
                   </span>
                 </div>
                 <div>

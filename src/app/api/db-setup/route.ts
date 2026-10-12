@@ -393,8 +393,13 @@ export async function POST(req: NextRequest) {
  * GET /api/db-setup
  * Returns database setup status without making changes.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    // Require admin auth for db-setup status
+    const { requireAuth } = await import('@/lib/api-auth')
+    const auth = await requireAuth(req, ['admin'])
+    if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+
     const { db } = await import('@/lib/db')
 
     let userCount = 0

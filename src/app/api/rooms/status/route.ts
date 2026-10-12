@@ -172,11 +172,11 @@ export async function PUT(req: NextRequest) {
 
           // Log activity
           try {
-            const userId = (auth as { userId?: string }).userId || 'system'
+            const userId = auth.user?.userId || 'system'
             await db.activityLog.create({
               data: {
                 userId,
-                userName: 'System',
+                userName: auth.user ? `${auth.user.firstName} ${auth.user.lastName}` : 'System',
                 action: 'room_status_change',
                 module: 'rooms',
                 details: `Room ${room.number}: ${room.status} → ${status}${reason ? ` (${reason})` : ''}${force ? ' [FORCED]' : ''}`,
