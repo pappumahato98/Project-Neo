@@ -121,6 +121,26 @@ export function cachedError(
 }
 
 /**
+ * Return a 401 Unauthorized response.
+ */
+export function apiUnauthorized(detail?: string): NextResponse {
+  return NextResponse.json(
+    { error: 'Unauthorized', ...(detail ? { detail } : {}) },
+    { status: 401, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
+
+/**
+ * Return a 403 Forbidden response.
+ */
+export function apiForbidden(detail?: string): NextResponse {
+  return NextResponse.json(
+    { error: 'Forbidden', ...(detail ? { detail } : {}) },
+    { status: 403, headers: { 'Cache-Control': 'no-store' } },
+  )
+}
+
+/**
  * Invalidate hint for mutations — tells browser to revalidate cached responses.
  * Call this after POST/PATCH/DELETE to ensure stale cache is purged.
  *
