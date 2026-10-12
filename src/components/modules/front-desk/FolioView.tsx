@@ -7,7 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Search, Plus, CreditCard, Receipt, Printer, Mail, DollarSign, FileText,
   ArrowLeft, ArrowUpDown, ChevronRight, BedDouble, CalendarDays, User, Shield,
-  StickyNote, XCircle, Activity, CircleAlert, Ban, X, BookOpen, Loader2, Check,
+  StickyNote, XCircle, Activity, Ban, X, BookOpen, Loader2, Check,
   Download, Filter,
 } from 'lucide-react'
 
@@ -29,7 +29,6 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Progress } from '@/components/ui/progress'

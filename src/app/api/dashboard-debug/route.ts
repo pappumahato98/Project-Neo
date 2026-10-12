@@ -1,10 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest } from 'next/server'
 import { requireAuth } from '@/lib/api-auth'
+import { apiUnauthorized } from '@/lib/api-response'
 
 // Debug endpoint — requires admin auth
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req, ['admin'])
-  if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+  const auth = await requireAuth(req, 'admin')
+  if (auth instanceof Response) return auth
+  if (!auth) return apiUnauthorized()
 
-  return NextResponse.json({ message: 'Debug endpoint is disabled. Use the admin dashboard instead.' })
+  return Response.json({ message: 'Debug endpoint is disabled. Use the admin dashboard instead.' })
 }

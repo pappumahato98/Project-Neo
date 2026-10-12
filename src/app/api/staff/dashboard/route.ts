@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
+import { requireAuth } from '@/lib/security/auth-helpers'
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(req)
     // Get total staff count

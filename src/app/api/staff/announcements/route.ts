@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
+import { requireAuth } from '@/lib/security/auth-helpers'
 
 // GET /api/staff/announcements - Get announcements
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(req)
     const { searchParams } = new URL(req.url)
@@ -32,6 +35,8 @@ export async function GET(req: NextRequest) {
 
 // POST /api/staff/announcements - Create announcement
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(req)
     const body = await req.json()

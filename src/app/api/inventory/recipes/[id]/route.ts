@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
+import { requireAuth } from '@/lib/security/auth-helpers'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
 // GET /api/inventory/recipes/[id] — Get recipe with ingredients
-export async function GET(_req: NextRequest, context: RouteContext) {
+export async function GET(req: NextRequest, context: RouteContext) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
-    const propertyId = await resolvePropertyId(_req)
+    const propertyId = await resolvePropertyId(req)
     const { id } = await context.params
 
     const recipe = await db.recipe.findUnique({
@@ -43,6 +46,8 @@ export async function GET(_req: NextRequest, context: RouteContext) {
 
 // PATCH /api/inventory/recipes/[id] — Update recipe
 export async function PATCH(req: NextRequest, context: RouteContext) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(req)
     const { id } = await context.params
@@ -112,9 +117,11 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 }
 
 // DELETE /api/inventory/recipes/[id] — Delete recipe
-export async function DELETE(_req: NextRequest, context: RouteContext) {
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
   try {
-    const propertyId = await resolvePropertyId(_req)
+    const propertyId = await resolvePropertyId(req)
     const { id } = await context.params
 
     const existing = await db.recipe.findUnique({ where: { id } })

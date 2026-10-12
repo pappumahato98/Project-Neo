@@ -606,8 +606,7 @@ export function DeparturesView() {
                     />
                   </TableHead>
                   <TableHead>Guest</TableHead>
-                  <TableHead className="w-[70px]">Room</TableHead>
-                  <TableHead className="w-[120px]">Type & Pax</TableHead>
+                  <TableHead className="w-[190px]">Room</TableHead>
                   <TableHead className="w-[100px]">Check-out</TableHead>
                   <TableHead className="w-[110px] text-right">Balance</TableHead>
                   <TableHead className="w-[90px] text-right">Status</TableHead>
@@ -628,27 +627,27 @@ export function DeparturesView() {
                   ))
                 ) : departures.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
                       <LogOut className="size-8 mx-auto mb-2 text-muted-foreground/50" />
                       No departures scheduled for today
                     </TableCell>
                   </TableRow>
                 ) : (
-                  departures.map((dep) => {
+                  departures.map((dep, index) => {
                     const balance = getBalance(dep)
                     const isPending = dep.status === 'checked_in'
                     const isZeroBalance = balance === 0
                     const isOverdue = new Date(dep.checkOut) < new Date(today)
                     return (
-                      <TableRow key={dep.id} className={cn(isOverdue ? 'bg-red-50/50 dark:bg-red-950/20' : '', selectedIds.has(dep.id) && 'bg-primary/5')}>
-                        <TableCell className={cn('pl-4', compactView ? 'py-1.5' : '')}>
+                      <TableRow key={dep.id} className={cn(isOverdue ? 'bg-red-50/50 dark:bg-red-950/20' : index % 2 === 1 && 'bg-muted/20', selectedIds.has(dep.id) && 'bg-primary/5')}>
+                        <TableCell className={cn('pl-4', compactView ? 'py-1.5' : 'py-3')}>
                           <Checkbox
                             checked={selectedIds.has(dep.id)}
                             onCheckedChange={() => toggleSelect(dep.id)}
                           />
                         </TableCell>
                         {/* Guest */}
-                        <TableCell>
+                        <TableCell className={cn(compactView ? '' : 'py-3')}>
                           <div className="flex items-center gap-1.5">
                             <span className="font-medium">{dep.guest?.firstName ?? ''} {dep.guest?.lastName ?? ''}</span>
                             {(dep.guest?.vipLevel ?? 'none') !== 'none' && (
@@ -661,22 +660,22 @@ export function DeparturesView() {
                           <p className="text-xs text-muted-foreground font-mono">{dep.confirmationNo}</p>
                         </TableCell>
                         {/* Room */}
-                        <TableCell className={cn('font-bold font-mono', compactView ? 'py-1.5' : '')}>
-                          {dep.room ? dep.room.number : <span className="text-muted-foreground">—</span>}
-                        </TableCell>
-                        {/* Type & Pax */}
-                        <TableCell>
+                        <TableCell className={cn(compactView ? 'py-1.5' : 'py-3')}>
                           {dep.room ? (
-                            <RoomTypeBedBadge typeName={dep.room.type?.name ?? ''} bedConfig={dep.room.type?.bedConfig} typeCode={dep.room.type?.code ?? ''} pax={(dep.adults ?? 1) + (dep.children ?? 0)} />
-                          ) : null}
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold font-mono">{dep.room.number}</span>
+                              <span className="text-muted-foreground/40">·</span>
+                              <RoomTypeBedBadge typeName={dep.room.type?.name ?? ''} bedConfig={dep.room.type?.bedConfig} typeCode={dep.room.type?.code ?? ''} pax={(dep.adults ?? 1) + (dep.children ?? 0)} inline />
+                            </div>
+                          ) : <span className="text-muted-foreground">—</span>}
                         </TableCell>
                         {/* Check-out */}
-                        <TableCell className="text-xs">
+                        <TableCell className={cn('text-xs', compactView ? '' : 'py-3')}>
                           <div>{formatDate(dep.checkOut)}</div>
                           <div className="text-muted-foreground">{formatTime(dep.checkOut)}</div>
                         </TableCell>
                         {/* Balance */}
-                        <TableCell className="text-right">
+                        <TableCell className={cn('text-right tabular-nums', compactView ? '' : 'py-3')}>
                           <div className="flex items-center justify-end gap-1">
                             <span className={cn('font-medium', balance > 0 ? 'text-red-600' : 'text-green-600')}>
                               {formatCurrency(balance)}
@@ -690,7 +689,7 @@ export function DeparturesView() {
                           </div>
                         </TableCell>
                         {/* Status */}
-                        <TableCell className="text-right">
+                        <TableCell className={cn('text-right', compactView ? '' : 'py-3')}>
                           {dep.status === 'checked_out' ? (
                             <div className="flex items-center justify-end gap-1">
                               <BedSingle className="size-3 text-yellow-500" />
@@ -701,7 +700,7 @@ export function DeparturesView() {
                           )}
                         </TableCell>
                         {/* Actions - Hamburger */}
-                        <TableCell>
+                        <TableCell className={cn(compactView ? '' : 'py-3')}>
                           {isPending ? (
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>

@@ -7,9 +7,9 @@ import React, { useState, useMemo, useCallback } from 'react'
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  BedDouble, CreditCard, AlertTriangle, Crown, Receipt, ArrowRightLeft, Plus,
+  BedDouble, AlertTriangle, Crown, Receipt, ArrowRightLeft, Plus,
   CalendarPlus, LogOut, StickyNote, ChevronRight, ChevronDown, Filter, UtensilsCrossed,
-  Wine, Shirt, Phone, Loader2, X, Maximize2, Bell, BellRing, BookOpen,
+  Wine, Shirt, Phone, Loader2, X, Maximize2, Bell, BookOpen,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -747,7 +747,7 @@ export function InHouseView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredReservations.map((res) => {
+                  filteredReservations.map((res, idx) => {
                     const credit = getCreditStatus(res)
                     const balance = res.folios[0]?.balance || 0
                     const isExpanded = expandedRowId === res.id
@@ -757,18 +757,20 @@ export function InHouseView() {
                         <TableRow
                           className={cn(
                             'cursor-pointer hover:bg-muted/50 transition-colors',
+                            idx % 2 === 1 && 'bg-muted/20',
                             isExpanded && 'bg-muted/40 border-b-0',
                           )}
                           onClick={() => handleRowClick(res)}
                         >
-                          <TableCell>
+                          <TableCell className="py-3">
                             <div className={cn('transition-transform duration-200', isExpanded && 'rotate-90')}>
                               <ChevronRight className="size-4 text-muted-foreground" />
                             </div>
                           </TableCell>
-                          <TableCell className="font-bold font-mono">
+                          <TableCell className="font-bold font-mono py-3">
                           <div className="flex items-center gap-1">
                             {res.room?.number ?? 'N/A'}
+                            <span className="mx-0.5 text-muted-foreground/40">·</span>
                             <RoomTypeBedBadge typeName={res.room?.type?.name ?? ''} bedConfig={res.room?.type?.bedConfig ?? ''} typeCode={res.room?.type?.code ?? ''} inline />
                             {wakeUpCalls[res.id]?.set && (
                               <span className="relative flex size-4 items-center justify-center">
@@ -778,7 +780,7 @@ export function InHouseView() {
                             )}
                           </div>
                         </TableCell>
-                          <TableCell>
+                          <TableCell className="py-3">
                             <div className="flex items-center gap-2">
                               <span className="font-medium">{res.guest?.firstName ?? ''} {res.guest?.lastName ?? ''}</span>
                               {res.guest?.vipLevel !== 'none' && (
@@ -788,14 +790,14 @@ export function InHouseView() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className="text-xs">{formatDate(res.checkIn)}</TableCell>
-                          <TableCell className="text-xs">{formatDate(res.checkOut)}</TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="text-xs py-3">{formatDate(res.checkIn)}</TableCell>
+                          <TableCell className="text-xs py-3">{formatDate(res.checkOut)}</TableCell>
+                          <TableCell className="text-right tabular-nums py-3">
                             <span className={cn('font-medium', credit.color)}>
                               {formatCurrency(balance)}
                             </span>
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="py-3">
                             <div className="flex items-center gap-2">
                               <Progress
                                 value={Math.min(credit.pct, 100)}
@@ -817,7 +819,7 @@ export function InHouseView() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="py-3">
                             {res.guest?.vipLevel !== 'none' ? (
                               <Badge className="text-[10px] px-1.5 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                                 <Crown className="size-3 mr-0.5" />

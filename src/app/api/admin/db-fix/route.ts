@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { apiForbidden } from '@/lib/api-response'
 
 /**
  * POST /api/admin/db-fix
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   if (auth.user.role !== 'admin') {
-    return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
+    return apiForbidden('Admin access required')
   }
 
   const body = await req.json().catch(() => ({}))

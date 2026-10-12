@@ -6,7 +6,7 @@ import { apiFetch } from '@/lib/api'
 import { qk } from '@/lib/queryKeys'
 import { toast } from 'sonner'
 import {
-  Clock, AlertTriangle, Crown, Phone, Plus, Search, Trash2,
+  Clock, AlertTriangle, Phone, Plus, Search, Trash2,
   BedDouble, UserPlus, Users, CheckCircle2, Filter, X, Loader2,
 } from 'lucide-react'
 
@@ -432,13 +432,14 @@ export function WaitlistView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((entry) => (
+                {filtered.map((entry, idx) => (
                   <TableRow key={entry.id} className={cn(
                     'group',
+                    idx % 2 === 1 && 'bg-muted/20',
                     entry.status === 'Cancelled' && 'opacity-50',
                   )}>
-                    <TableCell className="text-xs font-mono text-muted-foreground">{entry.position}</TableCell>
-                    <TableCell>
+                    <TableCell className="py-3 text-xs font-mono tabular-nums text-muted-foreground">{entry.position}</TableCell>
+                    <TableCell className="py-3">
                       <div>
                         <p className="text-xs font-medium">{entry.guestName}</p>
                         {entry.contactPhone && (
@@ -446,18 +447,18 @@ export function WaitlistView() {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="text-xs">{entry.roomPreference || '—'}</TableCell>
-                    <TableCell>
+                    <TableCell className="py-3 text-xs">{entry.roomPreference || '—'}</TableCell>
+                    <TableCell className="py-3">
                       <div className="text-[10px]">
                         <p>{formatDate(entry.checkInDate)}</p>
                         <p className="text-muted-foreground">→ {formatDate(entry.checkOutDate)}</p>
                       </div>
                     </TableCell>
-                    <TableCell className="text-xs text-center">{entry.adults + entry.children}</TableCell>
-                    <TableCell>{getPriorityBadge(entry.priority)}</TableCell>
-                    <TableCell>{getStatusBadge(entry.status)}</TableCell>
-                    <TableCell className="text-[10px] text-muted-foreground">{formatDate(entry.createdAt)}</TableCell>
-                    <TableCell>
+                    <TableCell className="py-3 text-xs text-center tabular-nums">{entry.adults + entry.children}</TableCell>
+                    <TableCell className="py-3">{getPriorityBadge(entry.priority)}</TableCell>
+                    <TableCell className="py-3">{getStatusBadge(entry.status)}</TableCell>
+                    <TableCell className="py-3 text-[10px] text-muted-foreground">{formatDate(entry.createdAt)}</TableCell>
+                    <TableCell className="py-3">
                       <div className="flex items-center gap-1">
                         {entry.status === 'Waiting' && (
                           <>
