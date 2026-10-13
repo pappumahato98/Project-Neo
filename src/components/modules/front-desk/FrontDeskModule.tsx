@@ -267,7 +267,7 @@ export function FrontDeskModule() {
           <CalendarView />
         </div>
       ) : (
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6">
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 md:p-6">
           <StandardView subModule={currentSubModule} />
         </div>
       )}

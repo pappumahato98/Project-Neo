@@ -762,7 +762,7 @@ export function ReservationsView() {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 overflow-hidden">
       {/* New Reservation Dialog */}
       <Dialog open={newResOpen} onOpenChange={setNewResOpen}>
           <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
@@ -976,8 +976,8 @@ export function ReservationsView() {
         </Dialog>
 
       {/* Filters / Bulk Action Bar — sticky */}
-      <div className="sticky top-0 z-20 bg-background/70 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/50 border-b shadow-sm">
-        <div className="py-1.5 px-1">
+      <div className="sticky top-0 z-20 bg-background border-b shadow-sm">
+        <div className="py-1.5 px-3">
           {selectedIds.size > 0 ? (
             /* ─── Bulk Action Bar (moved here when selection active) ─── */
             <div className="flex items-center justify-between">
@@ -1229,25 +1229,25 @@ export function ReservationsView() {
             </div>
           ) : (
           /* ── Desktop Table View ────────────────────────────────── */
-          <div className="rounded-md overflow-x-auto">
+          <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+              <TableHeader className="bg-card border-b shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
-                  <TableHead className="w-[40px] pl-4">
+                  <TableHead className="w-[40px] pl-3">
                     <Checkbox
                       checked={reservations.length > 0 && selectedIds.size === reservations.length}
                       onCheckedChange={toggleSelectAll}
                     />
                   </TableHead>
-                  <TableHead className="w-[130px]">Reservation #</TableHead>
-                  <TableHead className="min-w-[160px]">Guest</TableHead>
-                  <TableHead className="min-w-[120px]">Room</TableHead>
-                  <TableHead className="w-[100px] hidden md:table-cell">Check-in</TableHead>
-                  <TableHead className="w-[100px] hidden md:table-cell">Check-out</TableHead>
-                  <TableHead className="w-[110px]">Status</TableHead>
-                  <TableHead className="w-[90px] hidden lg:table-cell">Source</TableHead>
-                  <TableHead className="w-[120px] text-right pr-4">Amount</TableHead>
-                  <TableHead className="w-[40px]"></TableHead>
+                  <TableHead className="w-[120px]">Reservation #</TableHead>
+                  <TableHead className="min-w-[140px]">Guest</TableHead>
+                  <TableHead className="min-w-[100px]">Room</TableHead>
+                  <TableHead className="w-[90px] hidden md:table-cell">Check-in</TableHead>
+                  <TableHead className="w-[90px] hidden md:table-cell">Check-out</TableHead>
+                  <TableHead className="w-[100px]">Status</TableHead>
+                  <TableHead className="w-[80px] hidden lg:table-cell">Source</TableHead>
+                  <TableHead className="w-[110px] text-right pr-3">Amount</TableHead>
+                  <TableHead className="w-[36px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1285,7 +1285,7 @@ export function ReservationsView() {
                         setDetailOpen(true)
                       }}
                     >
-                      <TableCell className="pl-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="pl-3 py-3" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={selectedIds.has(res.id)}
                           onCheckedChange={() => toggleSelect(res.id)}
@@ -1343,7 +1343,7 @@ export function ReservationsView() {
                         <StatusBadge status={res.status} />
                       </TableCell>
                       <TableCell className="text-xs capitalize hidden lg:table-cell py-3">{res.source?.replace('_', ' ')}</TableCell>
-                      <TableCell className="text-right font-medium pr-4 py-3 tabular-nums">
+                      <TableCell className="text-right font-medium pr-3 py-3 tabular-nums">
                         {formatCurrency(res.totalAmount)}
                       </TableCell>
                       <TableCell className="py-3">
