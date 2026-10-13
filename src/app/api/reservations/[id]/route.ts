@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
+import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 
 // Fields allowed to be updated via PATCH
 const ALLOWED_FIELDS = new Set([
@@ -264,6 +265,29 @@ export async function PATCH(
           where: { id: updateData.roomId as string },
           data: { status: 'occupied' },
         }))
+      }
+    }
+
+    // ─── Auto-recalculate totalAmount when rate or dates change ────
+    if ('roomRate' in body || 'checkIn' in body || 'checkOut' in body) {
+      const currentRes = await db.reservation.findUnique({
+        where: { id },
+        select: { roomRate: true, checkIn: true, checkOut: true, property: { select: { taxRate: true } } },
+      })
+      if (currentRes) {
+        const effectiveRate = typeof updateData.roomRate === 'number' ? updateData.roomRate : currentRes.roomRate
+        const effectiveCheckIn = (updateData.checkIn as Date) ?? currentRes.checkIn
+        const effectiveCheckOut = (updateData.checkOut as Date) ?? currentRes.checkOut
+        const taxRate = currentRes.property?.taxRate ?? NEPAL_VAT_RATE
+        const serviceRate = 10 // 10% service charge
+
+        if (effectiveRate != null && effectiveCheckIn && effectiveCheckOut) {
+          const nights = Math.max(1, Math.ceil((effectiveCheckOut.getTime() - effectiveCheckIn.getTime()) / (1000 * 60 * 60 * 24)))
+          const subtotal = effectiveRate * nights
+          const taxAmount = subtotal * (taxRate / 100)
+          const serviceAmount = subtotal * (serviceRate / 100)
+          updateData.totalAmount = subtotal + taxAmount + serviceAmount
+        }
       }
     }
 

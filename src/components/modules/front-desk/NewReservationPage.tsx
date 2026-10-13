@@ -471,6 +471,13 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     if (rt && rt.ratePlans.length > 0) {
       setSelectedRatePlanId(rt.ratePlans[0].id)
       setRoomRate(rt.ratePlans[0].baseRate)
+    } else if (rt) {
+      // Fallback: use a default rate based on room type when no rate plans exist
+      const DEFAULT_RATES: Record<string, number> = {
+        'STD': 3000, 'DLX': 5000, 'SUP': 7000, 'STE': 10000, 'DST': 15000, 'PST': 25000,
+      }
+      const fallbackRate = DEFAULT_RATES[rt.code] || 5000
+      setRoomRate(fallbackRate)
     }
   }, [roomTypes])
 
@@ -730,10 +737,10 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   const canGoNext = useMemo(() => {
     if (step === 1) return checkInDate !== '' && checkOutDate !== ''
-    if (step === 2) return selectedRoom !== null
+    if (step === 2) return selectedRoom !== null && roomRate > 0
     // Steps 3 (Details) and 4 (Guest) always allow next/submit
     return true
-  }, [step, checkInDate, checkOutDate, selectedRoom])
+  }, [step, checkInDate, checkOutDate, selectedRoom, roomRate])
 
   const handleNext = useCallback(() => {
     if (step === 1 && (!checkInDate || !checkOutDate)) {
@@ -744,9 +751,13 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
       toast.error('Please select a room')
       return
     }
+    if (step === 2 && roomRate <= 0) {
+      toast.error('Please enter a rate per night')
+      return
+    }
     setStep((s) => Math.min(s + 1, TOTAL_STEPS))
     setErrors({})
-  }, [step, checkInDate, checkOutDate, selectedRoom])
+  }, [step, checkInDate, checkOutDate, selectedRoom, roomRate])
 
   const handleBack = useCallback(() => {
     setStep((s) => Math.max(s - 1, 1))
@@ -1011,6 +1022,50 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 </Button>
               )
             })}
+          </div>
+        )}
+
+        {/* Rate per night — shown after room is selected */}
+        {selectedRoom && (
+          <div className="space-y-2 pt-2 border-t">
+            <Label className="text-xs font-medium inline-flex items-center gap-1.5">
+              <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
+              Rate per Night (Rs.)
+            </Label>
+            <div className="flex items-center gap-2">
+              {ratePlansForType.length > 0 && (
+                <Select value={selectedRatePlanId || ''} onValueChange={handleRatePlanChange}>
+                  <SelectTrigger className="h-9 text-sm flex-1">
+                    <SelectValue placeholder="Rate Plan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ratePlansForType.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name} — {formatCurrency(p.baseRate)}/night</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Input
+                type="number"
+                min={0}
+                value={roomRate || ''}
+                onChange={(e) => setRoomRate(Number(e.target.value) || 0)}
+                className="h-9 text-sm w-[120px]"
+                placeholder="Rate"
+              />
+              <span className="text-xs text-muted-foreground whitespace-nowrap">/night</span>
+            </div>
+            {roomRate > 0 && (
+              <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
+                <span>{nights} night{nights !== 1 ? 's' : ''} × {formatCurrency(roomRate)}</span>
+                <span>=</span>
+                <span className="font-medium text-foreground">Subtotal: {formatCurrency(nights * roomRate)}</span>
+                <span>+ 13% VAT: {formatCurrency(nights * roomRate * 0.13)}</span>
+                <span>+ 10% SC: {formatCurrency(nights * roomRate * 0.10)}</span>
+                <span>=</span>
+                <span className="font-semibold text-primary">Total: {formatCurrency(totalAmount)}</span>
+              </div>
+            )}
           </div>
         )}
       </div>

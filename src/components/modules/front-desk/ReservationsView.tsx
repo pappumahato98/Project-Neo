@@ -340,7 +340,12 @@ export function ReservationsView() {
     return 0
   }, [editForm.checkIn, editForm.checkOut])
 
-  const editTotal = useMemo(() => editNights * editForm.roomRate, [editNights, editForm.roomRate])
+  const editTotal = useMemo(() => {
+    const subtotal = editNights * editForm.roomRate
+    const taxAmount = subtotal * 0.13  // 13% VAT
+    const serviceAmount = subtotal * 0.10  // 10% service charge
+    return subtotal + taxAmount + serviceAmount
+  }, [editNights, editForm.roomRate])
 
   // ─── Fetch reservations ──────────────────────────────────────────────
   const { data, isLoading } = useQuery({
@@ -1665,7 +1670,7 @@ export function ReservationsView() {
               </div>
               {editNights > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  {editNights} night{editNights > 1 ? 's' : ''} &bull; {formatCurrency(editForm.roomRate)}/night &bull; Total: {formatCurrency(editTotal)}
+                  {editNights} night{editNights > 1 ? 's' : ''} &bull; {formatCurrency(editForm.roomRate)}/night &bull; Subtotal: {formatCurrency(editNights * editForm.roomRate)} + 13% VAT + 10% SC = Total: {formatCurrency(editTotal)}
                 </p>
               )}
               <div className="grid grid-cols-2 gap-3">
@@ -1679,7 +1684,7 @@ export function ReservationsView() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>Estimated Total</Label>
+                  <Label>Estimated Total (incl. 13% VAT + 10% SC)</Label>
                   <div className="flex items-center h-9 px-3 rounded-md border bg-muted/50 text-sm font-medium">
                     {formatCurrency(editTotal)}
                   </div>

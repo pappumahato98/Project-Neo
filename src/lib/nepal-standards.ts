@@ -22,6 +22,9 @@ import { adToBS, formatBSDateShort, formatBSDateEnglish } from '@/lib/nepali-cal
 /** Nepal standard VAT rate */
 export const NEPAL_VAT_RATE = 13
 
+/** Standard service charge rate for hotels (10%) */
+export const NEPAL_SERVICE_CHARGE_RATE = 10
+
 /** Tourism fee per foreign guest per night (NPR) — configurable per property */
 export const NEPAL_TOURISM_FEE_DEFAULT = 500
 

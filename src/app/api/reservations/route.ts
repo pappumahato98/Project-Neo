@@ -298,11 +298,13 @@ export async function POST(request: NextRequest) {
       checkOutDate.setHours(h, m, 0, 0)
     }
 
-    // Calculate total amount based on nights and rate, with tax
+    // Calculate total amount based on nights and rate, with tax + service charge
+    const serviceRate = 10 // 10% service charge (Nepal hotel standard)
     const nights = Math.max(1, Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)))
     const subtotal = (roomRate || 0) * nights
     const taxAmount = subtotal * (taxRate / 100)
-    const totalAmount = subtotal + taxAmount
+    const serviceAmount = subtotal * (serviceRate / 100)
+    const totalAmount = subtotal + taxAmount + serviceAmount
 
     const reservation = await withRetry(() =>
       db.reservation.create({
