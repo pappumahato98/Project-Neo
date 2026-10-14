@@ -169,11 +169,11 @@ function GuestProfileSheet({
               </div>
               <div className="rounded-lg border p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Revenue</p>
-                <p className="text-xl font-bold">{formatNPR(guest.totalRevenue)}</p>
+                <p className="text-xl font-bold">{formatNPR(guest.totalRevenue ?? 0)}</p>
               </div>
               <div className="rounded-lg border p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Points</p>
-                <p className="text-xl font-bold">{guest.loyaltyPoints.toLocaleString()}</p>
+                <p className="text-xl font-bold">{(guest.loyaltyPoints ?? 0).toLocaleString()}</p>
               </div>
             </div>
           </section>
@@ -192,7 +192,7 @@ function GuestProfileSheet({
                   <div className="flex items-center gap-2">
                     <VipBadge level={guest.loyaltyTier} />
                   </div>
-                  <span className="text-sm text-muted-foreground">{guest.loyaltyPoints.toLocaleString()} pts</span>
+                  <span className="text-sm text-muted-foreground">{(guest.loyaltyPoints ?? 0).toLocaleString()} pts</span>
                 </div>
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs text-muted-foreground">
@@ -284,7 +284,7 @@ export function GuestProfilesView() {
 
   // Quick stats
   const vipCount = guests.filter((g) => g.vipLevel !== 'none').length
-  const totalRevenue = guests.reduce((sum, g) => sum + g.totalRevenue, 0)
+  const totalRevenue = guests.reduce((sum, g) => sum + (g.totalRevenue ?? 0), 0)
   const avgSpend = total > 0 ? totalRevenue / total : 0
   const newThisMonth = guests.filter((g) => {
     const d = new Date(g.createdAt)
@@ -422,7 +422,7 @@ export function GuestProfilesView() {
                       {guest.totalStays}
                     </TableCell>
                     <TableCell className="hidden lg:table-cell text-xs font-medium">
-                      {formatNPR(guest.totalRevenue)}
+                      {formatNPR(guest.totalRevenue ?? 0)}
                     </TableCell>
                     <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
                       {guest.lastStayAt

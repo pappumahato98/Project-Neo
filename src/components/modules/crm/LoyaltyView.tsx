@@ -150,7 +150,7 @@ export function LoyaltyView() {
   })
 
   const transactions = data?.transactions || []
-  const guests = data?.stats.guests || []
+  const guests = data?.stats?.guests ?? []
 
   // Map real transactions to display-friendly activity
   const activity: PointsActivity[] = transactions.map((t) => ({
@@ -168,7 +168,7 @@ export function LoyaltyView() {
 
   // Stats
   const members = guests.filter((g) => g.loyaltyTier !== 'none')
-  const totalPoints = members.reduce((sum, g) => sum + g.loyaltyPoints, 0)
+  const totalPoints = members.reduce((sum, g) => sum + (g.loyaltyPoints ?? 0), 0)
   const silverCount = members.filter((g) => g.loyaltyTier === 'silver').length
   const goldCount = members.filter((g) => g.loyaltyTier === 'gold').length
   const platinumCount = members.filter((g) => g.loyaltyTier === 'platinum').length
@@ -293,7 +293,7 @@ export function LoyaltyView() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold">{guest.loyaltyPoints.toLocaleString()}</p>
+                        <p className="text-sm font-bold">{(guest.loyaltyPoints ?? 0).toLocaleString()}</p>
                         <p className="text-xs text-muted-foreground">pts</p>
                       </div>
                     </div>
@@ -341,7 +341,7 @@ export function LoyaltyView() {
                         'text-sm font-bold',
                         act.type === 'earned' ? 'text-green-600' : 'text-red-600'
                       )}>
-                        {act.points > 0 ? '+' : ''}{act.points.toLocaleString()}
+                        {(act.points ?? 0) > 0 ? '+' : ''}{(act.points ?? 0).toLocaleString()}
                       </p>
                     </div>
                   ))
@@ -375,7 +375,7 @@ export function LoyaltyView() {
             </Select>
             {selectedGuest && (
               <Badge variant="outline" className="text-xs">
-                {selectedGuest.loyaltyPoints.toLocaleString()} pts
+                {(selectedGuest.loyaltyPoints ?? 0).toLocaleString()} pts
               </Badge>
             )}
           </div>
