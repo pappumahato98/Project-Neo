@@ -39,6 +39,64 @@ const KNOWN_COLUMNS = [
   ['PosOrder', 'voidedAt', 'DATETIME', null],
   ['PosOrder', 'voidedBy', 'TEXT', null],
   ['PosOrder', 'voidReason', 'TEXT', null],
+  // Cross-module relations (added 2026-10-16)
+  ['FolioTransaction', 'journalEntryId', 'TEXT', null],
+  ['FolioTransaction', 'isVoided', 'BOOLEAN', '0'],
+  // Webhook tables (added 2026-10-17) — these are CREATE TABLE, not ALTER TABLE,
+  // but if the table already exists and is missing columns, we catch it here
+  ['WebhookSubscription', 'name', 'TEXT', null],
+  ['WebhookSubscription', 'url', 'TEXT', null],
+  ['WebhookSubscription', 'secret', 'TEXT', null],
+  ['WebhookSubscription', 'events', 'TEXT', null],
+  ['WebhookSubscription', 'active', 'BOOLEAN', '1'],
+  ['WebhookSubscription', 'headers', 'TEXT', null],
+  ['WebhookSubscription', 'lastSentAt', 'DATETIME', null],
+  ['WebhookSubscription', 'lastStatus', 'TEXT', null],
+  ['WebhookSubscription', 'failCount', 'INTEGER', '0'],
+  ['WebhookSubscription', 'propertyId', 'TEXT', null],
+  ['WebhookSubscription', 'createdAt', 'DATETIME', null],
+  ['WebhookSubscription', 'updatedAt', 'DATETIME', null],
+  ['WebhookDelivery', 'subscriptionId', 'TEXT', null],
+  ['WebhookDelivery', 'event', 'TEXT', null],
+  ['WebhookDelivery', 'payload', 'TEXT', null],
+  ['WebhookDelivery', 'statusCode', 'INTEGER', null],
+  ['WebhookDelivery', 'response', 'TEXT', null],
+  ['WebhookDelivery', 'duration', 'INTEGER', null],
+  ['WebhookDelivery', 'success', 'BOOLEAN', '0'],
+  ['WebhookDelivery', 'error', 'TEXT', null],
+  ['WebhookDelivery', 'createdAt', 'DATETIME', null],
+]
+
+// Known tables that may be missing entirely from older databases
+// [table_name, createSQL]
+const KNOWN_TABLES = [
+  ['WebhookSubscription', `CREATE TABLE IF NOT EXISTS "WebhookSubscription" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "secret" TEXT NOT NULL,
+    "events" TEXT NOT NULL,
+    "active" INTEGER NOT NULL DEFAULT 1,
+    "headers" TEXT,
+    "lastSentAt" DATETIME,
+    "lastStatus" TEXT,
+    "failCount" INTEGER NOT NULL DEFAULT 0,
+    "propertyId" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT (datetime('now')),
+    "updatedAt" DATETIME NOT NULL DEFAULT (datetime('now'))
+  )`],
+  ['WebhookDelivery', `CREATE TABLE IF NOT EXISTS "WebhookDelivery" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "subscriptionId" TEXT NOT NULL,
+    "event" TEXT NOT NULL,
+    "payload" TEXT NOT NULL,
+    "statusCode" INTEGER,
+    "response" TEXT,
+    "duration" INTEGER,
+    "success" INTEGER NOT NULL,
+    "error" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT (datetime('now'))
+  )`],
 ]
 
 function main() {
@@ -50,7 +108,7 @@ function main() {
 
   // Only handle SQLite URLs
   if (!dbUrl.startsWith('file:')) {
-    console.log('[fix-schema] Not a SQLite database, skipping (prisma db push handles schema sync)')
+    console.log('[fix-schema] Not a SQLite database, skipping (prisma migrate deploy / db push handles schema sync)')
     return
   }
 
@@ -83,6 +141,26 @@ function main() {
     let skipped = 0
     let errors = 0
 
+    // First: create any missing tables
+    for (const [tableName, createSQL] of KNOWN_TABLES) {
+      try {
+        const tableCheck = db.prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
+        ).get(tableName)
+        if (tableCheck) {
+          skipped++
+          continue
+        }
+        db.exec(createSQL)
+        console.log(`[fix-schema] Created table ${tableName}`)
+        added++
+      } catch (e) {
+        console.error(`[fix-schema] Error creating table ${tableName}: ${e.message}`)
+        errors++
+      }
+    }
+
+    // Then: add any missing columns
     for (const [table, col, type, defaultVal] of KNOWN_COLUMNS) {
       try {
         // Check if table exists

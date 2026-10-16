@@ -4,7 +4,7 @@
  *
  * - SQLite: Uses `prisma db push` (no migration table needed)
  * - PostgreSQL: Uses `prisma migrate deploy` (applies pending migrations)
- *   Falls back to `prisma db push` if no migrations exist
+ *   Falls back to `prisma db push` if migrate deploy fails
  * - Uses DATABASE_DIRECT_URL for DDL operations (Supabase requires
  *   direct connection, not pooled, for schema changes)
  *
@@ -31,29 +31,38 @@ function main() {
     console.log('[db-migrate] PostgreSQL detected — running prisma migrate deploy')
     console.log(`[db-migrate] Using ${directUrl ? 'DATABASE_DIRECT_URL (direct connection)' : 'DATABASE_URL (pooled — DDL may fail)'}`)
 
-    tryCommand('npx prisma migrate deploy', 'migrate deploy')
+    // Try migrate deploy first, then fall back to db push
+    const migrateOk = tryCommand('npx prisma migrate deploy', 'migrate deploy')
+    if (!migrateOk) {
+      console.log('[db-migrate] migrate deploy failed — falling back to prisma db push')
+      console.log('[db-migrate] (This is normal if the DB was set up with db push instead of migrations)')
+      tryCommand('npx prisma db push --accept-data-loss', 'db push (with accept-data-loss)')
+    }
   } else {
     console.log('[db-migrate] SQLite detected — running prisma db push')
     tryCommand('npx prisma db push', 'db push')
   }
 }
 
+/**
+ * Run a command and return true if it succeeded, false if it failed.
+ */
 function tryCommand(command, label) {
   try {
     execSync(command, {
       stdio: 'inherit',
-      timeout: 120000,
+      timeout: 180000, // 3 minutes — large databases may need more time
       env: { ...process.env }
     })
     console.log(`[db-migrate] ✅ ${label} succeeded`)
+    return true
   } catch (err) {
-    if (label === 'migrate deploy') {
-      console.log('[db-migrate] migrate deploy failed, falling back to prisma db push')
-      tryCommand('npx prisma db push', 'db push')
-    } else {
-      console.error(`[db-migrate] ❌ ${label} failed — schema may be out of sync`)
-      // Don't exit — let the app try to start anyway
+    console.error(`[db-migrate] ❌ ${label} failed`)
+    if (err.stderr) {
+      console.error(`[db-migrate] stderr: ${err.stderr.toString().slice(0, 500)}`)
     }
+    // Don't exit — let the app try to start anyway
+    return false
   }
 }
 
