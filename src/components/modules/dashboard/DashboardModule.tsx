@@ -31,6 +31,7 @@ import { Progress } from '@/components/ui/progress'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { IntegrationFlowView } from '@/components/modules/dashboard/IntegrationFlowView'
 
 // ─── Types (split endpoint responses) ────────────────────────────────────
 interface KpisData {
@@ -439,6 +440,90 @@ function DashboardHeader({
           <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
         </button>
       </div>
+    </div>
+  )
+}
+
+// ─── Dashboard Date Filter (no title — title is in the parent header) ────
+function DashboardDateFilter({
+  activeFilter,
+  onFilterChange,
+  onRefresh,
+}: {
+  activeFilter: DateFilterType
+  onFilterChange: (filter: DateFilterType, from?: string, to?: string) => void
+  onRefresh: () => void
+}) {
+  const [showCustom, setShowCustom] = React.useState(false)
+  const [customFrom, setCustomFrom] = React.useState('')
+  const [customTo, setCustomTo] = React.useState('')
+
+  const handleCustomApply = () => {
+    if (customFrom && customTo) {
+      onFilterChange('custom', customFrom, customTo)
+      setShowCustom(false)
+    }
+  }
+
+  return (
+    <div className="mb-4 flex items-center justify-end gap-2 flex-wrap">
+      {DATE_FILTERS.map((opt) => (
+        <button
+          key={opt.value}
+          onClick={() => { setShowCustom(false); onFilterChange(opt.value) }}
+          className="rounded-full px-3.5 py-1.5 text-xs font-medium transition-all"
+          style={
+            activeFilter === opt.value
+              ? { backgroundColor: '#10B981', color: '#FFFFFF' }
+              : { backgroundColor: '#F3F4F6', color: '#6B7280' }
+          }
+        >
+          {opt.label}
+        </button>
+      ))}
+      {activeFilter === 'custom' && (
+        <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: '#10B981', backgroundColor: '#ECFDF5' }}>
+          <input
+            type="date"
+            value={customFrom}
+            onChange={(e) => setCustomFrom(e.target.value)}
+            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+          />
+          <span className="text-xs text-gray-400">→</span>
+          <input
+            type="date"
+            value={customTo}
+            onChange={(e) => setCustomTo(e.target.value)}
+            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+          />
+          {customFrom && customTo && (
+            <button
+              onClick={handleCustomApply}
+              className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-700"
+            >
+              Go
+            </button>
+          )}
+        </div>
+      )}
+      {activeFilter !== 'custom' && (
+        <button
+          onClick={() => setShowCustom(true)}
+          className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-gray-50"
+          style={{ borderColor: '#E5E7EB', color: '#6B7280' }}
+        >
+          <Calendar className="size-3" />
+          Custom
+        </button>
+      )}
+      <button
+        onClick={onRefresh}
+        className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-gray-50"
+        style={{ borderColor: '#E5E7EB' }}
+        aria-label="Refresh"
+      >
+        <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
+      </button>
     </div>
   )
 }
@@ -1443,6 +1528,26 @@ function DashboardError({ error, refetch }: { error: Error; refetch: () => void 
 // Main Dashboard Module
 // ═══════════════════════════════════════════════════════════════════════════
 export function DashboardModule() {
+  // Dashboard view mode: 'overview' for KPI dashboard, 'integration' for Integration Flow
+  // Sync with sidebar sub-module navigation (dashboard > overview / integration-flow)
+  const { activeSubModule } = useNavigationStore()
+  const [dashboardView, setDashboardView] = React.useState<'overview' | 'integration'>(
+    activeSubModule === 'integration-flow' ? 'integration' : 'overview',
+  )
+
+  // Sync when sidebar sub-module changes
+  React.useEffect(() => {
+    if (activeSubModule === 'integration-flow') setDashboardView('integration')
+    else if (activeSubModule === 'overview') setDashboardView('overview')
+  }, [activeSubModule])
+
+  // Also update the navigation store when toggling via the tab buttons
+  const handleViewChange = React.useCallback((view: 'overview' | 'integration') => {
+    setDashboardView(view)
+    const { navigateTo } = useNavigationStore.getState()
+    navigateTo('dashboard', view === 'integration' ? 'integration-flow' : 'overview')
+  }, [])
+
   // Date filter state — default 'today' for live data (works with SQLite + PostgreSQL)
   const [dateFilter, setDateFilter] = React.useState<'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom'>('today')
   const [customRange, setCustomRange] = React.useState<{ from: string; to: string } | null>(null)
@@ -1541,10 +1646,56 @@ export function DashboardModule() {
       <style>{scrollbarStyles}</style>
       <div className="p-3 sm:p-4 md:p-6">
         {/* Section 1: Welcome Header with Date Filter */}
-        <DashboardHeader activeFilter={dateFilter} onFilterChange={handleFilterChange} onRefresh={handleRefresh} />
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div>
+              <h1 className="text-[28px] font-bold leading-tight" style={{ color: '#111827' }}>
+                Dashboard
+              </h1>
+              <p className="mt-1 text-sm" style={{ color: '#6B7280' }}>
+                {dashboardView === 'overview' ? 'Overview of hotel performance and operations' : 'Cross-module integration flow & status'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Dashboard View Tabs */}
+            <div className="flex items-center rounded-full border border-gray-200 bg-gray-100 p-0.5">
+              <button
+                onClick={() => handleViewChange('overview')}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-xs font-medium transition-all',
+                  dashboardView === 'overview'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-500 hover:text-gray-700',
+                )}
+              >
+                Overview
+              </button>
+              <button
+                onClick={() => handleViewChange('integration')}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-xs font-medium transition-all',
+                  dashboardView === 'integration'
+                    ? 'bg-white text-gray-900 shadow-sm'
+                    : 'text-gray-500 hover:text-gray-700',
+                )}
+              >
+                Integration Flow
+              </button>
+            </div>
+          </div>
+        </div>
 
-        {/* Section 3: 5 Action Cards */}
-        <ActionCardsRow data={safeData} />
+        {/* Conditional rendering based on dashboard view */}
+        {dashboardView === 'integration' ? (
+          <IntegrationFlowView />
+        ) : (
+          <>
+            {/* Date Filter + Refresh row (title is in the header above) */}
+            <DashboardDateFilter activeFilter={dateFilter} onFilterChange={handleFilterChange} onRefresh={handleRefresh} />
+
+            {/* Section 3: 5 Action Cards */}
+            <ActionCardsRow data={safeData} />
 
         {/* ═══ BENTO GRID ═══ */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4" style={{ gridAutoFlow: 'dense' }}>
@@ -1621,6 +1772,8 @@ export function DashboardModule() {
             </div>
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   )

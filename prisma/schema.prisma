@@ -378,6 +378,7 @@ model Reservation {
   ratePostings   RoomRatePosting[]
   guestDocuments GuestDocument[]
   wakeUpCalls    WakeUpCall[]
+  posOrders      PosOrder[]
 
   @@index([status])
   @@index([checkIn])
@@ -409,6 +410,7 @@ model Folio {
   transactions FolioTransaction[]
   payments     FolioPayment[]
   ratePostings RoomRatePosting[]
+  posOrders    PosOrder[]
 
   @@index([reservationId])
   @@index([guestId])
@@ -428,6 +430,8 @@ model FolioTransaction {
   reference       String? // outlet/order reference
   outlet          String?
   postedBy        String?
+  journalEntryId  String? // link to the auto-posted journal entry for reversal tracking
+  isVoided        Boolean  @default(false)
   createdAt       DateTime @default(now())
 
   propertyId String   @default("prop-1")
@@ -549,11 +553,15 @@ model PosOrder {
   property   Property    @relation(fields: [propertyId], references: [id])
   outlet     Outlet?     @relation(fields: [outletId], references: [id])
   items      OrderItem[]
+  reservation Reservation? @relation(fields: [reservationId], references: [id])
+  folio      Folio?       @relation(fields: [folioId], references: [id])
 
   @@index([status])
   @@index([createdAt])
   @@index([outletId])
   @@index([propertyId])
+  @@index([reservationId])
+  @@index([folioId])
 }
 
 model OrderItem {

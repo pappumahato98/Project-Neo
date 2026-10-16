@@ -867,35 +867,54 @@ export async function POST(request: NextRequest) {
       }
 
       const finalAmount = paymentAmount || existingOrder.totalAmount
+      const isRoomCharge = existingOrder.folioId != null && existingOrder.paymentStatus !== 'paid'
       const updated = await db.posOrder.update({
         where: { id: closeOrderId },
         data: {
           status: 'closed',
-          paymentStatus: 'paid',
+          paymentStatus: isRoomCharge ? 'room_charge' : 'paid',
           // Store payment method in serverName if empty, or append as JSON
           serverName: existingOrder.serverName
-            ? JSON.stringify({ guestName: existingOrder.serverName, paymentMethod: paymentMethod || 'cash' })
-            : paymentMethod || 'cash',
+            ? JSON.stringify({ guestName: existingOrder.serverName, paymentMethod: paymentMethod || (isRoomCharge ? 'room_charge' : 'cash') })
+            : paymentMethod || (isRoomCharge ? 'room_charge' : 'cash'),
         },
       })
-      broadcastEvent('order:closed', { orderId: closeOrderId, paymentMethod, finalAmount })
+      broadcastEvent('order:closed', { orderId: closeOrderId, paymentMethod, finalAmount, isRoomCharge })
       afterMutation('pos')
       afterMutation('inventory')
 
       // Auto-post POS revenue to journal (fire-and-forget)
-      const { postPosRevenue } = await import('@/lib/accounting/auto-post')
+      // For room charges: DR Accounts Receivable, CR Revenue (via postPosRoomCharge)
+      // For cash/card payments: DR Cash, CR Revenue (via postPosRevenue)
       const outlet = await db.outlet.findUnique({ where: { id: existingOrder.outletId }, select: { name: true, code: true } })
       const taxAmt = existingOrder.taxAmount || 0
       const netAmt = (finalAmount || existingOrder.totalAmount) - taxAmt
       const postedBy = auth ? `${auth.user.firstName} ${auth.user.lastName}` : 'System'
-      postPosRevenue({
-        orderId: closeOrderId,
-        outletName: outlet?.name || 'Unknown',
-        outletCode: outlet?.code || undefined,
-        amount: netAmt,
-        taxAmount: taxAmt,
-        postedBy,
-      }).catch(() => {})
+
+      if (isRoomCharge && existingOrder.folioId) {
+        // Room charge: post DR AR, CR Revenue
+        const { postPosRoomCharge } = await import('@/lib/accounting/auto-post')
+        postPosRoomCharge({
+          orderId: closeOrderId,
+          folioId: existingOrder.folioId,
+          outletName: outlet?.name || 'Unknown',
+          outletCode: outlet?.code || undefined,
+          amount: netAmt,
+          taxAmount: taxAmt,
+          postedBy,
+        }).catch(() => {})
+      } else {
+        // Cash payment: post DR Cash, CR Revenue
+        const { postPosRevenue } = await import('@/lib/accounting/auto-post')
+        postPosRevenue({
+          orderId: closeOrderId,
+          outletName: outlet?.name || 'Unknown',
+          outletCode: outlet?.code || undefined,
+          amount: netAmt,
+          taxAmount: taxAmt,
+          postedBy,
+        }).catch(() => {})
+      }
 
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
@@ -1047,45 +1066,91 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'charge_to_room') {
-      const { reservationId, amount, description } = body
+      const { reservationId, amount, description, orderId: chargeOrderId } = body
 
       // Find folio for this reservation
-      let folio = await db.folio.findFirst({ where: { reservationId } })
+      let folio = await db.folio.findFirst({
+        where: { reservationId },
+        include: { guest: { select: { firstName: true, lastName: true } } },
+      })
       if (!folio) {
         const reservation = await db.reservation.findUnique({ where: { id: reservationId }, select: { guestId: true } })
         if (!reservation) {
           return cachedError('Reservation not found', 404)
         }
         folio = await db.folio.create({ data: { reservationId, guestId: reservation.guestId } })
+        // Re-fetch with guest info
+        folio = await db.folio.findUnique({
+          where: { id: folio.id },
+          include: { guest: { select: { firstName: true, lastName: true } } },
+        })
       }
 
       // Post charge to folio
       const taxAmt = Math.round(amount * taxRateDecimal)
-      await db.folioTransaction.create({
+      const folioTxn = await db.folioTransaction.create({
         data: {
-          folioId: folio.id,
-          transactionType: 'restaurant',
-          description: description || 'Restaurant charge',
+          folioId: folio!.id,
+          transactionType: 'f_and_b',
+          description: description || 'Restaurant charge to room',
           amount,
           taxAmount: taxAmt,
           totalAmount: amount + taxAmt,
           quantity: 1,
           outlet: 'Restaurant',
           postedBy: 'POS',
+          reference: chargeOrderId || null,
         },
       })
 
+      // Link POS order to folio if orderId provided
+      if (chargeOrderId) {
+        await db.posOrder.update({
+          where: { id: chargeOrderId },
+          data: { folioId: folio!.id, reservationId, paymentStatus: 'room_charge' },
+        }).catch(() => {})
+      }
+
       // Recalculate folio balance
       const [allCharges, allPayments] = await Promise.all([
-        db.folioTransaction.findMany({ where: { folioId: folio.id }, select: { totalAmount: true } }),
-        db.folioPayment.findMany({ where: { folioId: folio.id }, select: { amount: true } }),
+        db.folioTransaction.findMany({ where: { folioId: folio!.id }, select: { totalAmount: true } }),
+        db.folioPayment.findMany({ where: { folioId: folio!.id }, select: { amount: true } }),
       ])
       const newBalance = allCharges.reduce((s, c) => s + c.totalAmount, 0) - allPayments.reduce((s, p) => s + p.amount, 0)
-      await db.folio.update({ where: { id: folio.id }, data: { balance: newBalance } })
+      await db.folio.update({ where: { id: folio!.id }, data: { balance: newBalance } })
+
+      // Update reservation totals
+      await db.reservation.update({
+        where: { id: reservationId },
+        data: { totalAmount: { increment: amount + taxAmt } },
+      }).catch(() => {})
 
       afterMutation('folio')
-      broadcastEvent('pos:charge_to_room', { folioId: folio.id, amount, reservationId })
-      return NextResponse.json({ success: true, folioId: folio.id, amount }, { headers: clearCacheHeaders() })
+      afterMutation('reservations')
+      broadcastEvent('pos:charge_to_room', { folioId: folio!.id, amount, reservationId })
+
+      // Auto-post to accounting: DR Accounts Receivable, CR Revenue (fire-and-forget)
+      const { postFolioCharge } = await import('@/lib/accounting/auto-post')
+      const guestName = folio!.guest ? `${folio!.guest.firstName} ${folio!.guest.lastName}`.trim() : 'Guest'
+      const postedBy = auth ? `${auth.user.firstName} ${auth.user.lastName}` : 'System'
+      postFolioCharge({
+        folioId: folio!.id,
+        guestName,
+        transactionType: 'f_and_b',
+        amount,
+        taxAmount: taxAmt,
+        description: description || 'Restaurant charge to room',
+        outlet: 'Restaurant',
+        postedBy,
+      }).then(async (result) => {
+        // Store journal entry link on the folio transaction for future void tracking
+        if (result !== undefined) {
+          // The postFolioCharge returns void, but the journal entry is created
+          // We'll track via sourceModule/sourceId on the journal entry
+        }
+      }).catch(() => {})
+
+      return NextResponse.json({ success: true, folioId: folio!.id, amount, folioTransactionId: folioTxn.id }, { headers: clearCacheHeaders() })
     }
 
     if (action === 'link_recipe') {

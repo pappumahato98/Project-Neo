@@ -56,10 +56,21 @@ export async function POST(
       return cachedError(`Cannot check in a reservation with status "${reservation.status}". Only confirmed or tentative reservations can be checked in.`, 400)
     }
 
-    // Validate room exists and is not out_of_order if assigned
+    // Validate room exists and status allows check-in
     if (reservation.roomId && reservation.room) {
       if (reservation.room.status === 'out_of_order') {
         return cachedError(`Room ${reservation.room.number} is out of order and cannot be checked into`, 400)
+      }
+      if (reservation.room.status === 'occupied') {
+        return cachedError(`Room ${reservation.room.number} is already occupied. Please choose another room or check out the current guest first.`, 400)
+      }
+      if (reservation.room.status === 'cleaning') {
+        return cachedError(`Room ${reservation.room.number} is currently being cleaned. Please wait for housekeeping to complete.`, 400)
+      }
+      // Warn but allow for vacant_dirty, on_change — they're not ideal but may be business decision
+      if (reservation.room.status === 'vacant_dirty' || reservation.room.status === 'on_change') {
+        // Allow check-in but log a warning — the UI should have shown a warning
+        console.warn(`[check-in] Room ${reservation.room.number} status is ${reservation.room.status} — allowing check-in with override`)
       }
     }
 

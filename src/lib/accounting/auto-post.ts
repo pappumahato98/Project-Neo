@@ -522,6 +522,225 @@ export async function postEventsRevenue(params: {
 }
 
 /**
+ * Auto-post POS room charge (order charged to guest folio).
+ * DR Accounts Receivable (not Cash), CR Revenue, CR VAT.
+ * This is used when a POS order is charged to a room instead of paid directly.
+ */
+export async function postPosRoomCharge(params: {
+  orderId: string
+  folioId: string
+  outletName: string
+  outletCode?: string
+  amount: number
+  taxAmount: number
+  postedBy: string
+}): Promise<void> {
+  const { orderId, folioId, outletName, outletCode, amount, taxAmount, postedBy } = params
+  const netAmount = round2(amount)
+  const tax = round2(taxAmount)
+  const total = round2(netAmount + tax)
+
+  try {
+    // Determine revenue account based on outlet code
+    let revenueCode: string = ACCT.FB_RESTAURANT
+    const code = (outletCode || outletName || '').toLowerCase()
+    if (code.includes('bar') || code.includes('lounge')) revenueCode = ACCT.FB_BAR
+    else if (code.includes('spa')) revenueCode = ACCT.SPA_REVENUE
+    else if (code.includes('laundry')) revenueCode = ACCT.LAUNDRY_REVENUE
+    else if (code.includes('business') || code.includes('bc')) revenueCode = ACCT.BUSINESS_CENTER_REVENUE
+    else if (code.includes('gift') || code.includes('shop')) revenueCode = ACCT.GIFT_SHOP_REVENUE
+
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+    const revAcct = await findAccountByCode(revenueCode)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+
+    if (!arAcct || !revAcct) {
+      console.warn('[AutoPost] Missing AR or Revenue accounts for POS room charge, skipping')
+      return
+    }
+
+    const lines: JournalLineInput[] = [
+      { accountId: arAcct.id, debit: total, credit: 0, narration: `Room charge — ${outletName} (on folio)` },
+      { accountId: revAcct.id, debit: 0, credit: netAmount, narration: `F&B revenue (room charge) — ${outletName}` },
+    ]
+    if (tax > 0 && vatAcct) {
+      lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: `VAT on F&B (room charge) — ${outletName}` })
+    }
+
+    await createJournalEntry({
+      description: `POS Room Charge — ${outletName}`,
+      reference: `POS-ROOM-${orderId.slice(0, 8)}`,
+      sourceModule: 'pos',
+      sourceId: orderId,
+      createdBy: postedBy,
+      lines,
+    })
+  } catch (error) {
+    console.error('[AutoPost] postPosRoomCharge error:', error)
+  }
+}
+
+/**
+ * Auto-post void reversal entry.
+ * When a FolioTransaction is voided, create a reversal journal entry
+ * that mirrors the original entry with debits/credits swapped.
+ */
+export async function postVoidReversal(params: {
+  originalJournalEntryId?: string
+  folioId: string
+  transactionType: string
+  description: string
+  amount: number
+  taxAmount: number
+  voidReason: string
+  voidedBy: string
+}): Promise<{ success: boolean; entryId?: string }> {
+  const { originalJournalEntryId, folioId, transactionType, description, amount, taxAmount, voidReason, voidedBy } = params
+
+  try {
+    // If we have the original journal entry, reverse its lines directly
+    if (originalJournalEntryId) {
+      const original = await db.journalEntry.findUnique({
+        where: { id: originalJournalEntryId },
+        include: { lines: true },
+      })
+
+      if (original && original.status === 'posted') {
+        // Create reversal by swapping debit/credit on each line
+        const reversalLines: JournalLineInput[] = original.lines.map(line => ({
+          accountId: line.accountId,
+          debit: line.credit,   // swap
+          credit: line.debit,   // swap
+          narration: `REVERSAL: ${line.narration || description} — Void: ${voidReason}`,
+        }))
+
+        const result = await createJournalEntry({
+          description: `VOID REVERSAL — ${description}`,
+          reference: `VOID-${originalJournalEntryId.slice(0, 8)}`,
+          sourceModule: 'front_desk',
+          sourceId: folioId,
+          createdBy: voidedBy,
+          lines: reversalLines,
+        })
+
+        // Mark original as voided
+        if (result.success) {
+          await db.journalEntry.update({
+            where: { id: originalJournalEntryId },
+            data: { status: 'voided' },
+          }).catch(() => {})
+        }
+
+        return result
+      }
+    }
+
+    // Fallback: Create manual reversal based on transaction type
+    const netAmount = round2(amount)
+    const tax = round2(taxAmount)
+    const total = round2(netAmount + tax)
+
+    if (total <= 0) return { success: false }
+
+    // Determine the revenue account to credit (reversal = debit the revenue)
+    let revenueCode: string = ACCT.OTHER_REVENUE
+    if (transactionType === 'room') revenueCode = ACCT.ROOM_REVENUE
+    else if (transactionType === 'f_and_b') revenueCode = ACCT.FB_RESTAURANT
+    else if (transactionType === 'laundry') revenueCode = ACCT.LAUNDRY_REVENUE
+    else if (transactionType === 'spa') revenueCode = ACCT.SPA_REVENUE
+    else if (transactionType === 'business_center') revenueCode = ACCT.BUSINESS_CENTER_REVENUE
+
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+    const revAcct = await findAccountByCode(revenueCode)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+
+    if (!arAcct || !revAcct) {
+      console.warn('[AutoPost] Missing accounts for void reversal, skipping')
+      return { success: false }
+    }
+
+    // Reversal: DR Revenue, DR VAT (to reverse the original credits), CR AR
+    const lines: JournalLineInput[] = [
+      { accountId: revAcct.id, debit: netAmount, credit: 0, narration: `REVERSAL: ${transactionType} revenue — Void: ${voidReason}` },
+      { accountId: arAcct.id, debit: 0, credit: total, narration: `REVERSAL: AR — Void: ${voidReason}` },
+    ]
+    if (tax > 0 && vatAcct) {
+      lines.push({ accountId: vatAcct.id, debit: tax, credit: 0, narration: `REVERSAL: VAT — Void: ${voidReason}` })
+    }
+
+    const result = await createJournalEntry({
+      description: `VOID REVERSAL — ${description}`,
+      reference: `VOID-FOLIO-${folioId.slice(0, 8)}`,
+      sourceModule: 'front_desk',
+      sourceId: folioId,
+      createdBy: voidedBy,
+      lines,
+    })
+
+    return result
+  } catch (error) {
+    console.error('[AutoPost] postVoidReversal error:', error)
+    return { success: false }
+  }
+}
+
+/**
+ * Auto-post void payment reversal.
+ * When a FolioPayment is voided, create a reversal journal entry.
+ */
+export async function postVoidPaymentReversal(params: {
+  folioId: string
+  guestName: string
+  paymentMethod: string
+  amount: number
+  voidReason: string
+  voidedBy: string
+}): Promise<{ success: boolean; entryId?: string }> {
+  const { folioId, guestName, paymentMethod, amount, voidReason, voidedBy } = params
+  const total = round2(amount)
+  if (total <= 0) return { success: false }
+
+  try {
+    // Determine the original debit account (Cash/Card/Bank)
+    let debitAccountCode: string = ACCT.CASH
+    if (['visa', 'mastercard', 'amex'].includes(paymentMethod.toLowerCase())) {
+      debitAccountCode = ACCT.CARD_RECEIVABLE
+    } else if (paymentMethod === 'bank_transfer') {
+      debitAccountCode = ACCT.BANK_NABIL
+    } else if (paymentMethod === 'city_ledger') {
+      debitAccountCode = ACCT.CITY_LEDGER_RECEIVABLE
+    }
+
+    const debitAcct = await findAccountByCode(debitAccountCode)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+
+    if (!debitAcct || !arAcct) {
+      console.warn('[AutoPost] Missing accounts for void payment reversal, skipping')
+      return { success: false }
+    }
+
+    // Original: DR Cash/Card, CR AR
+    // Reversal: DR AR, CR Cash/Card
+    const result = await createJournalEntry({
+      description: `VOID PAYMENT — ${guestName} (${paymentMethod})`,
+      reference: `VOID-PAY-${folioId.slice(0, 8)}`,
+      sourceModule: 'front_desk',
+      sourceId: folioId,
+      createdBy: voidedBy,
+      lines: [
+        { accountId: arAcct.id, debit: total, credit: 0, narration: `REVERSAL: AR restored — Void: ${voidReason}` },
+        { accountId: debitAcct.id, debit: 0, credit: total, narration: `REVERSAL: Payment reversed — ${guestName} via ${paymentMethod} — Void: ${voidReason}` },
+      ],
+    })
+
+    return result
+  } catch (error) {
+    console.error('[AutoPost] postVoidPaymentReversal error:', error)
+    return { success: false }
+  }
+}
+
+/**
  * Auto-post purchase order delivery (inventory purchase).
  * DR Inventory/F&B COGS, CR Accounts Payable.
  */

@@ -25,6 +25,10 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Dashboard',
     icon: LayoutDashboard,
     color: 'text-emerald-600',
+    children: [
+      { id: 'overview', label: 'Overview' },
+      { id: 'integration-flow', label: 'Integration Flow' },
+    ],
   },
   {
     id: 'admin',

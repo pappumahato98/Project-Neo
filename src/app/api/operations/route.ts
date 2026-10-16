@@ -631,6 +631,20 @@ export async function POST(request: NextRequest) {
 
       afterMutation('operations')
 
+      // Auto check-out expected departures (info-only in run-audit, actual checkout happens in close-day)
+      const expectedDepartures = await db.reservation.findMany({
+        where: {
+          status: 'checked_in',
+          checkOut: { lte: nepalToday },
+        },
+        select: {
+          id: true,
+          confirmationNo: true,
+          room: { select: { number: true } },
+          guest: { select: { firstName: true, lastName: true } },
+        },
+      })
+
       return NextResponse.json({
         success: true,
         audit,
@@ -640,6 +654,12 @@ export async function POST(request: NextRequest) {
           totalNightsPosted: autoPostResults.reduce((s, r) => s + r.postedCount, 0),
           totalAmountPosted: autoPostResults.reduce((s, r) => s + r.totalAmount, 0),
         },
+        expectedDepartures: expectedDepartures.map(d => ({
+          reservationId: d.id,
+          confirmationNo: d.confirmationNo,
+          roomNumber: d.room?.number || 'N/A',
+          guestName: d.guest ? `${d.guest.firstName} ${d.guest.lastName}`.trim() : 'Guest',
+        })),
       }, { headers: clearCacheHeaders() })
     }
 
@@ -693,7 +713,74 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 2. Compute revenue/occupancy for the audit record
+      // 2. Auto check-out expected departures (guests whose checkOut date has passed)
+      const expectedDepartures = await db.reservation.findMany({
+        where: {
+          status: 'checked_in',
+          checkOut: { lte: nepalToday },
+        },
+        include: {
+          room: { select: { id: true, number: true } },
+          guest: { select: { firstName: true, lastName: true } },
+          folios: { select: { id: true, balance: true, status: true } },
+        },
+      })
+
+      const autoCheckOutResults: Array<{ reservationId: string; roomNumber: string; guestName: string; folioBalance: number }> = []
+
+      for (const res of expectedDepartures) {
+        try {
+          const guestName = res.guest ? `${res.guest.firstName} ${res.guest.lastName}`.trim() : 'Guest'
+
+          // Update room status to vacant_dirty
+          if (res.roomId) {
+            await db.room.update({
+              where: { id: res.roomId },
+              data: { status: 'vacant_dirty' },
+            })
+
+            // Create housekeeping checkout task
+            await db.hkTask.create({
+              data: {
+                roomId: res.roomId,
+                taskType: 'checkout_clean',
+                priority: 'high',
+                status: 'pending',
+                assignedTo: null,
+                notes: `Auto checkout cleaning — ${guestName}`,
+                propertyId,
+              },
+            })
+          }
+
+          // Close zero-balance folios
+          for (const folio of res.folios) {
+            if (folio.status === 'open' && folio.balance <= 0.01) {
+              await db.folio.update({
+                where: { id: folio.id },
+                data: { status: 'closed' },
+              })
+            }
+          }
+
+          // Update reservation status
+          await db.reservation.update({
+            where: { id: res.id },
+            data: { status: 'checked_out' },
+          })
+
+          autoCheckOutResults.push({
+            reservationId: res.id,
+            roomNumber: res.room?.number || 'N/A',
+            guestName,
+            folioBalance: res.folios.length > 0 ? res.folios[0].balance : 0,
+          })
+        } catch (checkoutErr) {
+          console.error(`[close-day] Auto check-out failed for reservation ${res.id}:`, checkoutErr)
+        }
+      }
+
+      // 3. Compute revenue/occupancy for the audit record
       const [todayTransactions, allRooms, property] = await withPoolRetry(() => Promise.all([
         db.folioTransaction.findMany({
           where: { createdAt: { gte: nepalToday, lt: nepalTomorrow } },
@@ -760,6 +847,11 @@ export async function POST(request: NextRequest) {
           reservationsPosted: autoPostResults.length,
           totalNightsPosted: autoPostResults.reduce((s, r) => s + r.postedCount, 0),
           totalAmountPosted: autoPostResults.reduce((s, r) => s + r.totalAmount, 0),
+        },
+        autoCheckOut: autoCheckOutResults,
+        autoCheckOutSummary: {
+          reservationsCheckedOut: autoCheckOutResults.length,
+          outstandingBalances: autoCheckOutResults.filter(r => r.folioBalance > 0.01).length,
         },
       }, { headers: clearCacheHeaders() })
     }

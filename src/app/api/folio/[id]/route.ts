@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { postRoomRevenue, postFolioCharge, postFolioSettlement } from '@/lib/accounting/auto-post'
+import { postRoomRevenue, postFolioCharge, postFolioSettlement, postVoidReversal, postVoidPaymentReversal } from '@/lib/accounting/auto-post'
 import { cachedError, cachedJson, clearCacheHeaders } from '@/lib/api-response'
 
 // GET: Fetch a single folio with full transaction & payment history
@@ -222,6 +222,10 @@ export async function DELETE(
         return cachedError('Transaction not found in this folio', 404)
       }
 
+      if (txn.isVoided) {
+        return cachedError('Transaction is already voided', 400)
+      }
+
       // Wrap writes in withRetry for transient error resilience
       const updatedFolio = await withRetry(async () => {
         // Soft-delete: set amounts to 0, append reason to description
@@ -232,6 +236,7 @@ export async function DELETE(
             taxAmount: 0,
             totalAmount: 0,
             description: `${txn.description} [VOIDED: ${reason}]`,
+            isVoided: true,
           },
         })
 
@@ -248,6 +253,14 @@ export async function DELETE(
           where: { id },
           data: { balance: newBalance },
         })
+
+        // Update reservation totalAmount (decrement by the voided amount)
+        if (folio.reservationId) {
+          await db.reservation.update({
+            where: { id: folio.reservationId },
+            data: { totalAmount: { decrement: txn.totalAmount } },
+          }).catch(() => {})
+        }
 
         return db.folio.findUnique({
           where: { id },
@@ -266,6 +279,19 @@ export async function DELETE(
         })
       })
 
+      // Auto-post void reversal to accounting (fire-and-forget)
+      const voidedBy = `${auth.user.firstName} ${auth.user.lastName}`
+      postVoidReversal({
+        originalJournalEntryId: txn.journalEntryId || undefined,
+        folioId: id,
+        transactionType: txn.transactionType,
+        description: txn.description,
+        amount: txn.amount,
+        taxAmount: txn.taxAmount,
+        voidReason: reason,
+        voidedBy,
+      }).catch(() => {})
+
       return NextResponse.json({ folio: updatedFolio }, { headers: clearCacheHeaders() })
     } else if (type === 'void_payment' && paymentId) {
       // Verify the payment belongs to this folio
@@ -276,6 +302,13 @@ export async function DELETE(
       if (!pay) {
         return cachedError('Payment not found in this folio', 404)
       }
+
+      if (pay.amount === 0) {
+        return cachedError('Payment is already voided', 400)
+      }
+
+      // Store original amount before voiding
+      const originalAmount = pay.amount
 
       // Wrap writes in withRetry for transient error resilience
       const updatedFolio = await withRetry(async () => {
@@ -302,6 +335,14 @@ export async function DELETE(
           data: { balance: newBalance },
         })
 
+        // Update reservation paidAmount (decrement by the voided amount)
+        if (folio.reservationId) {
+          await db.reservation.update({
+            where: { id: folio.reservationId },
+            data: { paidAmount: { decrement: originalAmount } },
+          }).catch(() => {})
+        }
+
         return db.folio.findUnique({
           where: { id },
           include: {
@@ -318,6 +359,24 @@ export async function DELETE(
           },
         })
       })
+
+      // Auto-post void payment reversal to accounting (fire-and-forget)
+      const folioWithGuest = await db.folio.findUnique({
+        where: { id },
+        include: { guest: { select: { firstName: true, lastName: true } } },
+      })
+      const guestName = folioWithGuest?.guest
+        ? `${folioWithGuest.guest.firstName} ${folioWithGuest.guest.lastName}`.trim()
+        : 'Guest'
+      const voidedBy = `${auth.user.firstName} ${auth.user.lastName}`
+      postVoidPaymentReversal({
+        folioId: id,
+        guestName,
+        paymentMethod: pay.paymentMethod,
+        amount: originalAmount,
+        voidReason: reason,
+        voidedBy,
+      }).catch(() => {})
 
       return NextResponse.json({ folio: updatedFolio }, { headers: clearCacheHeaders() })
     } else {
