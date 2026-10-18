@@ -210,3 +210,28 @@ Stage Summary:
 - Render deployment start script will run: setup-prisma → fix-schema → db-migrate → auto-seed → next start
 - db-migrate tries `prisma migrate deploy` first, falls back to `prisma db push --accept-data-loss` if it fails
 - Pushed commit 5e9a5a3 to GitHub — Render will auto-deploy
+
+---
+Task ID: property-switch-fix
+Agent: Main
+Task: Fix property/branch switching — data doesn't change when switching properties
+
+Work Log:
+- Diagnosed root cause: React Query cache was not partitioned by propertyId
+- All query keys used flat arrays like ['rooms', 'board'] — no propertyId
+- When switching properties, placeholderData showed OLD property data briefly
+- Updated queryKeys.ts: all 17 key factories now require pid as first arg
+- Updated all invalidation helpers: all 8 now require pid as second arg
+- Updated 26 files that use qk. or invalidate. (57 call-site changes)
+- Updated 120 files with inline queryKey arrays (484 changes)
+- Fixed 48 lint errors (usePropertyStore in non-component functions)
+- Fixed 3 parsing errors (hook placed inside component params)
+- Changed providers.tsx property switch handler from invalidateQueries() to removeQueries()
+  - This prevents showing stale data from old property as placeholder
+- Pushed commit ba13cba to GitHub
+
+Stage Summary:
+- React Query cache is now fully partitioned by propertyId
+- Switching properties immediately removes old data and fetches fresh data
+- All 125+ components pass activeProperty.id in their query keys
+- No more "old property data flash" on property switch
