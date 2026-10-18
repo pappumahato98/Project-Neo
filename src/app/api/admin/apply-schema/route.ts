@@ -58,10 +58,35 @@ export async function POST(req: NextRequest) {
     }
 
     // Define all missing columns/tables that need to be applied
+    // These are columns that may be missing from older deployed databases
+    // even though they exist in migrations — because migrations may not have run
     const missingColumns = [
       // Cross-module relations
       { table: 'FolioTransaction', column: 'journalEntryId', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
       { table: 'FolioTransaction', column: 'isVoided', type: isPostgres ? 'BOOLEAN NOT NULL DEFAULT false' : 'BOOLEAN NOT NULL DEFAULT 0', default: null },
+      // LedgerAccount hierarchy (may be missing if DB was set up with older schema)
+      { table: 'LedgerAccount', column: 'parentId', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      // JournalEntry extended fields (may be missing from older deploys)
+      { table: 'JournalEntry', column: 'fiscalYear', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'voucherType', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'voucherNo', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'narration', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'attachments', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'status', type: isPostgres ? "TEXT NOT NULL DEFAULT 'draft'" : "TEXT NOT NULL DEFAULT 'draft'", default: null },
+      { table: 'JournalEntry', column: 'sourceModule', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'sourceId', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'createdBy', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'postedBy', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntry', column: 'postedAt', type: isPostgres ? 'TIMESTAMP(3)' : 'DATETIME', default: null },
+      // JournalEntryLine extended fields
+      { table: 'JournalEntryLine', column: 'subAccountId', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntryLine', column: 'ledgerFolio', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntryLine', column: 'narration', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'JournalEntryLine', column: 'remarks', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      // PosOrder void fields
+      { table: 'PosOrder', column: 'voidedAt', type: isPostgres ? 'TIMESTAMP(3)' : 'DATETIME', default: null },
+      { table: 'PosOrder', column: 'voidedBy', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
+      { table: 'PosOrder', column: 'voidReason', type: isPostgres ? 'TEXT' : 'TEXT', default: null },
     ]
 
     const missingTables = isPostgres ? [
