@@ -141,36 +141,12 @@ function startKeepAlive() {
 }
 
 // ─── Self-Healing Schema Sync ──────────────────────────────────────────
-// Columns that may be missing from older deployed databases.
-// Each entry: [table, column, postgresSQL, sqliteSQL]
-const SCHEMA_PATCHES: [string, string, string, string][] = [
-  // Cross-module relations
-  ['FolioTransaction', 'journalEntryId', 'TEXT', 'TEXT'],
-  ['FolioTransaction', 'isVoided', 'BOOLEAN NOT NULL DEFAULT false', 'BOOLEAN NOT NULL DEFAULT 0'],
-  // LedgerAccount hierarchy
-  ['LedgerAccount', 'parentId', 'TEXT', 'TEXT'],
-  // JournalEntry extended fields
-  ['JournalEntry', 'fiscalYear', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'voucherType', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'voucherNo', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'narration', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'attachments', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'status', "TEXT NOT NULL DEFAULT 'draft'", "TEXT NOT NULL DEFAULT 'draft'"],
-  ['JournalEntry', 'sourceModule', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'sourceId', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'createdBy', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'postedBy', 'TEXT', 'TEXT'],
-  ['JournalEntry', 'postedAt', 'TIMESTAMP(3)', 'DATETIME'],
-  // JournalEntryLine extended fields
-  ['JournalEntryLine', 'subAccountId', 'TEXT', 'TEXT'],
-  ['JournalEntryLine', 'ledgerFolio', 'TEXT', 'TEXT'],
-  ['JournalEntryLine', 'narration', 'TEXT', 'TEXT'],
-  ['JournalEntryLine', 'remarks', 'TEXT', 'TEXT'],
-  // PosOrder void fields
-  ['PosOrder', 'voidedAt', 'TIMESTAMP(3)', 'DATETIME'],
-  ['PosOrder', 'voidedBy', 'TEXT', 'TEXT'],
-  ['PosOrder', 'voidReason', 'TEXT', 'TEXT'],
-]
+// Comprehensive: covers ALL 1,283 non-id columns from the Prisma schema.
+// Data loaded from schema-patches.json (auto-generated from schema).
+// On server start, checks each column against the actual database
+// and adds any that are missing via ALTER TABLE ADD COLUMN.
+import SCHEMA_PATCHES_RAW from '@/lib/schema-patches.json'
+const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
 
 // Tables that may be missing entirely
 const MISSING_TABLES_PG = [
@@ -219,7 +195,7 @@ async function syncSchema() {
         isPostgres = false
       }
 
-      console.log(`[schema-sync] Checking for missing columns/tables (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
+      console.log(`[schema-sync] Checking ${SCHEMA_PATCHES.length} columns + missing tables (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
 
       let addedColumns = 0
       let addedTables = 0
@@ -233,59 +209,75 @@ async function syncSchema() {
           await db.$executeRawUnsafe(sql)
           addedTables++
         } catch {
-          // Table likely already exists — that's fine
           skipped++
         }
       }
 
-      // 2. Add missing columns
-      for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
-        try {
-          let columnExists = false
+      // 2. Add missing columns — batch check for performance
+      // For PostgreSQL, check all columns at once using information_schema
+      if (isPostgres) {
+        // Get all existing columns in one query
+        const existingCols = await db.$queryRawUnsafe(
+          `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+        ) as Array<{ table_name: string; column_name: string }>
+        const existingSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
 
-          if (isPostgres) {
-            const cols = await db.$queryRawUnsafe(
-              `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${table}' AND column_name = '${column}'`
-            ) as Array<{ column_name: string }>
-            columnExists = cols.length > 0
-          } else {
-            const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
-            columnExists = cols.some(c => c.name === column)
-          }
-
-          if (columnExists) {
+        for (const [table, column, pgType] of SCHEMA_PATCHES) {
+          if (existingSet.has(`${table}.${column}`)) {
             skipped++
             continue
           }
-
-          // Add the missing column
-          const colType = isPostgres ? pgType : sqliteType
-          if (isPostgres) {
-            // PostgreSQL: ALTER TABLE ADD COLUMN IF NOT EXISTS
+          try {
             await db.$executeRawUnsafe(
-              `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${column}" ${colType}`
+              `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${column}" ${pgType}`
             )
-          } else {
-            // SQLite: ALTER TABLE ADD COLUMN (no IF NOT EXISTS)
-            await db.$executeRawUnsafe(
-              `ALTER TABLE "${table}" ADD COLUMN "${column}" ${colType}`
-            )
+            console.log(`[schema-sync] ✅ Added ${table}.${column}`)
+            addedColumns++
+          } catch {
+            errors++
           }
-          console.log(`[schema-sync] ✅ Added ${table}.${column}`)
-          addedColumns++
-        } catch (e) {
-          // Column likely already exists or type mismatch — non-fatal
-          errors++
+        }
+      } else {
+        // SQLite: check per-table using PRAGMA
+        const tableCache = new Map<string, Set<string>>()
+        for (const [table, column, , sqliteType] of SCHEMA_PATCHES) {
+          try {
+            let colSet = tableCache.get(table)
+            if (!colSet) {
+              try {
+                const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
+                colSet = new Set(cols.map(c => c.name))
+                tableCache.set(table, colSet)
+              } catch {
+                // Table doesn't exist
+                skipped++
+                continue
+              }
+            }
+            if (colSet.has(column)) {
+              skipped++
+              continue
+            }
+            await db.$executeRawUnsafe(
+              `ALTER TABLE "${table}" ADD COLUMN "${column}" ${sqliteType}`
+            )
+            console.log(`[schema-sync] ✅ Added ${table}.${column}`)
+            addedColumns++
+          } catch {
+            errors++
+          }
         }
       }
 
-      // 3. Add critical indexes (PostgreSQL only)
+      // 3. Add critical indexes (PostgreSQL only, non-fatal)
       if (isPostgres) {
         const indexes = [
           `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
           `CREATE INDEX IF NOT EXISTS "PosOrder_reservationId_idx" ON "PosOrder"("reservationId")`,
           `CREATE INDEX IF NOT EXISTS "PosOrder_folioId_idx" ON "PosOrder"("folioId")`,
           `CREATE INDEX IF NOT EXISTS "LedgerAccount_parentId_idx" ON "LedgerAccount"("parentId")`,
+          `CREATE INDEX IF NOT EXISTS "HkWorkFlow_propertyId_idx" ON "HkWorkFlow"("propertyId")`,
+          `CREATE INDEX IF NOT EXISTS "ActivityLog_propertyId_idx" ON "ActivityLog"("propertyId")`,
         ]
         for (const idxSQL of indexes) {
           try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
