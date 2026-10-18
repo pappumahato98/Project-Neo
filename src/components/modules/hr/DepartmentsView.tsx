@@ -20,6 +20,7 @@ import {
 import { Building2, Users, DollarSign, UserCircle, Plus, ChevronRight } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatCurrency } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 interface Employee {
   id: string
@@ -46,10 +47,13 @@ interface DepartmentData {
 }
 
 function fetchEmployees() {
+
   return apiFetch('/api/employees')
 }
 
 export function DepartmentsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [selectedDept, setSelectedDept] = useState<DepartmentData | null>(null)
   const [showAddDialog, setShowAddDialog] = useState(false)
   const [newDeptName, setNewDeptName] = useState('')
@@ -58,7 +62,7 @@ export function DepartmentsView() {
   const queryClient = useQueryClient()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: fetchEmployees,
   })
 
@@ -70,7 +74,7 @@ export function DepartmentsView() {
         body: JSON.stringify(body),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
     },
     onError: () => {
       toast.error('Failed to create department')

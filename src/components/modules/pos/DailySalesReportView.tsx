@@ -25,6 +25,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatNPR } from '@/lib/nepal-standards'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ───────────────────────────────────────────────────────────
 interface DailyReportData {
@@ -70,8 +71,11 @@ const PAYMENT_ICONS: Record<string, React.ElementType> = {
 
 // ─── Query Hook ─────────────────────────────────────────────────────
 function useDailySalesReport(date: string) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return useQuery<DailyReportData>({
-    queryKey: ['pos-daily-sales', date],
+    queryKey: ['pos-daily-sales', pid, date],
     queryFn: () => apiFetch<DailyReportData>(`/api/pos/daily-sales?date=${date}`),
     staleTime: 60_000, // 1 minute
   })

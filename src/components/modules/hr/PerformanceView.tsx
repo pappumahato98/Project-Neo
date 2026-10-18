@@ -32,6 +32,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { exportToExcel } from '@/lib/export-excel'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Review {
@@ -79,6 +80,7 @@ const SCORE_CATEGORIES = [
 ]
 
 function getScoreColor(score: number): string {
+
   if (score >= 90) return 'text-emerald-600 dark:text-emerald-400'
   if (score >= 80) return 'text-teal-600 dark:text-teal-400'
   if (score >= 70) return 'text-amber-600 dark:text-amber-400'
@@ -119,6 +121,8 @@ function PerformanceBar({ label, score }: { label: string; score: number }) {
 
 // ── Main View ────────────────────────────────────────────────
 export function PerformanceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('reviews')
   const [filterDept, setFilterDept] = useState('All Departments')
@@ -140,14 +144,14 @@ export function PerformanceView() {
 
   // Fetch performance data
   const { data, isLoading } = useQuery<{ reviews: Review[]; stats: PerfStats }>({
-    queryKey: ['performance', filterDept, reviewPeriod],
+    queryKey: ['performance', pid, filterDept, reviewPeriod],
     queryFn: () =>
       apiFetch(`/api/performance?department=${filterDept === 'All Departments' ? '' : filterDept}&reviewPeriod=${reviewPeriod === 'All Periods' ? '' : reviewPeriod}`),
   })
 
   // Fetch employees for dialog
   const { data: empData } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -157,7 +161,7 @@ export function PerformanceView() {
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/performance', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      queryClient.invalidateQueries({ queryKey: ['performance', pid] })
       toast.success('Performance review created successfully')
       setDialogOpen(false)
       resetForm()
@@ -172,7 +176,7 @@ export function PerformanceView() {
       body: JSON.stringify({ id, status: 'Approved' }),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      queryClient.invalidateQueries({ queryKey: ['performance', pid] })
       toast.success('Review approved')
     },
     onError: () => toast.error('Failed to approve review'),
@@ -185,7 +189,7 @@ export function PerformanceView() {
       body: JSON.stringify({ id, status: 'Submitted' }),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['performance'] })
+      queryClient.invalidateQueries({ queryKey: ['performance', pid] })
       toast.success('Review submitted for approval')
     },
     onError: () => toast.error('Failed to submit review'),

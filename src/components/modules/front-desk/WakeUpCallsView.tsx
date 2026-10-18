@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { qk } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
 import {
   Bell, BellRing, Clock, Plus, Search, CheckCircle2, AlertTriangle,
@@ -115,18 +116,20 @@ function getTodayStr(): string {
 
 export function WakeUpCallsView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // ─── Queries ────────────────────────────────────────────────
   const todayStr = getTodayStr()
 
   const { data: callsData, isLoading, error, refetch } = useQuery<{ calls: WakeUpCall[] }>({
-    queryKey: qk.wakeUpCalls(todayStr),
+    queryKey: qk.wakeUpCalls(pid, todayStr),
     queryFn: () => apiFetch(`/api/wake-up-calls?date=${todayStr}`),
   })
 
   // Fetch in-house rooms for the "add" dialog
   const { data: inHouseData } = useQuery<{ reservations: Array<{ id: string; room: { id: string; number: string }; guest: { firstName: string; lastName: string } }> }>({
-    queryKey: qk.inHouse(),
+    queryKey: qk.inHouse(pid),
     queryFn: () => apiFetch(`/api/reservations?status=checked_in&checkOutDate=${todayStr}`),
   })
 
@@ -173,7 +176,7 @@ export function WakeUpCallsView() {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.wakeUpCalls(todayStr) })
+      queryClient.invalidateQueries({ queryKey: qk.wakeUpCalls(pid, todayStr) })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -183,7 +186,7 @@ export function WakeUpCallsView() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.wakeUpCalls(todayStr) })
+      queryClient.invalidateQueries({ queryKey: qk.wakeUpCalls(pid, todayStr) })
       toast.success('Wake-up call scheduled')
       setAddDialogOpen(false)
       setFormRoomId(''); setFormTime(''); setFormNotes('')

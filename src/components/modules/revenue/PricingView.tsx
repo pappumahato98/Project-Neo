@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Percent, Tag, Settings2 } from 'lucide-react'
 import { formatNPR } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface RatePlan {
   id: string
@@ -34,12 +35,15 @@ interface PricingRule {
 }
 
 function fetchRevenue() {
+
   return apiFetch('/api/revenue')
 }
 
 export function PricingView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = useQuery({
-    queryKey: ['revenue-pricing'],
+    queryKey: ['revenue-pricing', pid],
     queryFn: fetchRevenue,
   })
 

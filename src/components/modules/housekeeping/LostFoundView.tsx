@@ -28,6 +28,7 @@ import {
 import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface LostFoundItem {
@@ -53,6 +54,7 @@ const CATEGORIES = [
 ]
 
 function formatCategory(cat: string): string {
+
   return cat.charAt(0).toUpperCase() + cat.slice(1)
 }
 
@@ -188,6 +190,8 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
 
 // ── Main Component ───────────────────────────────────────────
 export function LostFoundView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
@@ -215,7 +219,7 @@ export function LostFoundView() {
   })
 
   const { data, isLoading } = useQuery<LostFoundItem[]>({
-    queryKey: ['lost-found'],
+    queryKey: ['lost-found', pid],
     queryFn: () => apiFetch('/api/housekeeping?section=lost-found'),
   })
 
@@ -253,7 +257,7 @@ export function LostFoundView() {
         body: JSON.stringify({ action: 'create-lost-found', ...params }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['lost-found'] })
+      queryClient.invalidateQueries({ queryKey: ['lost-found', pid] })
       toast.success(`Found item "${addForm.itemName}" reported successfully`)
       setAddOpen(false)
       setAddForm({ itemName: '', category: 'other', roomId: '', storageLocation: '', foundBy: '', description: '' })
@@ -271,7 +275,7 @@ export function LostFoundView() {
         body: JSON.stringify({ action: 'claim-lost-found', ...params }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['lost-found'] })
+      queryClient.invalidateQueries({ queryKey: ['lost-found', pid] })
       toast.success(`Item "${selectedItem?.itemName}" claimed successfully`)
       setClaimOpen(false)
       setClaimForm({ claimedBy: '', identityVerified: false, claimAttachment: '' })

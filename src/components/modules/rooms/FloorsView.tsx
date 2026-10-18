@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { toast } from 'sonner'
 import { Building2, Trash2, Plus, BedDouble, Home, Sparkles, Ban, AlertTriangle, CheckCircle2, Users, LayoutGrid } from 'lucide-react'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface RoomType {
@@ -226,6 +227,8 @@ function cn(...classes: (string | boolean | undefined | null)[]) {
 
 // ─── Main Component ───────────────────────────────────────────
 export function FloorsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [addFloorOpen, setAddFloorOpen] = useState(false)
   const [newFloorNumber, setNewFloorNumber] = useState('')
   const [adding, setAdding] = useState(false)
@@ -233,7 +236,7 @@ export function FloorsView() {
   const queryClient = useQueryClient()
 
   const { data, isLoading, refetch } = useQuery<FloorsApiResponse>({
-    queryKey: ['rooms', 'floors'],
+    queryKey: ['rooms', pid, 'floors'],
     queryFn: () => apiFetch('/api/rooms'),
     staleTime: 30_000,
   })
@@ -270,8 +273,8 @@ export function FloorsView() {
     // Since floors are derived from rooms, an empty floor disappears automatically
     // We just need to invalidate the cache
     toast.success(`Floor ${floor} removed`)
-    queryClient.invalidateQueries({ queryKey: ['rooms', 'floors'] })
-    queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
+    queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'floors'] })
+    queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
   }
 
   const handleAddFloor = async () => {
@@ -310,8 +313,8 @@ export function FloorsView() {
       setAddFloorOpen(false)
       setNewFloorNumber('')
       refetch()
-      queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create floor')
     } finally {

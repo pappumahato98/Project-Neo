@@ -241,6 +241,7 @@ export function ReservationsView() {
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
   const { activeProperty } = usePropertyStore()
+  const pid = activeProperty.id
   const { setPrefillReservationId, setShowNewReservation } = useFrontDeskContextStore()
   const [statusFilter, setStatusFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -288,7 +289,7 @@ export function ReservationsView() {
       )
     },
     onSuccess: (_data, ids) => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setSelectedIds(new Set())
       toast.success(`${ids.length} reservation(s) cancelled`)
     },
@@ -349,7 +350,7 @@ export function ReservationsView() {
 
   // ─── Fetch reservations ──────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['reservations', statusFilter, debouncedSearch, dateFrom, dateTo],
+    queryKey: ['reservations', pid, statusFilter, debouncedSearch, dateFrom, dateTo],
     queryFn: async () => {
       const params = new URLSearchParams()
       if (statusFilter !== 'all') params.set('status', statusFilter)
@@ -450,7 +451,7 @@ export function ReservationsView() {
       return res.json()
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setNewResOpen(false)
       setDuplicateOpen(false)
       setForm({ ...INITIAL_FORM, checkIn: getTodayString() })
@@ -489,7 +490,7 @@ export function ReservationsView() {
       },
     }),
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
     },
   })
 
@@ -503,7 +504,7 @@ export function ReservationsView() {
       }),
     
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setEditOpen(false)
       toast.success('Reservation updated successfully')
     },
@@ -522,7 +523,7 @@ export function ReservationsView() {
       }),
     
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setNoteOpen(false)
       setNoteText('')
       toast.success('Note added successfully')

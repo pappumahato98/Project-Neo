@@ -13,6 +13,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, AlertTriangle, Wrench, Clock, ArrowRight, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
+import { usePropertyStore } from '@/lib/store'
 
 interface WorkOrder {
   id: string
@@ -37,6 +38,7 @@ const priorityConfig: Record<string, { color: string; label: string; icon: React
 }
 
 function fetchWorkOrders(status?: string, priority?: string, category?: string) {
+
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (priority) params.set('priority', priority)
@@ -45,13 +47,15 @@ function fetchWorkOrders(status?: string, priority?: string, category?: string) 
 }
 
 export function WorkOrdersView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [filterStatus, setFilterStatus] = useState('')
   const [filterPriority, setFilterPriority] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['work-orders', filterStatus, filterPriority, filterCategory],
+    queryKey: ['work-orders', pid, filterStatus, filterPriority, filterCategory],
     queryFn: () => fetchWorkOrders(
       filterStatus || undefined,
       filterPriority || undefined,

@@ -35,6 +35,7 @@ import {
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -161,6 +162,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchPurchaseOrders() {
+
   return apiFetch<{ purchaseOrders: PurchaseOrder[] }>('/api/inventory/purchase-orders')
 }
 
@@ -178,6 +180,8 @@ function fetchGRNs() {
 
 // ── Component ────────────────────────────────────────────────
 export function PurchaseOrdersView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -204,22 +208,22 @@ export function PurchaseOrdersView() {
 
   // ── Queries ─────────────────────────────────────────────────
   const { data: poData, isLoading: poLoading } = useQuery({
-    queryKey: ['purchase-orders'],
+    queryKey: ['purchase-orders', pid],
     queryFn: fetchPurchaseOrders,
   })
 
   const { data: vendorsData } = useQuery({
-    queryKey: ['vendors'],
+    queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
 
   const { data: inventoryData } = useQuery({
-    queryKey: ['inventory-items'],
+    queryKey: ['inventory-items', pid],
     queryFn: fetchInventoryItems,
   })
 
   const { data: grnData, isLoading: grnLoading } = useQuery({
-    queryKey: ['grns'],
+    queryKey: ['grns', pid],
     queryFn: fetchGRNs,
   })
 
@@ -260,7 +264,7 @@ export function PurchaseOrdersView() {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['purchase-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['purchase-orders', pid] })
       setCreateOpen(false)
       setForm(EMPTY_PO_FORM)
       toast.success('Purchase Order created successfully')
@@ -278,7 +282,7 @@ export function PurchaseOrdersView() {
         body: JSON.stringify({ id, status, approvedBy }),
       }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['purchase-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['purchase-orders', pid] })
       toast.success(`PO updated to ${variables.status.charAt(0).toUpperCase() + variables.status.slice(1)}`)
     },
     onError: (err: Error) => {
@@ -307,9 +311,9 @@ export function PurchaseOrdersView() {
         body: JSON.stringify(payload),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['purchase-orders'] })
-      queryClient.invalidateQueries({ queryKey: ['grns'] })
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] })
+      queryClient.invalidateQueries({ queryKey: ['purchase-orders', pid] })
+      queryClient.invalidateQueries({ queryKey: ['grns', pid] })
+      queryClient.invalidateQueries({ queryKey: ['inventory-items', pid] })
       setReceiveOpen(false)
       setSelectedPO(null)
       setGrnLines([])

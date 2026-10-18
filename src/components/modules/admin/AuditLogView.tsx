@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditLog {
@@ -52,6 +53,7 @@ interface AuditLogsResponse {
 
 // ── Action badge colors ──────────────────────────────────────
 const getActionColor = (action: string) => {
+
   if (action.includes('create') || action.includes('created')) return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
   if (action.includes('update') || action.includes('updated')) return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
   if (action.includes('delete') || action.includes('deactivate')) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
@@ -62,6 +64,8 @@ const getActionColor = (action: string) => {
 
 // ── Component ────────────────────────────────────────────────
 export function AuditLogView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   // Filters & pagination
   const [search, setSearch] = useState('')
   const [actionFilter, setActionFilter] = useState<string>('')
@@ -84,7 +88,7 @@ export function AuditLogView() {
 
   // Fetch audit logs
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['admin', 'audit-logs', queryParams],
+    queryKey: ['admin', pid, 'audit-logs', queryParams],
     queryFn: () => apiFetch<AuditLogsResponse>(`/api/admin/audit-logs?${queryParams}`),
   })
 

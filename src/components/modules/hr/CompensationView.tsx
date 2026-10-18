@@ -27,6 +27,7 @@ import {
   Wallet, Heart, Loader2, Trash2,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -87,6 +88,7 @@ interface EmployeeDeduction {
 // ── Helpers ──────────────────────────────────────────────────
 
 function computeSalaryComponents(base: number): SalaryComponent {
+
   const hra = Math.round(base * 0.4)
   const da = Math.round(base * 0.2)
   const transport = Math.min(2500, Math.round(base * 0.1))
@@ -106,11 +108,13 @@ const FREQUENCIES = ['monthly', 'yearly', 'one-time'] as const
 // ── Component ────────────────────────────────────────────────
 
 export function CompensationView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // ── Fetch Employees ────────────────────────────────────────
   const { data: empData, isLoading: empLoading } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -118,7 +122,7 @@ export function CompensationView() {
 
   // ── Fetch Benefits ─────────────────────────────────────────
   const { data: benefitsData, isLoading: benefitsLoading } = useQuery<{ benefits: EmployeeBenefit[] }>({
-    queryKey: ['employee-benefits'],
+    queryKey: ['employee-benefits', pid],
     queryFn: () => apiFetch('/api/employees/benefits'),
   })
 
@@ -126,7 +130,7 @@ export function CompensationView() {
 
   // ── Fetch Deductions ───────────────────────────────────────
   const { data: deductionsData, isLoading: deductionsLoading } = useQuery<{ deductions: EmployeeDeduction[] }>({
-    queryKey: ['employee-deductions'],
+    queryKey: ['employee-deductions', pid],
     queryFn: () => apiFetch('/api/employees/deductions'),
   })
 
@@ -255,7 +259,7 @@ export function CompensationView() {
       }),
     onSuccess: (_data, variables) => {
       toast.success('Salary updated')
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
       const comp: SalaryComponent = {
         baseSalary: Number(variables.baseSalary),
         hra: Number(variables.hra),
@@ -279,7 +283,7 @@ export function CompensationView() {
       }),
     onSuccess: () => {
       toast.success('Benefit added')
-      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits', pid] })
       closeBenefitDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -293,7 +297,7 @@ export function CompensationView() {
       }),
     onSuccess: () => {
       toast.success('Benefit updated')
-      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits', pid] })
       closeBenefitDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -304,7 +308,7 @@ export function CompensationView() {
       apiFetch(`/api/employees/benefits?id=${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Benefit deleted')
-      queryClient.invalidateQueries({ queryKey: ['employee-benefits'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-benefits', pid] })
       setDeleteTarget(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -319,7 +323,7 @@ export function CompensationView() {
       }),
     onSuccess: () => {
       toast.success('Deduction added')
-      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions', pid] })
       closeDeductionDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -333,7 +337,7 @@ export function CompensationView() {
       }),
     onSuccess: () => {
       toast.success('Deduction updated')
-      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions', pid] })
       closeDeductionDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -344,7 +348,7 @@ export function CompensationView() {
       apiFetch(`/api/employees/deductions?id=${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Deduction deleted')
-      queryClient.invalidateQueries({ queryKey: ['employee-deductions'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-deductions', pid] })
       setDeleteTarget(null)
     },
     onError: (err: Error) => toast.error(err.message),

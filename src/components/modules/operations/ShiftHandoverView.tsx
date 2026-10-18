@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { usePropertyStore } from '@/lib/store'
 import {
   Accordion,
   AccordionContent,
@@ -60,6 +61,9 @@ interface ShiftHandoverData {
 
 // ─── Skeleton Loader ──────────────────────────────────────────
 function HandoverSkeleton() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return (
     <div className="flex flex-col gap-2">
       <Skeleton className="h-20 w-full rounded-lg" />
@@ -75,7 +79,7 @@ export function ShiftHandoverView() {
   const queryClient = useQueryClient()
 
   const { data, isLoading, isError, refetch } = useQuery<ShiftHandoverData>({
-    queryKey: ['operations', 'shift-handover'],
+    queryKey: ['operations', pid, 'shift-handover'],
     queryFn: async () => {
       const json = await apiFetch<{ shiftHandover: ShiftHandoverData }>('/api/operations')
       return json.shiftHandover
@@ -95,7 +99,7 @@ export function ShiftHandoverView() {
     },
     onSuccess: () => {
       toast.success('Shift handover acknowledged successfully')
-      queryClient.invalidateQueries({ queryKey: ['operations'] })
+      queryClient.invalidateQueries({ queryKey: ['operations', pid] })
     },
     onError: () => {
       toast.error('Failed to acknowledge handover')

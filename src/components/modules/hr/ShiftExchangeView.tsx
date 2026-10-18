@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 interface Exchange {
   id: string
@@ -59,6 +60,9 @@ const SHIFT_OPTIONS = [
 ]
 
 function StatusBadge({ status }: { status: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const variant = status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Rejected'
@@ -83,7 +87,7 @@ export function ShiftExchangeView() {
   const [formReason, setFormReason] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['shift-exchange', statusFilter],
+    queryKey: ['shift-exchange', pid, statusFilter],
     queryFn: () =>
       apiFetch<{ exchanges: Exchange[]; stats: Record<string, number> }>(
         `/api/shift-exchange?status=${statusFilter === 'all' ? '' : statusFilter}`,
@@ -91,7 +95,7 @@ export function ShiftExchangeView() {
   })
 
   const { data: employees } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: () => apiFetch<Employee[]>('/api/employees'),
   })
 
@@ -101,7 +105,7 @@ export function ShiftExchangeView() {
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/shift-exchange', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['shift-exchange'] })
+      queryClient.invalidateQueries({ queryKey: ['shift-exchange', pid] })
       toast.success('Shift exchange request submitted')
       setDialogOpen(false)
       resetForm()
@@ -112,7 +116,7 @@ export function ShiftExchangeView() {
   const approveMutation = useMutation({
     mutationFn: (id: string) => apiFetch('/api/shift-exchange', { method: 'PATCH', body: JSON.stringify({ id, status: 'Approved' }) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['shift-exchange'] })
+      queryClient.invalidateQueries({ queryKey: ['shift-exchange', pid] })
       toast.success('Exchange approved')
     },
     onError: (err: Error) => toast.error(err.message),
@@ -121,7 +125,7 @@ export function ShiftExchangeView() {
   const rejectMutation = useMutation({
     mutationFn: (id: string) => apiFetch('/api/shift-exchange', { method: 'PATCH', body: JSON.stringify({ id, status: 'Rejected' }) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['shift-exchange'] })
+      queryClient.invalidateQueries({ queryKey: ['shift-exchange', pid] })
       toast.success('Exchange rejected')
     },
     onError: (err: Error) => toast.error(err.message),

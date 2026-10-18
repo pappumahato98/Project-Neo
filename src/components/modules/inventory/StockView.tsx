@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, History, ScanBarcode } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -82,6 +83,7 @@ type ItemForm = typeof EMPTY_FORM
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchInventory(category?: string) {
+
   const params = new URLSearchParams()
   if (category) params.set('category', category)
   return apiFetch(`/api/inventory?${params.toString()}`)
@@ -89,6 +91,8 @@ function fetchInventory(category?: string) {
 
 // ── Component ────────────────────────────────────────────────
 export function StockView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [filterCategory, setFilterCategory] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
@@ -107,7 +111,7 @@ export function StockView() {
 
   // ── Queries ─────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['inventory', filterCategory],
+    queryKey: ['inventory', pid, filterCategory],
     queryFn: () => fetchInventory(filterCategory || undefined),
   })
 
@@ -127,7 +131,7 @@ export function StockView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success('Item created successfully')
       setCreateOpen(false)
       setForm(EMPTY_FORM)
@@ -144,7 +148,7 @@ export function StockView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success('Item updated successfully')
       setEditOpen(false)
       setSelectedItem(null)
@@ -158,7 +162,7 @@ export function StockView() {
       return apiFetch(`/api/inventory/${id}`, { method: 'DELETE' })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success('Item deleted successfully')
       setDeleteOpen(false)
       setSelectedItem(null)
@@ -204,7 +208,7 @@ export function StockView() {
 
   // ── Stock Movement History Query ─────────────────────────────
   const { data: historyData, isLoading: historyLoading } = useQuery({
-    queryKey: ['stock-movements', historyItemId],
+    queryKey: ['stock-movements', pid, historyItemId],
     queryFn: () => apiFetch<{ movements: StockMovement[]; total: number }>(`/api/inventory/movements?itemId=${historyItemId}&pageSize=50`),
     enabled: !!historyItemId && historyOpen,
   })

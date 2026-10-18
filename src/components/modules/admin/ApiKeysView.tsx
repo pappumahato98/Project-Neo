@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface ApiKeyItem {
   id: string; name: string; keyPrefix: string; permissions: string; rateLimit: number
@@ -36,6 +37,9 @@ interface ApiKeysData {
 const PERMISSION_OPTIONS = ['read', 'write', 'admin', 'reservations', 'rooms', 'guests', 'financials', 'reports']
 
 export function ApiKeysView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [newKeyName, setNewKeyName] = useState('')
@@ -45,7 +49,7 @@ export function ApiKeysView() {
   const [showKey, setShowKey] = useState(false)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'api-keys'],
+    queryKey: ['admin', pid, 'api-keys'],
     queryFn: () => apiFetch<ApiKeysData>('/api/admin/api-keys'),
     retry: 1,
   })
@@ -63,7 +67,7 @@ export function ApiKeysView() {
         setCreatedKey(res.apiKey.rawKey)
         setShowKey(true)
       }
-      qc.invalidateQueries({ queryKey: ['admin', 'api-keys'] })
+      qc.invalidateQueries({ queryKey: ['admin', pid, 'api-keys'] })
       setShowCreateDialog(false)
       setNewKeyName('')
       setNewKeyPerms(['read'])
@@ -75,7 +79,7 @@ export function ApiKeysView() {
   const revokeKey = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/api/admin/api-keys?id=${id}`, { method: 'DELETE' }),
-    onSuccess: () => { toast.success('API key revoked'); qc.invalidateQueries({ queryKey: ['admin', 'api-keys'] }) },
+    onSuccess: () => { toast.success('API key revoked'); qc.invalidateQueries({ queryKey: ['admin', pid, 'api-keys'] }) },
     onError: () => toast.error('Failed to revoke API key'),
   })
 

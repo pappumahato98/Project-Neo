@@ -50,6 +50,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import { Calendar } from '@/components/ui/calendar'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────────
 interface Account {
@@ -174,6 +175,7 @@ const ACCEPTED_FILE_TYPES = '.pdf,.jpeg,.jpg,.png,.xlsx,.xls,.doc,.docx,.txt'
 const ACCEPTED_EXTENSIONS = ['pdf', 'jpeg', 'jpg', 'png', 'xlsx', 'xls', 'doc', 'docx', 'txt']
 
 function createEmptyLine(): EntryFormLine {
+
   return {
     tempId: crypto.randomUUID(),
     accountId: '',
@@ -211,6 +213,8 @@ function SourceBadge({ module }: { module?: string | null }) {
 
 // ── Main Component ───────────────────────────────────────────────
 export function JournalView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // Filter state
@@ -281,12 +285,12 @@ export function JournalView() {
   }, [statusFilter, startDate, endDate, sourceModule, search, page])
 
   const { data, isLoading, isError, error } = useQuery<{ entries: JournalEntry[]; pagination: Pagination }>({
-    queryKey: ['journal-entries', queryParams],
+    queryKey: ['journal-entries', pid, queryParams],
     queryFn: () => apiFetch(`/api/accounting?${queryParams}`),
   })
 
   const { data: accountsData } = useQuery<{ accounts: Account[] }>({
-    queryKey: ['accounts-list', 'active'],
+    queryKey: ['accounts-list', pid, 'active'],
     queryFn: () => apiFetch('/api/accounts?active=true'),
     staleTime: 5 * 60 * 1000,
   })
@@ -438,7 +442,7 @@ export function JournalView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch<JournalEntry>('/api/accounting', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (newEntry) => {
       toast.success('Journal entry created')
-      queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })
       if (formStatus === 'posted' && newEntry?.id) {
         return apiFetch(`/api/accounting/${newEntry.id}`, { method: 'POST' })
           .then(() => { toast.success('Entry posted') })
@@ -456,7 +460,7 @@ export function JournalView() {
       apiFetch<JournalEntry>(`/api/accounting/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: (updatedEntry) => {
       toast.success('Journal entry updated')
-      queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })
       // Correction 4: Show print dialog after save
       setSavedEntry(updatedEntry)
       setShowPrintDialog(true)
@@ -469,7 +473,7 @@ export function JournalView() {
     onSuccess: () => {
       toast.success('Journal entry posted')
       setViewingEntry(null)
-      queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to post entry'),
   })
@@ -479,7 +483,7 @@ export function JournalView() {
     onSuccess: () => {
       toast.success('Journal entry voided')
       setViewingEntry(null)
-      queryClient.invalidateQueries({ queryKey: ['journal-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to void entry'),
   })
@@ -707,7 +711,7 @@ export function JournalView() {
 
   // ── Correction 10: RF Popover data query ──────────────────────
   const { data: rfStatementData } = useQuery<{ entries: Array<{ date: string; description: string; debit: number; credit: number }> }>({
-    queryKey: ['account-statement', rfPopoverLineId],
+    queryKey: ['account-statement', pid, rfPopoverLineId],
     queryFn: () => {
       const line = formLines.find(l => l.tempId === rfPopoverLineId)
       if (!line?.accountId) return Promise.resolve({ entries: [] })
@@ -866,7 +870,7 @@ export function JournalView() {
                 ) : isError ? (
                   <TableRow>
                     <TableCell colSpan={8}>
-                      <AccountingError error={error} onRetry={() => queryClient.invalidateQueries({ queryKey: ['journal-entries'] })} title="Failed to load journal entries" />
+                      <AccountingError error={error} onRetry={() => queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })} title="Failed to load journal entries" />
                     </TableCell>
                   </TableRow>
                 ) : entries.length === 0 ? (

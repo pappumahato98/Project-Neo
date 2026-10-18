@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
 import { qk } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -123,6 +124,8 @@ const AREA_OPTIONS = [
 // ─── Component ────────────────────────────────────────────
 export function WorkflowView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -159,14 +162,14 @@ export function WorkflowView() {
 
   // ─── Fetch Rooms & Employees for dropdowns ──────────────
   const { data: roomsData } = useQuery({
-    queryKey: qk.roomsAll(),
+    queryKey: qk.roomsAll(pid),
     queryFn: () => apiFetch('/api/rooms'),
     staleTime: 60000,
   })
   const roomsList: RoomOption[] = (roomsData as any)?.rooms ?? []
 
   const { data: employeesData } = useQuery({
-    queryKey: ['employees-list'],
+    queryKey: ['employees-list', pid],
     queryFn: () => apiFetch('/api/employees?status=active'),
     staleTime: 60000,
   })
@@ -174,7 +177,7 @@ export function WorkflowView() {
 
   // ─── Fetch ─────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['housekeeping-workflow', statusFilter, priorityFilter, categoryFilter, areaFilter, searchQuery],
+    queryKey: ['housekeeping-workflow', pid, statusFilter, priorityFilter, categoryFilter, areaFilter, searchQuery],
     queryFn: () => {
       const params = new URLSearchParams()
       if (statusFilter !== 'all') params.set('status', statusFilter)
@@ -194,7 +197,7 @@ export function WorkflowView() {
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/housekeeping/workflow', { method: 'POST', body }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow', pid] })
       setShowAddDialog(false)
       setAddForm({ title: '', description: '', priority: 'low', category: 'maintenance', area: '', roomId: '', assignedTo: '', assignedByName: '', dueDate: '' })
       toast.success('Task created successfully')
@@ -206,7 +209,7 @@ export function WorkflowView() {
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'update-status', id, status } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow', pid] })
       toast.success('Task status updated')
     },
     onError: () => toast.error('Failed to update status'),
@@ -216,7 +219,7 @@ export function WorkflowView() {
     mutationFn: (body: Record<string, unknown>) =>
       apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'update', ...body } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow', pid] })
       setShowEditDialog(false)
       toast.success('Task updated successfully')
     },
@@ -227,7 +230,7 @@ export function WorkflowView() {
     mutationFn: (id: string) =>
       apiFetch('/api/housekeeping/workflow', { method: 'POST', body: { action: 'delete', id } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-workflow', pid] })
       setShowDeleteDialog(false)
       setSelectedItem(null)
       toast.success('Task deleted')

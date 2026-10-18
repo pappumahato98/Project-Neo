@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { usePropertyStore } from '@/lib/store'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -126,6 +127,7 @@ const SUBTYPES: Record<string, string[]> = {
 
 // ─── Helpers ─────────────────────────────────────────────────────
 function getAccountBalance(account: Account, balanceMap: Record<string, AccountBalance>): number {
+
   const b = balanceMap[account.id]
   if (!b) return 0
   // asset/expense: DR-CR; liability/equity/revenue: CR-DR
@@ -148,6 +150,8 @@ function computeNextCode(accounts: Account[], type: string): string {
 }
 // ─── Component ───────────────────────────────────────────────────
 export function LedgerView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // ── Chart of Accounts state ──
@@ -180,7 +184,7 @@ export function LedgerView() {
 
   // ── Queries ──
   const { data, isLoading, error, refetch } = useQuery<AccountsResponse>({
-    queryKey: ['accounts', filterType, searchQuery, filterStatus],
+    queryKey: ['accounts', pid, filterType, searchQuery, filterStatus],
     queryFn: () => {
       const params = new URLSearchParams()
       if (filterType) params.set('type', filterType)
@@ -193,13 +197,13 @@ export function LedgerView() {
   })
 
   const { data: accountsForDropdown } = useQuery<Account[]>({
-    queryKey: ['accounts-dropdown'],
+    queryKey: ['accounts-dropdown', pid],
     queryFn: () => apiFetch<{ accounts: Account[] }>('/api/accounts?active=true').then((r) => r.accounts),
     staleTime: 60_000,
   })
 
   const { data: statementData, isLoading: statementLoading, error: statementError, refetch: statementRefetch } = useQuery<StatementResponse>({
-    queryKey: ['account-statement', statementAccountId, startDate, endDate],
+    queryKey: ['account-statement', pid, statementAccountId, startDate, endDate],
     queryFn: () => {
       const params = new URLSearchParams({ accountId: statementAccountId, startDate, endDate })
       return apiFetch<StatementResponse>(`/api/accounting/statement?${params}`)
@@ -213,8 +217,8 @@ export function LedgerView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/accounts', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
     onSuccess: () => {
       toast.success('Account created successfully')
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts', pid] })
+      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown', pid] })
       resetForm()
       setShowAddDialog(false)
     },
@@ -225,8 +229,8 @@ export function LedgerView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/accounts', { method: 'PATCH', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
     onSuccess: () => {
       toast.success('Account updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts', pid] })
+      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown', pid] })
       setEditingAccount(null)
       setShowEditDialog(false)
     },
@@ -237,8 +241,8 @@ export function LedgerView() {
     mutationFn: (id: string) => apiFetch(`/api/accounts?id=${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Account deactivated')
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts', pid] })
+      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -247,8 +251,8 @@ export function LedgerView() {
     mutationFn: (id: string) => apiFetch('/api/accounts', { method: 'PATCH', body: JSON.stringify({ id, active: true }), headers: { 'Content-Type': 'application/json' } }),
     onSuccess: () => {
       toast.success('Account reactivated')
-      queryClient.invalidateQueries({ queryKey: ['accounts'] })
-      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown'] })
+      queryClient.invalidateQueries({ queryKey: ['accounts', pid] })
+      queryClient.invalidateQueries({ queryKey: ['accounts-dropdown', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })

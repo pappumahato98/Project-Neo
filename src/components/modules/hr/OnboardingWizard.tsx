@@ -22,6 +22,7 @@ import {
   ChevronRight, ChevronLeft, Check, Loader2, Plus,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Constants ──────────────────────────────────────────────────────────
 
@@ -865,6 +866,8 @@ const initialForm: OnboardingForm = {
 }
 
 export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [currentStep, setCurrentStep] = useState(1)
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set())
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -970,7 +973,7 @@ export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps
     },
     onSuccess: () => {
       toast.success('Employee onboarded successfully!')
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
       setShowSuccessDialog(true)
     },
     onError: (error: Error) => {

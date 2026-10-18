@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BarChart3, Globe, Building2, TrendingUp, AlertCircle } from 'lucide-react'
 import { formatNPR } from '@/lib/nepal-standards'
+import { usePropertyStore } from '@/lib/store'
 
 // Fallback data when API is unavailable
 const FALLBACK_COMPETITOR_RATES = [
@@ -51,6 +52,7 @@ interface CompetitorRow {
 }
 
 function pivotCompetitors(data: CompetitorsResponse): CompetitorRow[] {
+
   const rows: CompetitorRow[] = []
   for (const comp of data.competitors) {
     const byType = new Map<string, number>()
@@ -103,8 +105,10 @@ function buildMarketInsights(data: CompetitorsResponse) {
 }
 
 export function RateIntelligenceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading, isError } = useQuery<CompetitorsResponse>({
-    queryKey: ['competitors'],
+    queryKey: ['competitors', pid],
     queryFn: () => apiFetch('/api/competitors'),
     staleTime: 2 * 60 * 1000,
   })

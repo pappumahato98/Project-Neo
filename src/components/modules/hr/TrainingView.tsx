@@ -24,6 +24,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Plus, Users, Clock, BookOpen, Calendar, Eye } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 interface Enrollment {
   id: string
@@ -64,6 +65,9 @@ const CATEGORIES = [
 const STATUS_OPTIONS = ['All Statuses', 'Upcoming', 'In Progress', 'Completed']
 
 function TrainingStatusBadge({ status }: { status: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const variant = status === 'Upcoming'
     ? 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-950 dark:text-sky-300'
     : status === 'In Progress'
@@ -93,7 +97,7 @@ export function TrainingView() {
   const [formLocation, setFormLocation] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['training', statusFilter, catFilter],
+    queryKey: ['training', pid, statusFilter, catFilter],
     queryFn: () =>
       apiFetch<{ sessions: Session[]; stats: Record<string, number> }>(
         `/api/training?status=${statusFilter === 'All Statuses' ? '' : statusFilter}&category=${catFilter === 'All Categories' ? '' : catFilter}`,
@@ -106,7 +110,7 @@ export function TrainingView() {
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/training', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training'] })
+      queryClient.invalidateQueries({ queryKey: ['training', pid] })
       toast.success('Training session scheduled')
       setDialogOpen(false)
       resetForm()
@@ -117,7 +121,7 @@ export function TrainingView() {
   const updateMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/training', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['training'] })
+      queryClient.invalidateQueries({ queryKey: ['training', pid] })
       toast.success('Training status updated')
     },
     onError: (err: Error) => toast.error(err.message),

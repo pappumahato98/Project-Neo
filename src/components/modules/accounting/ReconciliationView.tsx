@@ -24,6 +24,7 @@ import { Plus, RefreshCw, CheckCircle2, AlertTriangle, Clock, Landmark, Eye, Tra
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface RecAccount {
@@ -85,6 +86,9 @@ interface AdjustmentItem {
 }
 
 export function ReconciliationView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState('')
   const [accountIdFilter, setAccountIdFilter] = useState('')
@@ -111,13 +115,13 @@ export function ReconciliationView() {
   if (accountIdFilter) params.set('accountId', accountIdFilter)
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<RecData>({
-    queryKey: ['reconciliations', statusFilter, accountIdFilter],
+    queryKey: ['reconciliations', pid, statusFilter, accountIdFilter],
     queryFn: () => apiFetch(`/api/reconciliation?${params.toString()}`),
   })
 
   // Fetch accounts for dropdown
   const { data: accountsData } = useQuery<{ accounts: RecAccount[] }>({
-    queryKey: ['accounts-rec'],
+    queryKey: ['accounts-rec', pid],
     queryFn: () => apiFetch('/api/accounts?active=true&limit=200'),
   })
   const accounts = accountsData?.accounts ?? []
@@ -126,14 +130,14 @@ export function ReconciliationView() {
   // Create mutation
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/reconciliation', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Reconciliation created'); queryClient.invalidateQueries({ queryKey: ['reconciliations'] }); closeCreateForm() },
+    onSuccess: () => { toast.success('Reconciliation created'); queryClient.invalidateQueries({ queryKey: ['reconciliations', pid] }); closeCreateForm() },
     onError: (err: Error) => toast.error(err.message),
   })
 
   // Complete mutation
   const completeMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/reconciliation', { method: 'PATCH', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Reconciliation completed'); queryClient.invalidateQueries({ queryKey: ['reconciliations'] }); setViewRec(null) },
+    onSuccess: () => { toast.success('Reconciliation completed'); queryClient.invalidateQueries({ queryKey: ['reconciliations', pid] }); setViewRec(null) },
     onError: (err: Error) => toast.error(err.message),
   })
 

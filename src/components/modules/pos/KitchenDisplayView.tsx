@@ -19,9 +19,11 @@ import {
   type KitchenTicket,
 } from './pos-types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Urgency Color ──────────────────────────────────────────────────
 function getUrgencyColor(createdAt: string, status: string): string {
+
   if (status === 'served' || status === 'ready') return ''
   const minutes = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000)
   if (minutes >= 30) return 'border-red-400 dark:border-red-500 bg-red-50 dark:bg-red-950/30'
@@ -280,6 +282,8 @@ function StationColumn({
 
 // ─── Main KitchenDisplayView ────────────────────────────────────────
 export default function KitchenDisplayView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = usePosData('kitchen-display')
   const queryClient = useQueryClient()
   const [localOverrides, setLocalOverrides] = useState<Record<string, KitchenTicket>>({})
@@ -301,7 +305,7 @@ export default function KitchenDisplayView() {
       })
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['pos', 'kitchen-display'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen-display'] })
       toast.success(`Ticket ${variables.ticketId} marked as ${variables.action.replace('_', ' ')}`)
     },
     onError: () => {

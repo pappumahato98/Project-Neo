@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -53,6 +54,9 @@ const SERVICE_ACCOUNT_EMAIL = 'meridian-drive@meridian-erp-510507.iam.gserviceac
 // ─── Component ──────────────────────────────────────────────────────
 
 export function GoogleDriveSetupCard() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [keyJson, setKeyJson] = useState('')
   const [showKey, setShowKey] = useState(false)
@@ -61,7 +65,7 @@ export function GoogleDriveSetupCard() {
 
   // Fetch current Drive status
   const { data: status, isLoading: statusLoading, refetch: refetchStatus } = useQuery({
-    queryKey: ['drive-status'],
+    queryKey: ['drive-status', pid],
     queryFn: () => apiFetch<DriveStatus>('/api/drive/status'),
     retry: 1,
     refetchOnWindowFocus: false,

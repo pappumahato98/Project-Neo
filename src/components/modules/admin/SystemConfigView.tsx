@@ -15,6 +15,7 @@ import {
   HardDrive, Cpu, Clock, CheckCircle, Zap,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface SystemHealth {
@@ -47,18 +48,21 @@ interface FlagsData {
 
 // ── Component ────────────────────────────────────────────────
 export function SystemConfigView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
 
   // Fetch system health
   const { data: system, isLoading } = useQuery({
-    queryKey: ['admin', 'system'],
+    queryKey: ['admin', pid, 'system'],
     queryFn: () => apiFetch<SystemHealth>('/api/admin/system'),
     retry: 1,
   })
 
   // Fetch feature flags from API (not local state)
   const { data: flagsData, isLoading: flagsLoading } = useQuery({
-    queryKey: ['admin', 'feature-flags'],
+    queryKey: ['admin', pid, 'feature-flags'],
     queryFn: () => apiFetch<FlagsData>('/api/admin/feature-flags'),
     retry: 1,
   })
@@ -73,7 +77,7 @@ export function SystemConfigView() {
       }),
     onSuccess: (data) => {
       toast.success(data.message ?? 'Cache cleared')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'system'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'system'] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -87,7 +91,7 @@ export function SystemConfigView() {
       }),
     onSuccess: (data) => {
       toast.success(data.message ?? 'Backup initiated')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'system'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'system'] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -101,7 +105,7 @@ export function SystemConfigView() {
       }),
     onSuccess: (data) => {
       toast.success(data.message ?? 'Optimization completed')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'system'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'system'] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -114,7 +118,7 @@ export function SystemConfigView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key, enabled }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'feature-flags'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', pid, 'feature-flags'] }),
     onError: () => toast.error('Failed to update feature flag'),
   })
 

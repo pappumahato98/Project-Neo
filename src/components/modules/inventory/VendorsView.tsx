@@ -63,6 +63,7 @@ type VendorForm = typeof EMPTY_VENDOR_FORM
 
 // ── API helper ────────────────────────────────────────────────
 function fetchVendors() {
+
   return apiFetch('/api/vendors')
 }
 
@@ -90,6 +91,7 @@ function RatingInput({ value, onChange }: { value: number; onChange: (v: number)
 }
 
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 function RatingStars({ rating }: { rating: number }) {
   return (
@@ -102,6 +104,8 @@ function RatingStars({ rating }: { rating: number }) {
 
 // ── Component ────────────────────────────────────────────────
 export function VendorsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
@@ -115,7 +119,7 @@ export function VendorsView() {
 
   // ── Query ──────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['vendors'],
+    queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
 
@@ -135,7 +139,7 @@ export function VendorsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendors'] })
+      queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
       toast.success('Vendor created successfully')
       setCreateOpen(false)
       setForm(EMPTY_VENDOR_FORM)
@@ -153,7 +157,7 @@ export function VendorsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendors'] })
+      queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
       toast.success('Vendor updated successfully')
       setEditOpen(false)
       setSelectedVendor(null)
@@ -171,7 +175,7 @@ export function VendorsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['vendors'] })
+      queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
       toast.success('Vendor deactivated successfully')
       setDeleteOpen(false)
       setSelectedVendor(null)

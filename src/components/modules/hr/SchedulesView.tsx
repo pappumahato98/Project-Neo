@@ -23,6 +23,7 @@ import {
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { toDateOnly, formatDateShort } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 type ShiftType = 'morning' | 'evening' | 'night' | 'off' | 'leave'
 
@@ -79,6 +80,7 @@ interface EmployeeRecord {
 
 // Deterministic hash from employee id for consistent shift generation (fallback)
 function hashShift(seed: string, dayIndex: number): ShiftType {
+
   const SHIFT_POOL: ShiftType[] = ['morning', 'evening', 'night', 'off']
   let h = 0
   for (let i = 0; i < seed.length; i++) {
@@ -148,6 +150,8 @@ function ShiftLegend() {
 }
 
 export function SchedulesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [filterDept, setFilterDept] = useState('All Departments')
   const [weekOffset, setWeekOffset] = useState(0)
   const [dirtyShifts, setDirtyShifts] = useState<Record<string, ShiftType>>({})
@@ -186,13 +190,13 @@ export function SchedulesView() {
 
   // Fetch employees from API
   const { data: empData, isLoading: empLoading, isError: empError } = useQuery({
-    queryKey: ['employees', 'schedules', filterDept],
+    queryKey: ['employees', pid, 'schedules', filterDept],
     queryFn: () => fetchEmployees(filterDept || undefined),
   })
 
   // Fetch saved shift assignments from API
   const { data: scheduleData, isLoading: scheduleLoading } = useQuery({
-    queryKey: ['schedules', weekStartDate, weekEndDate, filterDept],
+    queryKey: ['schedules', pid, weekStartDate, weekEndDate, filterDept],
     queryFn: () => fetchShiftAssignments(weekStartDate, weekEndDate, filterDept === 'All Departments' ? undefined : filterDept),
     enabled: !empLoading,
   })
@@ -298,7 +302,7 @@ export function SchedulesView() {
     onSuccess: () => {
       toast.success('Schedule saved successfully')
       setDirtyShifts({})
-      queryClient.invalidateQueries({ queryKey: ['schedules'] })
+      queryClient.invalidateQueries({ queryKey: ['schedules', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })

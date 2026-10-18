@@ -25,6 +25,7 @@ import {
   Filter, CalendarDays, User, Globe, FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditEntry {
@@ -78,6 +79,7 @@ const LEVELS = [
 
 // ── Helpers ──────────────────────────────────────────────────
 function formatDate(iso: string) {
+
   const d = new Date(iso)
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
@@ -107,6 +109,8 @@ function getLevelBadge(level: string | null) {
 
 // ── Component ────────────────────────────────────────────────
 export function AuditTrailView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   // Filters
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -132,7 +136,7 @@ export function AuditTrailView() {
   params.set('pageSize', '25')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['audit-trail', startDate, endDate, eventType, modFilter, levelFilter, userId, page],
+    queryKey: ['audit-trail', pid, startDate, endDate, eventType, modFilter, levelFilter, userId, page],
     queryFn: () => apiFetch<{
       entries: AuditEntry[]
       total: number

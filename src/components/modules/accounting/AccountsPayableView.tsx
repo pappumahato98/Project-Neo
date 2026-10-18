@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface AgingBucket {
@@ -58,10 +59,13 @@ interface APData {
 }
 
 export function AccountsPayableView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set())
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<APData>({
-    queryKey: ['ap-aging'],
+    queryKey: ['ap-aging', pid],
     queryFn: () => apiFetch('/api/reports/ap-aging'),
   })
 

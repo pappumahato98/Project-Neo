@@ -33,6 +33,7 @@ import {
 import { cn } from '@/lib/utils'
 import { toDateOnly, formatDate } from '@/lib/format'
 import { exportToExcel } from '@/lib/export-excel'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface AttendanceRecord {
@@ -67,6 +68,9 @@ interface EmployeeOption {
 const ATTENDANCE_STATUSES = ['present', 'absent', 'half_day', 'on_leave', 'late'] as const
 
 export function AttendanceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const today = toDateOnly(new Date())
   const [selectedDate, setSelectedDate] = useState<Date>(new Date())
   const [calendarOpen, setCalendarOpen] = useState(false)
@@ -81,7 +85,7 @@ export function AttendanceView() {
   const queryClient = useQueryClient()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['attendance', dateStr, departmentFilter],
+    queryKey: ['attendance', pid, dateStr, departmentFilter],
     queryFn: () => {
       const params = new URLSearchParams()
       params.set('date', dateStr)
@@ -100,7 +104,7 @@ export function AttendanceView() {
       }),
     onSuccess: () => {
       toast.success('Clocked in successfully')
-      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -115,7 +119,7 @@ export function AttendanceView() {
       }),
     onSuccess: () => {
       toast.success('Clocked out successfully')
-      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -130,7 +134,7 @@ export function AttendanceView() {
       }),
     onSuccess: () => {
       toast.success('Attendance status updated')
-      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -152,7 +156,7 @@ export function AttendanceView() {
       toast.success('Bulk attendance recorded')
       setBulkDialogOpen(false)
       setBulkSelectedIds(new Set())
-      queryClient.invalidateQueries({ queryKey: ['attendance'] })
+      queryClient.invalidateQueries({ queryKey: ['attendance', pid] })
     },
     onError: () => toast.error('Failed to record bulk attendance'),
   })

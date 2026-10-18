@@ -27,6 +27,7 @@ import {
   Landmark, Receipt, AlertTriangle, IndianRupee,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface TaxReturn {
@@ -110,6 +111,9 @@ const tdsSections = ['194C', '194H', '194I', '194J', '194A', '194B', '194D', '19
 
 // ── Component ────────────────────────────────────────────────
 export function TaxManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('returns')
 
@@ -155,7 +159,7 @@ export function TaxManagementView() {
     data: returnData, isLoading: returnsLoading, error: returnsError,
     refetch: refetchReturns, isFetching: returnsFetching,
   } = useQuery<TaxReturnData>({
-    queryKey: ['tax-returns', returnStatusFilter, returnPeriodTypeFilter],
+    queryKey: ['tax-returns', pid, returnStatusFilter, returnPeriodTypeFilter],
     queryFn: () => apiFetch(`/api/tax-returns?${returnParams.toString()}`),
   })
 
@@ -168,7 +172,7 @@ export function TaxManagementView() {
     data: tdsData, isLoading: tdsLoading, error: tdsError,
     refetch: refetchTds, isFetching: tdsFetching,
   } = useQuery<TdsDeductionData>({
-    queryKey: ['tds-deductions', tdsSectionFilter, tdsDepositedFilter],
+    queryKey: ['tds-deductions', pid, tdsSectionFilter, tdsDepositedFilter],
     queryFn: () => apiFetch(`/api/tds-deductions?${tdsParams.toString()}`),
   })
 
@@ -178,7 +182,7 @@ export function TaxManagementView() {
       apiFetch('/api/tax-returns', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Tax return created')
-      queryClient.invalidateQueries({ queryKey: ['tax-returns'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-returns', pid] })
       closeReturnDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -189,7 +193,7 @@ export function TaxManagementView() {
       apiFetch('/api/tax-returns', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Tax return updated')
-      queryClient.invalidateQueries({ queryKey: ['tax-returns'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-returns', pid] })
       closeReturnDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -200,7 +204,7 @@ export function TaxManagementView() {
       apiFetch('/api/tds-deductions', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('TDS deduction created')
-      queryClient.invalidateQueries({ queryKey: ['tds-deductions'] })
+      queryClient.invalidateQueries({ queryKey: ['tds-deductions', pid] })
       closeTdsDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -211,7 +215,7 @@ export function TaxManagementView() {
       apiFetch('/api/tds-deductions', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('TDS deduction updated')
-      queryClient.invalidateQueries({ queryKey: ['tds-deductions'] })
+      queryClient.invalidateQueries({ queryKey: ['tds-deductions', pid] })
       closeTdsDialog()
     },
     onError: (err: Error) => toast.error(err.message),

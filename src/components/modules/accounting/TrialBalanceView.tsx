@@ -17,6 +17,7 @@ import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface TrialAccount {
@@ -69,6 +70,9 @@ const natureColors: Record<string, string> = {
 }
 
 export function TrialBalanceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const now = new Date()
   // Default to all-time (empty strings) so the API returns all posted entries
   const [startDate, setStartDate] = useState('')
@@ -76,7 +80,7 @@ export function TrialBalanceView() {
   const [generated, setGenerated] = useState(true)
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<TrialData>({
-    queryKey: ['trial-balance', startDate, endDate],
+    queryKey: ['trial-balance', pid, startDate, endDate],
     queryFn: () => apiFetch(`/api/trial-balance?startDate=${startDate}&endDate=${endDate}`),
     enabled: generated,
   })

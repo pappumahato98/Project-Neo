@@ -33,6 +33,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 import {
   Search, Filter, X, ChevronDown, BedDouble, Clock, User, AlertTriangle, Star,
   ClipboardCheck, Users, CheckCircle2, Circle, Sparkles, Eye, Trash2,
@@ -99,6 +100,7 @@ interface RoomRow {
 
 // ── HK Status Colors ─────────────────────────────────────────
 function hkStatusBadge(status: string) {
+
   const map: Record<string, { classes: string; label: string }> = {
     clean: { classes: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-300 dark:border-emerald-800', label: 'Clean' },
     dirty: { classes: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800', label: 'Dirty' },
@@ -479,8 +481,8 @@ function TaskDetailDialog({
         body: JSON.stringify({ action: 'update-task-status', ...params }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms', pid] })
       toast.success('Status updated')
       onOpenChange(false)
     },
@@ -649,6 +651,8 @@ function TaskCard({ task, onClick }: { task: HkTask; onClick: () => void }) {
 
 // ── Main Component ───────────────────────────────────────────
 export function TaskBoardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [selectedTask, setSelectedTask] = useState<HkTask | null>(null)
   const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'attendant'>('table')
 
@@ -700,7 +704,7 @@ export function TaskBoardView() {
 
   // Table data query
   const { data: tableData, isLoading: tableLoading } = useQuery<{ rows: RoomRow[] }>({
-    queryKey: ['housekeeping-rooms', filterHkStatus, filterPriority, filterFloor, debouncedSearch],
+    queryKey: ['housekeeping-rooms', pid, filterHkStatus, filterPriority, filterFloor, debouncedSearch],
     queryFn: () => {
       const params = new URLSearchParams()
       if (filterHkStatus) params.set('hkStatus', filterHkStatus)
@@ -718,7 +722,7 @@ export function TaskBoardView() {
     tasks: HkTask[]
     summary: HkSummary
   }>({
-    queryKey: ['housekeeping-tasks'],
+    queryKey: ['housekeeping-tasks', pid],
     queryFn: () => apiFetch('/api/housekeeping') as Promise<{ tasks: HkTask[]; summary: HkSummary }>,
     enabled: viewMode !== 'table',
   })
@@ -795,8 +799,8 @@ export function TaskBoardView() {
         setForceMutatedRooms(prev => new Set([...prev, row.roomId]))
         toast.warning(`Room ${row.roomNumber} force-mutated. Future changes require check-out/transfer first.`, { duration: 5000 })
       }
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms', pid] })
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Failed to force-mutate room')
@@ -880,8 +884,8 @@ export function TaskBoardView() {
         toast.success(`${vars.roomIds.length} rooms updated`)
       }
       setSelectedRows(new Set())
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms', pid] })
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Failed to update room statuses')

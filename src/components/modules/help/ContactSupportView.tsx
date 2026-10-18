@@ -51,7 +51,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
-import { useAuthStore } from '@/lib/store'
+import { usePropertyStore, useAuthStore } from '@/lib/store'
 
 // ── Types ──────────────────────────────────────────────────
 interface SupportTicket {
@@ -98,6 +98,9 @@ const STATUS_TABS = [
 
 // ── Badge Helpers ──────────────────────────────────────────
 function CategoryBadge({ category }: { category: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const map: Record<string, string> = {
     general: 'bg-secondary text-secondary-foreground',
     bug_report: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400',
@@ -180,7 +183,7 @@ export function ContactSupportView() {
 
   // Fetch tickets
   const { data: tickets, isLoading } = useQuery<SupportTicket[]>({
-    queryKey: ['support-tickets'],
+    queryKey: ['support-tickets', pid],
     queryFn: () => apiFetch('/api/support-tickets'),
   })
 
@@ -203,7 +206,7 @@ export function ContactSupportView() {
     },
     onSuccess: () => {
       toast.success('Support ticket submitted successfully!')
-      queryClient.invalidateQueries({ queryKey: ['support-tickets'] })
+      queryClient.invalidateQueries({ queryKey: ['support-tickets', pid] })
       setSubject('')
       setCategory('')
       setPriority('normal')
@@ -233,7 +236,7 @@ export function ContactSupportView() {
     },
     onSuccess: () => {
       toast.success('Ticket updated successfully!')
-      queryClient.invalidateQueries({ queryKey: ['support-tickets'] })
+      queryClient.invalidateQueries({ queryKey: ['support-tickets', pid] })
       setResolveDialogOpen(false)
       setResolutionText('')
       setResolveStatus('resolved')

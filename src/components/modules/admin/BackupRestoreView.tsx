@@ -19,6 +19,7 @@ import {
   CheckCircle, Trash2, CalendarDays, Server,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 interface BackupRecord {
   id: string; timestamp: string; type: 'full' | 'incremental'
@@ -34,12 +35,15 @@ interface BackupData {
 }
 
 export function BackupRestoreView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [backupType, setBackupType] = useState<'full' | 'incremental'>('full')
   const [backupProgress, setBackupProgress] = useState(0)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'backup'],
+    queryKey: ['admin', pid, 'backup'],
     queryFn: () => apiFetch<BackupData>('/api/admin/backup'),
     retry: 1,
   })
@@ -58,7 +62,7 @@ export function BackupRestoreView() {
     },
     onSuccess: () => {
       toast.success('Backup completed successfully')
-      qc.invalidateQueries({ queryKey: ['admin', 'backup'] })
+      qc.invalidateQueries({ queryKey: ['admin', pid, 'backup'] })
       setTimeout(() => setBackupProgress(0), 2000)
     },
     onError: () => toast.error('Failed to trigger backup'),
@@ -71,7 +75,7 @@ export function BackupRestoreView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(config),
       }),
-    onSuccess: () => { toast.success('Backup config updated'); qc.invalidateQueries({ queryKey: ['admin', 'backup'] }) },
+    onSuccess: () => { toast.success('Backup config updated'); qc.invalidateQueries({ queryKey: ['admin', pid, 'backup'] }) },
     onError: () => toast.error('Failed to update config'),
   })
 

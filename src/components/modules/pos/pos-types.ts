@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { usePropertyStore } from '@/lib/store'
 
 export interface TableItem {
   id: number
@@ -180,8 +181,10 @@ export function timeAgo(dateStr: string): string {
 
 // ─── TanStack Query Hook ─────────────────────────────────────────────
 export function usePosData(section: string = 'all') {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   return useQuery<PosData>({
-    queryKey: ['pos', section],
+    queryKey: ['pos', pid, section],
     queryFn: () => apiFetch(`/api/pos?section=${section}`),
     refetchInterval: 60000, // Auto refresh every 60 seconds
   })

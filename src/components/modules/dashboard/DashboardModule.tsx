@@ -21,7 +21,7 @@ import {
 
 import { cn } from '@/lib/utils'
 import { formatCurrency, formatCurrencyCompact } from '@/lib/format'
-import { useNavigationStore, useAuthStore, useSettingsStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useAuthStore, useSettingsStore } from '@/lib/store'
 import { useNotificationStore } from '@/lib/realtime-notifications'
 import { LiveActivityFeed } from '@/components/shared/notification-bell'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -152,6 +152,7 @@ interface ReservationRow {
 
 // ─── Helpers ───────────────────────────────────────────────────────────
 function formatNPR(amount: number): string {
+
   return formatCurrency(amount)
 }
 
@@ -1528,6 +1529,8 @@ function DashboardError({ error, refetch }: { error: Error; refetch: () => void 
 // Main Dashboard Module
 // ═══════════════════════════════════════════════════════════════════════════
 export function DashboardModule() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   // Dashboard view mode: 'overview' for KPI dashboard, 'integration' for Integration Flow
   // Sync with sidebar sub-module navigation (dashboard > overview / integration-flow)
   const { activeSubModule } = useNavigationStore()
@@ -1571,7 +1574,7 @@ export function DashboardModule() {
   // Prevents DB pool exhaustion on Vercel (Supabase free tier: 15 connections)
   // by not firing 40+ DB queries simultaneously.
   const kpisQuery = useQuery<KpisData>({
-    queryKey: ['dashboard', 'kpis', dateFilter, customRange],
+    queryKey: ['dashboard', pid, 'kpis', dateFilter, customRange],
     queryFn: () => apiFetch(kpisUrl),
     refetchInterval: dateFilter === 'today' ? 30000 : 120000,
     retry: 2,
@@ -1580,7 +1583,7 @@ export function DashboardModule() {
   })
 
   const alertsQuery = useQuery<AlertsData>({
-    queryKey: ['dashboard', 'alerts'],
+    queryKey: ['dashboard', pid, 'alerts'],
     queryFn: () => apiFetch('/api/dashboard/alerts'),
     refetchInterval: 60000,
     retry: 2,
@@ -1591,7 +1594,7 @@ export function DashboardModule() {
   })
 
   const activityQuery = useQuery<ActivityData>({
-    queryKey: ['dashboard', 'activity'],
+    queryKey: ['dashboard', pid, 'activity'],
     queryFn: () => apiFetch('/api/dashboard/activity'),
     refetchInterval: 60000,
     retry: 2,

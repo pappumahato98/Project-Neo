@@ -196,14 +196,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return unsub
   }, [])
 
-  // ── Property Switch: Invalidate all React Query caches ──
+  // ── Property Switch: Clear ALL React Query caches ──
   // When the user switches properties, all cached data belongs to the old
-  // property and must be refetched for the new one.
+  // property and must be removed (not just invalidated) to prevent showing
+  // stale data from the old property as placeholderData.
   useEffect(() => {
     const handlePropertySwitch = () => {
-      // Invalidate ALL React Query caches — next render will trigger fresh fetches
+      // Remove ALL cached data — next render will trigger fresh fetches
       // with the new x-property-id header automatically attached by apiFetch.
-      queryClient.invalidateQueries()
+      // Using removeQueries instead of invalidateQueries ensures we don't
+      // briefly show old property data as placeholderData.
+      queryClient.removeQueries()
       // Also force-refresh settings for the new property
       useSettingsStore.getState().syncFromBackend(true)
     }

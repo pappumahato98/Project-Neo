@@ -42,6 +42,7 @@ import { Separator } from '@/components/ui/separator'
 import { formatDate, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface LeaveEntry {
@@ -90,6 +91,9 @@ const LEAVE_BALANCES_DEFAULT: Record<string, number> = {
 
 // ── Helpers ──────────────────────────────────────────────────
 function LeaveStatusBadge({ status }: { status: LeaveEntry['status'] }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const variant = status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
     : status === 'Rejected'
@@ -146,7 +150,7 @@ export function LeaveManagementView() {
 
   // Fetch leave requests
   const { data, isLoading } = useQuery<{ requests: LeaveEntry[]; stats: LeaveStats }>({
-    queryKey: ['leave', statusFilter, departmentFilter],
+    queryKey: ['leave', pid, statusFilter, departmentFilter],
     queryFn: () => {
       const params = new URLSearchParams()
       if (statusFilter !== 'all') params.set('status', statusFilter === 'pending' ? 'Pending' : statusFilter === 'approved' ? 'Approved' : 'Rejected')
@@ -157,7 +161,7 @@ export function LeaveManagementView() {
 
   // Fetch employees for dropdown
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees-for-leave'],
+    queryKey: ['employees-for-leave', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -173,7 +177,7 @@ export function LeaveManagementView() {
     }),
     onSuccess: () => {
       toast.success('Leave request approved')
-      queryClient.invalidateQueries({ queryKey: ['leave'] })
+      queryClient.invalidateQueries({ queryKey: ['leave', pid] })
     },
     onError: () => toast.error('Failed to approve leave request'),
   })
@@ -189,7 +193,7 @@ export function LeaveManagementView() {
       toast.success('Leave request rejected')
       setRejectDialogId(null)
       setRejectReason('')
-      queryClient.invalidateQueries({ queryKey: ['leave'] })
+      queryClient.invalidateQueries({ queryKey: ['leave', pid] })
     },
     onError: () => toast.error('Failed to reject leave request'),
   })
@@ -204,7 +208,7 @@ export function LeaveManagementView() {
       toast.success('Leave request submitted')
       setShowRequestDialog(false)
       resetForm()
-      queryClient.invalidateQueries({ queryKey: ['leave'] })
+      queryClient.invalidateQueries({ queryKey: ['leave', pid] })
     },
     onError: () => toast.error('Failed to submit leave request'),
   })
@@ -217,7 +221,7 @@ export function LeaveManagementView() {
     }),
     onSuccess: () => {
       toast.success('Leave request cancelled')
-      queryClient.invalidateQueries({ queryKey: ['leave'] })
+      queryClient.invalidateQueries({ queryKey: ['leave', pid] })
     },
     onError: () => toast.error('Failed to cancel leave request'),
   })

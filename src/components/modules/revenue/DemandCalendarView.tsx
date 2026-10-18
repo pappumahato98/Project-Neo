@@ -5,6 +5,7 @@ import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { TrendingUp, CalendarDays } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface DemandDay {
   date: string
@@ -16,6 +17,7 @@ interface DemandDay {
 }
 
 function fetchRevenue() {
+
   return apiFetch('/api/revenue')
 }
 
@@ -32,8 +34,10 @@ const cellLevelColors: Record<string, string> = {
 }
 
 export function DemandCalendarView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = useQuery({
-    queryKey: ['revenue'],
+    queryKey: ['revenue', pid],
     queryFn: fetchRevenue,
   })
 

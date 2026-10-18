@@ -24,6 +24,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { formatNPR, timeAgo } from './pos-types'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ────────────────────────────────────────────────────────────
 interface RoomServiceItem {
@@ -81,6 +82,9 @@ function SummaryCards({ orders }: { orders: RoomServiceOrder[] }) {
   const preparing = orders.filter((o) => o.status === 'preparing').length
   const delivered = orders.filter((o) => o.status === 'delivered').length
   const revenue = orders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0)
+
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const cards = [
     { label: 'Active Orders', value: active, icon: BellRing, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/40' },
@@ -421,7 +425,7 @@ function NewOrderDialog({
 export default function RoomServiceView() {
   const queryClient = useQueryClient()
   const { data: guestsData, isLoading } = useQuery({
-    queryKey: ['pos-guests'],
+    queryKey: ['pos-guests', pid],
     queryFn: () => apiFetch<{ guests: Array<{ id: string; firstName: string; lastName: string; phone: string | null; reservations: Array<{ id: string; room: { number: string } | null; status: string }> }> }>('/api/guests'),
     refetchInterval: 120000,
   })
@@ -490,7 +494,7 @@ export default function RoomServiceView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to persist order to system')
@@ -507,7 +511,7 @@ export default function RoomServiceView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
   })
 
@@ -521,8 +525,8 @@ export default function RoomServiceView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
-      queryClient.invalidateQueries({ queryKey: ['folios'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+      queryClient.invalidateQueries({ queryKey: ['folios', pid] })
     },
     onError: () => {
       toast.error('Failed to post charge to room')

@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import {
   MoonStar, CheckCircle2, Circle, AlertTriangle, Play, Loader2,
   BedDouble, UtensilsCrossed, Wallet, DollarSign, Receipt,
@@ -116,10 +117,12 @@ function NightAuditSkeleton() {
 // ─── Main Component ────────────────────────────────────────────
 export function NightAuditView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [checklistOverrides, setChecklistOverrides] = useState<Record<number, boolean>>({})
 
   const { data, isLoading, isError } = useQuery<NightAuditData>({
-    queryKey: ['operations', 'night-audit'],
+    queryKey: ['operations', pid, 'night-audit'],
     queryFn: async () => {
       const json = await apiFetch<{ nightAudit: NightAuditData }>('/api/operations')
       return json.nightAudit
@@ -148,7 +151,7 @@ export function NightAuditView() {
     },
     onSuccess: () => {
       toast.success('Night audit started successfully')
-      invalidate.afterAudit(queryClient)
+      invalidate.afterAudit(queryClient, pid)
     },
     onError: () => {
       toast.error('Failed to start night audit')

@@ -4,6 +4,7 @@ import React, { useState } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { qk } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -388,9 +389,11 @@ function RestrictionsSkeleton() {
 export function RestrictionsView() {
   const [dateOffset, setDateOffset] = useState(0)
   const [viewDays] = useState(14)
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const { data, isLoading, error, refetch } = useQuery<RestrictionsResponse>({
-    queryKey: qk.rooms(),
+    queryKey: qk.rooms(pid),
     queryFn: () => apiFetch('/api/rooms'),
     staleTime: 60_000,
   })
@@ -405,7 +408,7 @@ export function RestrictionsView() {
         body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      queryClient.invalidateQueries({ queryKey: qk.rooms(pid) })
       toast.success('Restriction added')
     },
     onError: () => {
@@ -417,7 +420,7 @@ export function RestrictionsView() {
     mutationFn: (id: string) =>
       apiFetch(`/api/rooms/restrictions/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      queryClient.invalidateQueries({ queryKey: qk.rooms(pid) })
       toast.success('Restriction removed')
     },
     onError: () => {
@@ -433,7 +436,7 @@ export function RestrictionsView() {
         body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.rooms() })
+      queryClient.invalidateQueries({ queryKey: qk.rooms(pid) })
       toast.success('Restriction updated')
     },
     onError: () => {

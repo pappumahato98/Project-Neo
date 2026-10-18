@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
-import { useNavigationStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -72,32 +72,35 @@ interface AuditLogsResponse {
 
 // ── Component ────────────────────────────────────────────────
 export function AdminDashboardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const { setActiveModule, setActiveSubModule } = useNavigationStore()
 
   // Fetch system health
   const { data: system, isLoading: systemLoading } = useQuery({
-    queryKey: ['admin', 'system'],
+    queryKey: ['admin', pid, 'system'],
     queryFn: () => apiFetch<SystemHealth>('/api/admin/system'),
     retry: 1,
   })
 
   // Fetch security stats
   const { data: security, isLoading: securityLoading } = useQuery({
-    queryKey: ['admin', 'security'],
+    queryKey: ['admin', pid, 'security'],
     queryFn: () => apiFetch<SecurityStats>('/api/admin/security'),
     retry: 1,
   })
 
   // Fetch users (first page, for counts)
   const { data: users, isLoading: usersLoading } = useQuery({
-    queryKey: ['admin', 'users-overview'],
+    queryKey: ['admin', pid, 'users-overview'],
     queryFn: () => apiFetch<UsersResponse>('/api/auth/users?pageSize=5'),
     retry: 1,
   })
 
   // Fetch recent audit logs
   const { data: auditLogs, isLoading: auditLoading } = useQuery({
-    queryKey: ['admin', 'audit-logs-recent'],
+    queryKey: ['admin', pid, 'audit-logs-recent'],
     queryFn: () => apiFetch<AuditLogsResponse>('/api/admin/audit-logs?pageSize=5'),
     retry: 1,
   })

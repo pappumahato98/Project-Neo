@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { formatCurrency, formatDateShort } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -90,6 +91,9 @@ const emptyForm: EmployeeFormData = {
 
 // ── Component ────────────────────────────────────────────────
 export function EmployeesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
   const [deptFilter, setDeptFilter] = useState('all')
@@ -103,7 +107,7 @@ export function EmployeesView() {
 
   // ── Queries ───────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: () => apiFetch<{ employees: Employee[]; total: number }>('/api/employees'),
   })
 
@@ -151,7 +155,7 @@ export function EmployeesView() {
     }),
     onSuccess: () => {
       toast.success('Employee created')
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
       closeDialog()
     },
     onError: () => toast.error('Failed to create employee'),
@@ -165,7 +169,7 @@ export function EmployeesView() {
     }),
     onSuccess: () => {
       toast.success('Employee updated')
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
       closeDialog()
     },
     onError: () => toast.error('Failed to update employee'),
@@ -175,7 +179,7 @@ export function EmployeesView() {
     mutationFn: (id: string) => apiFetch(`/api/employees/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Employee deleted')
-      queryClient.invalidateQueries({ queryKey: ['employees'] })
+      queryClient.invalidateQueries({ queryKey: ['employees', pid] })
       setDeleteId(null)
     },
     onError: () => toast.error('Failed to delete employee'),

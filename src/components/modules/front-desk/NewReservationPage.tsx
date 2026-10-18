@@ -35,7 +35,7 @@ import {
 import { formatDate, formatDateShort, formatCurrency, nightsBetween, getTodayString, toDateOnly, fromDateOnly } from '@/lib/format'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/lib/store'
+import { useAuthStore, usePropertyStore } from '@/lib/store'
 import type { DateRange } from 'react-day-picker'
 
 // ─── Types ────────────────────────────────────────────────────────────────
@@ -256,6 +256,8 @@ function parseAmenities(amenitiesStr: string | null): string[] {
 export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReservationDialogProps) {
   const user = useAuthStore((s) => s.user)
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // ── Wizard State ──
   const [step, setStep] = useState(1)
@@ -374,12 +376,12 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   // ── Data Fetching ──
   const { data: roomsData, isLoading: roomsLoading } = useQuery({
-    queryKey: ['rooms-for-reservation'],
+    queryKey: ['rooms-for-reservation', pid],
     queryFn: () => apiFetch('/api/rooms'),
   })
 
   const { data: guestsData, isLoading: guestsLoading } = useQuery({
-    queryKey: ['guests-search', debouncedSearch],
+    queryKey: ['guests-search', pid, debouncedSearch],
     queryFn: async () => {
       if (!debouncedSearch.trim() || debouncedSearch.trim().length < 2) return { guests: [] }
       return apiFetch(`/api/guests?search=${encodeURIComponent(debouncedSearch.trim())}`)
@@ -602,7 +604,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
       toast.success('Reservation Created', {
         description: `Confirmation #${data.reservation.confirmationNo} has been created successfully.`,
       })
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       onCreated?.(data.reservation)
       onOpenChange(false)
     },

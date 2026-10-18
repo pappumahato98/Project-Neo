@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Announcement {
@@ -66,6 +67,9 @@ const messageTemplates = [
 ]
 
 export function StaffCommunicationView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const [showCreate, setShowCreate] = useState(false)
   const [deptFilter, setDeptFilter] = useState('All Departments')
   const [categoryFilter, setCategoryFilter] = useState('all')
@@ -77,7 +81,7 @@ export function StaffCommunicationView() {
   const queryClient = useQueryClient()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['staff-announcements', deptFilter, categoryFilter],
+    queryKey: ['staff-announcements', pid, deptFilter, categoryFilter],
     queryFn: () => apiFetch<AnnouncementsResponse>('/api/staff/announcements'),
     retry: 1,
   })
@@ -89,7 +93,7 @@ export function StaffCommunicationView() {
       body: JSON.stringify(payload),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['staff-announcements'] })
+      queryClient.invalidateQueries({ queryKey: ['staff-announcements', pid] })
       toast.success('Announcement created successfully')
       setShowCreate(false)
       setNewTitle('')

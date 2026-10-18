@@ -19,6 +19,7 @@ import {
   CalendarDays, Filter, UserCheck, UserX, Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
@@ -66,11 +67,14 @@ const mockAttendance: AttendanceRecord[] = [
 ]
 
 export function StaffAttendanceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const [deptFilter, setDeptFilter] = useState('All')
   const [dateFilter, setDateFilter] = useState(today)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['attendance', dateFilter],
+    queryKey: ['attendance', pid, dateFilter],
     queryFn: () => apiFetch<AttendanceResponse>(`/api/attendance?date=${dateFilter}`),
     retry: 1,
   })

@@ -14,6 +14,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, Wrench, CheckCircle, AlertTriangle, DollarSign, X } from 'lucide-react'
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface Asset {
   id: string
@@ -29,15 +30,18 @@ interface Asset {
 }
 
 function fetchAssets() {
+
   return apiFetch('/api/assets')
 }
 
 export function AssetRegisterView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [searchQuery, setSearchQuery] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['assets'],
+    queryKey: ['assets', pid],
     queryFn: fetchAssets,
   })
 

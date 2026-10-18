@@ -72,7 +72,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useNavigationStore } from '@/lib/store'
+import { useNavigationStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 import { optimisticOptions } from '@/lib/optimistic'
 
@@ -244,10 +244,12 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
 
   const { navigateTo } = useNavigationStore()
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // Fetch room types for edit form
   const { data: roomTypesData } = useQuery({
-    queryKey: ['room-types'],
+    queryKey: ['room-types', pid],
     queryFn: () => apiFetch<{ roomTypes: Array<{ id: string; name: string; code: string }> }>('/api/rooms'),
     enabled: editMode,
     select: (data) => data,
@@ -261,7 +263,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
         body: JSON.stringify({ ...data, roomId: room.id }),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['work-orders'] })
+      queryClient.invalidateQueries({ queryKey: ['work-orders', pid] })
       toast.success(`Work order created for Room ${room.number}`)
       setWoOpen(false)
       setWoForm({ title: '', description: '', category: 'general', priority: 'normal' })
@@ -277,7 +279,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
 
   // Fetch housekeeping workflow tasks for this room
   const { data: workflowData } = useQuery({
-    queryKey: ['room-workflow', room.id],
+    queryKey: ['room-workflow', pid, room.id],
     queryFn: () => apiFetch<{ items: WorkflowTask[]; summary: Record<string, number> }>(`/api/housekeeping/workflow?roomId=${room.id}`),
     enabled: open,
   })
@@ -305,7 +307,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
       },
     }),
     onSuccess: () => {
-      invalidate.afterRoomStatusChange(queryClient)
+      invalidate.afterRoomStatusChange(queryClient, pid)
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Failed to update room status')
@@ -404,9 +406,9 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
       toast.success(`Room ${editForm.number} updated successfully`)
       setEditMode(false)
       // Refetch parent data
-      invalidate.afterRoomStatusChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      invalidate.afterRoomStatusChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       onOpenChange(false)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update room')
@@ -423,9 +425,9 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
       })
       toast.success(`Room ${room.number} deleted successfully`)
       onOpenChange(false)
-      invalidate.afterRoomStatusChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      invalidate.afterRoomStatusChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete room')
     }

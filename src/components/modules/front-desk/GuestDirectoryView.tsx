@@ -28,7 +28,7 @@ import {
 import { formatDate, formatCurrency } from '@/lib/format'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { cn } from '@/lib/utils'
-import { useNavigationStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
 import { StatusBadge } from '@/components/shared/status-badge'
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -64,6 +64,9 @@ interface Guest {
 // ─── VIP Badge ────────────────────────────────────────────────────────
 
 function VipBadge({ level }: { level: VipLevel }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   if (level === 'none') return <span className="text-xs text-muted-foreground">—</span>
 
   const styles: Record<string, string> = {
@@ -95,7 +98,7 @@ export function GuestDirectoryView() {
   // ─── Data Fetching ──────────────────────────────────────────────────
 
   const { data, isLoading, error: queryError } = useQuery({
-    queryKey: ['reservations', 'checked_in', 'guest-directory'],
+    queryKey: ['reservations', pid, 'checked_in', 'guest-directory'],
     queryFn: () => apiFetch<{ reservations: any[]; total: number }>('/api/reservations?status=checked_in'),
     refetchInterval: 120000,
   })
@@ -211,7 +214,7 @@ export function GuestDirectoryView() {
         body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['wake-up-calls'] })
+      queryClient.invalidateQueries({ queryKey: ['wake-up-calls', pid] })
     },
     onError: () => {
       toast.error('Failed to schedule wake-up call')

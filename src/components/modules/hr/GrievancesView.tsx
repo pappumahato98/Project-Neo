@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ─────────────────────────────────────────────────────
 interface Grievance {
@@ -130,6 +131,9 @@ const ACTION_STATUSES = ['issued', 'acknowledged', 'appealed', 'revoked', 'compl
 
 // ── Helpers ───────────────────────────────────────────────────
 function PriorityBadge({ priority }: { priority: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const cls = priority === 'critical'
     ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800'
     : priority === 'high'
@@ -254,7 +258,7 @@ export function GrievancesView() {
   const { data: grievancesData, isLoading: grievancesLoading } = useQuery<{
     grievances: Grievance[]; stats: GrievanceStats
   }>({
-    queryKey: ['grievances', grievanceQueryParams],
+    queryKey: ['grievances', pid, grievanceQueryParams],
     queryFn: () => apiFetch(`/api/grievances${grievanceQueryParams ? '?' + grievanceQueryParams : ''}`),
   })
 
@@ -262,13 +266,13 @@ export function GrievancesView() {
   const { data: actionsData, isLoading: actionsLoading } = useQuery<{
     actions: DisciplinaryAction[]; stats: { issuedCount: number; acknowledgedCount: number; appealedCount: number; activeCount: number }
   }>({
-    queryKey: ['disciplinary-actions'],
+    queryKey: ['disciplinary-actions', pid],
     queryFn: () => apiFetch('/api/disciplinary-actions'),
   })
 
   // Fetch employees
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees-for-grievances'],
+    queryKey: ['employees-for-grievances', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -308,7 +312,7 @@ export function GrievancesView() {
       toast.success('Grievance created successfully')
       setShowCreateGrievance(false)
       resetGrievanceForm()
-      queryClient.invalidateQueries({ queryKey: ['grievances'] })
+      queryClient.invalidateQueries({ queryKey: ['grievances', pid] })
     },
     onError: () => toast.error('Failed to create grievance'),
   })
@@ -319,7 +323,7 @@ export function GrievancesView() {
     }),
     onSuccess: () => {
       toast.success('Grievance updated')
-      queryClient.invalidateQueries({ queryKey: ['grievances'] })
+      queryClient.invalidateQueries({ queryKey: ['grievances', pid] })
     },
     onError: () => toast.error('Failed to update grievance'),
   })
@@ -329,7 +333,7 @@ export function GrievancesView() {
     onSuccess: () => {
       toast.success('Grievance deleted')
       setDeleteGrievanceId(null)
-      queryClient.invalidateQueries({ queryKey: ['grievances'] })
+      queryClient.invalidateQueries({ queryKey: ['grievances', pid] })
     },
     onError: () => toast.error('Failed to delete grievance'),
   })
@@ -342,7 +346,7 @@ export function GrievancesView() {
       toast.success('Disciplinary action created')
       setShowCreateAction(false)
       resetActionForm()
-      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions'] })
+      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions', pid] })
     },
     onError: () => toast.error('Failed to create disciplinary action'),
   })
@@ -354,7 +358,7 @@ export function GrievancesView() {
     onSuccess: () => {
       toast.success('Action status updated')
       setEditActionId(null)
-      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions'] })
+      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions', pid] })
     },
     onError: () => toast.error('Failed to update action'),
   })
@@ -364,7 +368,7 @@ export function GrievancesView() {
     onSuccess: () => {
       toast.success('Action deleted')
       setDeleteActionId(null)
-      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions'] })
+      queryClient.invalidateQueries({ queryKey: ['disciplinary-actions', pid] })
     },
     onError: () => toast.error('Failed to delete action'),
   })

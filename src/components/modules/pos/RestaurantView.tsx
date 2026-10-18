@@ -33,7 +33,7 @@ import {
 } from './pos-types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { optimisticOptions } from '@/lib/optimistic'
-import { useSettingsStore } from '@/lib/store'
+import { useSettingsStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 
 // ─── Tax Config Hook ────────────────────────────────────────────────
@@ -50,7 +50,7 @@ interface TaxConfig {
 function useTaxRate(): { totalRate: number; label: string } {
   const { settings } = useSettingsStore()
   const { data: taxConfigs } = useQuery<TaxConfig[]>({
-    queryKey: ['tax-config'],
+    queryKey: ['tax-config', pid],
     queryFn: () => apiFetch('/api/pos/tax-config'),
     staleTime: 60_000,
   })
@@ -481,7 +481,7 @@ function PaymentDialog({
     }),
     onSuccess: () => {
       toast.success('Payment processed successfully')
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       onClose()
     },
     onError: () => {
@@ -668,6 +668,8 @@ function PostToRoomDialog({
   amount: number
 }) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [selectedReservation, setSelectedReservation] = useState('')
 
   const chargeMutation = useMutation({
@@ -679,8 +681,8 @@ function PostToRoomDialog({
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioCharge(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      invalidate.afterFolioCharge(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       toast.success('Charge posted to guest room')
       setSelectedReservation('')
       onClose()
@@ -765,7 +767,7 @@ function DiscountDialog({
     },
     onSuccess: () => {
       toast.success(`Discount of ${formatNPR(calculatedDiscount)} applied successfully`)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       setDiscountValue('')
       setReason('')
       onClose()
@@ -900,7 +902,7 @@ function SplitBillDialog({
     },
     onSuccess: () => {
       toast.success('Bill split successfully recorded')
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       onClose()
     },
     onError: () => {
@@ -1218,7 +1220,7 @@ export default function RestaurantView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to add item')
@@ -1241,7 +1243,7 @@ export default function RestaurantView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to create order')
@@ -1261,7 +1263,7 @@ export default function RestaurantView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to update quantity')
@@ -1307,7 +1309,7 @@ export default function RestaurantView() {
       body: JSON.stringify({ action: 'update_item_status', itemId: voidDialog.itemId, status: 'voided' }),
     }).then(() => {
       toast.success(`Item "${voidDialog.itemName}" voided. Reason: ${reason}`)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       setIsRemoving(null)
     }).catch(() => {
       toast.error('Failed to void item')
@@ -1330,8 +1332,8 @@ export default function RestaurantView() {
       })
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
-      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success(variables.action === 'void' ? 'Order voided successfully' : 'Order refunded successfully')
     },
     onError: (err) => {

@@ -28,6 +28,7 @@ import {
   Wallet, Activity, IndianRupee, ArrowRightLeft,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface CostCenter {
@@ -80,6 +81,7 @@ interface CostAllocationData {
 
 // ── Utilization color logic ───────────────────────────────────
 function utilizationColor(pct: number): string {
+
   if (pct > 90) return 'text-red-600'
   if (pct > 70) return 'text-amber-600'
   return 'text-green-600'
@@ -120,6 +122,8 @@ const sourceTypeLabels: Record<string, string> = {
 
 // ── Component ────────────────────────────────────────────────
 export function CostCenterView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('centers')
 
@@ -158,7 +162,7 @@ export function CostCenterView() {
     data: ccData, isLoading: ccLoading, error: ccError,
     refetch: refetchCc, isFetching: ccFetching,
   } = useQuery<CostCenterData>({
-    queryKey: ['cost-centers', typeFilter, activeFilter],
+    queryKey: ['cost-centers', pid, typeFilter, activeFilter],
     queryFn: () => apiFetch(`/api/cost-centers?${ccParams.toString()}`),
   })
 
@@ -167,7 +171,7 @@ export function CostCenterView() {
     data: allocData, isLoading: allocLoading, error: allocError,
     refetch: refetchAlloc, isFetching: allocFetching,
   } = useQuery<CostAllocationData>({
-    queryKey: ['cost-allocations'],
+    queryKey: ['cost-allocations', pid],
     queryFn: () => apiFetch('/api/cost-allocations'),
   })
 
@@ -177,7 +181,7 @@ export function CostCenterView() {
       apiFetch('/api/cost-centers', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Cost center created')
-      queryClient.invalidateQueries({ queryKey: ['cost-centers'] })
+      queryClient.invalidateQueries({ queryKey: ['cost-centers', pid] })
       closeCcDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -188,7 +192,7 @@ export function CostCenterView() {
       apiFetch('/api/cost-centers', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Cost center updated')
-      queryClient.invalidateQueries({ queryKey: ['cost-centers'] })
+      queryClient.invalidateQueries({ queryKey: ['cost-centers', pid] })
       closeCcDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -199,8 +203,8 @@ export function CostCenterView() {
       apiFetch('/api/cost-allocations', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Allocation created')
-      queryClient.invalidateQueries({ queryKey: ['cost-allocations'] })
-      queryClient.invalidateQueries({ queryKey: ['cost-centers'] })
+      queryClient.invalidateQueries({ queryKey: ['cost-allocations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['cost-centers', pid] })
       closeAllocDialog()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -211,8 +215,8 @@ export function CostCenterView() {
       apiFetch('/api/cost-allocations', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Allocation updated')
-      queryClient.invalidateQueries({ queryKey: ['cost-allocations'] })
-      queryClient.invalidateQueries({ queryKey: ['cost-centers'] })
+      queryClient.invalidateQueries({ queryKey: ['cost-allocations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['cost-centers', pid] })
       closeAllocDialog()
     },
     onError: (err: Error) => toast.error(err.message),

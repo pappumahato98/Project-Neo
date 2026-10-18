@@ -14,6 +14,7 @@ import {
   TrendingUp, Briefcase, Moon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
@@ -82,8 +83,11 @@ const alertTypeIcons: Record<string, React.ReactNode> = {
 }
 
 export function StaffDashboardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const { data, isLoading } = useQuery({
-    queryKey: ['staff-dashboard'],
+    queryKey: ['staff-dashboard', pid],
     queryFn: () => apiFetch<DashboardData>('/api/staff/dashboard'),
     retry: 1,
   })

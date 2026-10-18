@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
+import { usePropertyStore } from '@/lib/store'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -24,6 +25,9 @@ interface AddRoomDialogProps {
 }
 
 export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [form, setForm] = useState({
     number: '',
@@ -38,7 +42,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
 
   // Fetch room types for the select dropdown
   const { data: roomsData } = useQuery({
-    queryKey: ['rooms', 'board'],
+    queryKey: ['rooms', pid, 'board'],
     queryFn: () => apiFetch('/api/rooms'),
     enabled: open,
     staleTime: 60_000,
@@ -64,7 +68,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       toast.success(`Room ${form.number} created successfully`)
       setForm({
         number: '',
@@ -310,8 +314,8 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
-      queryClient.invalidateQueries({ queryKey: ['room-types'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
+      queryClient.invalidateQueries({ queryKey: ['room-types', pid] })
       toast.success(`Room type "${form.name}" created successfully`)
       setForm({
         name: '',

@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { qk } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
 import {
   Clock, AlertTriangle, Phone, Plus, Search, Trash2,
@@ -93,10 +94,12 @@ const ROOM_TYPE_OPTIONS = [
 
 export function WaitlistView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // Fetch waitlist
   const { data: apiData, isLoading, error, refetch } = useQuery<ApiResult>({
-    queryKey: qk.waitlist(),
+    queryKey: qk.waitlist(pid),
     queryFn: () => apiFetch('/api/waitlist'),
   })
 
@@ -133,7 +136,7 @@ export function WaitlistView() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.waitlist() })
+      queryClient.invalidateQueries({ queryKey: qk.waitlist(pid) })
       toast.success('Added to waitlist')
       setAddOpen(false)
       resetForm()
@@ -147,7 +150,7 @@ export function WaitlistView() {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.waitlist() })
+      queryClient.invalidateQueries({ queryKey: qk.waitlist(pid) })
       toast.success('Waitlist updated')
       setEditOpen(false)
       setAssignOpen(false)
@@ -158,7 +161,7 @@ export function WaitlistView() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/waitlist/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: qk.waitlist() })
+      queryClient.invalidateQueries({ queryKey: qk.waitlist(pid) })
       toast.success('Removed from waitlist')
       setDeleteOpen(false)
       setSelected(null)

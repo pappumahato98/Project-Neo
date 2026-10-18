@@ -23,6 +23,7 @@ import {
   Clock, Settings2, Eye, Plus, Pencil, RefreshCw, Save,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 const EMAIL_TEMPLATES = [
   { id: 'welcome', name: 'Welcome Email', subject: 'Welcome to {{hotel_name}}', variables: ['hotel_name', 'guest_name', 'check_in_date'] },
@@ -47,6 +48,9 @@ const DEFAULT_NOTIFICATION_RULES = [
 ]
 
 export function EmailManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [smtpConfig, setSmtpConfig] = useState({
     host: '', port: '587', username: '', password: '', encryption: 'tls',
@@ -60,7 +64,7 @@ export function EmailManagementView() {
 
   // Fetch current settings
   const { data: settings, isLoading: settingsLoading } = useQuery({
-    queryKey: ['settings'],
+    queryKey: ['settings', pid],
     queryFn: () => apiFetch<Record<string, unknown>>('/api/settings'),
     retry: 1,
   })
@@ -91,7 +95,7 @@ export function EmailManagementView() {
     onSuccess: () => {
       toast.success('Configuration saved')
       setHasChanges(false)
-      qc.invalidateQueries({ queryKey: ['settings'] })
+      qc.invalidateQueries({ queryKey: ['settings', pid] })
     },
     onError: () => toast.error('Failed to save configuration'),
   })

@@ -33,7 +33,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { formatDate, formatCurrency, formatTime, getTodayString } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSettingsStore } from '@/lib/store'
+import { useSettingsStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 
 // ─── Constants ──────────────────────────────────────────────────────────
@@ -158,6 +158,8 @@ interface CheckInViewProps {
 
 export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const today = getTodayString()
 
@@ -205,14 +207,14 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
   // Fetch specific reservation by ID (if prop provided)
   const { data: specificResData, isLoading: loadingSpecific } = useQuery({
-    queryKey: ['reservation', reservationId],
+    queryKey: ['reservation', pid, reservationId],
     queryFn: () => apiFetch(`/api/reservations/${reservationId}`),
     enabled: !!reservationId,
   })
 
   // Fetch today's confirmed arrivals
   const { data: arrivalsData, isLoading: loadingArrivals } = useQuery({
-    queryKey: ['arrivals', today],
+    queryKey: ['arrivals', pid, today],
     queryFn: async () => {
       const params = new URLSearchParams({ status: 'confirmed', checkInDate: today })
       return apiFetch(`/api/reservations?${params.toString()}`)
@@ -222,7 +224,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
   // Fetch all rooms with types
   const { data: roomsData, isLoading: loadingRooms } = useQuery({
-    queryKey: ['rooms', 'all'],
+    queryKey: ['rooms', pid, 'all'],
     queryFn: () => apiFetch('/api/rooms'),
   })
 
@@ -352,8 +354,8 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
       })
     },
     onSuccess: () => {
-      invalidate.afterCheckIn(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['reservation', reservationId] })
+      invalidate.afterCheckIn(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['reservation', pid, reservationId] })
       toast.success('Guest checked in successfully!')
     },
     onError: (error) => {

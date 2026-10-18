@@ -31,6 +31,7 @@ import {
 // Only admin role and super admin emails can switch properties
 const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
 function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
+
   if (!canSwitchProperty) return false
   if (!userRole) return false
   if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
@@ -351,6 +352,8 @@ function InfoRow({ icon: Icon, label, value, color }: {
 // ─── Tab 1: Personal Information ──────────────────────────────
 function PersonalInfoTab() {
   const { user, updateUser } = useAuthStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   const [formData, setFormData] = React.useState({
@@ -407,7 +410,7 @@ function PersonalInfoTab() {
         })
       }
 
-      queryClient.invalidateQueries({ queryKey: ['profile', user?.id] })
+      queryClient.invalidateQueries({ queryKey: ['profile', pid, user?.id] })
       toast.success('Profile updated successfully')
     },
     onError: (error) => {
@@ -684,10 +687,11 @@ function PersonalInfoTab() {
 function EmploymentDetailsTab() {
   const { user } = useAuthStore()
   const { activeProperty } = usePropertyStore()
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
 
   const { data: profileData, isLoading } = useQuery({
-    queryKey: ['profile', user?.id],
+    queryKey: ['profile', pid, user?.id],
     queryFn: async () => {
       if (!user?.id) return null
       return apiFetch('/api/auth/profile')
@@ -834,6 +838,7 @@ function SecurityTab() {
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
   const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
+  const pid = activeProperty.id
   const showPropSwitch = _userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
   const { saveToBackend } = useSettingsStore()
 
@@ -916,7 +921,7 @@ function SecurityTab() {
     },
     onSuccess: (_data, enabled) => {
       updateUser({ twoFactorEnabled: enabled })
-      queryClient.invalidateQueries({ queryKey: ['profile', user?.id] })
+      queryClient.invalidateQueries({ queryKey: ['profile', pid, user?.id] })
       toast.success(enabled ? 'Two-factor authentication enabled' : 'Two-factor authentication disabled')
     },
     onError: (error) => {
@@ -1128,6 +1133,8 @@ function SecurityTab() {
 // ─── Tab 5: Devices & Sessions ─────────────────────────────────
 function DevicesSessionsTab() {
   const { user, logout } = useAuthStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const queryClient = useQueryClient()
   const [isLoggingOutAll, setIsLoggingOutAll] = React.useState(false)
@@ -1142,7 +1149,7 @@ function DevicesSessionsTab() {
   }, [])
 
   const { data: sessionsData } = useQuery({
-    queryKey: ['auth-sessions', user?.id],
+    queryKey: ['auth-sessions', pid, user?.id],
     queryFn: () => apiFetch('/api/auth/sessions'),
     enabled: !!user?.id,
     refetchInterval: 60000,
@@ -1192,7 +1199,7 @@ function DevicesSessionsTab() {
       logout()
 
       // Step 3: Invalidate sessions query cache
-      queryClient.invalidateQueries({ queryKey: ['auth-sessions'] })
+      queryClient.invalidateQueries({ queryKey: ['auth-sessions', pid] })
 
       toast.success('Logged out of all devices')
     } catch {
@@ -1372,9 +1379,11 @@ function DevicesSessionsTab() {
 // ─── Tab 6: Security Events ────────────────────────────────────
 function SecurityEventsTab() {
   const { user } = useAuthStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const { data: sessionsData } = useQuery({
-    queryKey: ['auth-sessions', user?.id],
+    queryKey: ['auth-sessions', pid, user?.id],
     queryFn: () => apiFetch('/api/auth/sessions'),
     enabled: !!user?.id,
     refetchInterval: 60000,
@@ -1721,10 +1730,12 @@ function getModuleBadgeColor(module: string) {
 
 function ActivityLogTab() {
   const { user } = useAuthStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [filter, setFilter] = React.useState('all')
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['activity-log', user?.id, filter],
+    queryKey: ['activity-log', pid, user?.id, filter],
     queryFn: async () => {
       if (!user?.id) return { logs: [], stats: { total: 0, logins: 0, today: 0 }, modules: [] }
       const params = new URLSearchParams({

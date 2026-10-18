@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate, formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -101,10 +102,12 @@ export function RoomRatePostingDialog({
   onPosted,
 }: RoomRatePostingDialogProps) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // ── Fetch reservation details ────────────────────────────────────────
   const { data: reservation, isLoading: isLoadingReservation } = useQuery({
-    queryKey: ['reservation', reservationId],
+    queryKey: ['reservation', pid, reservationId],
     queryFn: async () => {
       const raw = await apiFetch<{ reservation: ReservationDetail }>(`/api/reservations/${reservationId}`)
       return raw?.reservation ?? null
@@ -114,7 +117,7 @@ export function RoomRatePostingDialog({
 
   // ── Fetch existing rate postings ──────────────────────────────────────
   const { data: postingsRaw, isLoading: isLoadingPostings } = useQuery({
-    queryKey: ['room-rate-postings', reservationId],
+    queryKey: ['room-rate-postings', pid, reservationId],
     queryFn: () => apiFetch<{ postings: RatePosting[]; count: number }>(`/api/room-rate-posting?reservationId=${reservationId}`),
     enabled: open && !!reservationId,
   })
@@ -212,9 +215,9 @@ export function RoomRatePostingDialog({
       } else {
         toast.success(`${summary.pendingCount} room charge(s) posted to guest folio`)
       }
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['room-rate-postings', reservationId] })
-      queryClient.invalidateQueries({ queryKey: ['reservation', reservationId] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['room-rate-postings', pid, reservationId] })
+      queryClient.invalidateQueries({ queryKey: ['reservation', pid, reservationId] })
       onPosted?.()
     },
     onError: (error) => {
@@ -233,9 +236,9 @@ export function RoomRatePostingDialog({
     },
     onSuccess: (_data, variables) => {
       toast.success('Room charge posted for ' + formatDate(variables))
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['room-rate-postings', reservationId] })
-      queryClient.invalidateQueries({ queryKey: ['reservation', reservationId] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['room-rate-postings', pid, reservationId] })
+      queryClient.invalidateQueries({ queryKey: ['reservation', pid, reservationId] })
       onPosted?.()
     },
     onError: (error) => {

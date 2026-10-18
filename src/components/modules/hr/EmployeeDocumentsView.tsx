@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ─────────────────────────────────────────────────────
 interface EmployeeDocument {
@@ -91,6 +92,7 @@ const EXPIRY_FILTERS = [
 
 // ── Helpers ───────────────────────────────────────────────────
 function getDocTypeLabel(type: string): string {
+
   return DOCUMENT_TYPES.find(t => t.value === type)?.label ?? type
 }
 
@@ -161,6 +163,8 @@ function DocTypeBadge({ type }: { type: string }) {
 
 // ── View ──────────────────────────────────────────────────────
 export function EmployeeDocumentsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = React.useState('documents')
   const [searchQuery, setSearchQuery] = React.useState('')
@@ -195,13 +199,13 @@ export function EmployeeDocumentsView() {
 
   // Fetch documents
   const { data, isLoading } = useQuery<{ documents: EmployeeDocument[]; stats: DocumentStats }>({
-    queryKey: ['employee-documents', queryParams],
+    queryKey: ['employee-documents', pid, queryParams],
     queryFn: () => apiFetch(`/api/employee-documents${queryParams ? '?' + queryParams : ''}`),
   })
 
   // Fetch employees for dropdown
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees-for-docs'],
+    queryKey: ['employees-for-docs', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -231,7 +235,7 @@ export function EmployeeDocumentsView() {
       toast.success('Document created successfully')
       setShowCreateDialog(false)
       resetForm()
-      queryClient.invalidateQueries({ queryKey: ['employee-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-documents', pid] })
     },
     onError: () => toast.error('Failed to create document'),
   })
@@ -246,7 +250,7 @@ export function EmployeeDocumentsView() {
       toast.success('Document updated successfully')
       setEditDoc(null)
       resetForm()
-      queryClient.invalidateQueries({ queryKey: ['employee-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-documents', pid] })
     },
     onError: () => toast.error('Failed to update document'),
   })
@@ -260,7 +264,7 @@ export function EmployeeDocumentsView() {
     onSuccess: () => {
       toast.success('Document verified successfully')
       setVerifyDocId(null)
-      queryClient.invalidateQueries({ queryKey: ['employee-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-documents', pid] })
     },
     onError: () => toast.error('Failed to verify document'),
   })
@@ -273,7 +277,7 @@ export function EmployeeDocumentsView() {
     onSuccess: () => {
       toast.success('Document deleted successfully')
       setDeleteDocId(null)
-      queryClient.invalidateQueries({ queryKey: ['employee-documents'] })
+      queryClient.invalidateQueries({ queryKey: ['employee-documents', pid] })
     },
     onError: () => toast.error('Failed to delete document'),
   })

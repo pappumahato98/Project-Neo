@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface LoyaltyGuest {
@@ -107,6 +108,9 @@ const REDEMPTIONS = [
 
 // ── Tier Card Component ─────────────────────────────────────
 function TierCard({ tier }: { tier: typeof TIERS[number] }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return (
     <Card className={cn('border', tier.border)}>
       <CardHeader className="pb-3">
@@ -145,7 +149,7 @@ export function LoyaltyView() {
   const [selectedGuestId, setSelectedGuestId] = useState<string>('')
 
   const { data, isLoading } = useQuery<LoyaltyApiResponse>({
-    queryKey: ['loyalty'],
+    queryKey: ['loyalty', pid],
     queryFn: () => apiFetch('/api/loyalty'),
   })
 
@@ -196,7 +200,7 @@ export function LoyaltyView() {
         }),
       })
       toast.success(`Redeemed "${itemName}" for ${points.toLocaleString()} points`)
-      queryClient.invalidateQueries({ queryKey: ['loyalty'] })
+      queryClient.invalidateQueries({ queryKey: ['loyalty', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Redemption failed')
     }

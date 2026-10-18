@@ -23,6 +23,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { usePropertyStore } from '@/lib/store'
 import {
   Plus, Pencil, Trash2, Percent, ShieldCheck, Star, Loader2,
 } from 'lucide-react'
@@ -62,6 +63,7 @@ const TYPE_COLORS: Record<string, string> = {
 }
 
 function getTypeLabel(type: string): string {
+
   return TAX_TYPES.find(t => t.value === type)?.label ?? type
 }
 
@@ -124,7 +126,7 @@ function TaxConfigDialog({
     },
     onSuccess: () => {
       toast.success(editing ? 'Tax configuration updated' : 'Tax configuration created')
-      queryClient.invalidateQueries({ queryKey: ['tax-config'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-config', pid] })
       onOpenChange(false)
     },
     onError: () => toast.error('Failed to save tax configuration'),
@@ -202,12 +204,14 @@ function TaxConfigDialog({
 
 // ── Main View ────────────────────────────────────────────────
 export default function TaxConfigView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TaxConfig | null>(null)
 
   const { data: configs, isLoading } = useQuery<TaxConfig[]>({
-    queryKey: ['tax-config'],
+    queryKey: ['tax-config', pid],
     queryFn: () => apiFetch('/api/pos/tax-config'),
   })
 
@@ -220,7 +224,7 @@ export default function TaxConfigView() {
     },
     onSuccess: () => {
       toast.success('Status updated')
-      queryClient.invalidateQueries({ queryKey: ['tax-config'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-config', pid] })
     },
     onError: () => toast.error('Failed to toggle status'),
   })
@@ -234,7 +238,7 @@ export default function TaxConfigView() {
     },
     onSuccess: () => {
       toast.success('Default tax set')
-      queryClient.invalidateQueries({ queryKey: ['tax-config'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-config', pid] })
     },
     onError: () => toast.error('Failed to set default'),
   })
@@ -245,7 +249,7 @@ export default function TaxConfigView() {
     },
     onSuccess: () => {
       toast.success('Tax configuration deleted')
-      queryClient.invalidateQueries({ queryKey: ['tax-config'] })
+      queryClient.invalidateQueries({ queryKey: ['tax-config', pid] })
     },
     onError: () => toast.error('Failed to delete tax configuration'),
   })

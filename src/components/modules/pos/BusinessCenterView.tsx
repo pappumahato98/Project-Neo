@@ -26,6 +26,7 @@ import {
   type BizService, type MeetingRoom, type ActiveRental,
 } from './pos-types'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Category Icons ─────────────────────────────────────────────────
 function CategoryIcon({ category }: { category: BizService['category'] }) {
@@ -254,6 +255,8 @@ function EndRentalDialog({
   rental: ActiveRental | null
 }) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [chargeTo, setChargeTo] = useState(`room-${rental?.roomNumber ?? ''}`)
 
   const chargeMutation = useMutation({
@@ -265,8 +268,8 @@ function EndRentalDialog({
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioCharge(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      invalidate.afterFolioCharge(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       toast.success('Rental ended & charged to room')
       onClose()
     },
@@ -409,6 +412,8 @@ function ChargeServiceDialog({
 export default function BusinessCenterView() {
   const { data, isLoading } = usePosData('business-center')
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [chargeDialog, setChargeDialog] = useState<BizService | null>(null)
 
   const services = data?.bizServices ?? []
@@ -429,8 +434,8 @@ export default function BusinessCenterView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioCharge(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      invalidate.afterFolioCharge(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       toast.success('Service charged successfully')
       setChargeDialog(null)
     },

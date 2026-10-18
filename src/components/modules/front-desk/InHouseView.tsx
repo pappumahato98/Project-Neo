@@ -44,7 +44,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { formatDate, formatCurrency, formatDateTime, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useNavigationStore, useSettingsStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore } from '@/lib/store'
+import { useNavigationStore, useSettingsStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore, usePropertyStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -117,6 +117,8 @@ function formatDateValue(date: Date): string {
 
 export function InHouseView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
 
@@ -161,7 +163,7 @@ export function InHouseView() {
 
   // ── Fetch in-house reservations ─────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['in-house'],
+    queryKey: ['in-house', pid],
     queryFn: async () => {
       return apiFetch('/api/reservations?status=checked_in')
     },
@@ -178,7 +180,7 @@ export function InHouseView() {
 
   // ── Fetch vacant clean rooms for transfer ──────────────────
   const { data: vacantRoomsData } = useQuery({
-    queryKey: ['vacant-rooms'],
+    queryKey: ['vacant-rooms', pid],
     queryFn: async () => {
       const json = await apiFetch('/api/rooms?status=vacant_clean') as { rooms?: VacantRoom[] }
       return (json.rooms || [])
@@ -243,7 +245,7 @@ export function InHouseView() {
     },
     onMutate: async ({ folioId, amount }) => {
       // Cancel outgoing refetches
-      await queryClient.cancelQueries({ queryKey: ['in-house'] })
+      await queryClient.cancelQueries({ queryKey: ['in-house', pid] })
 
       // Snapshot current data for rollback
       const previousData = queryClient.getQueryData(['in-house'])
@@ -268,7 +270,7 @@ export function InHouseView() {
       return { previousData }
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient)
+      invalidate.afterFolioChange(queryClient, pid)
       setChargeDialogOpen(false)
       resetChargeForm()
       toast.success('Charge posted successfully')
@@ -282,7 +284,7 @@ export function InHouseView() {
     },
     onSettled: () => {
       // Refetch in-house data once to sync optimistic update with server
-      queryClient.invalidateQueries({ queryKey: ['in-house'] })
+      queryClient.invalidateQueries({ queryKey: ['in-house', pid] })
     },
   })
 
@@ -314,7 +316,7 @@ export function InHouseView() {
       },
     }),
     onSuccess: () => {
-      invalidate.afterRoomTransfer(queryClient)
+      invalidate.afterRoomTransfer(queryClient, pid)
       setTransferDialogOpen(false)
       setSelectedNewRoomId('')
       toast.success('Room transfer completed successfully')
@@ -352,7 +354,7 @@ export function InHouseView() {
       },
     }),
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setExtendDialogOpen(false)
       setNewCheckOut(undefined)
       toast.success('Stay extended successfully')
@@ -391,7 +393,7 @@ export function InHouseView() {
       },
     }),
     onSuccess: () => {
-      invalidate.afterCheckout(queryClient)
+      invalidate.afterCheckout(queryClient, pid)
       setEarlyCheckoutOpen(false)
       setEarlyCheckoutConfirmOpen(false)
       setEarlyCheckOutDate(undefined)
@@ -412,7 +414,7 @@ export function InHouseView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setNoteDialogOpen(false)
       setNoteText('')
       toast.success('Note added successfully')

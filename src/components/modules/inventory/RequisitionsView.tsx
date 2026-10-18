@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface RequisitionItem {
@@ -73,11 +74,14 @@ type ReqForm = typeof EMPTY_REQ_FORM
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchRequisitions() {
+
   return apiFetch('/api/requisitions')
 }
 
 // ── Component ────────────────────────────────────────────────
 export function RequisitionsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -92,7 +96,7 @@ export function RequisitionsView() {
 
   // ── Query ──────────────────────────────────────────────────
   const { data, isLoading } = useQuery({
-    queryKey: ['requisitions'],
+    queryKey: ['requisitions', pid],
     queryFn: fetchRequisitions,
   })
 
@@ -124,7 +128,7 @@ export function RequisitionsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['requisitions'] })
+      queryClient.invalidateQueries({ queryKey: ['requisitions', pid] })
       toast.success('Requisition created successfully')
       setCreateOpen(false)
       setForm(EMPTY_REQ_FORM)
@@ -141,7 +145,7 @@ export function RequisitionsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['requisitions'] })
+      queryClient.invalidateQueries({ queryKey: ['requisitions', pid] })
       setEditOpen(false)
       setSelectedReq(null)
       setForm(EMPTY_REQ_FORM)
@@ -158,7 +162,7 @@ export function RequisitionsView() {
       })
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['requisitions'] })
+      queryClient.invalidateQueries({ queryKey: ['requisitions', pid] })
       toast.success(`Requisition ${variables.status === 'approved' ? 'approved' : variables.status === 'rejected' ? 'rejected' : 'marked as received'}`)
       setSelectedReq(null)
     },
@@ -174,7 +178,7 @@ export function RequisitionsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['requisitions'] })
+      queryClient.invalidateQueries({ queryKey: ['requisitions', pid] })
       toast.success('Requisition deleted')
       setDeleteOpen(false)
       setSelectedReq(null)

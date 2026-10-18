@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface OvertimeEntry {
@@ -94,6 +95,7 @@ const OT_TYPE_OPTIONS = [
 
 // ── Helpers ──────────────────────────────────────────────────
 function getMonthStr(date: Date): string {
+
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
@@ -140,6 +142,8 @@ function StatusBadge({ status }: { status: OvertimeEntry['status'] }) {
 
 // ── View ──────────────────────────────────────────────────────
 export function OvertimeView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const today = new Date()
   const [selectedMonth, setSelectedMonth] = useState(getMonthStr(today))
@@ -157,7 +161,7 @@ export function OvertimeView() {
 
   // Fetch overtime entries
   const { data, isLoading } = useQuery<OvertimeData>({
-    queryKey: ['overtime', selectedMonth, departmentFilter, statusFilter],
+    queryKey: ['overtime', pid, selectedMonth, departmentFilter, statusFilter],
     queryFn: () => {
       const params = new URLSearchParams()
       params.set('month', selectedMonth)
@@ -169,7 +173,7 @@ export function OvertimeView() {
 
   // Fetch employees for dropdown
   const { data: employeesData } = useQuery<{ employees: Employee[] }>({
-    queryKey: ['employees-for-overtime'],
+    queryKey: ['employees-for-overtime', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
 
@@ -202,7 +206,7 @@ export function OvertimeView() {
     }),
     onSuccess: () => {
       toast.success('Overtime entry approved')
-      queryClient.invalidateQueries({ queryKey: ['overtime'] })
+      queryClient.invalidateQueries({ queryKey: ['overtime', pid] })
     },
     onError: () => toast.error('Failed to approve overtime entry'),
   })
@@ -215,7 +219,7 @@ export function OvertimeView() {
     }),
     onSuccess: () => {
       toast.success('Overtime entry rejected')
-      queryClient.invalidateQueries({ queryKey: ['overtime'] })
+      queryClient.invalidateQueries({ queryKey: ['overtime', pid] })
     },
     onError: () => toast.error('Failed to reject overtime entry'),
   })
@@ -230,7 +234,7 @@ export function OvertimeView() {
       toast.success('Overtime entry created')
       setShowCreateDialog(false)
       resetForm()
-      queryClient.invalidateQueries({ queryKey: ['overtime'] })
+      queryClient.invalidateQueries({ queryKey: ['overtime', pid] })
     },
     onError: () => toast.error('Failed to create overtime entry'),
   })

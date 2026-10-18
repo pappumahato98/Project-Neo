@@ -33,7 +33,7 @@ import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { formatCurrency, formatDateShort, formatDateTime, nightsBetween } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
-import { useNavigationStore, useFolioContextStore } from '@/lib/store'
+import { useNavigationStore, useFolioContextStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -126,6 +126,8 @@ function getVipBadge(vipLevel: string) {
 
 export function SettlementView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { navigateTo } = useNavigationStore()
 
   // Dialog states
@@ -162,7 +164,7 @@ export function SettlementView() {
   }
 
   const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['reservations', 'checked_in', 'settlement'] })
+    queryClient.invalidateQueries({ queryKey: ['reservations', pid, 'checked_in', 'settlement'] })
   }
 
 // handlePrint defined below after computed values
@@ -170,7 +172,7 @@ export function SettlementView() {
   // ─── Data Fetching ──────────────────────────────────────────────────
 
   const { data, isLoading } = useQuery({
-    queryKey: ['reservations', 'checked_in', 'settlement'],
+    queryKey: ['reservations', pid, 'checked_in', 'settlement'],
     queryFn: async () => {
       return apiFetch<{ reservations: InHouseReservation[]; total: number }>(
         '/api/reservations?status=checked_in'
@@ -324,7 +326,7 @@ export function SettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient)
+      invalidate.afterFolioChange(queryClient, pid)
       setSettleDialogOpen(false)
       setPaymentAmount('')
       setPaymentReference('')
@@ -368,7 +370,7 @@ export function SettlementView() {
       return results
     },
     onSuccess: (results) => {
-      invalidate.afterFolioChange(queryClient)
+      invalidate.afterFolioChange(queryClient, pid)
       setBatchDialogOpen(false)
       const successCount = results.filter((r) => r.success).length
       const failCount = results.filter((r) => !r.success).length

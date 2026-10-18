@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface SecurityStats {
@@ -51,25 +52,28 @@ interface UsersResponse {
 
 // ── Component ────────────────────────────────────────────────
 export function SecurityView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
 
   // Fetch security stats
   const { data: security, isLoading: securityLoading } = useQuery({
-    queryKey: ['admin', 'security'],
+    queryKey: ['admin', pid, 'security'],
     queryFn: () => apiFetch<SecurityStats>('/api/admin/security'),
     retry: 1,
   })
 
   // Fetch inactive users
   const { data: inactiveUsers, isLoading: inactiveLoading } = useQuery({
-    queryKey: ['admin', 'inactive-users'],
+    queryKey: ['admin', pid, 'inactive-users'],
     queryFn: () => apiFetch<UsersResponse>('/api/auth/users?status=inactive&pageSize=20'),
     retry: 1,
   })
 
   // Fetch active users (for session management)
   const { data: activeUsers, isLoading: activeLoading } = useQuery({
-    queryKey: ['admin', 'active-users'],
+    queryKey: ['admin', pid, 'active-users'],
     queryFn: () => apiFetch<UsersResponse>('/api/auth/users?status=active&pageSize=20'),
     retry: 1,
   })
@@ -84,7 +88,7 @@ export function SecurityView() {
       }),
     onSuccess: (data) => {
       toast.success(data.message ?? 'Sessions terminated')
-      qc.invalidateQueries({ queryKey: ['admin', 'security'] })
+      qc.invalidateQueries({ queryKey: ['admin', pid, 'security'] })
     },
     onError: (err: Error) => toast.error(err.message),
   })

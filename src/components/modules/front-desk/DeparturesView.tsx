@@ -36,7 +36,7 @@ import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { formatDate, formatTime, formatCurrency, getTodayString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
-import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 import { optimisticOptions } from '@/lib/optimistic'
 import { invalidate } from '@/lib/queryKeys'
 
@@ -109,6 +109,8 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 
 export function DeparturesView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const { preferences } = usePreferencesStore()
   const { navigateTo } = useNavigationStore()
@@ -149,7 +151,7 @@ export function DeparturesView() {
   }
 
   const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['departures'] })
+    queryClient.invalidateQueries({ queryKey: ['departures', pid] })
   }
 
   const handlePrint = () => {
@@ -158,7 +160,7 @@ export function DeparturesView() {
 
   // Fetch today's departures (checked_in with checkOut = today)
   const { data, isLoading } = useQuery({
-    queryKey: ['departures', today],
+    queryKey: ['departures', pid, today],
     queryFn: async () => {
       // Fetch both: today's departures AND overdue departures
       const [todayData, overdueData] = await Promise.all([
@@ -222,7 +224,7 @@ export function DeparturesView() {
       },
     }),
     onSuccess: () => {
-      invalidate.afterCheckout(queryClient)
+      invalidate.afterCheckout(queryClient, pid)
     },
   })
 
@@ -236,7 +238,7 @@ export function DeparturesView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient)
+      invalidate.afterFolioChange(queryClient, pid)
       setPaymentDialogOpen(false)
       setPaymentAmount('')
       setPaymentReference('')
@@ -275,8 +277,8 @@ export function DeparturesView() {
       return result
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
-      invalidate.afterFolioChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
+      invalidate.afterFolioChange(queryClient, pid)
       setLateCheckoutDialogOpen(false)
       toast.success('Late checkout request processed successfully')
     },
@@ -319,7 +321,7 @@ export function DeparturesView() {
       },
     }),
     onSuccess: (_data, ids) => {
-      invalidate.afterCheckout(queryClient)
+      invalidate.afterCheckout(queryClient, pid)
       toast.success(`Batch checkout complete! ${ids.length} rooms checked out.`)
       toast.info(`${ids.length} rooms marked for housekeeping - Vacant Dirty`)
     },

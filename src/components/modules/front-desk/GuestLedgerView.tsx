@@ -8,7 +8,7 @@ import { formatDate, formatDateShort, formatDateTime, formatCurrency } from '@/l
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { toast } from 'sonner'
-import { useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore } from '@/lib/store'
+import { useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore, usePropertyStore } from '@/lib/store'
 
 // shadcn components
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -542,6 +542,8 @@ function TxTypeBadge({ type }: { type: string }) {
 
 export function GuestLedgerView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { navigateTo } = useNavigationStore()
   const { guestLedgerContext, clearGuestLedgerContext } = useGuestLedgerContextStore()
 
@@ -643,7 +645,7 @@ export function GuestLedgerView() {
   }
 
   const { data: guestSearchData, isLoading: searchLoading } = useQuery<{ guests: RawGuestResult[] }>({
-    queryKey: ['guest-search', debouncedSearch],
+    queryKey: ['guest-search', pid, debouncedSearch],
     queryFn: () => apiFetch(`/api/guests?search=${encodeURIComponent(debouncedSearch)}`),
     enabled: debouncedSearch.length >= 1,
   })
@@ -686,7 +688,7 @@ export function GuestLedgerView() {
 
   // Open folios for posting
   const { data: folioData } = useQuery<{ folios: FolioOption[] }>({
-    queryKey: ['guest-folios', selectedGuestId],
+    queryKey: ['guest-folios', pid, selectedGuestId],
     queryFn: () => apiFetch(`/api/folio?guestId=${selectedGuestId}`),
     enabled: !!selectedGuestId && (postChargeOpen || recordPaymentOpen),
   })
@@ -694,7 +696,7 @@ export function GuestLedgerView() {
 
   // Guest ledger data
   const { data: ledger, isLoading: ledgerLoading, error: ledgerError } = useQuery<GuestLedgerData>({
-    queryKey: ['guest-ledger', selectedGuestId, dateFrom, dateTo],
+    queryKey: ['guest-ledger', pid, selectedGuestId, dateFrom, dateTo],
     queryFn: () => {
       const params = new URLSearchParams({ guestId: selectedGuestId! })
       if (dateFrom) params.set('from', dateFrom)
@@ -715,7 +717,7 @@ export function GuestLedgerView() {
       }),
     onSuccess: () => {
       toast.success('Transaction posted successfully')
-      invalidate.afterFolioChange(queryClient, selectedGuestId)
+      invalidate.afterFolioChange(queryClient, pid, selectedGuestId)
       setPostChargeOpen(false)
       setRecordPaymentOpen(false)
       resetChargeForm()
@@ -735,7 +737,7 @@ export function GuestLedgerView() {
       }),
     onSuccess: () => {
       toast.success('Transaction voided successfully')
-      invalidate.afterFolioChange(queryClient, selectedGuestId)
+      invalidate.afterFolioChange(queryClient, pid, selectedGuestId)
       setVoidDialogOpen(false)
       setVoidTarget(null)
       setVoidReason('')

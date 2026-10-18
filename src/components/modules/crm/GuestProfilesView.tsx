@@ -28,6 +28,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { format } from 'date-fns'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Reservation {
@@ -58,6 +59,7 @@ interface Guest {
 
 // ── Helpers ──────────────────────────────────────────────────
 function vipColor(level: string): string {
+
   switch (level) {
     case 'platinum':
       return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600'
@@ -264,13 +266,15 @@ function GuestProfileSheet({
 
 // ── Main Component ───────────────────────────────────────────
 export function GuestProfilesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [searchQuery, setSearchQuery] = useState('')
   const [vipFilter, setVipFilter] = useState<string>('all')
   const [selectedGuest, setSelectedGuest] = useState<Guest | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
 
   const { data, isLoading } = useQuery<{ guests: Guest[]; total: number }>({
-    queryKey: ['guests', searchQuery, vipFilter],
+    queryKey: ['guests', pid, searchQuery, vipFilter],
     queryFn: () => {
       const params = new URLSearchParams()
       if (searchQuery) params.set('search', searchQuery)

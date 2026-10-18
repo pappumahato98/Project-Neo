@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -185,6 +186,7 @@ const categoryColors: Record<AssetCategory, string> = {
 // ── Depreciation Calculation ─────────────────────────────────
 
 function calculateAnnualDepreciation(asset: FixedAsset): number {
+
   if (asset.usefulLifeYears <= 0) return 0
   if (asset.depreciationMethod === 'Straight Line') {
     return (asset.purchaseCost - asset.salvageValue) / asset.usefulLifeYears
@@ -234,6 +236,8 @@ function accumulatedDepUpToYear(asset: FixedAsset, year: number): number {
 // ── Component ────────────────────────────────────────────────
 
 export function FixedAssetsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // Tab state
@@ -288,22 +292,22 @@ export function FixedAssetsView() {
   if (statusFilter) assetParams.set('status', statusFilter)
 
   const { data: assetsData, isLoading: assetsLoading, error: assetsError, refetch: refetchAssets, isFetching: assetsFetching } = useQuery<AssetsData>({
-    queryKey: ['assets', categoryFilter, locationFilter, statusFilter],
+    queryKey: ['assets', pid, categoryFilter, locationFilter, statusFilter],
     queryFn: () => apiFetch(`/api/assets?${assetParams.toString()}`),
   })
 
   const { data: disposalsData, isLoading: disposalsLoading, error: disposalsError, refetch: refetchDisposals } = useQuery<DisposalsData>({
-    queryKey: ['asset-disposals'],
+    queryKey: ['asset-disposals', pid],
     queryFn: () => apiFetch('/api/assets/disposals'),
   })
 
   const { data: accountsData } = useQuery<{ accounts: LedgerAccount[] }>({
-    queryKey: ['accounts-list'],
+    queryKey: ['accounts-list', pid],
     queryFn: () => apiFetch('/api/accounts?active=true&limit=500'),
   })
 
   const { data: depreciationData, isLoading: depreciationLoading, refetch: refetchDepreciation } = useQuery<DepreciationData>({
-    queryKey: ['depreciation-entries'],
+    queryKey: ['depreciation-entries', pid],
     queryFn: () => apiFetch('/api/fixed-assets/depreciation'),
   })
 
@@ -368,7 +372,7 @@ export function FixedAssetsView() {
       apiFetch('/api/assets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset created successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
+      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
       closeForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -379,7 +383,7 @@ export function FixedAssetsView() {
       apiFetch('/api/assets', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
+      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
       setEditAsset(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -390,7 +394,7 @@ export function FixedAssetsView() {
       apiFetch(`/api/assets?id=${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Asset deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
+      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
       setDeleteAsset(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -401,8 +405,8 @@ export function FixedAssetsView() {
       apiFetch('/api/fixed-assets/disposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset disposal recorded successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
-      queryClient.invalidateQueries({ queryKey: ['asset-disposals'] })
+      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['asset-disposals', pid] })
       closeDisposalForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -417,8 +421,8 @@ export function FixedAssetsView() {
       }),
     onSuccess: (data) => {
       toast.success(`Depreciation posted for ${data.period}: ${data.summary.depreciated} assets depreciated`)
-      queryClient.invalidateQueries({ queryKey: ['assets'] })
-      queryClient.invalidateQueries({ queryKey: ['depreciation-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['depreciation-entries', pid] })
       setDepPreview(data)
     },
     onError: (err: Error) => toast.error(err.message),

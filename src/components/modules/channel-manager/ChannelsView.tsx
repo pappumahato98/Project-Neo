@@ -12,6 +12,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Globe, Wifi, WifiOff, DollarSign, RefreshCw } from 'lucide-react'
 import { formatNPR } from '@/lib/utils'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface Channel {
   id: string
@@ -26,12 +27,15 @@ interface Channel {
 }
 
 function fetchChannels() {
+
   return apiFetch('/api/channels')
 }
 
 export function ChannelsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = useQuery({
-    queryKey: ['channels'],
+    queryKey: ['channels', pid],
     queryFn: fetchChannels,
   })
 

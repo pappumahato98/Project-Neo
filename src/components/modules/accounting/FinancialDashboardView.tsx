@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
-import { useNavigationStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { formatDateShort } from '@/lib/format'
 
 // ── Types ────────────────────────────────────────────────────
@@ -132,6 +132,9 @@ const agingBuckets = [
 
 // ── Component ────────────────────────────────────────────────
 export function FinancialDashboardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const { setActiveSubModule } = useNavigationStore()
 
   // Fetch accounts summary
@@ -141,7 +144,7 @@ export function FinancialDashboardView() {
     error: accountsError,
     refetch: refetchAccounts,
   } = useQuery<AccountsData>({
-    queryKey: ['accounts-dashboard'],
+    queryKey: ['accounts-dashboard', pid],
     queryFn: () => apiFetch('/api/accounts?summary=true'),
     retry: 1,
   })
@@ -153,7 +156,7 @@ export function FinancialDashboardView() {
     error: budgetError,
     refetch: refetchBudget,
   } = useQuery<BudgetData>({
-    queryKey: ['budget-dashboard'],
+    queryKey: ['budget-dashboard', pid],
     queryFn: () => apiFetch('/api/budget?summary=true'),
     retry: 1,
   })
@@ -165,7 +168,7 @@ export function FinancialDashboardView() {
     error: invoicesError,
     refetch: refetchInvoices,
   } = useQuery<InvoicesData>({
-    queryKey: ['invoices-dashboard'],
+    queryKey: ['invoices-dashboard', pid],
     queryFn: () => apiFetch('/api/invoices?dashboard=true'),
   })
 
@@ -176,7 +179,7 @@ export function FinancialDashboardView() {
     error: cashFlowError,
     refetch: refetchCashFlow,
   } = useQuery<CashFlowData>({
-    queryKey: ['cash-flow-dashboard'],
+    queryKey: ['cash-flow-dashboard', pid],
     queryFn: () => apiFetch('/api/cash-flow?trend=6m'),
   })
 
@@ -187,7 +190,7 @@ export function FinancialDashboardView() {
     error: dashboardError,
     refetch: refetchDashboard,
   } = useQuery<DashboardData>({
-    queryKey: ['dashboard-transactions'],
+    queryKey: ['dashboard-transactions', pid],
     queryFn: () => apiFetch('/api/accounts?recent=true&limit=10'),
   })
 
@@ -195,7 +198,7 @@ export function FinancialDashboardView() {
   const {
     data: syncStatusData,
   } = useQuery<SyncStatus>({
-    queryKey: ['accounting-sync-status'],
+    queryKey: ['accounting-sync-status', pid],
     queryFn: () => apiFetch('/api/accounting/sync-status'),
   })
 

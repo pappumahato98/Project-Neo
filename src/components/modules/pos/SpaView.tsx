@@ -24,12 +24,14 @@ import {
   type SpaService, type Therapist, type SpaAppointment,
 } from './pos-types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Time Slot Helpers ───────────────────────────────────────────────
 const SPA_HOURS = Array.from({ length: 10 }, (_, i) => i + 9) // 9 AM to 6 PM
 const TIME_SLOTS = SPA_HOURS.map((h) => `${h.toString().padStart(2, '0')}:00`)
 
 function formatTime(dateStr: string): string {
+
   const d = new Date(dateStr)
   return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
@@ -433,6 +435,8 @@ function BookingDialog({
 
 // ─── Main SpaView ───────────────────────────────────────────
 export default function SpaView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = usePosData('spa')
   const queryClient = useQueryClient()
   const [bookingOpen, setBookingOpen] = useState(false)
@@ -462,7 +466,7 @@ export default function SpaView() {
       toast.success('Appointment booked successfully!', {
         description: `${variables.guestName} — ${variables.serviceName} with ${variables.therapistName} at ${variables.timeSlot}`,
       })
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to book appointment')
@@ -481,7 +485,7 @@ export default function SpaView() {
     onSuccess: (_, variables) => {
       const label = variables.status === 'in_progress' ? 'started' : 'completed'
       toast.success(`Appointment ${label} successfully`)
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to update appointment status')

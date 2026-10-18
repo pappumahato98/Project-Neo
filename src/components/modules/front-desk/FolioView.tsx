@@ -36,7 +36,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
-import { useSettingsStore, usePreferencesStore, useFolioContextStore, useNavigationStore, useGuestLedgerContextStore } from '@/lib/store'
+import { useSettingsStore, usePreferencesStore, useFolioContextStore, useNavigationStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -254,6 +254,8 @@ async function exportTransactionsExcel(folio: Folio, transactions: FolioTransact
 
 export function FolioView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const { preferences } = usePreferencesStore()
   const { folioContext, clearFolioContext } = useFolioContextStore()
@@ -337,13 +339,13 @@ export function FolioView() {
 
   // Fetch all folios + stats (list view)
   const { data: foliosData, isLoading: foliosLoading } = useQuery({
-    queryKey: ['folios'],
+    queryKey: ['folios', pid],
     queryFn: () => apiFetch<{ folios: Folio[]; stats: FolioStats | null; settings: Record<string, unknown> }>('/api/folio'),
   })
 
   // Search folios
   const { data: searchData, isLoading: searchLoading } = useQuery({
-    queryKey: ['folio-search', debouncedSearch],
+    queryKey: ['folio-search', pid, debouncedSearch],
     queryFn: () => apiFetch<{ folios: Folio[] }>(`/api/folio?search=${encodeURIComponent(debouncedSearch)}`),
     enabled: debouncedSearch.length >= 2,
   })
@@ -366,7 +368,7 @@ export function FolioView() {
 
   // Fetch selected folio detail — always fetches full data from dedicated endpoint
   const { data: folioDetail, isLoading: detailLoading } = useQuery({
-    queryKey: ['folio-detail', selectedFolioId],
+    queryKey: ['folio-detail', pid, selectedFolioId],
     queryFn: async () => {
       if (!selectedFolioId) return null
       return apiFetch<{ folio: Folio }>(`/api/folio/${selectedFolioId}`).then(d => d.folio)
@@ -506,8 +508,8 @@ export function FolioView() {
       })
     },
     onSuccess: (data) => {
-      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.folio.id] })
+      invalidate.afterFolioChange(queryClient, pid, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, data.folio.id] })
       setSelectedFolioId(data.folio.id)
       setChargeDialogOpen(false)
       setChargeDesc('')
@@ -538,8 +540,8 @@ export function FolioView() {
       })
     },
     onSuccess: (data) => {
-      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.folio.id] })
+      invalidate.afterFolioChange(queryClient, pid, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, data.folio.id] })
       setSelectedFolioId(data.folio.id)
       setPaymentDialogOpen(false)
       setPayAmount('')
@@ -567,8 +569,8 @@ export function FolioView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', selectedFolioId] })
+      invalidate.afterFolioChange(queryClient, pid, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, selectedFolioId] })
       setVoidDialogOpen(false)
       setVoidTarget(null)
       setVoidReason('')
@@ -587,8 +589,8 @@ export function FolioView() {
       })
     },
     onSuccess: (data) => {
-      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.folio.id] })
+      invalidate.afterFolioChange(queryClient, pid, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, data.folio.id] })
       toast.success('Charges posted to room account')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to post to room'),
@@ -611,9 +613,9 @@ export function FolioView() {
       )
     },
     onSuccess: (data) => {
-      invalidate.afterFolioChange(queryClient, activeFolio?.guest?.id)
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.sourceFolio.id] })
-      queryClient.invalidateQueries({ queryKey: ['folio-detail', data.targetFolio.id] })
+      invalidate.afterFolioChange(queryClient, pid, activeFolio?.guest?.id)
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, data.sourceFolio.id] })
+      queryClient.invalidateQueries({ queryKey: ['folio-detail', pid, data.targetFolio.id] })
       setSelectedFolioId(data.sourceFolio.id)
       setSplitDialogOpen(false)
       setSplitSelectedTxnIds(new Set())

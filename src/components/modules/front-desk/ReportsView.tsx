@@ -54,6 +54,7 @@ import {
 } from '@/lib/pdf-report'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ────────────────────────────────────────────────────────────
 
@@ -202,8 +203,11 @@ type ReportType = (typeof REPORT_TABS)[number]['value']
 // ─── Helper: Report Query Hook ─────────────────────────────────────────
 
 function useReportQuery<T>(type: ReportType, date?: string) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return useQuery<T>({
-    queryKey: ['front-desk-reports', type, date],
+    queryKey: ['front-desk-reports', pid, type, date],
     queryFn: async () => {
       const params = new URLSearchParams({ type })
       if (date) params.set('date', date)

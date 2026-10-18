@@ -47,7 +47,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, NoScheduleIllustration } from '@/components/shared/illustrations'
 import { formatDate, formatCurrency, nightsBetween } from '@/lib/format'
 import { adToBS, isNepaliHoliday, getNepaliMonthShortEnglish } from '@/lib/nepali-calendar'
-import { usePreferencesStore } from '@/lib/store'
+import { usePropertyStore, usePreferencesStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useNavigationStore } from '@/lib/store'
@@ -254,6 +254,7 @@ const HOLIDAY_CELL_BG = 'bg-orange-50/30 dark:bg-orange-950/10'
 // ─── Date Helpers ────────────────────────────────────────────────────────
 
 function addDays(date: Date, days: number): Date {
+
   const d = new Date(date)
   d.setDate(d.getDate() + days)
   return d
@@ -323,6 +324,8 @@ function getDefaultNewForm(roomId: string = '', checkIn: string = ''): NewReserv
 // ─── Component ──────────────────────────────────────────────────────────
 
 export function CalendarView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -450,13 +453,13 @@ export function CalendarView() {
 
   // ─── Fetch rooms ─────────────────────────────────────────────────────
   const { data: roomsRaw, isLoading: roomsLoading } = useQuery({
-    queryKey: ['rooms'],
+    queryKey: ['rooms', pid],
     queryFn: () => apiFetch('/api/rooms'),
   })
 
   // ─── Fetch reservations overlapping the full date range ──────────────
   const { data: reservationsRaw, isLoading: resLoading } = useQuery({
-    queryKey: ['reservations', startDateStr, endDateStr],
+    queryKey: ['reservations', pid, startDateStr, endDateStr],
     queryFn: () => {
       const params = new URLSearchParams()
       params.set('dateFrom', startDateStr)
@@ -467,7 +470,7 @@ export function CalendarView() {
 
   // ─── Fetch guests for new reservation dialog ──────────────────────────
   const { data: guestsRaw } = useQuery({
-    queryKey: ['guests'],
+    queryKey: ['guests', pid],
     queryFn: () => apiFetch('/api/guests'),
     enabled: false,
   })
@@ -592,15 +595,15 @@ export function CalendarView() {
       }),
     
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reservations'] })
-      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+      queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
       // Real-time impact on other modules
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['arrivals'] })
-      queryClient.invalidateQueries({ queryKey: ['departures'] })
-      queryClient.invalidateQueries({ queryKey: ['in-house'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
-      queryClient.invalidateQueries({ queryKey: ['guests'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
+      queryClient.invalidateQueries({ queryKey: ['arrivals', pid] })
+      queryClient.invalidateQueries({ queryKey: ['departures', pid] })
+      queryClient.invalidateQueries({ queryKey: ['in-house', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
+      queryClient.invalidateQueries({ queryKey: ['guests', pid] })
     },
     onError: () => {
       toast.error('Failed to update reservation')
@@ -642,13 +645,13 @@ export function CalendarView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reservations'] })
-      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+      queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
       // Real-time impact on other modules
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['arrivals'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
-      queryClient.invalidateQueries({ queryKey: ['guests'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
+      queryClient.invalidateQueries({ queryKey: ['arrivals', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
+      queryClient.invalidateQueries({ queryKey: ['guests', pid] })
       setShowNewDialog(false)
       toast.success('Reservation created successfully')
     },
@@ -666,9 +669,9 @@ export function CalendarView() {
       }),
     
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reservations'] })
-      queryClient.invalidateQueries({ queryKey: ['calendar'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
       setShowNoteDialog(false)
       setNoteText('')
       toast.success('Note added successfully')
@@ -686,11 +689,11 @@ export function CalendarView() {
         body: JSON.stringify(patch),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reservations'] })
-      queryClient.invalidateQueries({ queryKey: ['calendar'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['arrivals'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
+      queryClient.invalidateQueries({ queryKey: ['arrivals', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       setShowEditDialog(false)
       toast.success('Reservation updated')
     },
@@ -722,7 +725,7 @@ export function CalendarView() {
     },
     onMutate: async (data) => {
       // Cancel any outgoing refetches so they don't overwrite our optimistic update
-      await queryClient.cancelQueries({ queryKey: ['reservations', startDateStr, endDateStr] })
+      await queryClient.cancelQueries({ queryKey: ['reservations', pid, startDateStr, endDateStr] })
 
       // Snapshot the current reservations data for rollback
       const previousReservations = queryClient.getQueryData(['reservations', startDateStr, endDateStr])
@@ -761,15 +764,15 @@ export function CalendarView() {
       return { previousReservations }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['reservations'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
-      queryClient.invalidateQueries({ queryKey: ['calendar'] })
+      queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
+      queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
       // Real-time impact on other modules
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['arrivals'] })
-      queryClient.invalidateQueries({ queryKey: ['departures'] })
-      queryClient.invalidateQueries({ queryKey: ['in-house'] })
-      queryClient.invalidateQueries({ queryKey: ['room-moves'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
+      queryClient.invalidateQueries({ queryKey: ['arrivals', pid] })
+      queryClient.invalidateQueries({ queryKey: ['departures', pid] })
+      queryClient.invalidateQueries({ queryKey: ['in-house', pid] })
+      queryClient.invalidateQueries({ queryKey: ['room-moves', pid] })
       toast.success('Reservation moved successfully')
       setShowMoveDialog(false)
       setMoveData(null)
@@ -955,17 +958,17 @@ export function CalendarView() {
       .then((res) => {
         if (res.ok) {
           toast.success('Stay extended by 1 night')
-          queryClient.invalidateQueries({ queryKey: ['reservations'] })
-          queryClient.invalidateQueries({ queryKey: ['calendar'] })
-          queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-          queryClient.invalidateQueries({ queryKey: ['arrivals'] })
-          queryClient.invalidateQueries({ queryKey: ['in-house'] })
+          queryClient.invalidateQueries({ queryKey: ['reservations', pid] })
+          queryClient.invalidateQueries({ queryKey: ['calendar', pid] })
+          queryClient.invalidateQueries({ queryKey: ['dashboard', pid] })
+          queryClient.invalidateQueries({ queryKey: ['arrivals', pid] })
+          queryClient.invalidateQueries({ queryKey: ['in-house', pid] })
           setShowDetailDialog(false)
           setSelectedReservation(null)
         }
       })
       .catch(() => toast.error('Failed to extend stay'))
-  }, [selectedReservation, queryClient])
+  }, [selectedReservation, queryClient, pid])
 
   // ─── Drag & Drop Handlers ────────────────────────────────────────────
 

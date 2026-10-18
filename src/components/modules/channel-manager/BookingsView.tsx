@@ -14,6 +14,7 @@ import { Search, Globe, DollarSign, Receipt, TrendingUp, X } from 'lucide-react'
 import { useState } from 'react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface ChannelBooking {
   id: string
@@ -31,15 +32,18 @@ interface ChannelBooking {
 }
 
 function fetchChannelBookings() {
+
   return apiFetch('/api/channel-bookings')
 }
 
 export function BookingsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [searchQuery, setSearchQuery] = useState('')
   const [filterChannel, setFilterChannel] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['channel-bookings'],
+    queryKey: ['channel-bookings', pid],
     queryFn: fetchChannelBookings,
   })
 

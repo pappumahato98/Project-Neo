@@ -3,7 +3,7 @@
 import { useMemo, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
-import { useNavigationStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -100,6 +100,7 @@ interface AttendanceResponse {
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchEmployees() {
+
   return apiFetch<EmployeesResponse>('/api/employees')
 }
 
@@ -184,30 +185,32 @@ interface PerfSummary {
 
 // ── Component ────────────────────────────────────────────────
 export function HrDashboardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { navigateTo } = useNavigationStore()
   const queryClient = useQueryClient()
 
   // ── Queries ─────────────────────────────────────────────────
   const { data: employeesData, isLoading: empLoading, error: empError } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: fetchEmployees,
     retry: 1,
   })
 
   const { data: recruitmentData, isLoading: recLoading, error: recError } = useQuery({
-    queryKey: ['recruitment'],
+    queryKey: ['recruitment', pid],
     queryFn: fetchRecruitment,
     retry: 1,
   })
 
   const { data: leaveData, isLoading: leaveLoading, error: leaveError } = useQuery({
-    queryKey: ['leaves'],
+    queryKey: ['leaves', pid],
     queryFn: fetchLeaves,
     retry: 1,
   })
 
   const { data: attendanceData, isLoading: attLoading, error: attError } = useQuery({
-    queryKey: ['attendance-today'],
+    queryKey: ['attendance-today', pid],
     queryFn: fetchAttendance,
     retry: 1,
   })
@@ -215,27 +218,27 @@ export function HrDashboardView() {
   // Payroll summary for current month
   const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`
   const { data: payrollData, isLoading: payLoading } = useQuery<PayrollSummary>({
-    queryKey: ['payroll-dashboard', currentMonth],
+    queryKey: ['payroll-dashboard', pid, currentMonth],
     queryFn: () => apiFetch(`/api/payroll?month=${currentMonth}`),
     retry: 1,
   })
 
   // Performance summary
   const { data: perfData, isLoading: perfLoading } = useQuery<PerfSummary>({
-    queryKey: ['performance-dashboard'],
+    queryKey: ['performance-dashboard', pid],
     queryFn: () => apiFetch('/api/performance'),
     retry: 1,
   })
 
   // Refresh all dashboard data
   const handleRefresh = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ['employees'] })
-    queryClient.invalidateQueries({ queryKey: ['recruitment'] })
-    queryClient.invalidateQueries({ queryKey: ['leaves'] })
-    queryClient.invalidateQueries({ queryKey: ['attendance-today'] })
-    queryClient.invalidateQueries({ queryKey: ['payroll-dashboard'] })
-    queryClient.invalidateQueries({ queryKey: ['performance-dashboard'] })
-  }, [queryClient])
+    queryClient.invalidateQueries({ queryKey: ['employees', pid] })
+    queryClient.invalidateQueries({ queryKey: ['recruitment', pid] })
+    queryClient.invalidateQueries({ queryKey: ['leaves', pid] })
+    queryClient.invalidateQueries({ queryKey: ['attendance-today', pid] })
+    queryClient.invalidateQueries({ queryKey: ['payroll-dashboard', pid] })
+    queryClient.invalidateQueries({ queryKey: ['performance-dashboard', pid] })
+  }, [queryClient, pid])
 
   const employees: Employee[] = employeesData?.employees || []
   const postings: JobPosting[] = recruitmentData?.postings || []

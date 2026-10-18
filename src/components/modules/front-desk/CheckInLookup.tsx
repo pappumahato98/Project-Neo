@@ -29,7 +29,7 @@ import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useNavigationStore, useFrontDeskContextStore, type CheckInSession } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useFrontDeskContextStore, type CheckInSession } from '@/lib/store'
 // Types
 
 interface ReservationData {
@@ -92,6 +92,9 @@ const COUNTRIES = [
   'Netherlands', 'Italy', 'Spain', 'Brazil', 'Russia', 'Other',
 ]
 function InfoItem({ label, value, icon }: { label: string; value: React.ReactNode; icon?: React.ReactNode }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return (
     <div className="space-y-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
@@ -190,7 +193,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
     isLoading: reservationLoading,
     error: reservationError,
   } = useQuery({
-    queryKey: ['reservation', activeReservationId],
+    queryKey: ['reservation', pid, activeReservationId],
     queryFn: async () => {
       if (!activeReservationId) return null
       const data = await apiFetch(`/api/reservations/${activeReservationId}`) as { reservation: ReservationData }
@@ -201,7 +204,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
 
   // Guest stay history
   const { data: guestStayHistory } = useQuery({
-    queryKey: ['guest-stays', reservationData?.guest?.id],
+    queryKey: ['guest-stays', pid, reservationData?.guest?.id],
     queryFn: async () => {
       if (!reservationData?.guest?.id) return null
       try {
@@ -218,7 +221,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
     data: arrivalsData,
     isLoading: arrivalsLoading,
   } = useQuery({
-    queryKey: ['arrivals', today],
+    queryKey: ['arrivals', pid, today],
     queryFn: async () => {
       const data = await apiFetch(`/api/reservations?date=${today}&status=confirmed`) as { reservations: ReservationData[]; total: number }
       return data.reservations || []
@@ -228,7 +231,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
 
   // Available rooms for walk-in mode (for live summary)
   const { data: availableRoomsData } = useQuery({
-    queryKey: ['rooms-available-count'],
+    queryKey: ['rooms-available-count', pid],
     queryFn: async () => {
       return apiFetch('/api/rooms?status=vacant_clean,inspected') as Promise<{
         rooms: Array<{ id: string; type: { id: string; name: string; code: string } }>
@@ -261,7 +264,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
     data: searchResults,
     isLoading: searchLoading,
   } = useQuery({
-    queryKey: ['reservation-search', debouncedQuery],
+    queryKey: ['reservation-search', pid, debouncedQuery],
     queryFn: async () => {
       if (!debouncedQuery || debouncedQuery.length < 2) return null
       const data = await apiFetch<{ reservations?: ReservationData[] }>(`/api/reservations?search=${encodeURIComponent(debouncedQuery)}&status=confirmed,tentative`)

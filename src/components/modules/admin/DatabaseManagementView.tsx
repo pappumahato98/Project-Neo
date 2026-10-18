@@ -16,6 +16,7 @@ import {
   CheckCircle, AlertTriangle, RefreshCw, HardDrive,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 interface DbTable { name: string; rows: number; estimatedSize: string }
 interface DbData {
@@ -26,10 +27,13 @@ interface DbData {
 }
 
 export function DatabaseManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'database'],
+    queryKey: ['admin', pid, 'database'],
     queryFn: () => apiFetch<DbData>('/api/admin/database'),
     retry: 1,
   })
@@ -39,7 +43,7 @@ export function DatabaseManagementView() {
     mutationFn: () => apiFetch<{ success: boolean; action: string; result: string; duration: string }>('/api/admin/database', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'vacuum' }),
     }),
-    onSuccess: (res) => { toast.success(`VACUUM: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', 'database'] }) },
+    onSuccess: (res) => { toast.success(`VACUUM: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', pid, 'database'] }) },
     onError: () => toast.error('VACUUM failed'),
   })
 
@@ -47,7 +51,7 @@ export function DatabaseManagementView() {
     mutationFn: () => apiFetch<{ success: boolean; action: string; result: string; duration: string }>('/api/admin/database', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reindex' }),
     }),
-    onSuccess: (res) => { toast.success(`REINDEX: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', 'database'] }) },
+    onSuccess: (res) => { toast.success(`REINDEX: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', pid, 'database'] }) },
     onError: () => toast.error('REINDEX failed'),
   })
 
@@ -55,7 +59,7 @@ export function DatabaseManagementView() {
     mutationFn: () => apiFetch<{ success: boolean; action: string; result: string; duration: string }>('/api/admin/database', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'analyze' }),
     }),
-    onSuccess: (res) => { toast.success(`ANALYZE: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', 'database'] }) },
+    onSuccess: (res) => { toast.success(`ANALYZE: ${res.result}`); qc.invalidateQueries({ queryKey: ['admin', pid, 'database'] }) },
     onError: () => toast.error('ANALYZE failed'),
   })
 

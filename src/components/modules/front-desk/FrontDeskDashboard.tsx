@@ -44,7 +44,7 @@ import {
   TableCell,
 } from '@/components/ui/table'
 import { Separator } from '@/components/ui/separator'
-import { useNavigationStore, useFrontDeskContextStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useFrontDeskContextStore } from '@/lib/store'
 import { formatDate, formatTime, formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -154,6 +154,9 @@ const QUICK_ACTIONS = [
 
 function DataFreshnessIndicator({ dataUpdatedAt, isFetching }: { dataUpdatedAt: number; isFetching: boolean }) {
   const [secondsAgo, setSecondsAgo] = useState(() => Math.floor((Date.now() - dataUpdatedAt) / 1000))
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -323,7 +326,7 @@ export function FrontDeskDashboard() {
     isFetching,
     dataUpdatedAt,
   } = useQuery<DashboardData>({
-    queryKey: ['front-desk-dashboard'],
+    queryKey: ['front-desk-dashboard', pid],
     queryFn: () => apiFetch('/api/front-desk/dashboard'),
     refetchInterval: 60000,
   })

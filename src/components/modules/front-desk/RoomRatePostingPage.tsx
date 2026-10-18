@@ -19,7 +19,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { formatDate, formatCurrency } from '@/lib/format'
 import { formatNPR } from '@/lib/nepal-standards'
 import { invalidate } from '@/lib/queryKeys'
-import { useNavigationStore, useFolioContextStore } from '@/lib/store'
+import { useNavigationStore, useFolioContextStore, usePropertyStore } from '@/lib/store'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -119,6 +119,8 @@ const FILTER_TABS: { key: FilterTab; label: string; icon: React.ReactNode }[] = 
 
 export function RoomRatePostingPage() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const navigateTo = useNavigationStore((s) => s.navigateTo)
   const setFolioContext = useFolioContextStore((s) => s.setFolioContext)
 
@@ -145,20 +147,20 @@ export function RoomRatePostingPage() {
 
   // ── Fetch pending reservations ───────────────────────────────────
   const { data: pendingData, isLoading: pendingLoading, refetch: refetchPending } = useQuery({
-    queryKey: ['rate-posting-pending'],
+    queryKey: ['rate-posting-pending', pid],
     queryFn: () => apiFetch<PendingResponse>('/api/room-rate-posting/pending'),
   })
 
   // ── Fetch posted rate postings (for All & Posted tabs) ──────────
   const { data: postedData, isLoading: postedLoading, refetch: refetchPosted } = useQuery({
-    queryKey: ['rate-posting-list', 'posted'],
+    queryKey: ['rate-posting-list', pid, 'posted'],
     queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=posted&limit=200'),
     enabled: activeTab === 'posted' || activeTab === 'all',
   })
 
   // ── Fetch voided postings ────────────────────────────────────────
   const { data: voidedData, isLoading: voidedLoading } = useQuery({
-    queryKey: ['rate-posting-list', 'voided'],
+    queryKey: ['rate-posting-list', pid, 'voided'],
     queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=voided&limit=100'),
     enabled: activeTab === 'all',
   })
@@ -184,9 +186,9 @@ export function RoomRatePostingPage() {
     },
     onSuccess: () => {
       toast.success('Pending charges posted successfully')
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list', pid] })
       setPostConfirmOpen(false)
       setPostTarget(null)
       setRateOverride('')
@@ -223,9 +225,9 @@ export function RoomRatePostingPage() {
       const fail = results.filter((r) => !r.success).length
       if (fail > 0) toast.warning(`${ok} posted, ${fail} failed`)
       else toast.success(`${ok} reservation(s) posted successfully`)
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list', pid] })
       setSelectedIds(new Set())
     },
     onError: (error) => toast.error(error.message || 'Batch post failed'),
@@ -243,9 +245,9 @@ export function RoomRatePostingPage() {
     onSuccess: (data) => {
       const result = data as { message?: string }
       toast.success(result?.message || 'Bulk post completed')
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list', pid] })
       setBulkPostOpen(false)
     },
     onError: (error) => {
@@ -265,9 +267,9 @@ export function RoomRatePostingPage() {
     },
     onSuccess: () => {
       toast.success('Rate posting voided successfully')
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending'] })
-      queryClient.invalidateQueries({ queryKey: ['rate-posting-list'] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-pending', pid] })
+      queryClient.invalidateQueries({ queryKey: ['rate-posting-list', pid] })
       setVoidDialogOpen(false)
       setVoidTarget(null)
       setVoidReason('')

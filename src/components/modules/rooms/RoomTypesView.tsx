@@ -32,6 +32,7 @@ import {
   AlertDialogAction,
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 import {
   BedDouble,
   Users,
@@ -136,6 +137,9 @@ const BED_CONFIG_OPTIONS = [
 
 // ─── Rate Tag ──────────────────────────────────────────────────
 function RateTag({ name, rate, channel }: { name: string; rate: number; channel: string | null }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   return (
     <div className="flex items-center justify-between rounded-md border bg-muted/30 px-2 py-1.5">
       <div className="min-w-0">
@@ -620,7 +624,7 @@ function RoomTypesSkeleton() {
 export function RoomTypesView() {
   const queryClient = useQueryClient()
   const { data: roomTypes, isLoading, error, refetch } = useQuery<RoomTypeData[]>({
-    queryKey: ['rooms', 'types'],
+    queryKey: ['rooms', pid, 'types'],
     queryFn: () => apiFetch('/api/room-types'),
     staleTime: 60_000,
   })
@@ -647,7 +651,7 @@ export function RoomTypesView() {
   const handleSuccess = useCallback(() => {
     refetch()
     // Also invalidate the broader rooms query so other views refresh
-    queryClient.invalidateQueries({ queryKey: ['rooms'] })
+    queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
   }, [refetch, queryClient])
 
   if (isLoading) return <RoomTypesSkeleton />

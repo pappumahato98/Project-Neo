@@ -33,7 +33,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { formatDate, formatCurrency, getTodayString, nightsBetween } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSettingsStore, useNavigationStore, useFrontDeskContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { useSettingsStore, useNavigationStore, useFrontDeskContextStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 
 // ─── Constants ──────────────────────────────────────────────────────────
 
@@ -159,6 +159,8 @@ const initialWalkInForm: WalkInForm = {
 
 export function ArrivalsView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const { navigateTo } = useNavigationStore()
   const today = getTodayString()
@@ -195,7 +197,7 @@ export function ArrivalsView() {
   // ─── Queries ────────────────────────────────────────────────────────
 
   const { data, isLoading } = useQuery({
-    queryKey: ['arrivals', today],
+    queryKey: ['arrivals', pid, today],
     queryFn: async () => {
       const params = new URLSearchParams({ status: 'confirmed', checkInDate: today })
       return apiFetch(`/api/reservations?${params.toString()}`)
@@ -204,7 +206,7 @@ export function ArrivalsView() {
   })
 
   const { data: roomsData } = useQuery({
-    queryKey: ['rooms', 'vacant'],
+    queryKey: ['rooms', pid, 'vacant'],
     queryFn: () => apiFetch('/api/rooms'),
   })
 
@@ -265,7 +267,7 @@ export function ArrivalsView() {
       },
     }),
     onSuccess: (_data, variables) => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setRoomPickerOpen(false)
       setCheckInDialogOpen(false)
 
@@ -303,7 +305,7 @@ export function ArrivalsView() {
       },
     }),
     onSuccess: (_data, variables) => {
-      invalidate.afterCheckIn(queryClient)
+      invalidate.afterCheckIn(queryClient, pid)
       setCheckInDialogOpen(false)
 
       const roomNumber = selectedArrival?.room?.number || ''
@@ -359,7 +361,7 @@ export function ArrivalsView() {
       return { roomNumber: vacantRoom.number, reservation: resData.reservation }
     },
     onSuccess: (result) => {
-      invalidate.afterCheckIn(queryClient)
+      invalidate.afterCheckIn(queryClient, pid)
       setWalkInDialogOpen(false)
       setWalkInForm(initialWalkInForm)
 

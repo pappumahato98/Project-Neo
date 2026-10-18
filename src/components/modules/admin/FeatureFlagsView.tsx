@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface FeatureFlag {
   id: string; key: string; name: string; description: string | null
@@ -45,12 +46,15 @@ const CATEGORY_LABELS: Record<string, string> = {
 }
 
 export function FeatureFlagsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState<string>('all')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'feature-flags'],
+    queryKey: ['admin', pid, 'feature-flags'],
     queryFn: () => apiFetch<FlagsData>('/api/admin/feature-flags'),
     retry: 1,
   })
@@ -64,7 +68,7 @@ export function FeatureFlagsView() {
       }),
     // Optimistic update for instant UI feedback
     onMutate: async ({ key, enabled }) => {
-      await qc.cancelQueries({ queryKey: ['admin', 'feature-flags'] })
+      await qc.cancelQueries({ queryKey: ['admin', pid, 'feature-flags'] })
       const previous = qc.getQueryData<FlagsData>(['admin', 'feature-flags'])
       if (previous) {
         qc.setQueryData<FlagsData>(['admin', 'feature-flags'], {
@@ -82,7 +86,7 @@ export function FeatureFlagsView() {
       if (context?.previous) qc.setQueryData(['admin', 'feature-flags'], context.previous)
       toast.error('Failed to update feature flag')
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: ['admin', 'feature-flags'] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['admin', pid, 'feature-flags'] }),
   })
 
   const filteredFlags = data?.flags.filter(f => {

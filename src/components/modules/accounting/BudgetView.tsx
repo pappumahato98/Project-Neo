@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Budget {
@@ -78,6 +79,9 @@ const statusColors: Record<string, string> = {
 
 // ── Period months ────────────────────────────────────────────
 const periodMonths = Array.from({ length: 12 }, (_, i) => {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const m = String(i + 1).padStart(2, '0')
   const year = new Date().getFullYear()
   return { value: `${year}-${m}`, label: new Date(year, i).toLocaleString('en', { month: 'long', year: 'numeric' }) }
@@ -109,13 +113,13 @@ export function BudgetView() {
   if (statusFilter) params.set('status', statusFilter)
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<BudgetData>({
-    queryKey: ['budgets', fiscalYear, department, statusFilter],
+    queryKey: ['budgets', pid, fiscalYear, department, statusFilter],
     queryFn: () => apiFetch(`/api/budget?${params.toString()}`),
   })
 
   // Fetch accounts for searchable select
   const { data: accountsData } = useQuery<{ accounts: LedgerAccount[] }>({
-    queryKey: ['accounts-list'],
+    queryKey: ['accounts-list', pid],
     queryFn: () => apiFetch('/api/accounts?active=true&limit=500'),
   })
 
@@ -133,7 +137,7 @@ export function BudgetView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/budget', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Budget created successfully')
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets', pid] })
       closeForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -144,7 +148,7 @@ export function BudgetView() {
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/budget', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Budget updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets', pid] })
       setEditBudget(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -155,7 +159,7 @@ export function BudgetView() {
     mutationFn: (ids: string[]) => apiFetch('/api/budget', { method: 'PATCH', body: JSON.stringify({ action: 'update_actuals', ids }) }),
     onSuccess: () => {
       toast.success('Actuals updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['budgets'] })
+      queryClient.invalidateQueries({ queryKey: ['budgets', pid] })
       setSelectedIds(new Set())
     },
     onError: (err: Error) => toast.error(err.message),

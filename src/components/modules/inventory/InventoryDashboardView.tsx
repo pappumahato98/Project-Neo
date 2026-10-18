@@ -17,6 +17,7 @@ import {
   UtensilsCrossed, BedDouble, Sparkles, Wrench, ShoppingCart, CircleDot, PackageCheck,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -63,6 +64,7 @@ const DEFAULT_CATEGORY_META = { icon: Package, color: 'text-gray-600', bg: 'bg-g
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchInventory() {
+
   return apiFetch<{ items: InventoryItem[] }>('/api/inventory')
 }
 
@@ -76,21 +78,23 @@ function fetchRequisitions() {
 
 // ── Component ────────────────────────────────────────────────
 export function InventoryDashboardView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [navigateToTab, setNavigateToTab] = useState<string | null>(null)
 
   // ── Queries ─────────────────────────────────────────────────
   const { data: inventoryData, isLoading: invLoading } = useQuery({
-    queryKey: ['inventory'],
+    queryKey: ['inventory', pid],
     queryFn: fetchInventory,
   })
 
   const { data: vendorsData, isLoading: vendorsLoading } = useQuery({
-    queryKey: ['vendors'],
+    queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
 
   const { data: requisitionsData, isLoading: reqsLoading } = useQuery({
-    queryKey: ['requisitions'],
+    queryKey: ['requisitions', pid],
     queryFn: fetchRequisitions,
   })
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useAuthStore } from '@/lib/store'
+import { usePropertyStore, useAuthStore } from '@/lib/store'
 import { useQuery } from '@tanstack/react-query'
 import {
   canAccessModule,
@@ -20,10 +20,13 @@ import {
  * All returned functions are pre-bound to the current user's role and overrides.
  */
 export function usePermissions() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const { user, token } = useAuthStore()
 
   const { data: customOverrides } = useQuery({
-    queryKey: ['staff-permissions', user?.id],
+    queryKey: ['staff-permissions', pid, user?.id],
     queryFn: async (): Promise<Record<string, PermissionLevel> | null> => {
       if (!user || !token) return null
       try {

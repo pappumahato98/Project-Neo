@@ -17,6 +17,7 @@ import { Search, DollarSign, CalendarDays, Users, MapPin, X } from 'lucide-react
 import { useState } from 'react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface EventItem {
   id: string
@@ -45,6 +46,7 @@ const eventTypeColors: Record<string, string> = {
 }
 
 function fetchEvents(status?: string, eventType?: string) {
+
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (eventType) params.set('eventType', eventType)
@@ -52,13 +54,15 @@ function fetchEvents(status?: string, eventType?: string) {
 }
 
 export function EventsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [filterStatus, setFilterStatus] = useState('')
   const [filterType, setFilterType] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['events', filterStatus, filterType],
+    queryKey: ['events', pid, filterStatus, filterType],
     queryFn: () => fetchEvents(filterStatus || undefined, filterType || undefined),
   })
 

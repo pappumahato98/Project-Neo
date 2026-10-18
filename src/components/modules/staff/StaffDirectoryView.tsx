@@ -19,6 +19,7 @@ import {
   ChevronRight, Briefcase, Clock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -71,6 +72,9 @@ const mockEmployees: Employee[] = [
 ]
 
 export function StaffDirectoryView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const [search, setSearch] = useState('')
   const [deptFilter, setDeptFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('All')
@@ -78,7 +82,7 @@ export function StaffDirectoryView() {
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: () => apiFetch<EmployeesResponse>('/api/employees'),
     retry: 1,
   })

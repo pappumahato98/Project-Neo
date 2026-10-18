@@ -24,6 +24,7 @@ import { Plus, Lock, Unlock, CalendarDays, AlertTriangle, ShieldCheck, RefreshCw
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface AccountingPeriod {
@@ -67,6 +68,9 @@ const typeLabels: Record<string, string> = {
 }
 
 export function PeriodCloseView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [closeConfirm, setCloseConfirm] = useState<AccountingPeriod | null>(null)
@@ -80,21 +84,21 @@ export function PeriodCloseView() {
 
   // Fetch periods
   const { data, isLoading, error, refetch, isFetching } = useQuery<PeriodData>({
-    queryKey: ['periods'],
+    queryKey: ['periods', pid],
     queryFn: () => apiFetch('/api/periods'),
   })
 
   // Create mutation
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/periods', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Period opened successfully'); queryClient.invalidateQueries({ queryKey: ['periods'] }); closeCreateForm() },
+    onSuccess: () => { toast.success('Period opened successfully'); queryClient.invalidateQueries({ queryKey: ['periods', pid] }); closeCreateForm() },
     onError: (err: Error) => toast.error(err.message),
   })
 
   // Close mutation
   const closeMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/periods', { method: 'PATCH', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Period closed successfully'); queryClient.invalidateQueries({ queryKey: ['periods'] }); setCloseConfirm(null) },
+    onSuccess: () => { toast.success('Period closed successfully'); queryClient.invalidateQueries({ queryKey: ['periods', pid] }); setCloseConfirm(null) },
     onError: (err: Error) => toast.error(err.message),
   })
 

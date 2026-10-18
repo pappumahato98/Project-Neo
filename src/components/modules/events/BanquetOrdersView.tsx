@@ -14,6 +14,7 @@ import { Separator } from '@/components/ui/separator'
 import { ClipboardList, ChefHat, Monitor, Printer, Flower2 } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatNPR } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 interface BeoItem {
   id: string
@@ -42,12 +43,15 @@ const serviceIcons: Record<string, React.ReactNode> = {
 }
 
 function fetchBeoOrders() {
+
   return apiFetch('/api/banquet-orders')
 }
 
 export function BanquetOrdersView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = useQuery({
-    queryKey: ['banquet-orders'],
+    queryKey: ['banquet-orders', pid],
     queryFn: fetchBeoOrders,
   })
 

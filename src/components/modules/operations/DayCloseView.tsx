@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { formatNPR } from '@/lib/nepal-standards'
 import {
   CalendarClock, CheckCircle2, Circle, Lock, Loader2,
@@ -80,11 +81,13 @@ function DayCloseSkeleton() {
 // ─── Main Component ────────────────────────────────────────────
 export function DayCloseView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [checklistOverrides, setChecklistOverrides] = useState<Record<number, boolean>>({})
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
 
   const { data, isLoading, isError } = useQuery<DayCloseData>({
-    queryKey: ['operations', 'day-close'],
+    queryKey: ['operations', pid, 'day-close'],
     queryFn: async () => {
       const json = await apiFetch<{ dayClose: DayCloseData }>('/api/operations')
       return json.dayClose
@@ -110,7 +113,7 @@ export function DayCloseView() {
     },
     onSuccess: () => {
       toast.success('Business day closed successfully')
-      invalidate.afterAudit(queryClient)
+      invalidate.afterAudit(queryClient, pid)
       setConfirmDialogOpen(false)
     },
     onError: () => {

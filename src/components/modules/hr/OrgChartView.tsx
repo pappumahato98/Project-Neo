@@ -15,6 +15,7 @@ import {
   Network, Users, ChevronDown, ChevronRight, UserCircle, Building2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -37,6 +38,7 @@ interface DepartmentGroup {
 
 // ── API ──────────────────────────────────────────────────────
 function fetchEmployees() {
+
   return apiFetch<{ employees: Employee[]; total: number }>('/api/employees')
 }
 
@@ -89,11 +91,13 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
 
 // ── Component ────────────────────────────────────────────────
 export function OrgChartView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [filterDept, setFilterDept] = useState('all')
   const [expandedDepts, setExpandedDepts] = useState<Set<string>>(new Set())
 
   const { data, isLoading } = useQuery({
-    queryKey: ['employees'],
+    queryKey: ['employees', pid],
     queryFn: fetchEmployees,
   })
 

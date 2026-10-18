@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
+import { usePropertyStore } from '@/lib/store'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -73,6 +74,7 @@ interface PayslipData {
 }
 
 function formatMonthLabel(monthStr: string): string {
+
   const [year, month] = monthStr.split('-').map(Number)
   const d = new Date(year, month - 1, 1)
   return d.toLocaleString('default', { month: 'long', year: 'numeric' })
@@ -304,19 +306,21 @@ function PayslipDocument({ data }: { data: PayslipData }) {
 
 // ── Main View ────────────────────────────────────────────────
 export function PayslipView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const today = new Date()
   const [selectedEmployee, setSelectedEmployee] = useState<string>('')
   const [selectedMonth, setSelectedMonth] = useState(getMonthStr(today))
 
   // Fetch employees for dropdown
   const { data: employees, isLoading: employeesLoading } = useQuery<EmployeeOption[]>({
-    queryKey: ['employees-list'],
+    queryKey: ['employees-list', pid],
     queryFn: () => apiFetch('/api/employees?take=200'),
   })
 
   // Fetch payslip data
   const { data: payslip, isLoading: payslipLoading } = useQuery<PayslipData>({
-    queryKey: ['payslip', selectedEmployee, selectedMonth],
+    queryKey: ['payslip', pid, selectedEmployee, selectedMonth],
     queryFn: () => apiFetch(`/api/payroll/payslip?employeeId=${selectedEmployee}&month=${selectedMonth}`),
     enabled: !!selectedEmployee && !!selectedMonth,
   })

@@ -24,6 +24,7 @@ import {
   ArrowUpDown, Plus, ArrowDown, ArrowRight, ArrowUp, AlertCircle, Package,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -102,13 +103,16 @@ const DEMO_ADJUSTMENTS: Adjustment[] = [
 
 // ── Component ────────────────────────────────────────────────
 export function StockAdjustmentsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [form, setForm] = useState<AdjustmentForm>(EMPTY_ADJUSTMENT_FORM)
 
   // ── Fetch inventory items for dropdown ─────────────────────
   const { data: inventoryData } = useQuery({
-    queryKey: ['inventory'],
+    queryKey: ['inventory', pid],
     queryFn: () => apiFetch('/api/inventory'),
   })
 
@@ -131,7 +135,7 @@ export function StockAdjustmentsView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['inventory'] })
+      queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success('Stock adjusted successfully')
       setCreateOpen(false)
       setForm(EMPTY_ADJUSTMENT_FORM)

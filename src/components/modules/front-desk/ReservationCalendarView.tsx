@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import {
   ChevronLeft,
   ChevronRight,
@@ -195,6 +196,8 @@ function getRoomStatusColor(status: string) {
 
 export function ReservationCalendarView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   // Navigation state
   const [baseDate, setBaseDate] = useState(() => startOfDay(new Date()))
@@ -232,7 +235,7 @@ export function ReservationCalendarView() {
 
   // ─── Data fetching ──────────────────────────────────────────────
   const { data: roomsData, isLoading: roomsLoading } = useQuery({
-    queryKey: ['rooms-calendar'],
+    queryKey: ['rooms-calendar', pid],
     queryFn: async () => {
       const res = await fetch('/api/rooms')
       if (!res.ok) throw new Error('Failed to fetch rooms')
@@ -242,7 +245,7 @@ export function ReservationCalendarView() {
   })
 
   const { data: reservationsData, isLoading: reservationsLoading } = useQuery({
-    queryKey: ['reservations-calendar', startDate.toISOString()],
+    queryKey: ['reservations-calendar', pid, startDate.toISOString()],
     queryFn: async () => {
       // Fetch a wide range to cover visible days plus some buffer
       const from = format(addDays(startDate, -14), 'yyyy-MM-dd')
@@ -373,8 +376,8 @@ export function ReservationCalendarView() {
       return res.json()
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['reservations-calendar'] })
+      invalidate.afterReservationChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['reservations-calendar', pid] })
       toast.success('Reservation dates updated')
     },
     onError: () => {
@@ -466,8 +469,8 @@ export function ReservationCalendarView() {
       return res.json()
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['reservations-calendar'] })
+      invalidate.afterReservationChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['reservations-calendar', pid] })
       setNewResOpen(false)
       toast.success('Reservation created successfully')
     },

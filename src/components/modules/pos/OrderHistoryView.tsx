@@ -21,6 +21,7 @@ import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { formatNPR, timeAgo } from './pos-types'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ────────────────────────────────────────────────────────────
 interface HistoryOrder {
@@ -47,6 +48,9 @@ interface HistoryStats {
 
 // ─── Status Badge ────────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const config: Record<string, { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className: string }> = {
     open: { variant: 'default', className: 'bg-amber-600 hover:bg-amber-600 text-white' },
     in_progress: { variant: 'secondary', className: 'bg-blue-600 hover:bg-blue-600 text-white' },
@@ -223,7 +227,7 @@ export default function OrderHistoryView() {
     orders: HistoryOrder[]
     stats: HistoryStats
   }>({
-    queryKey: ['pos', 'order-history', dateFilter, statusFilter],
+    queryKey: ['pos', pid, 'order-history', dateFilter, statusFilter],
     queryFn: async () => {
       const params = new URLSearchParams({
         section: 'order-history',

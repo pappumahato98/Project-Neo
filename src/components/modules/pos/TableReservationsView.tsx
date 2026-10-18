@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ────────────────────────────────────────────────────────────
 interface Reservation {
@@ -53,6 +54,7 @@ interface ApiReservation {
 }
 
 function formatTimeSlot(dateStr: string): string {
+
   const d = new Date(dateStr)
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
@@ -435,8 +437,10 @@ function TimelineView({
 
 // ─── Main TableReservationsView ──────────────────────────────────────
 export default function TableReservationsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data: reservationsData, isLoading } = useQuery({
-    queryKey: ['pos-reservations'],
+    queryKey: ['pos-reservations', pid],
     queryFn: () => apiFetch<{ reservations: ApiReservation[] }>('/api/reservations'),
     refetchInterval: 120000,
   })
@@ -503,7 +507,7 @@ export default function TableReservationsView() {
         body: JSON.stringify({ status: newStatus }),
       })
       toast.success(labels[newStatus] ?? 'Reservation updated')
-      queryClient.invalidateQueries({ queryKey: ['pos-reservations'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-reservations', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update reservation status')
     }
@@ -527,7 +531,7 @@ export default function TableReservationsView() {
         }),
       })
       toast.success(`Reservation added for ${reservation.guestName} at ${reservation.timeSlot}`)
-      queryClient.invalidateQueries({ queryKey: ['pos-reservations'] })
+      queryClient.invalidateQueries({ queryKey: ['pos-reservations', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create reservation')
     }

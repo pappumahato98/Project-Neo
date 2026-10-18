@@ -32,6 +32,7 @@ import {
   Calculator, X, UtensilsCrossed, GlassWater, Sparkles,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItemBrief {
@@ -90,6 +91,9 @@ interface FormIngredient {
 
 // ── Component ────────────────────────────────────────────────
 export function RecipeView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
 
   // Filters
@@ -119,13 +123,13 @@ export function RecipeView() {
   if (outletFilter) queryParams.set('outletId', outletFilter)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['recipes', search, categoryFilter, outletFilter],
+    queryKey: ['recipes', pid, search, categoryFilter, outletFilter],
     queryFn: () => apiFetch<{ recipes: RecipeData[]; outlets: OutletBrief[] }>(`/api/inventory/recipes?${queryParams.toString()}`),
   })
 
   // Query inventory items for ingredient selection
   const { data: inventoryData } = useQuery({
-    queryKey: ['inventory-items-for-recipes'],
+    queryKey: ['inventory-items-for-recipes', pid],
     queryFn: async () => {
       const json = await apiFetch<Record<string, unknown>>('/api/inventory?pageSize=200')
       return (json.items ?? json ?? []) as InventoryItemBrief[]
@@ -147,7 +151,7 @@ export function RecipeView() {
     },
     onSuccess: () => {
       toast.success('Recipe created successfully')
-      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      queryClient.invalidateQueries({ queryKey: ['recipes', pid] })
       closeForm()
     },
     onError: () => toast.error('Failed to create recipe'),
@@ -164,7 +168,7 @@ export function RecipeView() {
     },
     onSuccess: () => {
       toast.success('Recipe updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      queryClient.invalidateQueries({ queryKey: ['recipes', pid] })
       closeForm()
     },
     onError: () => toast.error('Failed to update recipe'),
@@ -175,7 +179,7 @@ export function RecipeView() {
     mutationFn: (id: string) => apiFetch(`/api/inventory/recipes/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Recipe deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['recipes'] })
+      queryClient.invalidateQueries({ queryKey: ['recipes', pid] })
       setDeleteRecipe(null)
     },
     onError: () => toast.error('Failed to delete recipe'),

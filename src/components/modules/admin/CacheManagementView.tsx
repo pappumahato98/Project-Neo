@@ -19,6 +19,7 @@ import {
   Clock, CheckCircle, AlertTriangle, Flame, Layers,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 interface CacheData {
   totalEntries: number; inflightRequests: number; entries: { key: string; estimatedSize: string }[]
@@ -26,12 +27,15 @@ interface CacheData {
 }
 
 export function CacheManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [prefix, setPrefix] = useState('')
   const [autoRefresh, setAutoRefresh] = useState(true)
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['admin', 'cache'],
+    queryKey: ['admin', pid, 'cache'],
     queryFn: () => apiFetch<CacheData>('/api/admin/cache'),
     retry: 1,
     refetchInterval: autoRefresh ? 10000 : false,

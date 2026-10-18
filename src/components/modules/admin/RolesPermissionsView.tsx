@@ -25,6 +25,7 @@ import {
   DEFAULT_PERMISSIONS, ROLE_HIERARCHY, getEffectivePermissions,
 } from '@/lib/permissions'
 import type { PermissionLevel } from '@/lib/permissions'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface AuthUser {
@@ -69,6 +70,7 @@ const VIEW_CRUD: CrudPermissions = { create: false, modify: false, read: true, d
 const NONE_CRUD: CrudPermissions = { create: false, modify: false, read: false, delete: false }
 
 function permissionLevelToCrud(level: PermissionLevel): CrudPermissions {
+
   switch (level) {
     case 'full': return FULL_CRUD
     case 'view': return VIEW_CRUD
@@ -165,6 +167,8 @@ const ROLE_DISPLAY: Record<string, string> = {
 
 // ─── Component ──────────────────────────────────────────────────
 export function RolesPermissionsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // ── Local state ──
@@ -180,19 +184,19 @@ export function RolesPermissionsView() {
 
   // ── Queries ──
   const usersQuery = useQuery<UsersResponse>({
-    queryKey: ['auth-users-for-permissions'],
+    queryKey: ['auth-users-for-permissions', pid],
     queryFn: () => apiFetch<UsersResponse>('/api/auth/users?pageSize=100'),
     staleTime: 30_000,
   })
 
   const customOverridesQuery = useQuery<UserPermissionData[]>({
-    queryKey: ['staff-permissions-all'],
+    queryKey: ['staff-permissions-all', pid],
     queryFn: () => apiFetch<UserPermissionData[]>('/api/admin/staff-permissions'),
     staleTime: 15_000,
   })
 
   const selectedUserPermsQuery = useQuery<UserPermissionData>({
-    queryKey: ['staff-permissions-user', selectedUserId],
+    queryKey: ['staff-permissions-user', pid, selectedUserId],
     queryFn: () => apiFetch<UserPermissionData>(`/api/admin/staff-permissions?userId=${selectedUserId}`),
     enabled: !!selectedUserId,
     staleTime: 10_000,
@@ -209,8 +213,8 @@ export function RolesPermissionsView() {
     },
     onSuccess: () => {
       toast.success('Permissions saved successfully')
-      queryClient.invalidateQueries({ queryKey: ['staff-permissions-all'] })
-      queryClient.invalidateQueries({ queryKey: ['staff-permissions-user'] })
+      queryClient.invalidateQueries({ queryKey: ['staff-permissions-all', pid] })
+      queryClient.invalidateQueries({ queryKey: ['staff-permissions-user', pid] })
       setHasUnsavedChanges(false)
       setEditingOverrides(null)
     },
@@ -227,8 +231,8 @@ export function RolesPermissionsView() {
     },
     onSuccess: () => {
       toast.success('Permissions reset to role defaults')
-      queryClient.invalidateQueries({ queryKey: ['staff-permissions-all'] })
-      queryClient.invalidateQueries({ queryKey: ['staff-permissions-user'] })
+      queryClient.invalidateQueries({ queryKey: ['staff-permissions-all', pid] })
+      queryClient.invalidateQueries({ queryKey: ['staff-permissions-user', pid] })
       setHasUnsavedChanges(false)
       setEditingOverrides(null)
     },

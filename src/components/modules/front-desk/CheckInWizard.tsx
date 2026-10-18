@@ -34,7 +34,7 @@ import { StepIndicator, StepContent, StepNav, type StepConfig } from '@/componen
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { invalidate } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
-import { useAuthStore, useSettingsStore } from '@/lib/store'
+import { useAuthStore, useSettingsStore, usePropertyStore } from '@/lib/store'
 import { RoomRatePostingDialog } from './RoomRatePostingDialog'
 
 // ─── Constants ──────────────────────────────────────────────────────────
@@ -177,6 +177,8 @@ interface CheckInResult {
 
 export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId }: CheckInWizardProps) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { user } = useAuthStore()
   const { settings } = useSettingsStore()
   const today = getTodayString()
@@ -269,7 +271,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     isLoading: reservationLoading,
     error: reservationError,
   } = useQuery({
-    queryKey: ['reservation', activeReservationId],
+    queryKey: ['reservation', pid, activeReservationId],
     queryFn: async () => {
       if (!activeReservationId) return null
       const data = await apiFetch(`/api/reservations/${activeReservationId}`) as { reservation: ReservationData }
@@ -280,7 +282,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
   // Guest stay history
   const { data: guestStayHistory } = useQuery({
-    queryKey: ['guest-stays', reservationData?.guest?.id],
+    queryKey: ['guest-stays', pid, reservationData?.guest?.id],
     queryFn: async () => {
       if (!reservationData?.guest?.id) return null
       try {
@@ -294,7 +296,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
   // Rooms list
   const { data: roomsData } = useQuery({
-    queryKey: ['rooms-available'],
+    queryKey: ['rooms-available', pid],
     queryFn: async () => {
       return apiFetch('/api/rooms?status=vacant_clean,inspected') as Promise<{
         rooms: RoomData[]
@@ -313,7 +315,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     data: arrivalsData,
     isLoading: arrivalsLoading,
   } = useQuery({
-    queryKey: ['arrivals', today],
+    queryKey: ['arrivals', pid, today],
     queryFn: async () => {
       const data = await apiFetch(`/api/reservations?date=${today}&status=confirmed`) as { reservations: ReservationData[]; total: number }
       return data.reservations || []
@@ -326,7 +328,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     data: searchResults,
     isLoading: searchLoading,
   } = useQuery({
-    queryKey: ['reservation-search', debouncedQuery],
+    queryKey: ['reservation-search', pid, debouncedQuery],
     queryFn: async () => {
       if (!debouncedQuery || debouncedQuery.length < 2) return null
       const data = await apiFetch(`/api/reservations?search=${encodeURIComponent(debouncedQuery)}&status=confirmed,tentative`)
@@ -349,8 +351,8 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
       setPhase('details')
       setCurrentStep(4) // success screen marker
       toast.success('Guest checked in successfully!')
-      invalidate.afterCheckIn(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['rooms-available'] })
+      invalidate.afterCheckIn(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['rooms-available', pid] })
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Check-in failed')

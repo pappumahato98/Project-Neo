@@ -29,6 +29,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { toast } from 'sonner'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface Campaign {
@@ -64,6 +65,9 @@ const SEGMENT_OPTIONS = [
 
 // ── Main Component ───────────────────────────────────────────
 export function CampaignsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
   const [segmentOpen, setSegmentOpen] = useState(false)
@@ -84,7 +88,7 @@ export function CampaignsView() {
   const [selectedSegment, setSelectedSegment] = useState('all')
 
   const { data, isLoading } = useQuery<{ campaigns: Campaign[]; stats: { totalCampaigns: number; activeCount: number; totalSent: number; totalOpen: number; totalConversion: number } }>({
-    queryKey: ['campaigns'],
+    queryKey: ['campaigns', pid],
     queryFn: async () => {
       const d = await apiFetch<{ campaigns: unknown[]; stats: Record<string, unknown> }>('/api/campaigns')
       const campaigns: Campaign[] = (d.campaigns ?? []).map((c: Record<string, unknown>) => ({
@@ -129,7 +133,7 @@ export function CampaignsView() {
     },
     onSuccess: () => {
       toast.success(`Campaign "${createForm.name}" created successfully`)
-      queryClient.invalidateQueries({ queryKey: ['campaigns'] })
+      queryClient.invalidateQueries({ queryKey: ['campaigns', pid] })
       setCreateOpen(false)
       setCreateForm({ name: '', type: 'promotional', channel: 'email', segment: 'all', startDate: '', endDate: '', budget: '', message: '' })
     },

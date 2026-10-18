@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { formatNPR } from '@/lib/nepal-standards'
 import {
   Banknote, Clock, User, ArrowDownRight, ArrowUpRight, FileText,
@@ -313,13 +314,15 @@ function BreakdownGroupCard({
 // ─── Main Component ────────────────────────────────────────────
 export function CashierView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportType, setReportType] = useState<'X' | 'Z'>('X')
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useQuery<CashierData>({
-    queryKey: ['operations', 'cashier'],
+    queryKey: ['operations', pid, 'cashier'],
     queryFn: async () => {
       const json = await apiFetch<{ cashier: CashierData }>('/api/operations')
       return json.cashier
@@ -328,7 +331,7 @@ export function CashierView() {
 
   // Fetch breakdown for expanded row
   const { data: breakdownData, isLoading: breakdownLoading } = useQuery<{ breakdown: PaymentBreakdown }>({
-    queryKey: ['cashier-breakdown', expandedRowId],
+    queryKey: ['cashier-breakdown', pid, expandedRowId],
     queryFn: async () => {
       if (!expandedRowId) return { breakdown: {} as PaymentBreakdown }
       return apiFetch<{ breakdown: PaymentBreakdown }>(`/api/cashier-shift/${expandedRowId}/breakdown`)
@@ -347,7 +350,7 @@ export function CashierView() {
     },
     onSuccess: () => {
       toast.success('Shift closed successfully')
-      invalidate.afterAudit(queryClient)
+      invalidate.afterAudit(queryClient, pid)
       setCloseDialogOpen(false)
     },
     onError: () => {

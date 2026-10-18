@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { Separator } from '@/components/ui/separator'
+import { usePropertyStore } from '@/lib/store'
 import {
   BedDouble,
   Users,
@@ -186,6 +187,7 @@ const ALL_STATUSES = ['vacant_clean', 'occupied', 'vacant_dirty', 'cleaning', 'i
 
 // ─── Helpers ──────────────────────────────────────────────────
 function formatTime(dateStr: string): string {
+
   const date = new Date(dateStr)
   return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
@@ -586,6 +588,8 @@ function RoomBoardSkeleton() {
 
 // ─── Main Component ───────────────────────────────────────────
 export function RoomBoard() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [selectedRoom, setSelectedRoom] = useState<RoomData | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [expandedFloors, setExpandedFloors] = useState<Set<number>>(new Set())
@@ -631,7 +635,7 @@ export function RoomBoard() {
 
   // Fetch rooms data
   const { data, isLoading, error, refetch } = useQuery<RoomsApiResponse>({
-    queryKey: ['rooms', 'board'],
+    queryKey: ['rooms', pid, 'board'],
     queryFn: () => apiFetch('/api/rooms'),
     staleTime: 30_000, // 30s stale time for near-real-time
     refetchInterval: 120_000, // Auto refresh every 2 minutes
@@ -846,8 +850,8 @@ export function RoomBoard() {
 
       // Refresh and exit select mode
       await refetch()
-      queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
+      queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       setSelectMode(false)
       setSelectedRoomIds(new Set())
       setBulkStatus('')
@@ -1079,8 +1083,8 @@ export function RoomBoard() {
         existingFloors={data.floors}
         onSuccess={() => {
           refetch()
-          queryClient.invalidateQueries({ queryKey: ['rooms', 'board'] })
-          queryClient.invalidateQueries({ queryKey: ['rooms'] })
+          queryClient.invalidateQueries({ queryKey: ['rooms', pid, 'board'] })
+          queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
         }}
       />
 

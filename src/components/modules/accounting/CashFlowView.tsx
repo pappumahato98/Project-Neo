@@ -15,6 +15,7 @@ import { ChevronDown, ChevronRight, TrendingUp, TrendingDown, Wallet, Activity, 
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateTime } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface CashFlowItem {
@@ -57,11 +58,14 @@ const categoryConfig = [
 ]
 
 export function CashFlowView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const [period, setPeriod] = useState('this-month')
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['operating', 'investing', 'financing']))
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<CashFlowData>({
-    queryKey: ['cash-flow', period],
+    queryKey: ['cash-flow', pid, period],
     queryFn: () => apiFetch(`/api/cash-flow?period=${period}`),
   })
 

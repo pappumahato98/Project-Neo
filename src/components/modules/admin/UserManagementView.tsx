@@ -28,6 +28,7 @@ import {
   Mail, Shield, Settings, Lock, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface User {
@@ -110,6 +111,9 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
 
 // ── Component ────────────────────────────────────────────────
 export function UserManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const queryClient = useQueryClient()
 
   // Filters & pagination state
@@ -152,7 +156,7 @@ export function UserManagementView() {
 
   // Fetch users
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['admin', 'users', queryParams],
+    queryKey: ['admin', pid, 'users', queryParams],
     queryFn: () => apiFetch<UsersResponse>(`/api/auth/users?${queryParams}`),
     retry: 2,
     staleTime: 15_000,
@@ -168,7 +172,7 @@ export function UserManagementView() {
       }),
     onSuccess: () => {
       toast.success('User created successfully')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })
       setShowAddDialog(false)
       setAddForm({ firstName: '', lastName: '', email: '', password: '', role: 'staff', department: 'Management', position: 'Staff', phone: '' })
     },
@@ -185,7 +189,7 @@ export function UserManagementView() {
       }),
     onSuccess: () => {
       toast.success('User updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })
       setShowEditDialog(false)
       setSelectedUser(null)
     },
@@ -202,7 +206,7 @@ export function UserManagementView() {
       }),
     onSuccess: (_, { active }) => {
       toast.success(`User ${active ? 'activated' : 'deactivated'} successfully`)
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -217,7 +221,7 @@ export function UserManagementView() {
       }),
     onSuccess: () => {
       toast.success('Password reset successfully')
-      queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })
       setShowResetDialog(false)
       setSelectedUser(null)
       setNewPassword('')
@@ -412,7 +416,7 @@ export function UserManagementView() {
             <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
               <XCircle className="size-8 text-red-500" />
               <p className="text-sm text-muted-foreground">Failed to load users. Please try again.</p>
-              <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })}>
+              <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })}>
                 Retry
               </Button>
             </div>

@@ -41,7 +41,7 @@ import { MoreHorizontal } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatDate, formatTime, formatDateTime, formatCurrency, getTodayString, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore } from '@/lib/store'
+import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -155,6 +155,8 @@ function getCreditStatus(res: SettlementDeparture) {
 
 export function DepartureSettlementView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { settings } = useSettingsStore()
   const { preferences } = usePreferencesStore()
   const { navigateTo } = useNavigationStore()
@@ -219,7 +221,7 @@ export function DepartureSettlementView() {
   // ─── Query ────────────────────────────────────────────────────────────
 
   const { data, isLoading } = useQuery({
-    queryKey: ['departure-settlement', today],
+    queryKey: ['departure-settlement', pid, today],
     queryFn: async () => {
       const params = new URLSearchParams({
         status: 'checked_in',
@@ -235,7 +237,7 @@ export function DepartureSettlementView() {
   // ─── Other Folios query ──────────────────────────────────────────────
 
   const { data: otherFoliosData, isLoading: otherFoliosLoading } = useQuery({
-    queryKey: ['settlement-other-folios', selectedDeparture?.guest?.id, selectedDeparture?.id],
+    queryKey: ['settlement-other-folios', pid, selectedDeparture?.guest?.id, selectedDeparture?.id],
     queryFn: async () => {
       if (!selectedDeparture?.guest?.id) return { folios: [] }
       const params = new URLSearchParams({ guestId: selectedDeparture.guest?.id ?? '' })
@@ -252,7 +254,7 @@ export function DepartureSettlementView() {
   // ─── Vacant rooms query (for transfer) ───────────────────────────────
 
   const { data: vacantRoomsData } = useQuery({
-    queryKey: ['vacant-rooms'],
+    queryKey: ['vacant-rooms', pid],
     queryFn: async () => {
       const json = await apiFetch('/api/rooms') as { rooms?: VacantRoom[] }
       return (json.rooms || []).filter((r: any) => r.status === 'vacant_clean')
@@ -320,7 +322,7 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient, selectedDeparture?.guest?.id)
+      invalidate.afterFolioChange(queryClient, pid, selectedDeparture?.guest?.id)
       setPaymentAmount('')
       setPaymentReference('')
       toast.success('Payment recorded successfully')
@@ -339,7 +341,7 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterCheckout(queryClient)
+      invalidate.afterCheckout(queryClient, pid)
       setSettlementDialogOpen(false)
       setCheckoutConfirmOpen(false)
       setSelectedDeparture(null)
@@ -360,8 +362,8 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterFolioChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['departure-settlement'] })
+      invalidate.afterFolioChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['departure-settlement', pid] })
       setChargeDialogOpen(false)
       resetChargeForm()
       toast.success('Charge posted successfully')
@@ -379,8 +381,8 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterRoomTransfer(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['departure-settlement'] })
+      invalidate.afterRoomTransfer(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['departure-settlement', pid] })
       setTransferDialogOpen(false)
       setSelectedNewRoomId('')
       toast.success('Room transfer completed successfully')
@@ -398,7 +400,7 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
+      invalidate.afterReservationChange(queryClient, pid)
       setExtendDialogOpen(false)
       setNewCheckOut(undefined)
       toast.success('Stay extended successfully')
@@ -416,8 +418,8 @@ export function DepartureSettlementView() {
       })
     },
     onSuccess: () => {
-      invalidate.afterReservationChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['departure-settlement'] })
+      invalidate.afterReservationChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['departure-settlement', pid] })
       setNoteDialogOpen(false)
       setNoteText('')
       toast.success('Note added successfully')

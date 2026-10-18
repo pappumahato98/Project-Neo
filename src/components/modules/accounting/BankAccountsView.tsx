@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -157,6 +158,7 @@ const CURRENCY_OPTIONS: Currency[] = ['NPR', 'USD', 'EUR']
 // ── Helpers ──────────────────────────────────────────────────
 
 function maskAccountNumber(accountNumber: string): string {
+
   const cleaned = accountNumber.replace(/\s/g, '')
   if (cleaned.length <= 8) return cleaned
   const first4 = cleaned.slice(0, 4)
@@ -175,6 +177,8 @@ function formatCurrencyByCode(amount: number, currency: Currency): string {
 // ── Component ────────────────────────────────────────────────
 
 export function BankAccountsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // ── Local State ───────────────────────────────────────────
@@ -213,7 +217,7 @@ export function BankAccountsView() {
     data: accountsData, isLoading: accountsLoading, error: accountsError,
     refetch: refetchAccounts, isFetching: accountsFetching,
   } = useQuery<BankAccountsData>({
-    queryKey: ['bank-accounts'],
+    queryKey: ['bank-accounts', pid],
     queryFn: () => apiFetch('/api/bank-accounts'),
   })
 
@@ -221,7 +225,7 @@ export function BankAccountsView() {
     data: recData, isLoading: recLoading, error: recError,
     refetch: refetchRec,
   } = useQuery<ReconciliationData>({
-    queryKey: ['reconciliation-summary'],
+    queryKey: ['reconciliation-summary', pid],
     queryFn: () => apiFetch('/api/reconciliation?summary=true'),
   })
 
@@ -238,7 +242,7 @@ export function BankAccountsView() {
     data: transactionsData, isLoading: txnLoading, error: txnError,
     refetch: refetchTxn, isFetching: txnFetching,
   } = useQuery<TransactionsData>({
-    queryKey: ['bank-transactions', txnAccountFilter, txnDateFrom, txnDateTo],
+    queryKey: ['bank-transactions', pid, txnAccountFilter, txnDateFrom, txnDateTo],
     queryFn: () => apiFetch(`/api/bank-accounts/transactions?${txnParams}`),
     enabled: activeTab === 'transactions',
   })
@@ -247,7 +251,7 @@ export function BankAccountsView() {
     data: transfersData, isLoading: transfersLoading, error: transfersError,
     refetch: refetchTransfers, isFetching: transfersFetching,
   } = useQuery<TransfersData>({
-    queryKey: ['bank-transfers'],
+    queryKey: ['bank-transfers', pid],
     queryFn: () => apiFetch('/api/bank-accounts/transfers'),
     enabled: activeTab === 'transfer',
   })
@@ -292,7 +296,7 @@ export function BankAccountsView() {
       apiFetch('/api/bank-accounts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Bank account created')
-      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts', pid] })
       closeAccountForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -303,7 +307,7 @@ export function BankAccountsView() {
       apiFetch('/api/bank-accounts', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Bank account updated')
-      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts', pid] })
       closeAccountForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -315,7 +319,7 @@ export function BankAccountsView() {
     onSuccess: (_, variables) => {
       const action = variables.action as string
       toast.success(`Account ${action === 'freeze' ? 'frozen' : action === 'unfreeze' ? 'unfrozen' : 'closed'}`)
-      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts', pid] })
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -325,8 +329,8 @@ export function BankAccountsView() {
       apiFetch('/api/bank-accounts/transfers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Transfer initiated')
-      queryClient.invalidateQueries({ queryKey: ['bank-transfers'] })
-      queryClient.invalidateQueries({ queryKey: ['bank-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['bank-transfers', pid] })
+      queryClient.invalidateQueries({ queryKey: ['bank-accounts', pid] })
       resetTransferForm()
     },
     onError: (err: Error) => toast.error(err.message),

@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { formatDateShort, toDateOnly } from '@/lib/format'
 import { formatNPR } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import { usePropertyStore } from '@/lib/store'
 
 interface Application {
   id: string
@@ -78,6 +79,9 @@ const pipelineSteps = [
 ]
 
 function StatusBadge({ status }: { status: string }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const variant = status === 'Open'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Closed'
@@ -115,7 +119,7 @@ export function RecruitmentView() {
   const [formDeadline, setFormDeadline] = useState('')
 
   const { data, isLoading } = useQuery({
-    queryKey: ['recruitment', deptFilter, statusFilter],
+    queryKey: ['recruitment', pid, deptFilter, statusFilter],
     queryFn: () =>
       apiFetch<{ postings: Posting[]; stats: Record<string, number> }>(
         `/api/recruitment?department=${deptFilter === 'All Departments' ? '' : deptFilter}&status=${statusFilter === 'All Statuses' ? '' : statusFilter}`,
@@ -123,7 +127,7 @@ export function RecruitmentView() {
   })
 
   const { data: appData } = useQuery({
-    queryKey: ['recruitment-applications', selectedPosting?.id],
+    queryKey: ['recruitment-applications', pid, selectedPosting?.id],
     queryFn: () => apiFetch<{ applications: Application[] }>(`/api/recruitment/applications?postingId=${selectedPosting?.id}`),
     enabled: !!selectedPosting?.id && appDialogOpen,
   })
@@ -136,7 +140,7 @@ export function RecruitmentView() {
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/recruitment', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recruitment'] })
+      queryClient.invalidateQueries({ queryKey: ['recruitment', pid] })
       toast.success('Job posting created')
       setDialogOpen(false)
       resetForm()
@@ -147,7 +151,7 @@ export function RecruitmentView() {
   const updateMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/recruitment', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recruitment'] })
+      queryClient.invalidateQueries({ queryKey: ['recruitment', pid] })
       toast.success('Job posting updated')
     },
     onError: (err: Error) => toast.error(err.message),
@@ -199,8 +203,8 @@ export function RecruitmentView() {
       body: JSON.stringify({ id, status }),
     }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recruitment'] })
-      queryClient.invalidateQueries({ queryKey: ['recruitment-applications'] })
+      queryClient.invalidateQueries({ queryKey: ['recruitment', pid] })
+      queryClient.invalidateQueries({ queryKey: ['recruitment-applications', pid] })
       toast.success('Application status updated')
     },
     onError: () => toast.error('Failed to update application status'),

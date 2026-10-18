@@ -5,6 +5,7 @@ import { useState, useRef, useCallback } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { invalidate } from '@/lib/queryKeys'
+import { usePropertyStore } from '@/lib/store'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -290,7 +291,7 @@ function PhotoCaptureSection({
 // ── Audit Trail Section ──────────────────────────────────────
 function AuditTrailSection({ roomId }: { roomId: string }) {
   const { data: audits, isLoading } = useQuery<AuditRecord[]>({
-    queryKey: ['inspection-audit', roomId],
+    queryKey: ['inspection-audit', pid, roomId],
     queryFn: () => apiFetch(`/api/housekeeping?section=inspection-audit&roomId=${roomId}`) as Promise<AuditRecord[]>,
   })
 
@@ -350,6 +351,8 @@ function InspectionDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({})
   const [photos, setPhotos] = useState<string[]>([])
   const [rejectReason, setRejectReason] = useState('')
@@ -376,9 +379,9 @@ function InspectionDialog({
       })
     },
     onSuccess: () => {
-      invalidate.afterRoomStatusChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
-      queryClient.invalidateQueries({ queryKey: ['inspection-audit'] })
+      invalidate.afterRoomStatusChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['inspection-audit', pid] })
       toast.success(`Room ${task?.room?.number ?? 'N/A'} inspection passed`)
       resetAndClose()
     },
@@ -412,9 +415,9 @@ function InspectionDialog({
       })
     },
     onSuccess: () => {
-      invalidate.afterRoomStatusChange(queryClient)
-      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks'] })
-      queryClient.invalidateQueries({ queryKey: ['inspection-audit'] })
+      invalidate.afterRoomStatusChange(queryClient, pid)
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['inspection-audit', pid] })
       toast.info(`Room ${task?.room?.number ?? 'N/A'} rejected & reassigned for cleaning`)
       resetAndClose()
     },
@@ -625,7 +628,7 @@ export function InspectionView() {
     tasks: HkTask[]
     summary: HkSummary
   }>({
-    queryKey: ['housekeeping-tasks'],
+    queryKey: ['housekeeping-tasks', pid],
     queryFn: () => apiFetch('/api/housekeeping'),
   })
 

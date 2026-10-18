@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 
 interface Integration {
@@ -41,6 +42,9 @@ const DEFAULT_INTEGRATIONS: Integration[] = [
 ]
 
 export function IntegrationsView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
+
   const qc = useQueryClient()
   const [integrations, setIntegrations] = useState<Integration[]>(DEFAULT_INTEGRATIONS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -50,7 +54,7 @@ export function IntegrationsView() {
 
   // Fetch settings for integration states
   const { data: settings, isLoading: settingsLoading } = useQuery({
-    queryKey: ['settings'],
+    queryKey: ['settings', pid],
     queryFn: () => apiFetch<Record<string, unknown>>('/api/settings'),
     retry: 1,
   })
@@ -81,7 +85,7 @@ export function IntegrationsView() {
         body: JSON.stringify(data),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['settings'] })
+      qc.invalidateQueries({ queryKey: ['settings', pid] })
     },
     onError: () => toast.error('Failed to save'),
   })

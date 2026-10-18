@@ -26,6 +26,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { optimisticOptions } from '@/lib/optimistic'
 import { apiFetch } from '@/lib/api'
+import { usePropertyStore } from '@/lib/store'
 
 // ─── Stool Grid ────────────────────────────────────────────────────
 function StoolGrid({
@@ -362,6 +363,8 @@ function NewTabDialog({
 
 // ─── Main BarView ───────────────────────────────────────────────────
 export default function BarView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const { data, isLoading } = usePosData('bar')
   const queryClient = useQueryClient()
   const [selectedStool, setSelectedStool] = useState<number | null>(null)
@@ -384,7 +387,7 @@ export default function BarView() {
     },
     onSuccess: () => {
  toast.success('Tab opened successfully')
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       setNewTabDialog({ open: false, stoolId: 0 })
     },
     onError: () => {
@@ -402,7 +405,7 @@ export default function BarView() {
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: () => {
       toast.error('Failed to add item to tab')
@@ -439,7 +442,7 @@ export default function BarView() {
     }),
     onSuccess: () => {
       toast.success('Tab closed successfully')
-      queryClient.invalidateQueries({ queryKey: ['pos'] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       setSelectedStool(null)
     },
     onError: () => {

@@ -26,6 +26,7 @@ import {
   ArrowDownRight, Building2, Car,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -116,6 +117,7 @@ const periodLabels: Record<PeriodFilter, string> = {
 // ── Margin Color Logic ──────────────────────────────────────
 
 function marginColor(pct: number): string {
+
   if (pct >= 50) return 'text-green-600 dark:text-green-400'
   if (pct >= 30) return 'text-emerald-600 dark:text-emerald-400'
   if (pct >= 15) return 'text-amber-600 dark:text-amber-400'
@@ -140,6 +142,8 @@ function yoyColor(pct: number): string {
 // ── Component ────────────────────────────────────────────────
 
 export function ProfitCenterView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [period, setPeriod] = useState<PeriodFilter>('this-month')
   const [selectedCenter, setSelectedCenter] = useState<ProfitCenter | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -153,7 +157,7 @@ export function ProfitCenterView() {
     error,
     refetch,
   } = useQuery<ProfitCenterData>({
-    queryKey: ['profit-centers', period],
+    queryKey: ['profit-centers', pid, period],
     queryFn: () =>
       apiFetch<ProfitCenterData>(`/api/accounts?type=profit-centers&period=${period}`),
     staleTime: 60_000,

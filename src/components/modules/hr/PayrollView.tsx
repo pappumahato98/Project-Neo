@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
-import { useNavigationStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -67,6 +67,7 @@ interface PayrollData {
 }
 
 function getMonthStr(date: Date): string {
+
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
@@ -114,6 +115,8 @@ function PayrollStatusBadge({ status }: { status?: string }) {
 }
 
 export function PayrollView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const today = new Date()
@@ -125,12 +128,12 @@ export function PayrollView() {
   const previousMonth = getPreviousMonthStr(selectedMonth)
 
   const { data, isLoading } = useQuery<PayrollData>({
-    queryKey: ['payroll', selectedMonth],
+    queryKey: ['payroll', pid, selectedMonth],
     queryFn: () => apiFetch(`/api/payroll?month=${selectedMonth}`),
   })
 
   const { data: prevData } = useQuery<PayrollData>({
-    queryKey: ['payroll', previousMonth],
+    queryKey: ['payroll', pid, previousMonth],
     queryFn: () => apiFetch(`/api/payroll?month=${previousMonth}`),
   })
 
@@ -141,7 +144,7 @@ export function PayrollView() {
     }),
     onSuccess: () => {
       toast.success('Payroll processed successfully')
-      queryClient.invalidateQueries({ queryKey: ['payroll'] })
+      queryClient.invalidateQueries({ queryKey: ['payroll', pid] })
     },
     onError: () => toast.error('Failed to process payroll'),
   })
@@ -154,7 +157,7 @@ export function PayrollView() {
     }),
     onSuccess: () => {
       toast.success('Payroll record marked as processed')
-      queryClient.invalidateQueries({ queryKey: ['payroll'] })
+      queryClient.invalidateQueries({ queryKey: ['payroll', pid] })
     },
     onError: () => toast.error('Failed to update payroll status'),
   })
@@ -175,7 +178,7 @@ export function PayrollView() {
     },
     onSuccess: () => {
       toast.success('All pending payroll records marked as processed')
-      queryClient.invalidateQueries({ queryKey: ['payroll'] })
+      queryClient.invalidateQueries({ queryKey: ['payroll', pid] })
     },
     onError: () => toast.error('Failed to process payroll records'),
   })

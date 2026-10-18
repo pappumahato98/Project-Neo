@@ -24,6 +24,7 @@ import { Plus, Trash2, FileText, DollarSign, CheckCircle2, AlertCircle, Search, 
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
+import { usePropertyStore } from '@/lib/store'
 
 // ── Types ────────────────────────────────────────────────────
 interface LineItem {
@@ -99,10 +100,13 @@ interface NewLineItem {
 }
 
 function createEmptyLine(): NewLineItem {
+
   return { tempId: crypto.randomUUID(), description: '', quantity: '1', unitPrice: '', taxRate: '13' }
 }
 
 export function InvoicesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [typeFilter, setTypeFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
@@ -125,7 +129,7 @@ export function InvoicesView() {
 
   // Fetch invoices
   const { data, isLoading, error, refetch } = useQuery<InvoiceData>({
-    queryKey: ['invoices', typeFilter, statusFilter, searchQuery, startDate, endDate],
+    queryKey: ['invoices', pid, typeFilter, statusFilter, searchQuery, startDate, endDate],
     queryFn: () => {
       const params = new URLSearchParams()
       if (typeFilter) params.set('type', typeFilter)
@@ -140,14 +144,14 @@ export function InvoicesView() {
   // Create mutation
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/invoices', { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Invoice created successfully'); queryClient.invalidateQueries({ queryKey: ['invoices'] }); closeCreateForm() },
+    onSuccess: () => { toast.success('Invoice created successfully'); queryClient.invalidateQueries({ queryKey: ['invoices', pid] }); closeCreateForm() },
     onError: (err: Error) => toast.error(err.message),
   })
 
   // Update mutation
   const updateMutation = useMutation({
     mutationFn: ({ id, ...body }: Record<string, unknown>) => apiFetch(`/api/invoices/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-    onSuccess: () => { toast.success('Invoice updated'); queryClient.invalidateQueries({ queryKey: ['invoices'] }); setDetailInvoice(null); setPaymentDialog(null) },
+    onSuccess: () => { toast.success('Invoice updated'); queryClient.invalidateQueries({ queryKey: ['invoices', pid] }); setDetailInvoice(null); setPaymentDialog(null) },
     onError: (err: Error) => toast.error(err.message),
   })
 
