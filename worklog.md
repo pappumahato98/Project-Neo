@@ -79,3 +79,26 @@ Stage Summary:
 - Accounting: Hook at module scope caused import failure → moved hook inside component
 - Inventory: JSON string not parsed → added parse in API + defensive parse in client
 - Both modules should now load and render correctly
+
+---
+Task ID: 4
+Agent: Main Agent
+Task: Fix Housekeeping module crash (from user screenshot)
+
+Work Log:
+- User showed screenshot: "The Housekeeping module encountered an error"
+- Investigated all housekeeping sub-views for runtime errors
+- Found PRIMARY crash: InspectionView.tsx uses `pid` in useQuery queryKey but never defines it
+  - `pid` was only defined inside a DIFFERENT component (InspectionDialog), not in InspectionView
+  - Since HousekeepingModule uses forceMount on all tabs, InspectionView renders immediately → crash
+  - Same issue in AuditTrailSection sub-component
+- Found SECONDARY bug: TaskDetailDialog in TaskBoardView.tsx references `pid` in invalidateQueries
+  - Would crash when user updates a task status via the detail dialog
+- Fixed by adding `const { id: pid } = usePropertyStore(s => s.activeProperty)` to all 3 components
+- Lint passed with 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- Housekeeping crash was caused by undefined `pid` variable in 3 components
+- All 3 components now properly get pid from usePropertyStore
+- Module should load and render correctly now
