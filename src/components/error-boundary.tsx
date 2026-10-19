@@ -105,6 +105,9 @@ export class GlobalErrorBoundary extends React.Component<ErrorBoundaryProps, Err
 interface ModuleErrorBoundaryProps {
   moduleId: string
   moduleLabel: string
+  /** When this key changes, the error boundary resets automatically.
+   *  Use the active propertyId so errors don't persist across property switches. */
+  resetKey?: string
   children: React.ReactNode
 }
 
@@ -121,6 +124,13 @@ export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProp
 
   static getDerivedStateFromError(error: Error): Partial<ModuleErrorBoundaryState> {
     return { hasError: true, error }
+  }
+
+  // Reset error state when resetKey changes (e.g., property switch)
+  componentDidUpdate(prevProps: ModuleErrorBoundaryProps) {
+    if (this.state.hasError && this.props.resetKey !== prevProps.resetKey) {
+      this.setState({ hasError: false, error: null })
+    }
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {

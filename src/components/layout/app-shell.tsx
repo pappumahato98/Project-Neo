@@ -85,7 +85,9 @@ function ModulePlaceholder({ moduleId, subModuleId }: { moduleId: string; subMod
 }
 
 // ─── Dynamic Module Loader — loads modules on demand ──
-function DynamicModule({ moduleId }: { moduleId: string }) {
+// propertyId is included so the module fully remounts on property switch.
+// This resets ModuleErrorBoundary state and avoids stale data/closures.
+function DynamicModule({ moduleId, propertyId }: { moduleId: string; propertyId: string }) {
   const [modState, setModState] = useState<{ status: 'loading' | 'loaded'; component: ComponentType<any> | null }>(() => {
     const cached = moduleCache.get(moduleId)
     return cached ? { status: 'loaded', component: cached } : { status: 'loading', component: null }
@@ -106,6 +108,8 @@ function DynamicModule({ moduleId }: { moduleId: string }) {
     }).catch((err) => {
       if (cancelled) return
       console.error(`[module] Failed to load module: ${moduleId}`, err)
+      // Clear cache so next mount retries the import
+      moduleCache.delete(moduleId)
       setModState({ status: 'loaded', component: null })
     })
 
@@ -122,7 +126,7 @@ function DynamicModule({ moduleId }: { moduleId: string }) {
   const label = navItem?.label ?? moduleId
 
   return (
-    <ModuleErrorBoundary moduleId={moduleId} moduleLabel={label}>
+    <ModuleErrorBoundary moduleId={moduleId} moduleLabel={label} resetKey={propertyId}>
       <modState.component />
     </ModuleErrorBoundary>
   )
@@ -161,6 +165,7 @@ function AccessDenied({ moduleId }: { moduleId: string }) {
 function MainContent() {
   const { activeModule, activeSubModule } = useNavigationStore()
   const { user } = useAuthStore()
+  const { activeProperty } = usePropertyStore()
   const role = user?.role ?? 'staff'
 
   // Check if the user has permission to access the active module
@@ -171,7 +176,7 @@ function MainContent() {
   }
 
   if (MODULE_IMPORTS[activeModule]) {
-    return <DynamicModule key={activeModule} moduleId={activeModule} />
+    return <DynamicModule key={`${activeModule}-${activeProperty.id}`} moduleId={activeModule} propertyId={activeProperty.id} />
   }
 
   return <ModulePlaceholder moduleId={activeModule} subModuleId={activeSubModule} />
