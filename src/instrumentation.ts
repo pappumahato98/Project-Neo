@@ -56,7 +56,9 @@ export async function register() {
   // On every server start, check for and apply missing columns/tables.
   // This uses direct SQL (ALTER TABLE ADD COLUMN / CREATE TABLE IF NOT EXISTS)
   // which is fast, safe, and doesn't depend on migration history.
-  // Runs fire-and-forget — doesn't block server startup.
+  // Also includes auto-seed safety net for empty databases.
+  // Fire-and-forget — doesn't block server startup, but other modules
+  // can await schemaSyncPromise to ensure DB is ready.
   syncSchema()
 
   // ─── Self-Ping Keep-Alive ────────────────────────────────────────────
@@ -152,6 +154,20 @@ function startKeepAlive() {
 import SCHEMA_PATCHES_RAW from '@/lib/schema-patches.json'
 const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
 
+// ─── Awaitable Schema Sync ────────────────────────────────────────────
+// Uses globalThis to communicate sync state to db.ts without creating
+// circular imports (instrumentation → db → instrumentation).
+const globalForSync = globalThis as unknown as {
+  __schemaSyncDone?: boolean
+  __schemaSyncPromise?: Promise<void>
+}
+
+let _schemaSyncResolve: () => void
+globalForSync.__schemaSyncPromise = new Promise<void>((resolve) => {
+  _schemaSyncResolve = resolve
+})
+globalForSync.__schemaSyncDone = false
+
 // Unique constraints from Prisma schema (table → [[constraintName, columns]])
 const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   AuthUser: [['AuthUser_email_key', ['email']]],
@@ -204,176 +220,215 @@ function buildCreateTableSQLite(table: string, columns: [string, string, string]
 }
 
 async function syncSchema() {
-  // Don't block server startup — run async
-  setTimeout(async () => {
+  // Short delay to let DB connection pool initialize first
+  // (500ms instead of 3s — Render cold starts need fast readiness)
+  await new Promise(r => setTimeout(r, 500))
+
+  try {
+    const { db } = await import('@/lib/db')
+
+    // Detect PostgreSQL vs SQLite
+    let isPostgres = false
     try {
-      const { db } = await import('@/lib/db')
+      await db.$queryRaw`SELECT 1 FROM pg_tables LIMIT 1`
+      isPostgres = true
+    } catch {
+      isPostgres = false
+    }
 
-      // Detect PostgreSQL vs SQLite
-      let isPostgres = false
-      try {
-        await db.$queryRaw`SELECT 1 FROM pg_tables LIMIT 1`
-        isPostgres = true
-      } catch {
-        isPostgres = false
-      }
+    console.log(`[schema-sync] Starting comprehensive sync (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
 
-      console.log(`[schema-sync] Starting comprehensive sync (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
+    let addedColumns = 0
+    let addedTables = 0
+    let skipped = 0
+    let errors = 0
 
-      let addedColumns = 0
-      let addedTables = 0
-      let skipped = 0
-      let errors = 0
+    // Group patches by table: Map<tableName, [[col, pgType, sqliteType]]>
+    const tableColumns = new Map<string, [string, string, string][]>()
+    for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
+      if (!tableColumns.has(table)) tableColumns.set(table, [])
+      tableColumns.get(table)!.push([column, pgType, sqliteType])
+    }
 
-      // Group patches by table: Map<tableName, [[col, pgType, sqliteType]]>
-      const tableColumns = new Map<string, [string, string, string][]>()
-      for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
-        if (!tableColumns.has(table)) tableColumns.set(table, [])
-        tableColumns.get(table)!.push([column, pgType, sqliteType])
-      }
+    if (isPostgres) {
+      // ── PostgreSQL Path ──────────────────────────────────────────────
+      // 1. Get existing tables in one query
+      const existingTablesRaw = await db.$queryRawUnsafe(
+        `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+      ) as Array<{ tablename: string }>
+      const existingTableSet = new Set(existingTablesRaw.map(t => t.tablename))
 
-      if (isPostgres) {
-        // ── PostgreSQL Path ──────────────────────────────────────────────
-        // 1. Get existing tables in one query
-        const existingTablesRaw = await db.$queryRawUnsafe(
-          `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
-        ) as Array<{ tablename: string }>
-        const existingTableSet = new Set(existingTablesRaw.map(t => t.tablename))
+      // 2. Get existing columns in one query
+      const existingCols = await db.$queryRawUnsafe(
+        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+      ) as Array<{ table_name: string; column_name: string }>
+      const existingColSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
 
-        // 2. Get existing columns in one query
-        const existingCols = await db.$queryRawUnsafe(
-          `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
-        ) as Array<{ table_name: string; column_name: string }>
-        const existingColSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
+      console.log(`[schema-sync] Found ${existingTableSet.size} existing tables, checking ${tableColumns.size} schema tables...`)
 
-        console.log(`[schema-sync] Found ${existingTableSet.size} existing tables, checking ${tableColumns.size} schema tables...`)
-
-        // 3. Create missing tables with ALL their columns
-        for (const [table, columns] of tableColumns) {
-          if (!existingTableSet.has(table)) {
-            const sql = buildCreateTablePG(table, columns)
-            try {
-              await db.$executeRawUnsafe(sql)
-              console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
-              addedTables++
-            } catch (err) {
-              console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
-              errors++
-            }
-            continue // Table was just created with all columns — skip column patching
+      // 3. Create missing tables with ALL their columns
+      for (const [table, columns] of tableColumns) {
+        if (!existingTableSet.has(table)) {
+          const sql = buildCreateTablePG(table, columns)
+          try {
+            await db.$executeRawUnsafe(sql)
+            console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
+            addedTables++
+          } catch (err) {
+            console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
+            errors++
           }
-
-          // 4. Add missing columns to existing tables
-          for (const [col, pgType] of columns) {
-            if (existingColSet.has(`${table}.${col}`)) {
-              skipped++
-              continue
-            }
-            try {
-              await db.$executeRawUnsafe(
-                `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${col}" ${pgType}`
-              )
-              console.log(`[schema-sync] ✅ Added ${table}.${col}`)
-              addedColumns++
-            } catch (err) {
-              console.warn(`[schema-sync] ⚠️ Failed to add ${table}.${col}:`, err instanceof Error ? err.message : String(err))
-              errors++
-            }
-          }
+          continue // Table was just created with all columns — skip column patching
         }
 
-        // 5. Add critical indexes (non-fatal)
-        const indexes = [
-          `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
-          `CREATE INDEX IF NOT EXISTS "PosOrder_reservationId_idx" ON "PosOrder"("reservationId")`,
-          `CREATE INDEX IF NOT EXISTS "PosOrder_folioId_idx" ON "PosOrder"("folioId")`,
-          `CREATE INDEX IF NOT EXISTS "LedgerAccount_parentId_idx" ON "LedgerAccount"("parentId")`,
-          `CREATE INDEX IF NOT EXISTS "HkWorkFlow_propertyId_idx" ON "HkWorkFlow"("propertyId")`,
-          `CREATE INDEX IF NOT EXISTS "ActivityLog_propertyId_idx" ON "ActivityLog"("propertyId")`,
-          `CREATE INDEX IF NOT EXISTS "Reservation_propertyId_idx" ON "Reservation"("propertyId")`,
-          `CREATE INDEX IF NOT EXISTS "Room_propertyId_idx" ON "Room"("propertyId")`,
-          `CREATE INDEX IF NOT EXISTS "Guest_propertyId_idx" ON "Guest"("propertyId")`,
-          `CREATE INDEX IF NOT EXISTS "Folio_propertyId_idx" ON "Folio"("propertyId")`,
-        ]
-        for (const idxSQL of indexes) {
-          try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
-        }
-
-        // 6. Add critical FK constraints (non-fatal if fails)
-        const fks = [
-          `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_reservationId_fkey"`,
-          `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_reservationId_fkey" FOREIGN KEY ("reservationId") REFERENCES "Reservation"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
-          `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_folioId_fkey"`,
-          `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_folioId_fkey" FOREIGN KEY ("folioId") REFERENCES "Folio"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
-        ]
-        for (const fkSQL of fks) {
-          try { await db.$executeRawUnsafe(fkSQL) } catch { /* non-fatal */ }
-        }
-
-      } else {
-        // ── SQLite Path ──────────────────────────────────────────────────
-        // Get list of existing tables
-        const sqliteTables = await db.$queryRawUnsafe(
-          `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
-        ) as Array<{ name: string }>
-        const existingTableSet = new Set(sqliteTables.map(t => t.name))
-
-        // Column cache per table
-        const tableCache = new Map<string, Set<string>>()
-
-        for (const [table, columns] of tableColumns) {
-          if (!existingTableSet.has(table)) {
-            // Create missing table
-            const sql = buildCreateTableSQLite(table, columns)
-            try {
-              await db.$executeRawUnsafe(sql)
-              console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
-              addedTables++
-            } catch (err) {
-              console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
-              errors++
-            }
+        // 4. Add missing columns to existing tables
+        for (const [col, pgType] of columns) {
+          if (existingColSet.has(`${table}.${col}`)) {
+            skipped++
             continue
           }
-
-          // Add missing columns to existing table
-          let colSet = tableCache.get(table)
-          if (!colSet) {
-            try {
-              const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
-              colSet = new Set(cols.map(c => c.name))
-              tableCache.set(table, colSet)
-            } catch {
-              errors++
-              continue
-            }
-          }
-
-          for (const [col, , sqliteType] of columns) {
-            if (colSet.has(col)) {
-              skipped++
-              continue
-            }
-            try {
-              await db.$executeRawUnsafe(
-                `ALTER TABLE "${table}" ADD COLUMN "${col}" ${sqliteType}`
-              )
-              console.log(`[schema-sync] ✅ Added ${table}.${col}`)
-              addedColumns++
-            } catch (err) {
-              errors++
-            }
+          try {
+            await db.$executeRawUnsafe(
+              `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${col}" ${pgType}`
+            )
+            console.log(`[schema-sync] ✅ Added ${table}.${col}`)
+            addedColumns++
+          } catch (err) {
+            console.warn(`[schema-sync] ⚠️ Failed to add ${table}.${col}:`, err instanceof Error ? err.message : String(err))
+            errors++
           }
         }
       }
 
-      if (addedColumns > 0 || addedTables > 0) {
-        console.log(`[schema-sync] ✅ Schema patched: ${addedColumns} columns added, ${addedTables} tables created, ${skipped} already exist, ${errors} errors`)
-      } else {
-        console.log(`[schema-sync] ✅ Schema is up to date (${skipped} columns checked)`)
+      // 5. Add critical indexes (non-fatal)
+      const indexes = [
+        `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_reservationId_idx" ON "PosOrder"("reservationId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_folioId_idx" ON "PosOrder"("folioId")`,
+        `CREATE INDEX IF NOT EXISTS "LedgerAccount_parentId_idx" ON "LedgerAccount"("parentId")`,
+        `CREATE INDEX IF NOT EXISTS "HkWorkFlow_propertyId_idx" ON "HkWorkFlow"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "ActivityLog_propertyId_idx" ON "ActivityLog"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Reservation_propertyId_idx" ON "Reservation"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Room_propertyId_idx" ON "Room"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Guest_propertyId_idx" ON "Guest"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Folio_propertyId_idx" ON "Folio"("propertyId")`,
+      ]
+      for (const idxSQL of indexes) {
+        try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
       }
-    } catch (err) {
-      console.warn('[schema-sync] ⚠️ Schema sync failed (non-fatal):', err instanceof Error ? err.message : String(err))
+
+      // 6. Add critical FK constraints (non-fatal if fails)
+      const fks = [
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_reservationId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_reservationId_fkey" FOREIGN KEY ("reservationId") REFERENCES "Reservation"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_folioId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_folioId_fkey" FOREIGN KEY ("folioId") REFERENCES "Folio"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+      ]
+      for (const fkSQL of fks) {
+        try { await db.$executeRawUnsafe(fkSQL) } catch { /* non-fatal */ }
+      }
+
+    } else {
+      // ── SQLite Path ──────────────────────────────────────────────────
+      // Get list of existing tables
+      const sqliteTables = await db.$queryRawUnsafe(
+        `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
+      ) as Array<{ name: string }>
+      const existingTableSet = new Set(sqliteTables.map(t => t.name))
+
+      // Column cache per table
+      const tableCache = new Map<string, Set<string>>()
+
+      for (const [table, columns] of tableColumns) {
+        if (!existingTableSet.has(table)) {
+          // Create missing table
+          const sql = buildCreateTableSQLite(table, columns)
+          try {
+            await db.$executeRawUnsafe(sql)
+            console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
+            addedTables++
+          } catch (err) {
+            console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
+            errors++
+          }
+          continue
+        }
+
+        // Add missing columns to existing table
+        let colSet = tableCache.get(table)
+        if (!colSet) {
+          try {
+            const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
+            colSet = new Set(cols.map(c => c.name))
+            tableCache.set(table, colSet)
+          } catch {
+            errors++
+            continue
+          }
+        }
+
+        for (const [col, , sqliteType] of columns) {
+          if (colSet.has(col)) {
+            skipped++
+            continue
+          }
+          try {
+            await db.$executeRawUnsafe(
+              `ALTER TABLE "${table}" ADD COLUMN "${col}" ${sqliteType}`
+            )
+            console.log(`[schema-sync] ✅ Added ${table}.${col}`)
+            addedColumns++
+          } catch (err) {
+            errors++
+          }
+        }
+      }
     }
-  }, 3000) // 3s delay — let DB connection pool initialize first
+
+    if (addedColumns > 0 || addedTables > 0) {
+      console.log(`[schema-sync] ✅ Schema patched: ${addedColumns} columns added, ${addedTables} tables created, ${skipped} already exist, ${errors} errors`)
+    } else {
+      console.log(`[schema-sync] ✅ Schema is up to date (${skipped} columns checked)`)
+    }
+
+    // ── Auto-Seed Safety Net ──────────────────────────────────────────
+    // If the AuthUser table is empty, trigger seed via internal API call.
+    // This handles the case where schema sync creates tables but
+    // the auto-seed.js script in the start command failed or was skipped.
+    // Fire-and-forget so we don't block the sync promise resolution.
+    // The seed will complete in the background — login might fail briefly
+    // but will work once seed completes.
+    try {
+      const userCount = await db.authUser.count()
+      if (userCount === 0) {
+        console.log('[schema-sync] ⚠️ Database is empty — will trigger auto-seed via /api/seed (background)')
+        // Delay seed by 2s to ensure the HTTP server is fully ready
+        setTimeout(() => {
+          const seedUrl = `http://localhost:${process.env.PORT || '3000'}/api/seed?seed=true`
+          fetch(seedUrl, { method: 'POST', signal: AbortSignal.timeout(120_000) })
+            .then(res => {
+              if (res.ok) console.log('[schema-sync] ✅ Auto-seed completed successfully')
+              else console.warn('[schema-sync] ⚠️ Auto-seed returned status:', res.status)
+            })
+            .catch(err => {
+              console.warn('[schema-sync] ⚠️ Auto-seed fetch failed:', err instanceof Error ? err.message : String(err))
+            })
+        }, 2000)
+      } else {
+        console.log(`[schema-sync] ✅ Database has ${userCount} users — seed not needed`)
+      }
+    } catch (countErr) {
+      console.warn('[schema-sync] ⚠️ Could not check user count:', countErr instanceof Error ? countErr.message : String(countErr))
+    }
+
+    // Mark sync as complete
+    globalForSync.__schemaSyncDone = true
+    _schemaSyncResolve()
+  } catch (err) {
+    console.warn('[schema-sync] ⚠️ Schema sync failed (non-fatal):', err instanceof Error ? err.message : String(err))
+    // Still resolve so requests don't hang forever — the app may still work
+    // if prisma db push already ran in the start command.
+    globalForSync.__schemaSyncDone = true
+    _schemaSyncResolve()
+  }
 }

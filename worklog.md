@@ -65,3 +65,46 @@ Stage Summary:
 - Property switch now fully remounts modules with fresh state
 - Error boundaries auto-reset when property changes
 - No more stuck "Module Error" or "ready to be implemented" after switching
+---
+Task ID: 4
+Agent: main
+Task: Fix deployed Render site not working - schema sync race condition and empty DB
+
+Work Log:
+- Investigated why deployed site at https://project-neo-pep5.onrender.com wasn't working
+- Found CRITICAL issue: schema sync was fire-and-forget with 3-second delay
+  - First requests could hit DB before schema sync completed → 42P01/42703 errors
+- Found CRITICAL issue: awaitSchemaSync() in db.ts was a no-op
+  - Login route called it but it did nothing → no guarantee DB was ready
+- Found issue: no auto-seed safety net if auto-seed.js failed in start command
+  - DB could have schema but no data → login always fails with 401
+- Fixed schema sync race condition:
+  1. Changed syncSchema() from setTimeout(..., 3000) to direct async with 500ms delay
+  2. Added globalThis-based promise mechanism (schemaSyncPromise + schemaSyncDone)
+  3. Used globalThis to avoid circular imports (instrumentation → db → instrumentation)
+  4. Schema sync now resolves promise when done, enabling other modules to await it
+- Fixed awaitSchemaSync() in db.ts:
+  1. Now checks globalThis.__schemaSyncDone for fast path
+  2. Waits on globalThis.__schemaSyncPromise for slow path
+  3. 30-second timeout to prevent hanging requests
+  4. No more circular import issues (uses globalThis instead of importing from instrumentation)
+- Added awaitSchemaSync() to critical API routes:
+  1. /api/dashboard/route.ts - waits for sync before fetching KPIs
+  2. /api/properties/route.ts - waits for sync before listing properties
+  3. /api/auth/login/route.ts - already had awaitSchemaSync() (now actually works)
+- Added auto-seed safety net in instrumentation.ts:
+  1. After schema sync completes, checks if AuthUser table is empty
+  2. If empty, triggers seed via internal fetch to /api/seed?seed=true
+  3. Uses fetch() instead of child_process to avoid Edge Runtime issues
+  4. Fire-and-forget with 2s delay to ensure HTTP server is ready
+- Verified: lint passes with 0 errors (138 warnings only)
+- Verified: dev server starts, schema sync runs, DB is seeded (22 users)
+- Verified: login API works (admin@meridian.com / admin123 → 200)
+
+Stage Summary:
+- Schema sync race condition fixed: 500ms delay (was 3s), awaitable promise
+- awaitSchemaSync() actually works now: waits for sync with 30s timeout
+- Auto-seed safety net: triggers /api/seed if DB is empty after sync
+- Critical API routes wait for schema sync before querying
+- No circular imports: uses globalThis for sync state communication
+- Ready for Render deployment push

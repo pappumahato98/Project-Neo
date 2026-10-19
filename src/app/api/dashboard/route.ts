@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { awaitSchemaSync } from '@/lib/db'
 import { fetchKpis, fetchAlerts, fetchActivity } from './_data'
 
 /**
@@ -18,6 +19,11 @@ export const maxDuration = 60
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync to complete before querying DB.
+  // Prevents 42P01/42703 errors on cold starts when tables/columns
+  // are still being created by the schema sync in instrumentation.ts.
+  await awaitSchemaSync()
 
   try {
     // All three run in parallel, each independently cached (5-min TTL).

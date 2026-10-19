@@ -251,27 +251,58 @@ export async function ensureDb(): Promise<PrismaClient | null> {
 }
 
 // ─── Schema Sync (PostgreSQL) ────────────────────────────────────────
-// For PostgreSQL, schema sync is handled by prisma migrate deploy.
-// These functions are kept for API compatibility with existing routes.
+// Schema sync runs in instrumentation.ts on server startup.
+// These functions allow API routes to wait for sync completion
+// before querying the database, preventing 42P01/42703 errors.
+// Uses globalThis to avoid circular imports (instrumentation → db → instrumentation).
 
-/**
- * Trigger schema sync.
- * For PostgreSQL, this is a no-op at runtime — migrations should be
- * run via `prisma migrate deploy` before the app starts.
- * Kept for API compatibility with existing routes.
- */
-export async function syncSchema(): Promise<void> {
-  // No-op — schema is managed by prisma migrate deploy
+const globalForSync = globalThis as unknown as {
+  __schemaSyncDone?: boolean
+  __schemaSyncPromise?: Promise<void>
 }
 
 /**
- * Await schema sync.
- * For PostgreSQL, this is a no-op at runtime — migrations should be
- * run via `prisma migrate deploy` before the app starts.
- * Kept for API compatibility with existing routes.
+ * Trigger schema sync.
+ * For PostgreSQL, this is a no-op at runtime — schema sync is
+ * triggered automatically by instrumentation.ts on server startup.
+ */
+export async function syncSchema(): Promise<void> {
+  // No-op — schema sync is managed by instrumentation.ts
+}
+
+/**
+ * Await schema sync completion.
+ * Waits for the instrumentation.ts schema sync to finish before
+ * allowing database queries. This prevents 42P01 (undefined table)
+ * and 42703 (undefined column) errors on cold starts.
+ *
+ * Returns immediately if sync is already done (fast path).
+ * Times out after 30 seconds to prevent hanging requests.
  */
 export async function awaitSchemaSync(): Promise<void> {
-  // No-op — schema is managed by prisma migrate deploy
+  // Fast path: sync already completed
+  if (globalForSync.__schemaSyncDone) return
+
+  // Slow path: wait for the sync promise
+  const promise = globalForSync.__schemaSyncPromise
+  if (!promise) {
+    // Promise not set yet — instrumentation.ts hasn't started yet
+    // This can happen on the very first request. Just skip and proceed.
+    return
+  }
+
+  try {
+    // Race with a 30-second timeout to prevent hanging
+    await Promise.race([
+      promise,
+      new Promise<void>((_, reject) =>
+        setTimeout(() => reject(new Error('Schema sync timeout')), 30_000)
+      ),
+    ])
+  } catch (err) {
+    // Timeout — log and continue (DB may still be usable if prisma db push ran)
+    console.warn('[db] Schema sync wait failed:', err instanceof Error ? err.message : String(err))
+  }
 }
 
 // ─── Retry Logic (PostgreSQL) ────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, requireDb, resolvePropertyId } from '@/lib/db'
+import { db, requireDb, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── GET /api/properties ─────────────────────────────────────────
@@ -8,6 +8,9 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 export async function GET(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
+
+  // Wait for schema sync before querying (prevents cold-start errors)
+  await awaitSchemaSync()
 
   try {
     // Auth is optional here — unauthenticated users still need the property
