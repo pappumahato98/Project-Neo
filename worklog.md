@@ -54,3 +54,28 @@ Stage Summary:
 - Making propertyId nullable allows ActivityLog creation even when Property table is empty
 - Safe helper function prevents future occurrences of this class of error
 - All 9 files changed, 0 lint errors
+
+---
+Task ID: 3
+Agent: Main Agent
+Task: Fix Accounting module placeholder + Inventory module crash (from user screenshots)
+
+Work Log:
+- Analyzed two user screenshots showing module errors
+- Accounting module showed "This module is ready to be implemented" (ModulePlaceholder)
+- Inventory module showed "The Inventory module encountered an error" (ModuleErrorBoundary)
+- Investigated app-shell.tsx module loading: DynamicModule catches import failures → ModulePlaceholder
+- Found Accounting root cause: BudgetView.tsx called usePropertyStore() at MODULE SCOPE (line 82)
+  - This is outside the React component → "Invalid hook call" → import promise rejects → placeholder
+  - Fixed by moving usePropertyStore inside BudgetView component, removed hook from periodMonths array
+- Found Inventory root cause: Requisitions API returns `items` as raw JSON string (Prisma String column)
+  - RequisitionsView treats it as array → .map() on string → "TypeError: .map is not a function"
+  - Fixed by adding JSON.parse() in /api/requisitions GET handler (matching purchase-orders pattern)
+  - Also added defensive `select` transform in RequisitionsView useQuery for safety
+- Lint passed with 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- Accounting: Hook at module scope caused import failure → moved hook inside component
+- Inventory: JSON string not parsed → added parse in API + defensive parse in client
+- Both modules should now load and render correctly
