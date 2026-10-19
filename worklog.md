@@ -24,3 +24,24 @@ Stage Summary:
 - schema-patches.json: properly quoted PG string defaults
 - instrumentation.ts: comprehensive dynamic schema sync for all 99 tables
 - Pushed commit 9b8a20a to GitHub main
+---
+Task ID: 2
+Agent: main
+Task: Fix 42703 undefined column error in ApiKey table creation
+
+Work Log:
+- Error 42703: column "key" named in key does not exist — ApiKey model has keyHash/keyPrefix, not key/propertyId
+- Removed invalid unique constraint for ApiKey from UNIQUE_CONSTRAINTS
+- Also found and removed 3 other invalid constraints: RoomRestriction.code, Guest.confirmationNo, Channel.reservationId
+- Verified all remaining 26 unique constraint entries against actual Prisma schema — all valid
+- Fixed multi-word default in schema-patches.json: RoomType.bedConfig "1 King Bed" → "'1 King Bed'"
+- Fixed corresponding SQLite defaults for consistency
+- Tested SQLite CREATE TABLE generation: 99/99 tables created successfully
+- Validated PG SQL structure: 0 issues found
+- Committed and pushed to GitHub (429c65f, 3c18bd3)
+
+Stage Summary:
+- All 99 tables can now be created dynamically from schema-patches.json
+- All PG string defaults are properly quoted
+- All unique constraints reference valid columns
+- Ready for Render deployment
