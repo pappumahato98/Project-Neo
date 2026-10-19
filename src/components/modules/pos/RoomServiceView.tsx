@@ -423,6 +423,8 @@ function NewOrderDialog({
 
 // ─── Main RoomServiceView ────────────────────────────────────────────
 export default function RoomServiceView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const { data: guestsData, isLoading } = useQuery({
     queryKey: ['pos-guests', pid],

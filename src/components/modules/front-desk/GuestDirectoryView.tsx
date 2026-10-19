@@ -89,6 +89,8 @@ function VipBadge({ level }: { level: VipLevel }) {
 
 export function GuestDirectoryView() {
   const { setActiveSubModule } = useNavigationStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [searchQuery, setSearchQuery] = useState('')
   const [vipFilter, setVipFilter] = useState<string>('all')
   const [floorFilter, setFloorFilter] = useState<string>('all')

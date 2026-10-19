@@ -82,6 +82,8 @@ function TaxConfigDialog({
   onOpenChange: (v: boolean) => void
   editing: TaxConfig | null
 }) {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [type, setType] = useState('vat')

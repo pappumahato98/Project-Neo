@@ -570,7 +570,7 @@ export function InHouseView() {
 
   function handleViewLedger(res: InHouseReservation) {
     useGuestLedgerContextStore.getState().setGuestLedgerContext({
-      guestId: res.guest?.id || res.guestId,
+      guestId: res.guest?.id || '',
       guestName: `${res.guest?.firstName || ''} ${res.guest?.lastName || ''}`.trim() || 'Guest',
     })
     navigateTo('front-desk', 'guest-ledger')

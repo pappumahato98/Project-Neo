@@ -2154,13 +2154,14 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
 // ─── Sub-components ─────────────────────────────────────────────
 
-function InfoItem({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+function InfoItem({ label, value, icon, children }: { label: string; value?: string; icon?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="space-y-0.5">
       <span className="text-xs text-muted-foreground">{label}</span>
       <p className="text-sm font-medium flex items-center gap-1">
         {icon}
         {value}
+        {children}
       </p>
     </div>
   )

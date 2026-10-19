@@ -161,6 +161,12 @@ export function CheckInPage() {
     phone: '',
     email: '',
   })
+  const [walkInDates, setWalkInDates] = useState({
+    adults: 1,
+    children: 0,
+    checkIn: getTodayString(),
+    checkOut: '',
+  })
   const [guestSearchQuery, setGuestSearchQuery] = useState('')
   const [guestSearchResults, setGuestSearchResults] = useState<Array<{ id: string; firstName: string; lastName: string; phone: string | null; email: string | null; vipLevel: string }>>([])
   const [isSearchingGuest, setIsSearchingGuest] = useState(false)
@@ -1539,7 +1545,7 @@ export function CheckInPage() {
               <div className="space-y-1.5 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Rate / Night</span>
-                  <span className="font-medium">{formatCurrency(isWalkIn ? (selectedRate || 0) : (reservation?.roomRate || 0))}</span>
+                  <span className="font-medium">{formatCurrency(isWalkIn ? (roomRate || 0) : (reservation?.roomRate || 0))}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total</span>

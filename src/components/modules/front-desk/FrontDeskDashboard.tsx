@@ -311,6 +311,8 @@ function UpcomingArrivalsSkeleton() {
 
 export function FrontDeskDashboard() {
   const { navigateTo, setActiveSubModule } = useNavigationStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const handleArrivalClick = (arrival: UpcomingArrival) => {
     useFrontDeskContextStore.getState().setPrefillReservationId(arrival.id)

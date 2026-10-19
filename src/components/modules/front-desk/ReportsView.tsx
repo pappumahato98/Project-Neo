@@ -76,7 +76,7 @@ interface ArrivalReservation {
   id: string
   confirmationNo: string
   guest: { firstName: string; lastName: string; vipLevel: string } | null
-  room: { id: string; number: string; type: { name: string; code: string } } | null
+  room: { id: string; number: string; type: { name: string; code: string; bedConfig?: string } } | null
   checkIn: string
   checkOut: string
   source: string | null
@@ -103,7 +103,7 @@ interface DepartureReservation {
   id: string
   confirmationNo: string
   guest: { firstName: string; lastName: string } | null
-  room: { id: string; number: string; type: { name: string; code: string } } | null
+  room: { id: string; number: string; type: { name: string; code: string; bedConfig?: string } } | null
   checkIn: string
   checkOut: string
   folios: DepartureFolio[] | null
@@ -127,7 +127,7 @@ interface InHouseReservation {
   id: string
   confirmationNo: string
   guest: { firstName: string; lastName: string; vipLevel: string } | null
-  room: { id: string; number: string; type: { name: string; code: string } } | null
+  room: { id: string; number: string; type: { name: string; code: string; bedConfig?: string } } | null
   checkIn: string
   checkOut: string
   status: string

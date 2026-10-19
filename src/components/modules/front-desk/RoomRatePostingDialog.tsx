@@ -39,6 +39,10 @@ interface RoomRatePostingDialogProps {
   checkIn?: string
   checkOut?: string
   reservationConfirmationNo?: string
+  roomId?: string
+  guestId?: string
+  guestName?: string
+  folioId?: string
 }
 
 interface ReservationDetail {

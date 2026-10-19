@@ -98,7 +98,7 @@ interface ReservationRoom {
   number: string
   floor: number
   wing: string | null
-  type: { name: string; code: string }
+  type: { name: string; code: string; bedConfig?: string }
 }
 
 interface Reservation {
@@ -706,7 +706,7 @@ export function ReservationCalendarView() {
                 )}
 
                 {/* Reservation block – half-day positioning: starts from center of check-in day, ends at center of check-out day */}
-                {isFirstDay && (
+                {isFirstDay && resForDay && (
                   <div
                     className={cn(
                       'absolute top-[3px] bottom-[3px] rounded-md cursor-grab active:cursor-grabbing z-10 transition-opacity flex items-center px-1 overflow-hidden gap-1 group',

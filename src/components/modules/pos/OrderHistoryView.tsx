@@ -216,6 +216,8 @@ function LoadingSkeleton() {
 
 // ─── Main OrderHistoryView ──────────────────────────────────────────
 export default function OrderHistoryView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const [dateFilter, setDateFilter] = useState(() => {
     const today = new Date()
     return today.toISOString().split('T')[0]

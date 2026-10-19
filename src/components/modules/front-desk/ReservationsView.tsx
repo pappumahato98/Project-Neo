@@ -113,6 +113,7 @@ interface NewReservationForm {
   source: string
   guaranteed: boolean
   notes: string
+  roomRate: number
 }
 
 interface EditReservationForm {

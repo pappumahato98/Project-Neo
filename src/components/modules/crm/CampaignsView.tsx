@@ -94,9 +94,9 @@ export function CampaignsView() {
       const campaigns: Campaign[] = (d.campaigns ?? []).map((c: Record<string, unknown>) => ({
         id: String(c.id),
         name: String(c.name ?? ''),
-        type: String(c.segment ?? 'promotional'),
+        type: String(c.type ?? 'promotional'),
         status: c.status === 'active' ? 'running' : String(c.status ?? 'draft'),
-        channel: String(c.type ?? 'email'),
+        channel: String(c.channel ?? 'email'),
         segment: String(c.segment ?? 'all'),
         sent: Number(c.sentCount ?? 0),
         opened: Number(c.openCount ?? 0),
@@ -121,7 +121,8 @@ export function CampaignsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: createForm.name,
-          type: createForm.channel,
+          type: createForm.type,
+          channel: createForm.channel,
           status: 'draft',
           segment: createForm.segment,
           content: createForm.message,

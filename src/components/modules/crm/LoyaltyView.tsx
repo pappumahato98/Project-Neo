@@ -145,6 +145,8 @@ function TierCard({ tier }: { tier: typeof TIERS[number] }) {
 
 // ── Main Component ───────────────────────────────────────────
 export function LoyaltyView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [selectedGuestId, setSelectedGuestId] = useState<string>('')
 

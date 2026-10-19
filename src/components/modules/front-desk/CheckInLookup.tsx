@@ -146,6 +146,8 @@ function sourceLabel(source: string | null) {
 export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupProps) {
   const { setActiveSubModule } = useNavigationStore()
   const { setCheckInSession, setPrefillReservationId } = useFrontDeskContextStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const today = getTodayString()
 
