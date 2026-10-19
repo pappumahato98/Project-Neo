@@ -160,16 +160,13 @@ const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   Property: [['Property_code_key', ['code']]],
   RoomType: [['RoomType_code_propertyId_key', ['code', 'propertyId']]],
   Room: [['Room_number_propertyId_key', ['number', 'propertyId']]],
-  RoomRestriction: [['RoomRestriction_code_key', ['code']]],
   DailyRate: [['DailyRate_ratePlanId_date_key', ['ratePlanId', 'date']]],
-  Guest: [['Guest_confirmationNo_key', ['confirmationNo']]],
   Outlet: [['Outlet_code_propertyId_key', ['code', 'propertyId']]],
   InventoryItem: [['InventoryItem_barcode_propertyId_key', ['barcode', 'propertyId']]],
   LedgerAccount: [['LedgerAccount_code_propertyId_key', ['code', 'propertyId']]],
   AccountingPeriod: [['AccountingPeriod_period_propertyId_key', ['period', 'propertyId']]],
   PurchaseOrder: [['PurchaseOrder_poNumber_propertyId_key', ['poNumber', 'propertyId']]],
   SupportTicket: [['SupportTicket_ticketNo_propertyId_key', ['ticketNo', 'propertyId']]],
-  Channel: [['Channel_reservationId_key', ['reservationId']]],
   Invoice: [['Invoice_invoiceNumber_propertyId_key', ['invoiceNumber', 'propertyId']]],
   TaxReturn: [['TaxReturn_period_propertyId_key', ['period', 'propertyId']]],
   CostCenter: [['CostCenter_code_propertyId_key', ['code', 'propertyId']]],
@@ -185,7 +182,6 @@ const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
   StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
   FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
-  ApiKey: [['ApiKey_key_propertyId_key', ['key', 'propertyId']]],
 }
 
 /** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
