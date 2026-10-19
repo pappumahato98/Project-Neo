@@ -26,3 +26,31 @@ Stage Summary:
 - This caused prisma generate to fail during build, and prisma db push to fail during start
 - Without schema sync, the database would be out of sync, causing 42P01/42703 errors
 - All fixes are backward-compatible: setup-prisma.js still switches to sqlite for local dev
+
+---
+Task ID: 2
+Agent: Main Agent
+Task: Fix ActivityLog PrismaClientValidationError - "Unknown argument propertyId"
+
+Work Log:
+- Investigated the Prisma error: `Unknown argument 'propertyId'. Did you mean 'property'?`
+- Discovered root cause: AuthUser type has `userId` (not `id`), but property-preference/route.ts used `user.id` → `undefined`
+- When userId is undefined, Prisma can't match UncheckedCreateInput (requires userId: string), falls back to CreateInput where propertyId doesn't exist
+- Also found that `propertyId: 'default'` fallback in login route references non-existent Property
+- And the Property table may be empty on production, causing FK constraint violations
+- Fixed CRITICAL: property-preference/route.ts - `user.id` → `user.userId` (3 occurrences)
+- Fixed CRITICAL: Made ActivityLog.propertyId nullable (String? → removes @default("prop-1")) in schema
+- Fixed HIGH: login/route.ts - Removed 'default' propertyId fallback; only sets propertyId when Property exists in DB
+- Created safe activity log helper (src/lib/security/activity-log.ts) with safeActivityLogCreate() and logActivityAsync()
+- Updated audit-trail.ts to use safeActivityLogCreate instead of direct db.activityLog.create
+- Updated activity-log/route.ts, profile/route.ts, device-tracking/route.ts with defensive userId fallbacks
+- Updated schema-patches.json to reflect nullable propertyId (TEXT DEFAULT 'prop-1' → TEXT)
+- Ran prisma generate and db push successfully
+- Lint passed with 0 errors
+- Committed and pushed to GitHub
+
+Stage Summary:
+- The "Unknown argument propertyId" error was caused by user.id being undefined (AuthUser has userId, not id)
+- Making propertyId nullable allows ActivityLog creation even when Property table is empty
+- Safe helper function prevents future occurrences of this class of error
+- All 9 files changed, 0 lint errors
