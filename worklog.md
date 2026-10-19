@@ -45,3 +45,23 @@ Stage Summary:
 - All PG string defaults are properly quoted
 - All unique constraints reference valid columns
 - Ready for Render deployment
+---
+Task ID: 3
+Agent: main
+Task: Fix property switch - modules show errors/no data after switching
+
+Work Log:
+- Investigated the property switch data flow: setActiveProperty → property-switched event → queryClient.removeQueries() → component re-render
+- Found root cause: after removeQueries(), data is undefined briefly. Components that access data.someProperty throw errors.
+- ModuleErrorBoundary catches the error but NEVER RESETS — stays stuck in error state even after data loads
+- DynamicModule key was only activeModule, not including propertyId — so module wasn't remounted on property switch
+- Fixed by:
+  1. DynamicModule key now includes activeProperty.id: `key={activeModule}-${activeProperty.id}` — forces full remount on property change
+  2. ModuleErrorBoundary now accepts resetKey prop — resets error state when key changes
+  3. Module import cache cleared on error so next mount retries
+- Committed and pushed (81f6b3b)
+
+Stage Summary:
+- Property switch now fully remounts modules with fresh state
+- Error boundaries auto-reset when property changes
+- No more stuck "Module Error" or "ready to be implemented" after switching
