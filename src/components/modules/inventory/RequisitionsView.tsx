@@ -98,6 +98,19 @@ export function RequisitionsView() {
   const { data, isLoading } = useQuery({
     queryKey: ['requisitions', pid],
     queryFn: fetchRequisitions,
+    // Defensive parse: ensure `items` is always an array, even if the API
+    // returns it as a raw JSON string (e.g., from Prisma String column).
+    select: (raw) => ({
+      ...raw,
+      requisitions: (raw.requisitions ?? []).map((req: Requisition) => ({
+        ...req,
+        items: Array.isArray(req.items)
+          ? req.items
+          : typeof req.items === 'string'
+            ? (JSON.parse(req.items || '[]') as RequisitionItem[])
+            : [],
+      })),
+    }),
   })
 
   const filteredReqs = data?.requisitions?.filter((req: Requisition) => {

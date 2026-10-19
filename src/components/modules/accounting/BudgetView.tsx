@@ -78,10 +78,10 @@ const statusColors: Record<string, string> = {
 }
 
 // ── Period months ────────────────────────────────────────────
+// NOTE: This must NOT call React hooks (usePropertyStore, etc.) because it
+// runs at module initialization time, outside a component render context.
+// The propertyId is obtained inside BudgetView() via usePropertyStore instead.
 const periodMonths = Array.from({ length: 12 }, (_, i) => {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const m = String(i + 1).padStart(2, '0')
   const year = new Date().getFullYear()
   return { value: `${year}-${m}`, label: new Date(year, i).toLocaleString('en', { month: 'long', year: 'numeric' }) }
@@ -89,6 +89,7 @@ const periodMonths = Array.from({ length: 12 }, (_, i) => {
 
 export function BudgetView() {
   const queryClient = useQueryClient()
+  const { id: pid } = usePropertyStore(s => s.activeProperty)
   const [fiscalYear, setFiscalYear] = useState(() => String(new Date().getFullYear()))
   const [department, setDepartment] = useState('')
   const [statusFilter, setStatusFilter] = useState('')

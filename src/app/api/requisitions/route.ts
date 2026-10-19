@@ -22,12 +22,18 @@ export async function GET(request: NextRequest) {
 
     const requisitions = await db.requisition.findMany({ where, orderBy: { requestDate: 'desc' } })
 
-    const total = requisitions.length
-    const pending = requisitions.filter((r) => r.status === 'pending').length
-    const approved = requisitions.filter((r) => r.status === 'approved').length
-    const received = requisitions.filter((r) => r.status === 'received').length
+    // Parse JSON string fields so the client receives proper arrays, not raw JSON strings
+    const parsedRequisitions = requisitions.map((r) => ({
+      ...r,
+      items: typeof r.items === 'string' ? (JSON.parse(r.items || '[]') as unknown[]) : (r.items || []),
+    }))
 
-    return cachedJson({ requisitions, total, summary: { pending, approved, received } }, request, { tier: 'medium' })
+    const total = parsedRequisitions.length
+    const pending = parsedRequisitions.filter((r) => r.status === 'pending').length
+    const approved = parsedRequisitions.filter((r) => r.status === 'approved').length
+    const received = parsedRequisitions.filter((r) => r.status === 'received').length
+
+    return cachedJson({ requisitions: parsedRequisitions, total, summary: { pending, approved, received } }, request, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Requisitions API error:', error)
