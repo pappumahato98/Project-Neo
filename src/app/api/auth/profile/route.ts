@@ -118,13 +118,13 @@ export async function PUT(req: NextRequest) {
     const changedFields = Object.keys(data).join(', ')
     await db.activityLog.create({
       data: {
-        userId: updated.id,
+        userId: updated.id || 'system',
         userName: `${updated.firstName} ${updated.lastName}`,
         action: 'profile_update',
         module: 'Profile',
         details: `Updated profile fields: ${changedFields}`,
       },
-    })
+    }).catch(() => {})
 
     invalidateCache('auth:profile:' + userId)
 

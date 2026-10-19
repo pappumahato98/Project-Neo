@@ -198,21 +198,24 @@ export async function POST(req: NextRequest) {
     if (!usedFallback) {
       try {
         // Look up a propertyId for the activity log (use first active property)
+        // Only include propertyId if a Property actually exists in the DB
+        // (avoids FK constraint violation when Property table is empty)
         const firstProperty = await db.property.findFirst({
           where: { active: true },
           select: { id: true },
         })
-        await db.activityLog.create({
-          data: {
-            userId: user.id,
-            userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
-            action: 'Login',
-            module: 'Auth',
-            details: 'User logged in successfully',
-            ipAddress: clientIp,
-            propertyId: firstProperty?.id ?? 'default',
-          },
-        })
+        const logData: Record<string, unknown> = {
+          userId: user.id,
+          userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+          action: 'Login',
+          module: 'Auth',
+          details: 'User logged in successfully',
+          ipAddress: clientIp,
+        }
+        if (firstProperty?.id) {
+          logData.propertyId = firstProperty.id
+        }
+        await db.activityLog.create({ data: logData })
 
         // Look up last property preference for this user + IP (for auto-select on re-login)
         const lastPref = await db.activityLog.findFirst({

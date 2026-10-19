@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
 
     const log = await db.activityLog.create({
       data: {
-        userId: auth.user.userId, // Session-derived, not from body
+        userId: auth.user.userId || 'system', // Session-derived, not from body; fallback prevents Prisma validation error
         userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
         action,
         module: module ?? 'General',

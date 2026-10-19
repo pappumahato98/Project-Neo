@@ -13,6 +13,7 @@
  */
 
 import { db } from '@/lib/db'
+import { safeActivityLogCreate } from '@/lib/security/activity-log'
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -144,17 +145,13 @@ export interface AuditLogFilters {
 export function logActivity(entry: AuditLogInput): void {
  const details = buildDetailsString(entry)
 
- db.activityLog.create({
-   data: {
-     userId: entry.userId,
-     userName: entry.userName,
-     action: `${entry.action}${entry.docType ? `:${entry.docType}` : ''}`,
-     module: entry.module,
-     details: details?.substring(0, 5000),
-     ipAddress: entry.ipAddress?.substring(0, 45),
-   },
- }).catch(() => {
-   // Never let audit logging crash the application
+ safeActivityLogCreate({
+   userId: entry.userId,
+   userName: entry.userName,
+   action: `${entry.action}${entry.docType ? `:${entry.docType}` : ''}`,
+   module: entry.module,
+   details: details?.substring(0, 5000),
+   ipAddress: entry.ipAddress?.substring(0, 45),
  })
 }
 

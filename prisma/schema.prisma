@@ -1318,9 +1318,9 @@ model ActivityLog {
   ipAddress String?
   createdAt DateTime @default(now())
 
-  propertyId String    @default("prop-1")
-  property   Property  @relation(fields: [propertyId], references: [id])
-  user       AuthUser? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String?   
+  property   Property?  @relation(fields: [propertyId], references: [id])
+  user       AuthUser?  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([createdAt])

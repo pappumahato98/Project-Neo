@@ -72,15 +72,20 @@ export async function POST(req: NextRequest) {
 
     // Log the property selection as an activity
     if (propertyId) {
+      // Verify the property exists before using it as FK
+      const existingProperty = await db.property.findUnique({
+        where: { id: propertyId },
+        select: { id: true },
+      })
       await db.activityLog.create({
         data: {
-          userId: auth.user.userId,
+          userId: auth.user.userId || 'system',
           userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
           action: 'property_selected',
           module: 'Auth',
           details: `Property selected from device IP: ${clientIp || 'unknown'}`,
           ipAddress: clientIp,
-          propertyId,
+          ...(existingProperty ? { propertyId: existingProperty.id } : {}),
         },
       })
     }

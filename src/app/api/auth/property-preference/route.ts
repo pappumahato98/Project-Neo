@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     // Find the most recent ActivityLog entry for this user + IP with action 'PropertySelected'
     const lastPreference = await db.activityLog.findFirst({
       where: {
-        userId: user.id,
+        userId: user.userId,
         ipAddress: clientIp,
         action: 'PropertySelected',
       },
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     if (!lastPreference) {
       const lastLogin = await db.activityLog.findFirst({
         where: {
-          userId: user.id,
+          userId: user.userId,
           ipAddress: clientIp,
           action: 'Login',
         },
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     // Store as an ActivityLog entry with action 'PropertySelected'
     await db.activityLog.create({
       data: {
-        userId: user.id,
+        userId: user.userId,
         userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
         action: 'PropertySelected',
         module: 'Auth',
