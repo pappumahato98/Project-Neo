@@ -221,20 +221,16 @@ function buildCreateTableSQLite(table: string, columns: [string, string, string]
 
 async function syncSchema() {
   // Short delay to let DB connection pool initialize first
-  // (500ms instead of 3s — Render cold starts need fast readiness)
-  await new Promise(r => setTimeout(r, 500))
+  // (200ms — just enough for the pool to be ready on cold starts)
+  await new Promise(r => setTimeout(r, 200))
 
   try {
     const { db } = await import('@/lib/db')
 
-    // Detect PostgreSQL vs SQLite
-    let isPostgres = false
-    try {
-      await db.$queryRaw`SELECT 1 FROM pg_tables LIMIT 1`
-      isPostgres = true
-    } catch {
-      isPostgres = false
-    }
+    // Detect PostgreSQL vs SQLite by checking DATABASE_URL
+    // (faster and quieter than querying pg_tables which logs an error on SQLite)
+    const dbUrl = process.env.DATABASE_URL || ''
+    const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
 
     console.log(`[schema-sync] Starting comprehensive sync (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
 

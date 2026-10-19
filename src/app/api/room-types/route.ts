@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -10,6 +10,9 @@ export const maxDuration = 60
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(req)
     const data = await getOrSet(propertyCacheKey('room-types:list', propertyId), async () => {
@@ -37,6 +40,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const body = await req.json()
     const { name, code, baseOccupancy, maxOccupancy, bedConfig, areaSqFt, view, amenities, sortOrder, active } = body

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -9,6 +9,9 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
@@ -60,6 +63,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const body = await request.json()
     const propertyId = await resolvePropertyId(request)

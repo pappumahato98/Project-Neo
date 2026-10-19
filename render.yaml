@@ -50,6 +50,11 @@ services:
       - key: JWT_SECRET
         generateValue: true
 
+      # ── App URL (needed for password reset links, CSRF origins) ──
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+        # Set this to your Render app URL, e.g. https://project-neo-pep5.onrender.com
+
       # ── Environment ───────────────────────────────────────────
       - key: NODE_ENV
         value: production

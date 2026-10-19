@@ -44,12 +44,12 @@ function main() {
 
   const commands = [
     {
-      cmd: 'npx prisma db push --accept-data-loss',
+      cmd: 'prisma db push --accept-data-loss',
       label: 'prisma db push',
       desc: 'Stateless schema diff — adds missing columns/tables',
     },
     {
-      cmd: 'npx prisma migrate deploy',
+      cmd: 'prisma migrate deploy',
       label: 'prisma migrate deploy',
       desc: 'Applies pending migrations (fallback)',
     },

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
@@ -265,6 +265,9 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     // ── Property isolation: scope settings to the active property ──
     const propertyId = await resolvePropertyId(req)
@@ -292,6 +295,9 @@ export async function GET(req: NextRequest) {
 export async function PUT(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     // ── Property isolation ──
     const propertyId = await resolvePropertyId(request)
