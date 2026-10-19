@@ -290,6 +290,7 @@ function PhotoCaptureSection({
 
 // ── Audit Trail Section ──────────────────────────────────────
 function AuditTrailSection({ roomId }: { roomId: string }) {
+  const { id: pid } = usePropertyStore(s => s.activeProperty)
   const { data: audits, isLoading } = useQuery<AuditRecord[]>({
     queryKey: ['inspection-audit', pid, roomId],
     queryFn: () => apiFetch(`/api/housekeeping?section=inspection-audit&roomId=${roomId}`) as Promise<AuditRecord[]>,
@@ -622,6 +623,7 @@ function InspectionDialog({
 
 // ── Main Component ───────────────────────────────────────────
 export function InspectionView() {
+  const { id: pid } = usePropertyStore(s => s.activeProperty)
   const [selectedTask, setSelectedTask] = useState<HkTask | null>(null)
 
   const { data, isLoading } = useQuery<{

@@ -472,6 +472,7 @@ function TaskDetailDialog({
 }) {
   const [checked, setChecked] = useState<Record<string, boolean>>({})
   const queryClient = useQueryClient()
+  const { id: pid } = usePropertyStore(s => s.activeProperty)
 
   const updateMutation = useMutation({
     mutationFn: (params: { id: string; status: string; inspectedBy?: string }) =>
