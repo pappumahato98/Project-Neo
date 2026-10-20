@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { hashRefreshToken, getClearRefreshCookie, REFRESH_COOKIE_NAME, parseCookies } from '@/lib/auth/token'
 import { invalidateAllCache } from '@/lib/cache'
+import { logSecurityEvent } from '@/lib/security/audit'
+import { getClientIp, getClientUA } from '@/lib/security/auth-helpers'
 
 /**
  * Build a Set-Cookie header string to clear the CSRF cookie.
@@ -21,6 +23,14 @@ export async function POST(req: NextRequest) {
     const hash = hashRefreshToken(rawToken)
     await db.refreshToken.deleteMany({ where: { tokenHash: hash } }).catch(() => {})
   }
+
+  // Audit log
+  logSecurityEvent({
+    type: 'session_destroyed', level: 'info',
+    ipAddress: getClientIp(req), userAgent: getClientUA(req),
+    path: '/api/auth/logout', method: 'POST',
+    details: 'User logged out.',
+  })
 
   // Clear all caches
   invalidateAllCache()

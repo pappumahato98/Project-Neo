@@ -14,12 +14,12 @@ import { cn } from '@/lib/utils'
 
 const LICENSE_INFO = {
   type: 'Enterprise',
-  key: 'MRDN-ENT-2026-XXXX-XXXX-XXXX',
-  validUntil: '2027-03-15',
-  status: 'active',
-  activatedAt: '2025-03-15',
-  licensedTo: 'Meridian Grand Hotel & Spa',
-  contactEmail: 'admin@meridianhotel.com',
+  key: process.env.NEXT_PUBLIC_LICENSE_KEY || 'MRDN-ENT-2026-DEMO-DEMO-DEMO',
+  validUntil: process.env.NEXT_PUBLIC_LICENSE_EXPIRY || '2027-03-15',
+  status: 'active' as const,
+  activatedAt: process.env.NEXT_PUBLIC_LICENSE_ACTIVATED || '2025-03-15',
+  licensedTo: process.env.NEXT_PUBLIC_LICENSE_NAME || 'Meridian Grand Hotel & Spa',
+  contactEmail: process.env.NEXT_PUBLIC_LICENSE_EMAIL || 'admin@meridianhotel.com',
 }
 
 const MODULES_INCLUDED = [
@@ -50,7 +50,7 @@ const USAGE_LIMITS = [
 const SYSTEM_INFO = {
   version: '2.4.1',
   buildDate: '2026-09-15',
-  environment: 'Production',
+  environment: process.env.NODE_ENV === 'production' ? 'Production' : 'Development',
   nodeVersion: '22.x',
   database: 'SQLite (Production: PostgreSQL)',
   framework: 'Next.js 16',
@@ -112,7 +112,7 @@ export function LicenseManagementView() {
             </div>
           </div>
           <div className="mt-4 flex gap-2">
-            <Button variant="outline" size="sm" className="gap-1" onClick={() => {}}>
+            <Button variant="outline" size="sm" className="gap-1" onClick={() => { alert('License renewal is handled through the Meridian support portal. Contact: support@meridianhotel.com') }}>
               <ArrowUpRight className="size-3.5" /> Renew License
             </Button>
             <Button variant="outline" size="sm" className="gap-1">

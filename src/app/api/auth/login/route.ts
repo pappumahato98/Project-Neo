@@ -51,6 +51,13 @@ export async function POST(req: NextRequest) {
     const emailRateErr = await checkRateLimit(req, 'auth:login:email', `auth:login:email:${email.toLowerCase()}`)
     if (emailRateErr) {
       logSecurityEvent({
+        type: 'auth_locked', level: 'warning',
+        email: email.toLowerCase(),
+        ipAddress: clientIp, userAgent: getClientUA(req),
+        path: '/api/auth/login', method: 'POST',
+        details: `Account temporarily locked due to too many failed login attempts.`,
+      })
+      logSecurityEvent({
         type: 'rate_limit_exceeded', level: 'warning',
         ipAddress: clientIp, userAgent: getClientUA(req),
         path: '/api/auth/login', method: 'POST',
@@ -197,6 +204,13 @@ export async function POST(req: NextRequest) {
       userId: user.id, email: user.email,
       ipAddress: clientIp, userAgent: getClientUA(req),
       path: '/api/auth/login', method: 'POST',
+    })
+    logSecurityEvent({
+      type: 'session_created', level: 'info',
+      userId: user.id, email: user.email,
+      ipAddress: clientIp, userAgent: getClientUA(req),
+      path: '/api/auth/login', method: 'POST',
+      details: 'Login session created.',
     })
 
     // Create activity log entry for login

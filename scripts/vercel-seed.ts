@@ -152,7 +152,7 @@ async function main() {
       data: [
         { key: 'hotel_name', value: 'Meridian Hotel', category: 'general' },
         { key: 'currency', value: 'NPR', category: 'general' },
-        { key: 'timezone', value: 'Asia/Katmandu', category: 'general' },
+        { key: 'timezone', value: 'Asia/Kathmandu', category: 'general' },
         { key: 'tax_rate', value: '13', category: 'billing' },
         { key: 'service_charge', value: '10', category: 'billing' },
       ],

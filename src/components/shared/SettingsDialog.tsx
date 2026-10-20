@@ -412,7 +412,7 @@ function GeneralTab() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="Asia/Katmandu">Asia/Kathmandu (NPT)</SelectItem>
+                <SelectItem value="Asia/Kathmandu">Asia/Kathmandu (NPT)</SelectItem>
                 <SelectItem value="Asia/Kolkata">Asia/Kolkata (IST)</SelectItem>
                 <SelectItem value="UTC">UTC</SelectItem>
               </SelectContent>

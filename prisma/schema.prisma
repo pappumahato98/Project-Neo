@@ -55,7 +55,7 @@ model RefreshToken {
   replacedBy    String? // tokenHash of the token that replaced this one
   revokedAt     DateTime? // set when token is revoked due to family compromise
 
-  user AuthUser? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
@@ -71,7 +71,7 @@ model PasswordReset {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
 
-  user AuthUser? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])
@@ -86,7 +86,7 @@ model Property {
   city          String?
   country       String   @default("Nepal")
   currency      String   @default("NPR")
-  timezone      String   @default("Asia/Katmandu")
+  timezone      String   @default("Asia/Kathmandu")
   phone         String?
   email         String?
   starRating    Int      @default(3)

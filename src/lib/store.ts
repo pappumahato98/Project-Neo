@@ -257,7 +257,7 @@ export const usePreferencesStore = create<PreferencesState>()(
       preferences: {
         language: 'en',
         currency: 'NPR',
-        timezone: 'Asia/Katmandu',
+        timezone: 'Asia/Kathmandu',
         dateFormat: 'YYYY/MM/DD',
         notifications: true,
         compactMode: false,
