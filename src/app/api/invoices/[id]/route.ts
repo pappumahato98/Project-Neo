@@ -19,7 +19,7 @@ export async function GET(
     try {
     const { id } = await params
 
-    const invoice = await db.invoice.findUnique({ where: { id, propertyId },
+    const invoice = await db.invoice.findFirst({ where: { id, propertyId },
       include: {
         lineItems: {
           orderBy: { createdAt: 'asc' },
@@ -60,7 +60,7 @@ export async function PATCH(
       return cachedError(`Invalid status. Must be one of: ${validStatuses.join(', ')}`, 400)
     }
 
-    const current = await db.invoice.findUnique({ where: { id, propertyId },
+    const current = await db.invoice.findFirst({ where: { id, propertyId },
       include: { lineItems: true },
     })
     if (!current) {
@@ -151,7 +151,7 @@ export async function DELETE(
     try {
     const { id } = await params
 
-    const current = await db.invoice.findUnique({ where: { id, propertyId } })
+    const current = await db.invoice.findFirst({ where: { id, propertyId } })
     if (!current) {
       return cachedError('Invoice not found', 404)
     }

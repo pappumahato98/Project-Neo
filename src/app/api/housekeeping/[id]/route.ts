@@ -48,7 +48,7 @@ export async function PATCH(
     const body = await request.json()
 
     // Verify task exists and belongs to property
-    const existing = await db.hkTask.findUnique({ where: { id, propertyId } })
+    const existing = await db.hkTask.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Task not found', 404)
 
     // Build update data from allowed fields
@@ -119,7 +119,7 @@ export async function DELETE(
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
 
-    const existing = await db.hkTask.findUnique({ where: { id, propertyId } })
+    const existing = await db.hkTask.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Task not found', 404)
 
     await db.hkTask.delete({ where: { id } })

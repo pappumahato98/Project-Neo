@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 import { getSalaryBreakdown, calculateGratuity, calculateInsuranceDeduction, calculateCIT, validateMinimumSalary, type CompanyFundType, type MaritalStatus } from '@/lib/nepal-compliance/payroll-engine'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── POST: Preview full payroll ─────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const body = await request.json()
     const {

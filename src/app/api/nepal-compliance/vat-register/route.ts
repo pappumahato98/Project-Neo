@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 import {
   generateSalesVATRegister,
   generatePurchaseVATRegister,
@@ -13,6 +14,9 @@ type VATRegisterType = 'sales' | 'purchase' | 'sales_return' | 'purchase_return'
 // ─── GET: VAT register entries or VAT return report ──────────────────
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const { searchParams } = request.nextUrl
     const type = searchParams.get('type')

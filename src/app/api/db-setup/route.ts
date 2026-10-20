@@ -396,9 +396,9 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     // Require admin auth for db-setup status
-    const { requireAuth } = await import('@/lib/api-auth')
+    const { requireAuth } = await import('@/lib/security/auth-helpers')
     const auth = await requireAuth(req, ['admin'])
-    if (!auth) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+    if (auth instanceof NextResponse) return auth
 
     const { db } = await import('@/lib/db')
 

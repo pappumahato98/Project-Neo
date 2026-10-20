@@ -172,7 +172,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (action === 'close') {
-      const period = await db.accountingPeriod.findUnique({ where: { id, propertyId } })
+      const period = await db.accountingPeriod.findFirst({ where: { id, propertyId } })
       if (!period) {
         return cachedError('Period not found', 404)
       }

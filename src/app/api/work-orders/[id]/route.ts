@@ -16,7 +16,7 @@ export async function GET(
 
     try {
     const { id } = await params
-    const workOrder = await db.workOrder.findUnique({ where: { id, propertyId },
+    const workOrder = await db.workOrder.findFirst({ where: { id, propertyId },
       include: {
         room: {
           select: { id: true, number: true, floor: true, wing: true, type: { select: { name: true } } },

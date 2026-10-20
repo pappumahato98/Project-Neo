@@ -146,7 +146,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify account exists
-    const existing = await db.bankAccount.findUnique({ where: { id, propertyId } })
+    const existing = await db.bankAccount.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Bank account not found', 404)
     }

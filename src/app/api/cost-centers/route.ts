@@ -130,7 +130,7 @@ export async function PATCH(request: NextRequest) {
 
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costCenter.findUnique({ where: { id, propertyId } })
+    const existing = await db.costCenter.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost center not found', 404)
 
     const data: Prisma.CostCenterUpdateInput = {}
@@ -173,7 +173,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costCenter.findUnique({ where: { id, propertyId } })
+    const existing = await db.costCenter.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost center not found', 404)
 
     await db.costCenter.delete({ where: { id } })

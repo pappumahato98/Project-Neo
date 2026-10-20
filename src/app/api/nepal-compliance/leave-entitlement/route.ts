@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 import {
   getAllLeaveAllocations,
   getMaternityLeave,
@@ -15,6 +16,9 @@ import { cachedJson, cachedError } from '@/lib/api-response'
 const VALID_EMPLOYMENT_TYPES: EmploymentType[] = ['permanent', 'contract', 'temporary', 'probation']
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const { searchParams } = request.nextUrl
     const employmentType = searchParams.get('employmentType')

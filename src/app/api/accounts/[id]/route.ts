@@ -17,7 +17,7 @@ export async function GET(
     try {
     const { id } = await params
 
-    const account = await db.ledgerAccount.findUnique({ where: { id, propertyId },
+    const account = await db.ledgerAccount.findFirst({ where: { id, propertyId },
       include: {
         _count: { select: { journalLines: true } },
         journalLines: {
@@ -62,7 +62,7 @@ export async function DELETE(
     try {
     const { id } = await params
 
-    const account = await db.ledgerAccount.findUnique({ where: { id, propertyId } })
+    const account = await db.ledgerAccount.findFirst({ where: { id, propertyId } })
     if (!account) {
       return cachedError('Account not found', 404)
     }

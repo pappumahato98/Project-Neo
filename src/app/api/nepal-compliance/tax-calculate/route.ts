@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 import { calculateIncomeTax, getTaxSlabs, type MaritalStatus } from '@/lib/nepal-compliance/tax-engine'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── POST: Calculate income tax ─────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const body = await request.json()
     const { annualIncome, maritalStatus } = body as {
@@ -38,6 +42,9 @@ export async function POST(request: NextRequest) {
 // ─── GET: Return current tax slabs ───────────────────────────────────────
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const { searchParams } = request.nextUrl
     const maritalStatus = searchParams.get('maritalStatus')

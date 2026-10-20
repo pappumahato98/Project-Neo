@@ -26,14 +26,14 @@ export async function GET(request: NextRequest) {
         if (costCenterId) where.costCenterId = costCenterId
         if (sourceType) where.sourceType = sourceType
         if (dateFrom || dateTo) {
-          where.date = {}
-          if (dateFrom) (where.date as Prisma.StringFilter).gte = dateFrom
-          if (dateTo) (where.date as Prisma.StringFilter).lte = dateTo
+          where.allocationDate = {}
+          if (dateFrom) (where.allocationDate as Prisma.StringFilter).gte = dateFrom
+          if (dateTo) (where.allocationDate as Prisma.StringFilter).lte = dateTo
         }
 
         const allocations = await db.costAllocation.findMany({
           where,
-          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+          orderBy: [{ allocationDate: 'desc' }, { createdAt: 'desc' }],
           include: {
             costCenter: {
               select: { id: true, code: true, name: true },
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     try {
     const body = await request.json()
-    const { costCenterId, account, amount, date, sourceType, description } = body
+    const { costCenterId, accountId, amount, date, sourceType, description } = body
 
     if (!costCenterId || !date) {
       return cachedError('Missing required fields: costCenterId, date', 400)
@@ -99,9 +99,9 @@ export async function POST(request: NextRequest) {
       data: {
         propertyId,
         costCenterId,
-        account: account || null,
+        accountId: accountId || null,
         amount: amt,
-        date,
+        allocationDate: date,
         sourceType: sourceType || null,
         description: description || null,
       },
@@ -137,20 +137,20 @@ export async function PATCH(request: NextRequest) {
 
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costAllocation.findUnique({ where: { id, propertyId } })
+    const existing = await db.costAllocation.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost allocation not found', 404)
 
     const data: Prisma.CostAllocationUpdateInput = {}
     let amountDelta = 0
 
     if (fields.costCenterId !== undefined) data.costCenterId = fields.costCenterId
-    if (fields.account !== undefined) data.account = fields.account || null
+    if (fields.accountId !== undefined) data.accountId = fields.accountId || null
     if (fields.amount !== undefined) {
       const newAmt = parseFloat(fields.amount) || 0
       amountDelta = newAmt - existing.amount
       data.amount = newAmt
     }
-    if (fields.date !== undefined) data.date = fields.date
+    if (fields.date !== undefined) data.allocationDate = fields.date
     if (fields.sourceType !== undefined) data.sourceType = fields.sourceType || null
     if (fields.description !== undefined) data.description = fields.description || null
 
@@ -187,7 +187,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.costAllocation.findUnique({ where: { id, propertyId } })
+    const existing = await db.costAllocation.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Cost allocation not found', 404)
 
     await db.costAllocation.delete({ where: { id } })

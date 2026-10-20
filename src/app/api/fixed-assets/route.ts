@@ -170,7 +170,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify asset exists
-    const existing = await db.fixedAsset.findUnique({ where: { id, propertyId } })
+    const existing = await db.fixedAsset.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Fixed asset not found', 404)
     }

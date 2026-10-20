@@ -316,7 +316,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Fetch current invoice
-    const current = await db.invoice.findUnique({ where: { id, propertyId },
+    const current = await db.invoice.findFirst({ where: { id, propertyId },
       include: { lineItems: true },
     })
     if (!current) {
@@ -416,7 +416,7 @@ export async function DELETE(request: NextRequest) {
       return cachedError('Invoice ID is required (query param)', 400)
     }
 
-    const current = await db.invoice.findUnique({ where: { id, propertyId } })
+    const current = await db.invoice.findFirst({ where: { id, propertyId } })
     if (!current) {
       return cachedError('Invoice not found', 404)
     }

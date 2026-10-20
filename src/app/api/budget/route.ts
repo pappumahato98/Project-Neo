@@ -251,7 +251,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('Invalid status. Must be Active, Closed, or Archived', 400)
     }
 
-    const existing = await db.budget.findUnique({ where: { id, propertyId } })
+    const existing = await db.budget.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Budget not found', 404)
     }

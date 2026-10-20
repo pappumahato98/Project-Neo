@@ -182,7 +182,7 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Verify profit center exists
-    const existing = await db.profitCenter.findUnique({ where: { id, propertyId } })
+    const existing = await db.profitCenter.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Profit center not found', 404)
     }

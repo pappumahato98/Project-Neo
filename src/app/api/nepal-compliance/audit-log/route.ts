@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 import { getAuditLog, type AuditDocType } from '@/lib/nepal-compliance/audit-trail'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
 // ─── GET: Paginated audit log entries ─────────────────────────────────
 
 export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
   try {
     const { searchParams } = request.nextUrl
 

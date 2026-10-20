@@ -31,10 +31,7 @@ export async function POST(request: NextRequest) {
       roomId,
       postDate,
       roomRate,
-      taxRate: bodyTaxRate,
       serviceCharge: bodyServiceCharge,
-      chargeType,
-      description,
       postedBy,
     } = body
 
@@ -56,13 +53,6 @@ export async function POST(request: NextRequest) {
 
     if (!reservation) {
       return NextResponse.json({ error: 'Reservation not found' }, { status: 404 })
-    }
-
-    if (!reservation.guestId) {
-      return NextResponse.json(
-        { error: 'Reservation has no guest associated' },
-        { status: 400 }
-      )
     }
 
     // 2. Find or create the guest folio for this reservation
@@ -88,38 +78,26 @@ export async function POST(request: NextRequest) {
 
     // 3. Calculate amounts
     const settings = await getSettingsMap()
-    const taxRate = bodyTaxRate ?? ((settings.taxRate as number) ?? 13)
+    const taxRate = (settings.taxRate as number) ?? 13
     const serviceCharge = bodyServiceCharge ?? ((settings.serviceCharge as number) ?? 0)
     const effectiveRoomId = roomId || reservation.roomId || ''
-    const effectiveRoomNumber = reservation.room?.number || null
-    const guestName = reservation.guest
-      ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
-      : null
 
     const taxAmount = roomRate * (taxRate / 100)
     const totalAmount = roomRate + taxAmount + serviceCharge
 
     const parsedPostDate = new Date(postDate)
 
-    // 4. Create the RoomRatePost record
-    const ratePost = await db.roomRatePost.create({
+    // 4. Create the RoomRatePosting record (matches schema: postingDate, not postDate)
+    const ratePost = await db.roomRatePosting.create({
       data: {
         reservationId,
         folioId: folio.id,
         roomId: effectiveRoomId,
-        roomNumber: effectiveRoomNumber,
-        guestId: reservation.guestId,
-        guestName,
-        postDate: parsedPostDate,
+        postingDate: parsedPostDate,
         roomRate,
-        taxRate,
         taxAmount: Math.round(taxAmount * 100) / 100,
         serviceCharge: Math.round(serviceCharge * 100) / 100,
         totalAmount: Math.round(totalAmount * 100) / 100,
-        chargeType: chargeType || 'room',
-        description:
-          description ||
-          `Room charge - ${effectiveRoomNumber || 'N/A'} - ${parsedPostDate.toLocaleDateString()}`,
         postedBy: postedBy || null,
       },
     })
@@ -129,9 +107,7 @@ export async function POST(request: NextRequest) {
       data: {
         folioId: folio.id,
         transactionType: 'room',
-        description:
-          description ||
-          `Room charge - ${effectiveRoomNumber || 'N/A'} - ${parsedPostDate.toLocaleDateString()}`,
+        description: `Room charge - ${reservation.room?.number || 'N/A'} - ${parsedPostDate.toLocaleDateString()}`,
         amount: roomRate,
         taxAmount: Math.round(taxAmount * 100) / 100,
         totalAmount: Math.round(totalAmount * 100) / 100,
@@ -149,13 +125,6 @@ export async function POST(request: NextRequest) {
         },
       },
     })
-
-    // 7. Update reservation paidAmount if advanceAmount is set
-    if (reservation.advanceAmount && reservation.advanceAmount > 0) {
-      // Only update if paidAmount hasn't already been adjusted for this advance
-      // We don't re-add; advance is recorded once at check-in
-      // This step is a no-op here — advance is applied during check-in
-    }
 
     return NextResponse.json({
       ratePost,
@@ -188,7 +157,7 @@ export async function GET(request: NextRequest) {
     if (reservationId) where.reservationId = reservationId
     if (folioId) where.folioId = folioId
 
-    const ratePosts = await db.roomRatePost.findMany({
+    const ratePosts = await db.roomRatePosting.findMany({
       where,
       include: {
         reservation: {
@@ -210,7 +179,7 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { postDate: 'desc' },
+      orderBy: { postingDate: 'desc' },
     })
 
     return NextResponse.json({ ratePosts })

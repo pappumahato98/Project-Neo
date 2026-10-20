@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
       const todayPost = await db.roomRatePosting.findFirst({
         where: {
           reservationId: reservation.id,
-          postDate: {
+          postingDate: {
             gte: todayStart,
             lt: todayEnd,
           },

@@ -132,7 +132,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('ID is required', 400)
     }
 
-    const existing = await db.taxReturn.findUnique({ where: { id, propertyId } })
+    const existing = await db.taxReturn.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Tax return not found', 404)
     }
@@ -191,7 +191,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.taxReturn.findUnique({ where: { id, propertyId } })
+    const existing = await db.taxReturn.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('Tax return not found', 404)
     if (existing.status !== 'draft') return cachedError('Only draft returns can be deleted', 400)
 

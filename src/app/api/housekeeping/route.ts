@@ -168,7 +168,7 @@ export async function POST(request: NextRequest) {
       if (!performedBy) return cachedError('Performer info is required', 400)
 
       // Get the task for room info
-      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
+      const existingTask = await db.hkTask.findFirst({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
       const { id, performedBy, checklist, photos } = body
       if (!id) return cachedError('Task ID is required', 400)
 
-      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
+      const existingTask = await db.hkTask.findFirst({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)
@@ -247,7 +247,7 @@ export async function POST(request: NextRequest) {
       const { id, performedBy, status, priority, reason } = body
       if (!id) return cachedError('Task ID is required', 400)
 
-      const existingTask = await db.hkTask.findUnique({ where: { id, propertyId },
+      const existingTask = await db.hkTask.findFirst({ where: { id, propertyId },
         include: { room: { select: { id: true, number: true, status: true } } },
       })
       if (!existingTask) return cachedError('Task not found', 404)

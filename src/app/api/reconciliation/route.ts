@@ -160,7 +160,7 @@ export async function PATCH(request: NextRequest) {
       return cachedError('ID is required', 400)
     }
 
-    const existing = await db.reconciliation.findUnique({ where: { id, propertyId } })
+    const existing = await db.reconciliation.findFirst({ where: { id, propertyId } })
     if (!existing) {
       return cachedError('Reconciliation not found', 404)
     }

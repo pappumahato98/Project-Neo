@@ -21,12 +21,12 @@ export async function GET(request: NextRequest) {
 
     const data = await getOrSet(propertyCacheKey(`tds-deductions:list:${section || ''}:${deposited || ''}:${period || ''}`, propertyId),
       async () => {
-        const where: Prisma.TdsDeductionWhereInput = { propertyId }
-        if (section) where.section = section
+        const where: Prisma.TaxDeductionWhereInput = { propertyId }
+        if (section) where.tdsSection = section
         if (deposited !== null && deposited !== '') where.deposited = deposited === 'true'
         if (period) where.period = { contains: period }
 
-        const deductions = await db.tdsDeduction.findMany({
+        const deductions = await db.taxDeduction.findMany({
           where,
           orderBy: [{ period: 'desc' }, { createdAt: 'desc' }],
           take: 200,
@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
     return cachedJson(data, request, { tier: 'long' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
-    console.error('TdsDeductions API GET error:', error)
+    console.error('TaxDeductions API GET error:', error)
     const msg = error instanceof Error ? error.message : String(error)
     return cachedError('Failed to fetch TDS deductions', 500, msg.substring(0, 300))
   }
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
     const {
       deducteeName, panNumber, section, amount,
       tdsRate, tdsAmount, deposited, depositDate,
-      period, notes,
+      period, notes, transactionDate, transactionRef,
     } = body
 
     if (!deducteeName || !section || !period) {
@@ -83,17 +83,19 @@ export async function POST(request: NextRequest) {
       return cachedError('Invalid TDS section', 400)
     }
 
-    const record = await db.tdsDeduction.create({
+    const record = await db.taxDeduction.create({
       data: {
         propertyId,
+        transactionDate: transactionDate || new Date().toISOString().split('T')[0],
+        transactionRef: transactionRef || null,
         deducteeName,
-        panNumber: panNumber || null,
-        section,
+        deducteePAN: panNumber || null,
+        tdsSection: section,
         amount: parseFloat(amount) || 0,
         tdsRate: parseFloat(tdsRate) || 0,
         tdsAmount: parseFloat(tdsAmount) || 0,
         deposited: deposited || false,
-        depositDate: depositDate || null,
+        depositedDate: depositDate || null,
         period,
         notes: notes || null,
       },
@@ -104,7 +106,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(record, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
-    console.error('TdsDeductions API POST error:', error)
+    console.error('TaxDeductions API POST error:', error)
     const msg = error instanceof Error ? error.message : String(error)
     return cachedError('Failed to create TDS deduction', 500, msg.substring(0, 300))
   }
@@ -123,35 +125,35 @@ export async function PATCH(request: NextRequest) {
 
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.tdsDeduction.findUnique({ where: { id, propertyId } })
+    const existing = await db.taxDeduction.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('TDS deduction not found', 404)
 
-    const data: Prisma.TdsDeductionUpdateInput = {}
+    const data: Prisma.TaxDeductionUpdateInput = {}
 
     if (fields.deducteeName !== undefined) data.deducteeName = fields.deducteeName
-    if (fields.panNumber !== undefined) data.panNumber = fields.panNumber || null
-    if (fields.section !== undefined) data.section = fields.section
+    if (fields.panNumber !== undefined) data.deducteePAN = fields.panNumber || null
+    if (fields.section !== undefined) data.tdsSection = fields.section
     if (fields.amount !== undefined) data.amount = parseFloat(fields.amount) || 0
     if (fields.tdsRate !== undefined) data.tdsRate = parseFloat(fields.tdsRate) || 0
     if (fields.tdsAmount !== undefined) data.tdsAmount = parseFloat(fields.tdsAmount) || 0
     if (fields.deposited !== undefined) {
       data.deposited = fields.deposited
       if (fields.deposited && !existing.deposited) {
-        data.depositDate = new Date().toISOString().split('T')[0]
+        data.depositedDate = new Date().toISOString().split('T')[0]
       }
     }
-    if (fields.depositDate !== undefined) data.depositDate = fields.depositDate || null
+    if (fields.depositDate !== undefined) data.depositedDate = fields.depositDate || null
     if (fields.period !== undefined) data.period = fields.period
     if (fields.notes !== undefined) data.notes = fields.notes || null
 
-    const record = await db.tdsDeduction.update({ where: { id }, data })
+    const record = await db.taxDeduction.update({ where: { id }, data })
 
     afterMutation('accounting')
     broadcastEvent('tds-deduction:updated', record)
     return NextResponse.json(record, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
-    console.error('TdsDeductions API PATCH error:', error)
+    console.error('TaxDeductions API PATCH error:', error)
     const msg = error instanceof Error ? error.message : String(error)
     return cachedError('Failed to update TDS deduction', 500, msg.substring(0, 300))
   }
@@ -169,17 +171,17 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     if (!id) return cachedError('ID is required', 400)
 
-    const existing = await db.tdsDeduction.findUnique({ where: { id, propertyId } })
+    const existing = await db.taxDeduction.findFirst({ where: { id, propertyId } })
     if (!existing) return cachedError('TDS deduction not found', 404)
     if (existing.deposited) return cachedError('Cannot delete a deposited deduction', 400)
 
-    await db.tdsDeduction.delete({ where: { id } })
+    await db.taxDeduction.delete({ where: { id } })
     afterMutation('accounting')
     broadcastEvent('tds-deduction:deleted', { id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
-    console.error('TdsDeductions API DELETE error:', error)
+    console.error('TaxDeductions API DELETE error:', error)
     const msg = error instanceof Error ? error.message : String(error)
     return cachedError('Failed to delete TDS deduction', 500, msg.substring(0, 300))
   }
