@@ -66,24 +66,28 @@ export async function GET(req: NextRequest) {
     ] = await withPoolRetry(() => Promise.all([
       // Night audits (last 30)
       db.nightAudit.findMany({
+        where: { propertyId },
         orderBy: { businessDate: 'desc' },
         take: 30,
       }),
 
       // Cashier shifts (last 50, ordered by sessionNo desc)
       db.cashierShift.findMany({
+        where: { propertyId },
         orderBy: { sessionNo: 'desc' },
         take: 50,
       }),
 
       // All rooms
       db.room.findMany({
+        where: { propertyId },
         select: { id: true, number: true, status: true, floor: true },
       }),
 
       // In-house reservations (checked_in, where today falls within stay)
       db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkIn: { lt: nepalTomorrow },
           checkOut: { gt: nepalToday },
@@ -94,6 +98,7 @@ export async function GET(req: NextRequest) {
       // Today's arrivals (confirmed/checked_in with checkIn today)
       db.reservation.count({
         where: {
+          propertyId,
           checkIn: { gte: nepalToday, lt: nepalTomorrow },
           status: { in: ['confirmed', 'checked_in'] },
         },
@@ -102,6 +107,7 @@ export async function GET(req: NextRequest) {
       // Today's departures (checked_out with checkOut today, OR checked_in with checkOut today)
       db.reservation.count({
         where: {
+          propertyId,
           checkOut: { gte: nepalToday, lt: nepalTomorrow },
           status: { in: ['checked_in', 'checked_out'] },
         },
@@ -110,6 +116,7 @@ export async function GET(req: NextRequest) {
       // Walk-in reservations today
       db.reservation.count({
         where: {
+          propertyId,
           reservationType: 'walk_in',
           checkIn: { gte: nepalToday, lt: nepalTomorrow },
           status: { not: 'cancelled' },
@@ -119,6 +126,7 @@ export async function GET(req: NextRequest) {
       // No-show reservations today
       db.reservation.count({
         where: {
+          propertyId,
           status: 'no_show',
           checkIn: { gte: nepalToday, lt: nepalTomorrow },
         },
@@ -127,6 +135,7 @@ export async function GET(req: NextRequest) {
       // Cancelled reservations today
       db.reservation.count({
         where: {
+          propertyId,
           status: 'cancelled',
           createdAt: { gte: nepalToday, lt: nepalTomorrow },
         },
@@ -135,6 +144,7 @@ export async function GET(req: NextRequest) {
       // Today's folio transactions
       db.folioTransaction.findMany({
         where: {
+          propertyId,
           createdAt: { gte: nepalToday, lt: nepalTomorrow },
         },
         select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
@@ -143,6 +153,7 @@ export async function GET(req: NextRequest) {
       // Today's folio payments
       db.folioPayment.findMany({
         where: {
+          propertyId,
           createdAt: { gte: nepalToday, lt: nepalTomorrow },
           status: 'completed',
         },
@@ -152,6 +163,7 @@ export async function GET(req: NextRequest) {
       // Today's HK tasks
       db.hkTask.findMany({
         where: {
+          propertyId,
           scheduledTime: { gte: nepalToday, lt: nepalTomorrow },
         },
         select: { id: true, status: true },
@@ -160,6 +172,7 @@ export async function GET(req: NextRequest) {
       // Open work orders
       db.workOrder.findMany({
         where: {
+          propertyId,
           status: { in: ['open', 'assigned', 'in_progress'] },
         },
         select: { id: true },
@@ -168,6 +181,7 @@ export async function GET(req: NextRequest) {
       // Open POS orders
       db.posOrder.findMany({
         where: {
+          propertyId,
           status: { in: ['open', 'in_progress', 'ready', 'served'] },
         },
         select: { id: true, totalAmount: true },
@@ -176,6 +190,7 @@ export async function GET(req: NextRequest) {
       // VIP in-house guests
       db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkIn: { lt: nepalTomorrow },
           checkOut: { gt: nepalToday },
@@ -189,6 +204,7 @@ export async function GET(req: NextRequest) {
       // Open folios with balance (for pending folio balance)
       db.folio.findMany({
         where: {
+          propertyId,
           status: 'open',
           balance: { gt: 0 },
         },
@@ -197,12 +213,14 @@ export async function GET(req: NextRequest) {
 
       // Property config
       db.property.findFirst({
+        where: { id: propertyId },
         select: { totalRooms: true },
       }),
 
       // Today's arrivals: already checked in
       db.reservation.count({
         where: {
+          propertyId,
           checkIn: { gte: nepalToday, lt: nepalTomorrow },
           status: 'checked_in',
         },
@@ -211,14 +229,18 @@ export async function GET(req: NextRequest) {
       // Today's departures: already checked out
       db.reservation.count({
         where: {
+          propertyId,
           checkOut: { gte: nepalToday, lt: nepalTomorrow },
           status: 'checked_out',
         },
       }),
 
       // Folios above credit limit
+      // TODO: Cross-field comparison (folio.balance > reservation.creditLimit) can't be done in Prisma where.
+      // Currently uses schema default creditLimit (15000). For per-reservation limits, filter in app code.
       db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkIn: { lt: nepalTomorrow },
           checkOut: { gt: nepalToday },
@@ -508,6 +530,7 @@ export async function POST(request: NextRequest) {
       const [inHouseReservations, todayTransactions, allRooms, property, arrivalsCount, departuresCount] = await withPoolRetry(() => Promise.all([
         db.reservation.findMany({
           where: {
+            propertyId,
             status: 'checked_in',
             checkIn: { lt: nepalTomorrow },
             checkOut: { gt: nepalToday },
@@ -515,20 +538,22 @@ export async function POST(request: NextRequest) {
           select: { roomRate: true, totalAmount: true },
         }),
         db.folioTransaction.findMany({
-          where: { createdAt: { gte: nepalToday, lt: nepalTomorrow } },
+          where: { propertyId, createdAt: { gte: nepalToday, lt: nepalTomorrow } },
           select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
         }),
-        db.room.findMany({ select: { status: true } }),
-        db.property.findFirst({ select: { totalRooms: true } }),
+        db.room.findMany({ where: { propertyId }, select: { status: true } }),
+        db.property.findFirst({ where: { id: propertyId }, select: { totalRooms: true } }),
         // Compute arrivals & departures counts locally (fix scope bug)
         db.reservation.count({
           where: {
+            propertyId,
             checkIn: { gte: nepalToday, lt: nepalTomorrow },
             status: { in: ['confirmed', 'checked_in'] },
           },
         }),
         db.reservation.count({
           where: {
+            propertyId,
             checkOut: { gte: nepalToday, lt: nepalTomorrow },
             status: { in: ['checked_in', 'checked_out'] },
           },
@@ -587,6 +612,7 @@ export async function POST(request: NextRequest) {
       // ── Auto-post pending room charges for all in-house reservations ───
       const inHouseWithFolio = await db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkIn: { lt: nepalTomorrow },
           checkOut: { gt: nepalToday },
@@ -634,6 +660,7 @@ export async function POST(request: NextRequest) {
       // Auto check-out expected departures (info-only in run-audit, actual checkout happens in close-day)
       const expectedDepartures = await db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkOut: { lte: nepalToday },
         },
@@ -672,6 +699,7 @@ export async function POST(request: NextRequest) {
       // 1. Auto-post pending room charges for all in-house reservations
       const inHouseReservations = await db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkIn: { lt: nepalTomorrow },
           checkOut: { gt: nepalToday },
@@ -716,6 +744,7 @@ export async function POST(request: NextRequest) {
       // 2. Auto check-out expected departures (guests whose checkOut date has passed)
       const expectedDepartures = await db.reservation.findMany({
         where: {
+          propertyId,
           status: 'checked_in',
           checkOut: { lte: nepalToday },
         },
@@ -743,7 +772,7 @@ export async function POST(request: NextRequest) {
             await db.hkTask.create({
               data: {
                 roomId: res.roomId,
-                taskType: 'checkout_clean',
+                taskType: 'checkout',
                 priority: 'high',
                 status: 'pending',
                 assignedTo: null,
@@ -781,13 +810,27 @@ export async function POST(request: NextRequest) {
       }
 
       // 3. Compute revenue/occupancy for the audit record
-      const [todayTransactions, allRooms, property] = await withPoolRetry(() => Promise.all([
+      const [todayTransactions, allRooms, property, arrivalsCount, departuresCount] = await withPoolRetry(() => Promise.all([
         db.folioTransaction.findMany({
-          where: { createdAt: { gte: nepalToday, lt: nepalTomorrow } },
+          where: { propertyId, createdAt: { gte: nepalToday, lt: nepalTomorrow } },
           select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
         }),
-        db.room.findMany({ select: { status: true } }),
-        db.property.findFirst({ select: { totalRooms: true } }),
+        db.room.findMany({ where: { propertyId }, select: { status: true } }),
+        db.property.findFirst({ where: { id: propertyId }, select: { totalRooms: true } }),
+        db.reservation.count({
+          where: {
+            propertyId,
+            checkIn: { gte: nepalToday, lt: nepalTomorrow },
+            status: { in: ['confirmed', 'checked_in'] },
+          },
+        }),
+        db.reservation.count({
+          where: {
+            propertyId,
+            checkOut: { gte: nepalToday, lt: nepalTomorrow },
+            status: { in: ['checked_in', 'checked_out'] },
+          },
+        }),
       ]))
 
       const totalRooms = property?.totalRooms ?? allRooms.length
@@ -819,8 +862,8 @@ export async function POST(request: NextRequest) {
           occupancy: occupancyPct,
           totalRooms,
           occupiedRooms,
-          arrivals: inHouseReservations.length,
-          departures: 0,
+          arrivals: arrivalsCount,
+          departures: departuresCount,
           adr: calculatedAdr,
           revpar: calculatedRevpar,
           notes: 'Auto-created by day close',
@@ -901,7 +944,7 @@ export async function POST(request: NextRequest) {
       } else {
         // Close any open shift
         const openShift = await db.cashierShift.findFirst({
-          where: { status: 'open' },
+          where: { propertyId, status: 'open' },
           orderBy: { sessionNo: 'desc' },
         })
 

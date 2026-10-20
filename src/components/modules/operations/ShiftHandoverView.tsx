@@ -77,6 +77,8 @@ function HandoverSkeleton() {
 // ─── Main Component ────────────────────────────────────────────
 export function ShiftHandoverView() {
   const queryClient = useQueryClient()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
 
   const { data, isLoading, isError, refetch } = useQuery<ShiftHandoverData>({
     queryKey: ['operations', pid, 'shift-handover'],
@@ -369,9 +371,9 @@ export function ShiftHandoverView() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 gap-2">
-              <MiniStat label="In-House" value={sections.inHouseGuests} />
-              <MiniStat label="Pending Arrivals" value={sections.arrivals.pending} />
-              <MiniStat label="Pending Deps" value={sections.departures.pending} />
+              <MiniStat label="In-House" value={sections.inHouseGuests.toString()} />
+              <MiniStat label="Pending Arrivals" value={sections.arrivals.pending.toString()} />
+              <MiniStat label="Pending Deps" value={sections.departures.pending.toString()} />
               <MiniStat label="HK %" value={`${sections.hkTaskCompletion}%`} />
             </div>
           </CardContent>
