@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── GET /api/auth/users/[id] ─────────────────────────────────
@@ -59,9 +60,8 @@ export async function GET(
 
 // ─── PATCH /api/auth/users/[id] ───────────────────────────────
 // Update user fields. Admin only.
-// Super admin emails (pappumahato98@gmail.com, mypradip98@gmail.com)
-// cannot have their role downgraded or be deactivated.
-const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
+// Super admin emails cannot have their role downgraded or be deactivated.
+// Uses centralized config from @/lib/auth/super-admins.
 
 export async function PATCH(
   request: NextRequest,
@@ -81,8 +81,8 @@ export async function PATCH(
     }
 
     // Protect super admin emails from role downgrade or deactivation
-    const isSuperAdmin = SUPER_ADMIN_EMAILS.has(existing.email?.toLowerCase() ?? '')
-    if (isSuperAdmin) {
+    const isTargetSuperAdmin = isSuperAdmin(existing.email ?? '')
+    if (isTargetSuperAdmin) {
       if (body.role !== undefined && body.role !== 'admin') {
         return cachedError('Cannot downgrade role for super administrator', 403)
       }

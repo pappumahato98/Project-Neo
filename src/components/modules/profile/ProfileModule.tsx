@@ -27,18 +27,8 @@ import {
   type NotificationSeverity,
 } from '@/lib/realtime-notifications'
 
-// ─── Property Switcher Role Check ────────────────────────────────────────
-// Only admin role and super admin emails can switch properties
-const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
-
-  if (!canSwitchProperty) return false
-  if (!userRole) return false
-  if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
-  return userRole.toLowerCase() === 'admin'
-}
-
 import { cn } from '@/lib/utils'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import {
@@ -839,7 +829,7 @@ function SecurityTab() {
   const queryClient = useQueryClient()
   const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
   const pid = activeProperty.id
-  const showPropSwitch = _userCanSwitchProperty(canSwitchProperty, user?.role, user?.email)
+  const showPropSwitch = canSwitchProperty && (user?.role?.toLowerCase() === 'admin' || (user?.email && isSuperAdmin(user.email)))
   const { saveToBackend } = useSettingsStore()
 
   const handlePropertySwitch = (propertyId: string) => {

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { getAvatarUrl } from '@/lib/avatar-utils'
 import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore, usePreferencesStore } from '@/lib/store'
 import { setAccessToken, setCsrfToken } from '@/lib/supabase/client'
@@ -64,12 +65,11 @@ import { toast } from 'sonner'
 // Safety check: Only admin role and super admin emails can switch properties.
 // This prevents the switcher from showing if a stale canSwitchProperty=true
 // was loaded from a previous admin session.
-const SUPER_ADMIN_EMAILS_HEADER = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
 function userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
   if (!canSwitchProperty) return false
   if (!userRole) return false
   // Only admin and super admin emails can switch properties
-  if (userEmail && SUPER_ADMIN_EMAILS_HEADER.has(userEmail.toLowerCase())) return true
+  if (userEmail && isSuperAdmin(userEmail)) return true
   return userRole.toLowerCase() === 'admin'
 }
 

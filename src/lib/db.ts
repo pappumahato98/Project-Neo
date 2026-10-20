@@ -473,11 +473,9 @@ export function propertyWhere(
 /**
  * Super admin emails with PERMANENT, irrevocable property-switching access.
  * These users always retain full admin capability regardless of role changes.
+ * Uses centralized config from @/lib/auth/super-admins.
  */
-const SUPER_ADMIN_EMAILS: Set<string> = new Set([
-  'pappumahato98@gmail.com',
-  'mypradip98@gmail.com',
-])
+import { SUPER_ADMIN_EMAILS } from '@/lib/auth/super-admins'
 
 /**
  * Check if a user role/email is allowed to switch properties.

@@ -25,16 +25,7 @@ import {
   type SystemSettings,
 } from '@/lib/store'
 
-// ─── Property Switcher Role Check ────────────────────────────────────────
-// Only admin role and super admin emails can switch properties
-const _SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-function _userCanSwitchProperty(canSwitchProperty: boolean, userRole?: string, userEmail?: string): boolean {
-  if (!canSwitchProperty) return false
-  if (!userRole) return false
-  if (userEmail && _SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase())) return true
-  return userRole.toLowerCase() === 'admin'
-}
-
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -169,7 +160,7 @@ function InfoRow({ label, value, badge }: {
 function GeneralTab() {
   const { activeProperty, properties, canSwitchProperty, setActiveProperty, updateActiveProperty } = usePropertyStore()
   const { user: _genUser } = useAuthStore()
-  const showPropSwitch = _userCanSwitchProperty(canSwitchProperty, _genUser?.role, _genUser?.email)
+  const showPropSwitch = canSwitchProperty && (_genUser?.role?.toLowerCase() === 'admin' || (_genUser?.email && isSuperAdmin(_genUser.email)))
   const { preferences, updatePreferences } = usePreferencesStore()
   const { settings, saveToBackend } = useSettingsStore()
 

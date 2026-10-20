@@ -65,66 +65,41 @@ export async function GET(request: Request) {
     })
   }
 
-  // 3. Test Supabase Auth connection
-  try {
-    const { createClient } = await import('@supabase/supabase-js')
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: 'admin@meridian.com',
-      password: 'password123',
-    })
-    if (error) {
-      checks.push({
-        name: 'supabase.auth',
-        ok: false,
-        detail: `Login failed: ${error.message}`,
-      })
-    } else if (data.user) {
-      checks.push({
-        name: 'supabase.auth',
-        ok: true,
-        detail: `Login OK, user ID: ${data.user.id.substring(0, 8)}...`,
-      })
+  // 3. Check Supabase config (read-only — no hardcoded passwords, no sign-in attempt)
+  const hasSupabaseUrl = !!process.env.NEXT_PUBLIC_SUPABASE_URL
+  const hasSupabaseKey = !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  checks.push({
+    name: 'supabase.config',
+    ok: hasSupabaseUrl && hasSupabaseKey,
+    detail: `URL=${hasSupabaseUrl}, Key=${hasSupabaseKey}`,
+  })
 
-      // 4. Check if this user ID exists in our AuthUser table
-      try {
-        const profile = await db.authUser.findUnique({
-          where: { id: data.user.id },
-          select: { id: true, email: true, role: true },
-        })
-        if (profile) {
-          checks.push({
-            name: 'user.profile',
-            ok: true,
-            detail: `${profile.email} (${profile.role})`,
-          })
-        } else {
-          checks.push({
-            name: 'user.profile',
-            ok: false,
-            detail: `Supabase user ${data.user.id.substring(0, 8)}... NOT found in AuthUser table — run seed`,
-          })
-        }
-      } catch (err) {
-        if (isPoolTimeoutError(err)) return poolTimeoutResponse()
-        const msg = err instanceof Error ? err.message : String(err)
-        checks.push({
-          name: 'user.profile',
-          ok: false,
-          detail: `DB query failed: ${msg.substring(0, 150)}`,
-        })
-      }
+  // 4. Check if admin user exists in AuthUser table
+  try {
+    const adminUser = await db.authUser.findFirst({
+      where: { role: 'admin', active: true },
+      select: { id: true, email: true, role: true },
+    })
+    if (adminUser) {
+      checks.push({
+        name: 'admin.exists',
+        ok: true,
+        detail: `${adminUser.email} (${adminUser.role})`,
+      })
+    } else {
+      checks.push({
+        name: 'admin.exists',
+        ok: false,
+        detail: 'No active admin user found — run seed',
+      })
     }
   } catch (err) {
+    if (isPoolTimeoutError(err)) return poolTimeoutResponse()
     const msg = err instanceof Error ? err.message : String(err)
     checks.push({
-      name: 'supabase.auth',
+      name: 'admin.exists',
       ok: false,
-      detail: msg.substring(0, 200),
+      detail: `DB query failed: ${msg.substring(0, 150)}`,
     })
   }
 
