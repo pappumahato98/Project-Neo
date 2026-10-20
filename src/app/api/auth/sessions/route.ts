@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
         where: {
           userId,
           revokedAt: null,
-          expiresAt: { gte: new Date() },
+          expiresAt: { gt: new Date() },
         },
         select: {
           id: true,
@@ -85,7 +85,7 @@ export async function DELETE(req: NextRequest) {
       where: {
         userId,
         revokedAt: null,
-        expiresAt: { gte: new Date() },
+        expiresAt: { gt: new Date() },
       },
       data: {
         revokedAt: new Date(),

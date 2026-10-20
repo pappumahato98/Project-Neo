@@ -3,6 +3,7 @@ import { verifyAccessToken } from '@/lib/auth/token'
 import { logSecurityEvent } from './audit'
 import { rateLimit, RATE_LIMITS } from './rate-limiter'
 import { getStore, getStoreSync, authCacheKey, PUBSUB_CHANNELS, type StoreEvent, type SessionInvalidateEvent } from '@/lib/redis'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 
 export type AuthUser = {
   userId: string
@@ -182,19 +183,10 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
   return user
 }
 
-/**
- * Super admin emails that bypass all role checks.
- * These users have permanent, irrevocable admin access.
- */
-const SUPER_ADMIN_EMAILS: Set<string> = new Set([
-  'pappumahato98@gmail.com',
-  'mypradip98@gmail.com',
-])
-
 export function requireRole(...roles: string[]) {
   return async (req: NextRequest, user: AuthUser): Promise<NextResponse | null> => {
-    // Super admin emails bypass all role checks
-    if (user.email && SUPER_ADMIN_EMAILS.has(user.email.toLowerCase())) {
+    // Super admin emails bypass all role checks (centralized config)
+    if (user.email && isSuperAdmin(user.email)) {
       return null
     }
     const userLevel = ROLE_HIERARCHY[user.role] ?? 0
@@ -219,7 +211,7 @@ export async function requireAuth(req: NextRequest, requiredRoles?: string[]): P
   // Per-user rate limiting — SYNCHRONOUS in in-memory mode
   const isWrite = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)
   const routeGroup = isWrite ? 'api:write' : 'api:read'
-  const rateErr = checkRateLimit(req, routeGroup, `${routeGroup}:${sessionOrError.userId}`)
+  const rateErr = await checkRateLimit(req, routeGroup, `${routeGroup}:${sessionOrError.userId}`)
   if (rateErr) return rateErr
 
   if (requiredRoles && requiredRoles.length > 0) {
@@ -240,31 +232,24 @@ export function getClientUA(req: NextRequest): string {
 }
 
 /**
- * Check rate limit — SYNCHRONOUS when in-memory, async only with Redis.
+ * Check rate limit — async to support both in-memory (sync) and Redis (async) modes.
  * Returns NextResponse(429) if rate limited, or null if allowed.
+ *
+ * IMPORTANT: This function MUST be awaited. Previously it returned null for
+ * Redis results without awaiting, which completely bypassed Redis rate limiting.
  */
-export function checkRateLimit(
+export async function checkRateLimit(
   req: NextRequest,
   routeGroup: string,
   key?: string,
-): NextResponse | null {
+): Promise<NextResponse | null> {
   const config = RATE_LIMITS[routeGroup]
   if (!config) return null
 
   const rateKey = key ?? `${routeGroup}:${getClientIp(req)}`
-  const result = rateLimit(rateKey, config)
+  const result = await rateLimit(rateKey, config)
 
-  // Handle both sync and async results
-  if (result instanceof Promise) {
-    // Redis mode — caller should await, but we return null for now
-    // and let the async check happen. In practice, this only runs with REDIS_URL.
-    result.then((r) => {
-      if (!r.success) console.warn(`[rate-limit] Redis rate limit exceeded for ${rateKey}`)
-    }).catch(() => {})
-    return null // Don't block on Redis — let it be async
-  }
-
-  // Synchronous result (in-memory mode)
+  // Both in-memory and Redis results are now properly awaited
   if (!result.success) {
     const retryAfterSec = Math.ceil((result.retryAfterMs ?? 60_000) / 1000)
     return NextResponse.json(

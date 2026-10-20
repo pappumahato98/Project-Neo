@@ -1,16 +1,16 @@
 /**
- * Server-side authentication utilities for API routes.
+ * @deprecated DO NOT USE — This module implements INSECURE header-based authentication.
  *
- * The current auth model:
- *   - Login returns a UUID token + user object, but the token is NOT stored in the DB.
- *   - The client stores { user, token } in localStorage under key "meridian-auth".
- *   - To identify users on subsequent requests the client sends:
- *       x-user-id  <user.id>
- *     and optionally:
- *       Authorization: Bearer <token>
+ * ⚠️ SECURITY RISK: The `x-user-id` header can be set by ANY client,
+ * allowing trivial impersonation of any user. No token or signature is verified.
  *
- * These helpers extract the user identity from the request and validate it
- * against the database.
+ * Use `@/lib/security/auth-helpers` instead, which implements proper JWT-based
+ * authentication with `requireAuth()` and `requireRole()`.
+ *
+ * This file is kept only for backward compatibility during migration.
+ * All routes should be migrated to use auth-helpers.ts.
+ *
+ * TODO: Delete this file once all routes are migrated.
  */
 
 import { NextRequest, NextResponse } from 'next/server'

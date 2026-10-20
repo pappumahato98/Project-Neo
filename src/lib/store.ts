@@ -105,12 +105,9 @@ interface PropertyState {
  * Super admin emails that have PERMANENT, irrevocable admin access
  * for property switching. Even if their role is changed in the DB,
  * these users always retain full property-switching capability.
- * Case-insensitive comparison.
+ * Case-insensitive comparison. Uses centralized config from @/lib/auth/super-admins.
  */
-const SUPER_ADMIN_EMAILS: Set<string> = new Set([
-  'pappumahato98@gmail.com',
-  'mypradip98@gmail.com',
-])
+import { SUPER_ADMIN_EMAILS } from '@/lib/auth/super-admins'
 
 /** Role hierarchy levels — must match permissions.ts ROLE_HIERARCHY */
 const ROLE_HIERARCHY: Record<string, number> = {

@@ -6,7 +6,7 @@
  *   Sent via Authorization: Bearer header.
  *
  * Refresh Token: Opaque (64 random bytes), stored as SHA-256 hash in DB.
- *   Sent via httpOnly Secure SameSite=Strict cookie.
+ *   Sent via httpOnly Secure SameSite=Lax cookie.
  *   TTL: 7 days.
  */
 
@@ -15,9 +15,19 @@ import { createHash, randomBytes } from 'crypto'
 
 // ─── Config ──────────────────────────────────────────────────────
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'meridian-hotel-jwt-secret-change-in-production'
-)
+// Validate JWT secret — CRITICAL: must be set in production
+const _jwtSecretRaw = process.env.JWT_SECRET || 'meridian-hotel-jwt-secret-change-in-production'
+if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+  throw new Error(
+    'FATAL: JWT_SECRET environment variable is not set. ' +
+    'Refusing to start with insecure default secret in production. ' +
+    'Set JWT_SECRET to a cryptographically random string (≥32 chars).'
+  )
+}
+if (!process.env.JWT_SECRET) {
+  console.warn('[auth] ⚠️  JWT_SECRET not set — using insecure default. Set JWT_SECRET in production!')
+}
+const JWT_SECRET = new TextEncoder().encode(_jwtSecretRaw)
 
 const ACCESS_TOKEN_TTL = '15m'       // Access token expires in 15 minutes
 const REFRESH_TOKEN_BYTES = 64        // 512-bit random token
@@ -109,6 +119,24 @@ export function getRefreshTokenExpiry(): Date {
 
 export const REFRESH_COOKIE_NAME = '__meridian_rt'
 export const CSRF_COOKIE_NAME = '__meridian_csrf'
+
+/**
+ * Parse a raw cookie string into a key→value map.
+ * Shared utility to avoid duplication across route handlers.
+ */
+export function parseCookies(cookieHeader: string): Map<string, string> {
+  const map = new Map<string, string>()
+  if (!cookieHeader) return map
+  for (const pair of cookieHeader.split(';')) {
+    const trimmed = pair.trim()
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx === -1) continue
+    const name = trimmed.substring(0, eqIdx).trim()
+    const value = trimmed.substring(eqIdx + 1).trim()
+    map.set(name, value)
+  }
+  return map
+}
 
 /**
  * Build the Set-Cookie options for the refresh token.

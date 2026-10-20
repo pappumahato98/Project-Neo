@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       where: {
         userId,
         ipAddress: clientIp,
-        action: { in: ['login', 'property_selected'] },
+        action: { in: ['Login', 'PropertySelected'] },
       },
       orderBy: { createdAt: 'desc' },
     })
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
         data: {
           userId: auth.user.userId || 'system',
           userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
-          action: 'property_selected',
+          action: 'PropertySelected',
           module: 'Auth',
           details: `Property selected from device IP: ${clientIp || 'unknown'}`,
           ipAddress: clientIp,

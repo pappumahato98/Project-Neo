@@ -31,9 +31,13 @@ export async function POST(req: NextRequest) {
     const clientIp = getClientIp(req)
 
     // Determine base URL for reset link from request origin
-    const origin = req.headers.get('origin') || req.headers.get('x-forwarded-host')
-      ? `${req.headers.get('x-forwarded-proto') || 'https'}://${req.headers.get('x-forwarded-host')}`
-      : null
+    // Priority: Origin header > x-forwarded-proto + x-forwarded-host > env > default
+    const originHeader = req.headers.get('origin')
+    const forwardedHost = req.headers.get('x-forwarded-host')
+    const origin = originHeader
+      ?? (forwardedHost
+        ? `${req.headers.get('x-forwarded-proto') || 'https'}://${forwardedHost}`
+        : null)
     const baseUrl = origin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
 
     await awaitSchemaSync().catch(() => {})

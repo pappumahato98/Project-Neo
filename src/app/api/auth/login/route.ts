@@ -171,18 +171,24 @@ export async function POST(req: NextRequest) {
     const csrf = generateCsrfToken()
     const tokenFamilyId = randomUUID()
 
-    // Store refresh token + update lastLogin in parallel (non-blocking)
+    // Store refresh token + update lastLogin. Refresh token write MUST be
+    // awaited to ensure the token is actually persisted before the response
+    // is sent. Otherwise a failed DB write leads to a "valid" session that
+    // can't be refreshed. lastLoginAt update can remain fire-and-forget.
     if (!usedFallback) {
-      Promise.all([
-        db.refreshToken.create({
+      try {
+        await db.refreshToken.create({
           data: {
             tokenHash: refreshTokenHash, userId: user.id, tokenFamilyId,
             userAgent: getClientUA(req), ipAddress: clientIp,
             expiresAt: getRefreshTokenExpiry(),
           },
-        }),
-        db.authUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
-      ]).catch(() => {})
+        })
+      } catch (tokenErr) {
+        console.error('[auth] Failed to persist refresh token:', tokenErr)
+        // Continue without refresh token — user can still use access token
+      }
+      db.authUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {})
     }
 
     // Audit log

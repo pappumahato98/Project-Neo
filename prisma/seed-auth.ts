@@ -1,10 +1,10 @@
 import { PrismaClient } from '@prisma/client'
-import { createHash } from 'crypto'
+import { hash } from 'bcryptjs'
 
 const db = new PrismaClient()
 
-function hashPassword(password: string): string {
-  return createHash('sha256').update(password).digest('hex')
+async function hashPassword(password: string): Promise<string> {
+  return hash(password, 10)
 }
 
 async function seed() {
@@ -21,11 +21,11 @@ async function seed() {
   ]
 
   const password = 'password123'
+  const passwordHash = await hashPassword(password)
 
   for (const u of users) {
-    const hashed = hashPassword(password)
     await db.authUser.create({
-      data: { ...u, password: hashed },
+      data: { ...u, passwordHash, active: true },
     })
     console.log(`✅ User: ${u.email} (password: ${password})`)
   }

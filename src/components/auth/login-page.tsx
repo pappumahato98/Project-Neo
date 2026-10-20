@@ -216,14 +216,20 @@ export function LoginPage() {
       return
     }
     if (failedAttempts >= 5) {
-      // 30-second delay
-      setError('Too many attempts. Please wait 30 seconds...')
-      await new Promise(r => setTimeout(r, 30_000))
+      // 10-second delay with countdown (reduced from 30s — server-side rate limiting is the primary defense)
+      const delaySec = 10
+      for (let i = delaySec; i > 0; i--) {
+        setError(`Too many attempts. Please wait ${i} second${i > 1 ? 's' : ''}...`)
+        await new Promise(r => setTimeout(r, 1000))
+      }
       setError('')
     } else if (failedAttempts >= 3) {
-      // 5-second delay
-      setError('Too many attempts. Please wait 5 seconds...')
-      await new Promise(r => setTimeout(r, 5_000))
+      // 3-second delay with countdown
+      const delaySec = 3
+      for (let i = delaySec; i > 0; i--) {
+        setError(`Too many attempts. Please wait ${i} second${i > 1 ? 's' : ''}...`)
+        await new Promise(r => setTimeout(r, 1000))
+      }
       setError('')
     }
 
@@ -259,14 +265,6 @@ export function LoginPage() {
         if (res.status === 429 && data.retryAfter) {
           setRateLimitSeconds(data.retryAfter)
           setError(`Too many login attempts. Try again in ${formatSeconds(data.retryAfter)}.`)
-          setLoading(false)
-          return
-        }
-
-        // DB empty (first-time setup)
-        if (data.code === 'DB_EMPTY') {
-          setDbEmptyHint(data.hint || 'Run POST /api/db-setup to seed users.')
-          setError(data.error || 'No user accounts found.')
           setLoading(false)
           return
         }

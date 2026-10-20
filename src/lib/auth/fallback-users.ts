@@ -232,15 +232,19 @@ export function errorSummary(error: unknown): string {
  * Find a fallback user by email (case-insensitive).
  * Returns null if not found.
  *
- * IMPORTANT: Fallback auth is now allowed in BOTH development AND production.
- * In production, it only activates when the database is genuinely unreachable
- * (network error, ENOTFOUND, etc.). This ensures the app remains usable
- * even when the database is down or misconfigured — the UI and login still work.
- * A console warning is logged in production to alert operators.
+ * SECURITY: Fallback auth is DISABLED in production unless explicitly
+ * opted in via FALLBACK_AUTH_ENABLED=1 env var. This prevents attackers
+ * from authenticating with hardcoded credentials if they can trigger a
+ * database outage. In development, fallback auth is always available.
  */
 export async function findFallbackUser(email: string): Promise<FallbackUser | null> {
+  if (process.env.NODE_ENV === 'production' && process.env.FALLBACK_AUTH_ENABLED !== '1') {
+    console.error('[auth] 🚫 Fallback auth is DISABLED in production. Set FALLBACK_AUTH_ENABLED=1 to override (NOT recommended).')
+    return null
+  }
+
   if (process.env.NODE_ENV === 'production') {
-    console.warn('[auth] ⚠️  Using fallback auth in production — database is unreachable. Configure a valid DATABASE_URL to use database auth.')
+    console.warn('[auth] ⚠️  Using fallback auth in production — database is unreachable. FALLBACK_AUTH_ENABLED=1 is set. Configure a valid DATABASE_URL to use database auth.')
   }
 
   const lower = email.toLowerCase()

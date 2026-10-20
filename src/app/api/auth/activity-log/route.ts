@@ -1,5 +1,5 @@
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
-import { afterMutation, getOrSet } from '@/lib/cache'
+import { getOrSet } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
         }),
         db.activityLog.count({ where: { userId } }),
         db.activityLog.count({
-          where: { userId, action: 'login' },
+          where: { userId, action: 'Login' },
         }),
         db.activityLog.count({
           where: {

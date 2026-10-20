@@ -6,6 +6,7 @@ import { ThemeProvider } from 'next-themes'
 import { useSettingsStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { initAuthFetch } from '@/lib/api'
 import { setAccessToken, getAccessToken, setCsrfToken, getCsrfToken } from '@/lib/supabase/client'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { GlobalErrorBoundary } from '@/components/error-boundary'
 import { setRealtimeQueryClient } from '@/hooks/use-realtime'
 
@@ -90,11 +91,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
       const userEmail = useAuthStore.getState().user?.email
       if (userRole) {
         // Super admin emails always get property switching access
-        const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-        const isSuperAdmin = userEmail ? SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase()) : false
+        const isSuperAdminUser = userEmail ? isSuperAdmin(userEmail) : false
         const ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
         usePropertyStore.getState().setCanSwitchProperty(
-          isSuperAdmin || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+          isSuperAdminUser || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
         )
       }
       // Sync properties from DB and set role-based switching permission
@@ -176,11 +176,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const userRole = state.user?.role
         const userEmail = state.user?.email
         if (userRole) {
-          const SUPER_ADMIN_EMAILS = new Set(['pappumahato98@gmail.com', 'mypradip98@gmail.com'])
-          const isSuperAdmin = userEmail ? SUPER_ADMIN_EMAILS.has(userEmail.toLowerCase()) : false
+          const isSuperAdminUser = userEmail ? isSuperAdmin(userEmail) : false
           const ROLE_LEVELS: Record<string, number> = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }
           usePropertyStore.getState().setCanSwitchProperty(
-            isSuperAdmin || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
+            isSuperAdminUser || (ROLE_LEVELS[userRole.toLowerCase()] ?? 0) >= 4
           )
         }
         // Sync properties from backend so the property list is fresh after login

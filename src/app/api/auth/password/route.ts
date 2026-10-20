@@ -76,12 +76,20 @@ export async function PUT(req: NextRequest) {
       data: { passwordHash: newHash },
     })
 
+    // Revoke ALL refresh tokens (sessions) for this user so they must re-login.
+    // This prevents the old session from continuing after a password change.
+    await db.refreshToken.deleteMany({
+      where: { userId: user.id },
+    }).catch((err) => {
+      console.error('[auth] Failed to revoke sessions after password change:', err)
+    })
+
     logSecurityEvent({
       type: 'password_change', level: 'info',
       userId: auth.user.userId, email: auth.user.email,
       ipAddress: ip, userAgent: getClientUA(req),
       path: '/api/auth/password', method: 'PUT',
-      details: 'Password changed successfully',
+      details: 'Password changed successfully — all sessions revoked',
     })
 
     return NextResponse.json({

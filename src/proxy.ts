@@ -59,6 +59,7 @@ const PUBLIC_API_ROUTES = [
   '/api/auth/refresh',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/api/auth/verify-2fa',
   '/api/ping',
   '/api/health',
   '/api/config/realtime',
@@ -70,6 +71,27 @@ function isPublicApiRoute(pathname: string): boolean {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  // ── Security Headers ──────────────────────────────────────
+  // Applied to ALL responses (pages + API)
+  const response = NextResponse.next()
+
+  response.headers.set('X-Content-Type-Options', 'nosniff')
+  response.headers.set('X-Frame-Options', 'SAMEORIGIN')
+  response.headers.set('X-XSS-Protection', '1; mode=block')
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  response.headers.set(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=(self), payment=()'
+  )
+
+  // HSTS — only in production (must have HTTPS)
+  if (process.env.NODE_ENV === 'production') {
+    response.headers.set(
+      'Strict-Transport-Security',
+      'max-age=63072000; includeSubDomains; preload'
+    )
+  }
 
   // ── Auth gate: protect all non-public API routes ─────────────────────────
   // Ensures a Bearer token is present at the edge before reaching the handler.
@@ -84,7 +106,6 @@ export async function proxy(request: NextRequest) {
   // For API GET requests, add Cache-Control headers
   if (pathname.startsWith('/api/') && request.method === 'GET') {
     const rule = getCacheRule(pathname)
-    const response = NextResponse.next()
 
     if (rule.maxAge === 0) {
       response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')
@@ -104,8 +125,8 @@ export async function proxy(request: NextRequest) {
     return response
   }
 
-  // Page routes: no-op pass-through
-  return NextResponse.next()
+  // Page routes: return response with security headers
+  return response
 }
 
 export const config = {

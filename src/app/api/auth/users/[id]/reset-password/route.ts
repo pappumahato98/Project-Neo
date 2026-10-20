@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, invalidateCache } from '@/lib/cache'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { requireAuth, getClientIp, getClientUA } from '@/lib/security/auth-helpers'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { clearCacheHeaders } from '@/lib/api-response'
 
@@ -74,8 +74,8 @@ export async function PUT(
       level: 'warning',
       userId,
       email: targetUser.email,
-      ipAddress: request.headers.get('x-forwarded-for') || 'unknown',
-      userAgent: request.headers.get('user-agent') || undefined,
+      ipAddress: getClientIp(request),
+      userAgent: getClientUA(request),
       path: `/api/auth/users/${userId}/reset-password`,
       method: 'PUT',
       details: `Admin ${auth.user.email} directly reset password for ${targetUser.email}`,

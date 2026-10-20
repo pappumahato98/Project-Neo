@@ -6,29 +6,13 @@ import {
   getRefreshCookieOptions,
   REFRESH_COOKIE_NAME,
   getClearRefreshCookie,
+  parseCookies,
 } from '@/lib/auth/token'
 import { generateCsrfToken, validateCsrf, validateOrigin } from '@/lib/auth/csrf'
 import { rotateRefreshToken } from '@/lib/auth/rotation'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { isDatabaseError, errorSummary } from '@/lib/auth/fallback-users'
-
-/**
- * Parse a raw cookie string into a key→value map.
- */
-function parseCookies(cookieHeader: string): Map<string, string> {
-  const map = new Map<string, string>()
-  if (!cookieHeader) return map
-  for (const pair of cookieHeader.split(';')) {
-    const trimmed = pair.trim()
-    const eqIdx = trimmed.indexOf('=')
-    if (eqIdx === -1) continue
-    const name = trimmed.substring(0, eqIdx).trim()
-    const value = trimmed.substring(eqIdx + 1).trim()
-    map.set(name, value)
-  }
-  return map
-}
 
 // ─── POST /api/auth/refresh ─────────────────────────
 

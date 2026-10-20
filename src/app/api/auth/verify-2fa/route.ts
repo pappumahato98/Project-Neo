@@ -1,12 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { timingSafeEqual } from 'crypto'
 import { db } from '@/lib/db'
 import { signAccessToken } from '@/lib/auth/token'
 
-// Demo TOTP code for testing
+// Demo TOTP code for testing — ONLY works in non-production environments
 const DEMO_TOTP_CODE = '123456'
 
-// Demo backup codes
+// Demo backup codes — ONLY works in non-production environments
 const DEMO_BACKUP_CODES = ['aaaa-bbbb', 'cccc-dddd', 'eeee-ffff']
+
+/**
+ * Timing-safe string comparison to prevent timing attacks.
+ * Both strings must be the same length; if not, the comparison fails.
+ */
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  return timingSafeEqual(Buffer.from(a, 'utf-8'), Buffer.from(b, 'utf-8'))
+}
+
+/** Check if demo/codes are allowed (non-production only) */
+function isDemoAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production'
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -46,22 +61,43 @@ export async function POST(request: NextRequest) {
       // 3. Verify the TOTP code using speakeasy.totp.verify()
       // 4. Check for replay attacks (code reuse within time window)
       //
-      // For demo: accept the DEMO_TOTP_CODE
-      const isVerified = code === DEMO_TOTP_CODE
-
-      if (!isVerified) {
+      // SECURITY: Demo code is ONLY accepted in non-production environments
+      if (isDemoAllowed()) {
+        if (!safeEqual(code, DEMO_TOTP_CODE)) {
+          return NextResponse.json(
+            {
+              verified: false,
+              message: 'Invalid verification code. Please try again.',
+            },
+            { status: 200 }
+          )
+        }
+      } else {
+        // In production, TOTP verification must use a real TOTP library
+        // For now, reject all codes since real TOTP is not implemented
         return NextResponse.json(
           {
             verified: false,
-            message: 'Invalid verification code. Please try again.',
+            message: '2FA verification is not fully configured on this server. Contact administrator.',
           },
           { status: 200 }
         )
       }
     } else {
       // Backup code verification
+      if (!isDemoAllowed()) {
+        // In production, backup codes must be validated against the database
+        return NextResponse.json(
+          {
+            verified: false,
+            message: 'Invalid backup code. Please try a different one.',
+          },
+          { status: 200 }
+        )
+      }
       const normalizedCode = code.trim().toLowerCase()
-      if (!DEMO_BACKUP_CODES.includes(normalizedCode)) {
+      const isValidBackup = DEMO_BACKUP_CODES.some(bc => safeEqual(normalizedCode, bc))
+      if (!isValidBackup) {
         return NextResponse.json(
           {
             verified: false,
