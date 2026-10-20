@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
 
     try {
     const body = await request.json()
-    const { code, name, type, parentId, department, budgetAllocated, active } = body
+    const { code, name, type, parentCode, department, budgetAllocated, active } = body
 
     if (!code || !name) {
       return cachedError('Missing required fields: code, name', 400)
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check for duplicate code
-    const existing = await db.costCenter.findUnique({ where: { code } })
+    const existing = await db.costCenter.findFirst({ where: { code, propertyId } })
     if (existing) {
       return cachedError('Cost center code already exists', 400)
     }
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
         code,
         name,
         type: type || 'department',
-        parentId: parentId || null,
+        parentCode: parentCode || null,
         department: department || null,
         budgetAllocated: parseFloat(budgetAllocated) || 0,
         active: active !== undefined ? active : true,
@@ -142,7 +142,7 @@ export async function PATCH(request: NextRequest) {
     }
     if (fields.name !== undefined) data.name = fields.name
     if (fields.type !== undefined) data.type = fields.type
-    if (fields.parentId !== undefined) data.parentId = fields.parentId || null
+    if (fields.parentCode !== undefined) data.parentCode = fields.parentCode || null
     if (fields.department !== undefined) data.department = fields.department || null
     if (fields.budgetAllocated !== undefined) data.budgetAllocated = parseFloat(fields.budgetAllocated) || 0
     if (fields.budgetUsed !== undefined) data.budgetUsed = parseFloat(fields.budgetUsed) || 0

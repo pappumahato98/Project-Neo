@@ -143,8 +143,8 @@ export async function PATCH(request: NextRequest) {
     const data: Prisma.CostAllocationUpdateInput = {}
     let amountDelta = 0
 
-    if (fields.costCenterId !== undefined) data.costCenterId = fields.costCenterId
-    if (fields.accountId !== undefined) data.accountId = fields.accountId || null
+    if (fields.costCenterId !== undefined) data.costCenter = { connect: { id: fields.costCenterId } }
+    if (fields.accountId !== undefined) data.account = fields.accountId ? { connect: { id: fields.accountId } } : { disconnect: true }
     if (fields.amount !== undefined) {
       const newAmt = parseFloat(fields.amount) || 0
       amountDelta = newAmt - existing.amount

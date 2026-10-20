@@ -224,13 +224,13 @@ export async function POST(request: NextRequest) {
       finalInvoiceNumber = `INV-${dateStr}-${String(todayCount + 1).padStart(3, '0')}`
 
       // Check uniqueness
-      const exists = await db.invoice.findUnique({ where: { invoiceNumber: finalInvoiceNumber } })
+      const exists = await db.invoice.findFirst({ where: { invoiceNumber: finalInvoiceNumber, propertyId } })
       if (exists) {
         finalInvoiceNumber = `INV-${dateStr}-${String(todayCount + 2).padStart(3, '0')}`
       }
     } else {
       // Verify uniqueness of provided number
-      const exists = await db.invoice.findUnique({ where: { invoiceNumber: finalInvoiceNumber } })
+      const exists = await db.invoice.findFirst({ where: { invoiceNumber: finalInvoiceNumber, propertyId } })
       if (exists) {
         return cachedError('Invoice number already exists', 409)
       }

@@ -105,8 +105,8 @@ export async function POST(request: NextRequest) {
     const grossProfit = rev - dCosts
     const marginPct = rev > 0 ? (grossProfit / rev) * 100 : 0
 
-    // Check if code already exists (it's @unique)
-    const existing = await db.profitCenter.findUnique({ where: { code } })
+    // Check if code already exists (it's @unique within property)
+    const existing = await db.profitCenter.findFirst({ where: { code, propertyId } })
     if (existing) {
       // Update existing profit center
       const updated = await withRetry(() =>
