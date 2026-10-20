@@ -38,6 +38,9 @@ model AuthUser {
   activityLogs   ActivityLog[]
   refreshTokens  RefreshToken[]
   passwordResets PasswordReset[]
+
+  @@index([role])
+  @@index([active])
 }
 
 model RefreshToken {
@@ -186,6 +189,8 @@ model Property {
   featureFlags           FeatureFlag[]
   activityLogsProperty   ActivityLog[]
   supportTickets         SupportTicket[]
+
+  @@index([active])
 }
 
 // ─── ROOM MANAGEMENT ──────────────────────────────────────────
@@ -245,9 +250,9 @@ model Room {
 
   @@unique([number, propertyId])
   @@index([status])
-  @@index([propertyId])
   @@index([typeId])
   @@index([propertyId, status])
+  @@index([connectingRoomId])
 }
 
 model RoomRestriction {
@@ -263,10 +268,9 @@ model RoomRestriction {
   property   Property @relation(fields: [propertyId], references: [id])
   roomType   RoomType @relation(fields: [roomTypeId], references: [id])
 
-  @@index([propertyId])
-  @@index([roomTypeId])
   @@index([date])
   @@index([roomTypeId, date])
+  @@index([propertyId, date])
 }
 
 // ─── RATE MANAGEMENT ──────────────────────────────────────────
@@ -305,7 +309,7 @@ model DailyRate {
   ratePlan   RatePlan @relation(fields: [ratePlanId], references: [id])
 
   @@unique([ratePlanId, date])
-  @@index([propertyId])
+  @@index([propertyId, date])
 }
 
 // ─── GUEST / CRM ──────────────────────────────────────────────
@@ -392,12 +396,9 @@ model Reservation {
   wakeUpCalls    WakeUpCall[]
   posOrders      PosOrder[]
 
-  @@index([status])
   @@index([checkIn])
   @@index([checkOut])
-  @@index([roomId])
   @@index([guestId])
-  @@index([propertyId])
   @@index([status, checkIn])
   @@index([status, checkOut])
   @@index([roomTypeId])
@@ -430,10 +431,8 @@ model Folio {
   ratePostings RoomRatePosting[]
   posOrders    PosOrder[]
 
-  @@index([reservationId])
   @@index([guestId])
   @@index([status])
-  @@index([propertyId])
   @@index([propertyId, status])
   @@index([reservationId, folioType])
 }
@@ -462,6 +461,7 @@ model FolioTransaction {
   @@index([createdAt])
   @@index([transactionType])
   @@index([propertyId])
+  @@index([journalEntryId])
 }
 
 model FolioPayment {
@@ -551,6 +551,7 @@ model MenuItem {
   @@index([outletId])
   @@index([category])
   @@index([available])
+  @@index([recipeId])
 }
 
 model PosOrder {
@@ -583,7 +584,6 @@ model PosOrder {
   @@index([status])
   @@index([createdAt])
   @@index([outletId])
-  @@index([propertyId])
   @@index([reservationId])
   @@index([folioId])
   @@index([propertyId, status])
@@ -606,9 +606,10 @@ model OrderItem {
   order      PosOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
 
-  @@index([propertyId])
   @@index([orderId])
   @@index([menuItemId])
+  @@index([status])
+  @@index([propertyId, orderId])
 }
 
 // ─── HOUSEKEEPING ─────────────────────────────────────────────
@@ -634,9 +635,10 @@ model HkTask {
 
   @@index([status])
   @@index([roomId])
-  @@index([propertyId])
   @@index([propertyId, status])
   @@index([assignedTo])
+  @@index([scheduledTime])
+  @@index([taskType])
 }
 
 model HkInspectionAudit {
@@ -682,6 +684,7 @@ model LostFound {
   @@index([status])
   @@index([category])
   @@index([roomId])
+  @@index([foundDate])
 }
 
 // ─── HOUSEKEEPING WORKFLOW ───────────────────────────────────
@@ -708,9 +711,10 @@ model HkWorkFlow {
 
   @@index([status])
   @@index([priority])
-  @@index([propertyId])
   @@index([propertyId, status])
   @@index([roomId])
+  @@index([requestedDate])
+  @@index([assignedTo])
 }
 
 // ─── EVENTS & BANQUET ────────────────────────────────────────
@@ -735,10 +739,11 @@ model Event {
   propertyId     String   @default("prop-1")
   property       Property @relation(fields: [propertyId], references: [id])
 
-  @@index([propertyId])
   @@index([status])
   @@index([startDate])
   @@index([eventType])
+  @@index([propertyId, startDate])
+  @@index([endDate])
 }
 
 // ─── HR & EMPLOYEES ───────────────────────────────────────────
@@ -770,7 +775,9 @@ model Employee {
 
   @@index([department])
   @@index([email])
-  @@index([propertyId])
+  @@index([status])
+  @@index([propertyId, status])
+  @@index([propertyId, department])
 }
 
 // ─── OPERATIONS ────────────────────────────────────────────────
@@ -800,7 +807,6 @@ model NightAudit {
   property      Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status, businessDate])
-  @@index([propertyId])
   @@index([propertyId, businessDate])
 }
 
@@ -827,8 +833,8 @@ model CashierShift {
   @@index([sessionNo])
   @@index([status])
   @@index([startDate])
-  @@index([propertyId])
   @@index([cashierId])
+  @@index([propertyId, status])
 }
 
 // ─── INVENTORY ────────────────────────────────────────────────
@@ -857,6 +863,8 @@ model InventoryItem {
 
   @@unique([barcode, propertyId])
   @@index([propertyId])
+  @@index([category])
+  @@index([active])
 }
 
 model StockMovement {
@@ -939,7 +947,6 @@ model WorkOrder {
   @@index([priority])
   @@index([roomId])
   @@index([createdAt])
-  @@index([propertyId])
   @@index([propertyId, status])
 }
 
@@ -993,7 +1000,6 @@ model JournalEntry {
   propertyId String             @default("prop-1")
   property   Property           @relation(fields: [propertyId], references: [id])
 
-  @@index([propertyId])
   @@index([date])
   @@index([status])
   @@index([propertyId, status])
@@ -1022,6 +1028,7 @@ model JournalEntryLine {
   @@index([propertyId])
   @@index([entryId])
   @@index([accountId])
+  @@index([subAccountId])
 }
 
 // ─── ACCOUNTING PERIODS (Month-end / Year-end close) ─────
@@ -1044,6 +1051,8 @@ model AccountingPeriod {
   @@unique([period, propertyId])
   @@index([status])
   @@index([propertyId])
+  @@index([startDate])
+  @@index([endDate])
 }
 
 // ─── RECONCILIATION ─────────────────────────────────────
@@ -1070,6 +1079,7 @@ model Reconciliation {
   @@index([accountId])
   @@index([status])
   @@index([propertyId])
+  @@index([statementDate])
 }
 
 // ─── ATTENDANCE ───────────────────────────────────────────────
@@ -1090,10 +1100,11 @@ model Attendance {
   propertyId   String   @default("prop-1")
   property     Property @relation(fields: [propertyId], references: [id])
 
-  @@index([propertyId])
-  @@index([employeeId])
   @@index([date])
   @@index([employeeId, date])
+  @@index([status])
+  @@index([propertyId, date])
+  @@index([propertyId, status])
 }
 
 // ─── PAYROLL ──────────────────────────────────────────────────
@@ -1118,7 +1129,6 @@ model Payroll {
   property     Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
-  @@index([employeeId])
   @@index([month])
   @@index([status])
   @@index([employeeId, month])
@@ -1174,8 +1184,8 @@ model PurchaseOrder {
   @@unique([poNumber, propertyId])
   @@index([status])
   @@index([vendorId])
-  @@index([poNumber])
-  @@index([propertyId])
+  @@index([propertyId, status])
+  @@index([date])
 }
 
 // ─── REQUISITIONS ─────────────────────────────────────────────
@@ -1196,9 +1206,10 @@ model Requisition {
   propertyId  String    @default("prop-1")
   property    Property  @relation(fields: [propertyId], references: [id])
 
-  @@index([propertyId])
   @@index([status])
   @@index([department])
+  @@index([propertyId, status])
+  @@index([requestDate])
 }
 
 // ─── ASSETS ────────────────────────────────────────────────────
@@ -1277,6 +1288,8 @@ model RoomMoveLog {
   @@index([propertyId])
   @@index([reservationId])
   @@index([createdAt])
+  @@index([fromRoomId])
+  @@index([toRoomId])
 }
 
 // ─── CHANNELS ─────────────────────────────────────────────────
@@ -1453,6 +1466,7 @@ model WaitlistEntry {
   @@index([priority])
   @@index([checkInDate])
   @@index([propertyId])
+  @@index([roomTypeId])
 }
 
 // ─── WAKE-UP CALLS ──────────────────────────────────
@@ -1481,6 +1495,8 @@ model WakeUpCall {
   @@index([status])
   @@index([scheduledTime])
   @@index([propertyId])
+  @@index([reservationId])
+  @@index([roomId])
 }
 
 // ─── LEAVE MANAGEMENT ──────────────────────────────────────
@@ -1504,10 +1520,11 @@ model LeaveRequest {
   property        Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status])
-  @@index([employeeId])
   @@index([department])
   @@index([startDate])
-  @@index([propertyId])
+  @@index([propertyId, status])
+  @@index([employeeId, status])
+  @@index([endDate])
 }
 
 // ─── PERFORMANCE REVIEWS ──────────────────────────────────
@@ -1541,6 +1558,7 @@ model PerformanceReview {
   @@index([reviewPeriod])
   @@index([status])
   @@index([propertyId])
+  @@index([reviewerId])
 }
 
 // ─── TRAINING ────────────────────────────────────────────
@@ -1584,8 +1602,9 @@ model TrainingEnrollment {
   property     Property @relation(fields: [propertyId], references: [id])
 
   @@index([sessionId])
-  @@index([employeeId])
   @@index([propertyId])
+  @@index([status])
+  @@index([employeeId, status])
 }
 
 // ─── SHIFT EXCHANGE ──────────────────────────────────────
@@ -1614,6 +1633,7 @@ model ShiftExchange {
   @@index([requesterDept])
   @@index([exchangeDate])
   @@index([propertyId])
+  @@index([targetId])
 }
 
 // ─── RECRUITMENT ────────────────────────────────────────
@@ -1691,6 +1711,7 @@ model Budget {
   @@index([department])
   @@index([status])
   @@index([propertyId])
+  @@index([accountId])
 }
 
 // ─── INVOICES ───────────────────────────────────────────
@@ -1720,7 +1741,8 @@ model Invoice {
   @@index([status])
   @@index([type])
   @@index([date])
-  @@index([propertyId])
+  @@index([propertyId, status])
+  @@index([dueDate])
 }
 
 model InvoiceLineItem {
@@ -1766,6 +1788,7 @@ model TaxReturn {
 
   @@unique([period, propertyId])
   @@index([propertyId])
+  @@index([status])
 }
 
 model TaxDeduction {
@@ -1839,6 +1862,7 @@ model CostAllocation {
   @@index([propertyId])
   @@index([costCenterId])
   @@index([accountId])
+  @@index([journalLineId])
 }
 
 // ─── Employee Documents ──────────────────────────────────────
@@ -1901,11 +1925,12 @@ model Grievance {
   property   Property             @relation(fields: [propertyId], references: [id])
 
   @@unique([grievanceNumber, propertyId])
-  @@index([propertyId])
   @@index([status])
   @@index([type])
   @@index([priority])
   @@index([raisedById])
+  @@index([assignedToId])
+  @@index([resolvedById])
 }
 
 model DisciplinaryAction {
@@ -1940,6 +1965,7 @@ model DisciplinaryAction {
   @@index([employeeId])
   @@index([grievanceId])
   @@index([status])
+  @@index([issuedById])
 }
 
 // ─── OVERTIME ─────────────────────────────────────────────
@@ -1989,7 +2015,6 @@ model SalaryStructure {
   property      Property @relation(fields: [propertyId], references: [id])
 
   @@unique([employeeId, propertyId])
-  @@index([employeeId])
   @@index([propertyId])
 }
 
@@ -2102,6 +2127,7 @@ model FixedAsset {
   @@index([status])
   @@index([location])
   @@index([propertyId])
+  @@index([glAccountId])
 }
 
 model AssetDisposal {
@@ -2148,6 +2174,7 @@ model BankAccount {
   @@index([status])
   @@index([bankName])
   @@index([propertyId])
+  @@index([glAccountId])
 }
 
 model BankTransaction {
@@ -2193,6 +2220,7 @@ model BankTransfer {
   @@index([toAccountId])
   @@index([date])
   @@index([propertyId])
+  @@index([status])
 }
 
 // ─── PROFIT CENTERS ────────────────────────────────────────
@@ -2215,7 +2243,6 @@ model ProfitCenter {
   property      Property @relation(fields: [propertyId], references: [id])
 
   @@unique([code, propertyId])
-  @@index([code])
   @@index([period])
   @@index([active])
   @@index([propertyId])
@@ -2342,8 +2369,9 @@ model Department {
   @@unique([name, propertyId])
   @@unique([code, propertyId])
   @@index([active])
-  @@index([code])
   @@index([propertyId])
+  @@index([headId])
+  @@index([parentId])
 }
 
 // ─── GOODS RECEIVED NOTE (GRN) ─────────────────────────────
@@ -2366,8 +2394,8 @@ model GoodsReceivedNote {
   @@unique([grnNumber, propertyId])
   @@index([purchaseOrderId])
   @@index([status])
-  @@index([grnNumber])
   @@index([propertyId])
+  @@index([receivedDate])
 }
 
 model GoodsReceivedNoteLine {
@@ -2405,7 +2433,6 @@ model DepreciationEntry {
   createdAt       DateTime   @default(now())
 
   @@unique([assetId, period])
-  @@index([assetId])
   @@index([period])
   @@index([propertyId])
 }
@@ -2486,7 +2513,6 @@ model StaffPerformance {
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@unique([employeeId, period])
-  @@index([employeeId])
   @@index([period])
   @@index([propertyId])
 }
