@@ -136,3 +136,29 @@ Stage Summary:
 - No routes import from deprecated api-auth.ts or session-store.ts
 - Lint passes with 0 errors
 - Successfully pushed to GitHub
+---
+Task ID: 1
+Agent: main
+Task: Fix "Account temporarily locked" state being lost on page refresh
+
+Work Log:
+- Analyzed the bug: lockout state (failedAttempts, lockoutUntil, rateLimitSeconds) was stored only in React state, which resets on page refresh
+- Added LockoutPersistData interface and helper functions (readLockoutPersist, writeLockoutPersist, clearLockoutPersist) to manage localStorage persistence
+- Added rateLimitUntilRef (useRef) to track rate limit expiry as an absolute timestamp instead of countdown seconds
+- Added lockoutEmailRef (useRef) to track which email the lockout belongs to
+- Added useEffect on mount to restore lockout state from localStorage (survives page refresh)
+- Added useEffect to persist lockout state to localStorage whenever it changes
+- Updated rate limit countdown timer to calculate and store rateLimitUntil timestamp
+- Updated lockdown countdown timer to clear localStorage when client-side lock expires
+- Updated 429 handler to set rateLimitUntilRef when server rate limit is received
+- Updated all successful login paths (3 locations) to clear localStorage and reset refs
+- Added email onChange handler to reset lockout state when user switches to a different email
+- Verified lint passes (0 errors, only intentional warnings)
+
+Stage Summary:
+- Fixed the core bug where "Account temporarily locked" state disappeared on page refresh
+- Lockout state is now persisted to localStorage under key 'pms_auth_lockout'
+- On page refresh, lockout state is restored if it hasn't expired
+- On successful login, lockout state is cleared from localStorage
+- On email change, lockout state is reset if it belongs to a different email
+- When lockout expires naturally, localStorage is cleaned up

@@ -34,11 +34,48 @@ import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from '@/comp
 import { AvatarPicker } from '@/components/shared/avatar-picker'
 
 const LOGIN_TIMEOUT_MS = 15_000
+const LOCKOUT_STORAGE_KEY = 'pms_auth_lockout'
 
 function formatSeconds(secs: number): string {
   const m = Math.floor(secs / 60)
   const s = secs % 60
   return m > 0 ? `${m}m ${s}s` : `${s}s`
+}
+
+interface LockoutPersistData {
+  email: string
+  failedAttempts: number
+  lockoutUntil: number      // timestamp ms
+  rateLimitUntil: number    // timestamp ms
+}
+
+function readLockoutPersist(): LockoutPersistData | null {
+  try {
+    const raw = localStorage.getItem(LOCKOUT_STORAGE_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw) as LockoutPersistData
+    // Discard if fully expired
+    const now = Date.now()
+    if (data.lockoutUntil <= now && data.rateLimitUntil <= now && data.failedAttempts === 0) {
+      localStorage.removeItem(LOCKOUT_STORAGE_KEY)
+      return null
+    }
+    return data
+  } catch {
+    return null
+  }
+}
+
+function writeLockoutPersist(data: LockoutPersistData) {
+  try {
+    localStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(data))
+  } catch {}
+}
+
+function clearLockoutPersist() {
+  try {
+    localStorage.removeItem(LOCKOUT_STORAGE_KEY)
+  } catch {}
 }
 
 type AuthView = 'signin' | 'signup' | 'forgot' | 'reset' | 'two-factor'
@@ -104,17 +141,37 @@ export function LoginPage() {
   const [lockoutUntil, setLockoutUntil] = React.useState(0) // timestamp
   const [lockdownCountdown, setLockdownCountdown] = React.useState(0) // seconds remaining
 
+  // Track rateLimitUntil timestamp for localStorage persistence
+  const rateLimitUntilRef = React.useRef(0)
+  // Track which email the lockout belongs to (clear state if user switches email)
+  const lockoutEmailRef = React.useRef('')
+
   // Honeypot field (bot detection)
   const [honeypot, setHoneypot] = React.useState('')
 
   // Countdown timer for rate-limited logins
   React.useEffect(() => {
-    if (rateLimitSeconds <= 0) return
+    if (rateLimitSeconds <= 0) {
+      // Rate limit expired — clear the ref and localStorage
+      if (rateLimitUntilRef.current > 0) {
+        rateLimitUntilRef.current = 0
+        // Only clear persist if no other lockout is active
+        if (lockoutUntil <= Date.now() && failedAttempts === 0) {
+          clearLockoutPersist()
+        }
+      }
+      return
+    }
+    // Set the rateLimitUntil timestamp if not already set (new lockout just started)
+    if (rateLimitUntilRef.current <= Date.now()) {
+      rateLimitUntilRef.current = Date.now() + rateLimitSeconds * 1000
+    }
     const timer = setInterval(() => {
       setRateLimitSeconds(prev => {
         if (prev <= 1) {
           clearInterval(timer)
           setError('')
+          rateLimitUntilRef.current = 0
           return 0
         }
         return prev - 1
@@ -129,7 +186,13 @@ export function LoginPage() {
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((lockoutUntil - Date.now()) / 1000))
       setLockdownCountdown(remaining)
-      if (remaining <= 0) setLockoutUntil(0)
+      if (remaining <= 0) {
+        setLockoutUntil(0)
+        // Clear persisted lockout when client-side lock expires
+        if (rateLimitUntilRef.current <= Date.now() && failedAttempts === 0) {
+          clearLockoutPersist()
+        }
+      }
     }
     tick()
     const timer = setInterval(tick, 1000)
@@ -166,6 +229,75 @@ export function LoginPage() {
       }
     } catch {}
   }, [])
+
+  // Restore lockout state from localStorage on mount (survives page refresh)
+  React.useEffect(() => {
+    const persisted = readLockoutPersist()
+    if (!persisted) return
+
+    const now = Date.now()
+
+    // Restore the email if available
+    if (persisted.email) {
+      setEmail(persisted.email)
+      setRememberMe(true)
+      lockoutEmailRef.current = persisted.email
+    }
+
+    // Restore failed attempts
+    if (persisted.failedAttempts > 0) {
+      setFailedAttempts(persisted.failedAttempts)
+    }
+
+    // Restore rate limit countdown
+    if (persisted.rateLimitUntil > now) {
+      const remainingSec = Math.ceil((persisted.rateLimitUntil - now) / 1000)
+      setRateLimitSeconds(remainingSec)
+      rateLimitUntilRef.current = persisted.rateLimitUntil
+      setError(`Too many login attempts. Try again in ${formatSeconds(remainingSec)}.`)
+    } else if (persisted.rateLimitUntil > 0) {
+      // Expired — reset the ref
+      rateLimitUntilRef.current = 0
+    }
+
+    // Restore client-side lockout
+    if (persisted.lockoutUntil > now) {
+      setLockoutUntil(persisted.lockoutUntil)
+    }
+
+    // Clean up localStorage if everything has expired
+    if (persisted.rateLimitUntil <= now && persisted.lockoutUntil <= now && persisted.failedAttempts === 0) {
+      clearLockoutPersist()
+    }
+  }, [])
+
+  // Persist lockout state to localStorage whenever it changes
+  React.useEffect(() => {
+    // Only persist when there's meaningful lockout state
+    const now = Date.now()
+    const rateLimitUntil = rateLimitUntilRef.current
+    const hasActiveLockout = (
+      failedAttempts > 0 ||
+      (lockoutUntil > now) ||
+      (rateLimitUntil > now)
+    )
+
+    if (!hasActiveLockout) {
+      // No active lockout — clear persisted data
+      clearLockoutPersist()
+      return
+    }
+
+    // Persist current lockout state
+    const currentEmail = email.trim().toLowerCase()
+    lockoutEmailRef.current = currentEmail
+    writeLockoutPersist({
+      email: currentEmail,
+      failedAttempts,
+      lockoutUntil,
+      rateLimitUntil,
+    })
+  }, [failedAttempts, lockoutUntil, rateLimitSeconds, email])
 
   // Detect resetToken in URL params (from email reset link)
   React.useEffect(() => {
@@ -263,6 +395,7 @@ export function LoginPage() {
 
         // Rate limited (429) — start countdown
         if (res.status === 429 && data.retryAfter) {
+          rateLimitUntilRef.current = Date.now() + data.retryAfter * 1000
           setRateLimitSeconds(data.retryAfter)
           setError(`Too many login attempts. Try again in ${formatSeconds(data.retryAfter)}.`)
           setLoading(false)
@@ -300,6 +433,8 @@ export function LoginPage() {
                   if (retryData.csrfToken) setCsrfToken(retryData.csrfToken)
                   if (retryData.user) useAuthStore.getState().login(retryData.user, retryData.accessToken)
                   setFailedAttempts(0)
+                  rateLimitUntilRef.current = 0
+                  clearLockoutPersist()
                   setError('')
                 } else {
                   const retryErr = await retryRes.json().catch(() => ({}))
@@ -332,6 +467,8 @@ export function LoginPage() {
                 if (retryData.csrfToken) setCsrfToken(retryData.csrfToken)
                 if (retryData.user) useAuthStore.getState().login(retryData.user, retryData.accessToken)
                 setFailedAttempts(0)
+                rateLimitUntilRef.current = 0
+                clearLockoutPersist()
                 setError('')
                 return
               }
@@ -357,6 +494,8 @@ export function LoginPage() {
 
       // Reset failed attempts on successful login
       setFailedAttempts(0)
+      rateLimitUntilRef.current = 0
+      clearLockoutPersist()
 
       // Check if 2FA is required
       if (data.requiresTwoFactor) {
@@ -670,7 +809,22 @@ export function LoginPage() {
                       type="email"
                       placeholder="you@example.com"
                       value={email}
-                      onChange={e => { setEmail(e.target.value); setError('') }}
+                      onChange={e => {
+                        const newEmail = e.target.value
+                        setEmail(newEmail)
+                        setError('')
+                        // If user changes email and lockout belongs to different email, reset lockout state
+                        const normalizedNew = newEmail.trim().toLowerCase()
+                        if (lockoutEmailRef.current && normalizedNew !== lockoutEmailRef.current) {
+                          setFailedAttempts(0)
+                          setLockoutUntil(0)
+                          setLockdownCountdown(0)
+                          setRateLimitSeconds(0)
+                          rateLimitUntilRef.current = 0
+                          lockoutEmailRef.current = ''
+                          clearLockoutPersist()
+                        }
+                      }}
                       className="pl-10 h-11"
                       autoComplete="email"
                       spellCheck={false}
