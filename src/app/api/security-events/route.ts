@@ -4,9 +4,9 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { broadcastEvent } from '@/lib/broadcast'
 
-// GET /api/security-events — List security events (global, no propertyId filter)
+// GET /api/security-events — List security events (admin-only, no propertyId filter)
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
     const { searchParams } = new URL(request.url)
@@ -37,9 +37,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/security-events — Create a security event (global, no propertyId)
+// POST /api/security-events — Create a security event (admin-only, no propertyId)
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()

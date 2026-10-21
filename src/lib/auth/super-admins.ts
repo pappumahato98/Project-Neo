@@ -5,13 +5,22 @@
  * all role checks. This is the SINGLE SOURCE OF TRUTH — do NOT
  * duplicate this list in other files.
  *
- * To add a super admin, add their email here and nowhere else.
+ * Emails can be configured via the SUPER_ADMIN_EMAILS env var (comma-separated).
+ * If not set, falls back to the hardcoded defaults below.
  */
 
-export const SUPER_ADMIN_EMAILS: ReadonlySet<string> = new Set([
+const ENV_EMAILS = process.env.SUPER_ADMIN_EMAILS
+  ? process.env.SUPER_ADMIN_EMAILS.split(',').map(e => e.trim().toLowerCase()).filter(Boolean)
+  : []
+
+const DEFAULT_EMAILS = [
   'pappumahato98@gmail.com',
   'mypradip98@gmail.com',
-])
+]
+
+export const SUPER_ADMIN_EMAILS: ReadonlySet<string> = new Set(
+  ENV_EMAILS.length > 0 ? ENV_EMAILS : DEFAULT_EMAILS
+)
 
 /**
  * Check if an email belongs to a super admin (case-insensitive).

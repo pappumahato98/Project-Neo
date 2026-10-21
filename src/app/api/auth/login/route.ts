@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { randomUUID } from 'crypto'
-import bcrypt from 'bcryptjs'
 import { db, awaitSchemaSync } from '@/lib/db'
 import {
   signAccessToken,
@@ -159,8 +158,9 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // Verify password
-    const valid = await bcrypt.compare(password, user.passwordHash)
+    // Verify password (supports both legacy SHA-256 and modern bcrypt)
+    const { verifyPassword, isLegacyHash, hashPassword } = await import('@/lib/security/password')
+    const valid = await verifyPassword(password, user.passwordHash)
     if (!valid) {
       logSecurityEvent({
         type: 'auth_failure', level: 'warning',
@@ -173,6 +173,16 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Login successful ──
+    // Auto-upgrade legacy SHA-256 hashes to bcrypt on successful login
+    if (isLegacyHash(user.passwordHash)) {
+      try {
+        const newHash = await hashPassword(password)
+        await db.authUser.update({ where: { id: user.id }, data: { passwordHash: newHash } })
+      } catch (rehashErr) {
+        console.error('[auth] Failed to rehash legacy password:', rehashErr)
+      }
+    }
+
     const accessToken = await signAccessToken(user)
     const { raw: refreshTokenRaw, hash: refreshTokenHash } = generateRefreshToken()
     const csrf = generateCsrfToken()

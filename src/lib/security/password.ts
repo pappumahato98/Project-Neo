@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { timingSafeEqual } from 'crypto'
 
-const BCRYPT_ROUNDS = 10
+const BCRYPT_ROUNDS = 12
 
 /**
  * Timing-safe string comparison to prevent timing attacks.

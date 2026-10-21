@@ -95,14 +95,11 @@ function generateEventId(): string {
 // ─── Secret Generation ────────────────────────────────────────────
 export function generateSecret(): string {
   const bytes = new Uint8Array(32)
-  // Use crypto.getRandomValues if available (Node 15+)
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(bytes)
   } else {
-    // Fallback for older environments
-    for (let i = 0; i < 32; i++) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
+    // Node 15+ always has crypto.getRandomValues; if unavailable, throw rather than use insecure RNG
+    throw new Error('crypto.getRandomValues is not available — cannot generate secure webhook secret')
   }
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
