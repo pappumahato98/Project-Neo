@@ -65,6 +65,7 @@ const nextConfig: NextConfig = {
     '*.space-z.ai',
     '127.0.0.1',
     'localhost',
+    '21.0.14.247',
   ],
   experimental: {
     // Optimize for memory-constrained environments (4GB RAM)
