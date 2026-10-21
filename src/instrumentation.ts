@@ -18,6 +18,32 @@ export async function register() {
     return
   }
 
+  // ── Force-load .env values, overriding system defaults ──────────────
+  // System env vars can override .env in Next.js. We want .env to win.
+  // Only in Node.js runtime (not Edge) — fs/path are not available in Edge.
+  if (process.env.NEXT_RUNTIME !== 'edge') {
+    try {
+      const fs = await import('fs')
+      const path = await import('path')
+      const envPath = path.join(process.cwd(), '.env')
+      if (fs.existsSync(envPath)) {
+        const content = fs.readFileSync(envPath, 'utf8')
+        for (const line of content.split('\n')) {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed.startsWith('#')) continue
+          const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+          if (match) {
+            const [, key, value] = match
+            const clean = value.replace(/^["']|["']$/g, '')
+            if (clean) process.env[key] = clean
+          }
+        }
+      }
+    } catch {
+      // .env loading failed — proceed with system env vars
+    }
+  }
+
   // Dynamic import to avoid circular dependencies at module evaluation time
   const { validateEnv } = await import('@/lib/env')
   const result = validateEnv()

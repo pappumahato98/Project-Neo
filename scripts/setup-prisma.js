@@ -19,6 +19,25 @@ const path = require('path')
 
 const SCHEMA_PATH = path.join(__dirname, '..', 'prisma', 'schema.prisma')
 
+// ── Load .env values, overriding system defaults ──────────────────────
+// System env vars (e.g., DATABASE_URL=file:...) take precedence in dotenv,
+// but we want .env to be the source of truth. Load and override.
+function loadDotEnvOverride() {
+  const envPath = path.join(__dirname, '..', '.env')
+  if (!fs.existsSync(envPath)) return
+  const content = fs.readFileSync(envPath, 'utf8')
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+    if (match) {
+      const [, key, value] = match
+      process.env[key] = value.replace(/^["']|["']$/g, '')
+    }
+  }
+}
+loadDotEnvOverride()
+
 function main() {
   const dbUrl = process.env.DATABASE_URL || ''
   const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')

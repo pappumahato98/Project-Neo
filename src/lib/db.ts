@@ -25,6 +25,36 @@
 import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 
+// ── Force-load .env values, overriding system defaults ──────────────────
+// System env vars (e.g., DATABASE_URL=file:...) take precedence over .env
+// in Next.js/dotenv. We want .env to be the source of truth, so we
+// explicitly read and override before any DB connection is made.
+// Only in Node.js runtime — fs/path/process.cwd not available in Edge.
+if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { existsSync, readFileSync } = require('fs')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { join } = require('path')
+    const envPath = join(process.cwd(), '.env')
+    if (existsSync(envPath)) {
+      const content = readFileSync(envPath, 'utf8')
+      for (const line of content.split('\n')) {
+        const trimmed = line.trim()
+        if (!trimmed || trimmed.startsWith('#')) continue
+        const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+        if (match) {
+          const [, key, value] = match
+          const clean = value.replace(/^["']|["']$/g, '')
+          if (clean) process.env[key] = clean
+        }
+      }
+    }
+  } catch {
+    // .env loading failed — proceed with system env vars
+  }
+}
+
 // ─── Global Singleton for Dev Hot-Reload ──────────────────────────────
 // In development, Next.js hot-reloads modules, creating new PrismaClient
 // instances each time. We store the client on globalThis to reuse it.
@@ -100,7 +130,13 @@ function isSupabaseUrl(url: string): boolean {
  * because they need DDL access which PgBouncer may restrict.
  */
 function getRuntimeDbUrl(url: string): string {
-  if (process.env.NODE_ENV === 'production' && isPostgresUrl(url) && !url.includes('pgbouncer')) {
+  // Add pgbouncer=true for Supabase pooled connections (port 6543) in all environments.
+  // The transaction-mode pooler does NOT support prepared statements,
+  // causing "prepared statement does not exist" errors.
+  // For non-Supabase PostgreSQL, only add in production.
+  const isSupabasePooler = isSupabaseUrl(url) && url.includes(':6543')
+  const shouldAddPgBouncer = isSupabasePooler || (process.env.NODE_ENV === 'production' && isPostgresUrl(url))
+  if (shouldAddPgBouncer && !url.includes('pgbouncer')) {
     const separator = url.includes('?') ? '&' : '?'
     const runtimeUrl = `${url}${separator}pgbouncer=true`
     console.log('[db] PgBouncer mode enabled — using simple queries (no prepared statements)')
