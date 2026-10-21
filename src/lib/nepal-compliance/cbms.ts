@@ -15,6 +15,7 @@
  */
 
 import { db } from '@/lib/db'
+import { decrypt } from '@/lib/security/encrypt'
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -147,8 +148,8 @@ async function getCBMSSettingsFromDB(): Promise<Partial<CBMSSettings>> {
   }
 
   return {
-    username: result['username'],
-    password: result['password'],
+    username: decrypt(result['username'] ?? ''),
+    password: decrypt(result['password'] ?? ''),
     apiBaseUrl: result['apiBaseUrl'],
     panNumber: result['panNumber'],
     enabled: result['enabled'] === 'true',

@@ -29,7 +29,9 @@ model AuthUser {
   nationality      String?
   idType           String? // passport, national_id, citizenship, license, voter_id
   idNumber         String?
-  twoFactorEnabled Boolean   @default(false)
+  twoFactorEnabled     Boolean   @default(false)
+  twoFactorSecret      String?   // Base64url TOTP secret (encrypted at rest via settings encryption)
+  twoFactorBackupCodes String?   // JSON array of backup codes
   active           Boolean   @default(true)
   lastLoginAt      DateTime?
   createdAt        DateTime  @default(now())

@@ -82,6 +82,16 @@ export async function POST(req: NextRequest) {
     if (!tokenRecord || !tokenRecord.user || !tokenRecord.user.active) {
       if (tokenRecord) {
         await db.refreshToken.deleteMany({ where: { tokenHash } }).catch(() => {})
+        // Emit session_expired if token was found but expired
+        if (tokenRecord.expiresAt <= new Date()) {
+          logSecurityEvent({
+            type: 'session_expired', level: 'info',
+            userId: tokenRecord.userId, email: tokenRecord.user?.email,
+            ipAddress: clientIp, userAgent: getClientUA(req),
+            path: '/api/auth/refresh', method: 'POST',
+            details: 'Refresh token expired',
+          }).catch(() => {})
+        }
       }
       logSecurityEvent({
         type: 'auth_failure', level: 'warning',

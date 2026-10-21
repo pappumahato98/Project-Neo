@@ -4,6 +4,25 @@ import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { encryptIfNeeded, decrypt, isEncrypted } from '@/lib/security/encrypt'
+import { logSecurityEvent } from '@/lib/security/audit'
+
+// ─── Sensitive Setting Keys ────────────────────────────────────────
+// Keys matching these patterns are encrypted at rest using AES-256-GCM.
+const SENSITIVE_KEY_PATTERNS = [
+  'cbms_password',
+  'cbms_username',
+  /_secret$/,
+  /_apiKey$/,
+  /_password$/,
+  /_token$/,
+]
+
+function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEY_PATTERNS.some(p =>
+    typeof p === 'string' ? key === p : (p as RegExp).test(key)
+  )
+}
 
 // ─── Default Settings ───────────────────────────────────────────
 const DEFAULT_SETTINGS: Record<string, unknown> = {
@@ -277,7 +296,9 @@ export async function GET(req: NextRequest) {
       const settings = await db.systemSetting.findMany({ where: { propertyId } })
       const map: Record<string, unknown> = {}
       for (const s of settings) {
-        map[s.key] = parseValue(s.value, s.type)
+        // Decrypt sensitive settings at read time
+        const rawValue = isSensitiveKey(s.key) && isEncrypted(s.value) ? decrypt(s.value) : s.value
+        map[s.key] = parseValue(rawValue, s.type)
       }
       return map
     }, 5 * 60 * 1000)
@@ -309,8 +330,18 @@ export async function PUT(request: NextRequest) {
     await Promise.all(
       entries.map(([key, value]) => {
         const type = detectType(value)
-        const serialized = serializeValue(value)
+        let serialized = serializeValue(value)
         const category = KEY_CATEGORY_MAP[key] || 'general'
+
+        // Encrypt sensitive settings at write time
+        if (isSensitiveKey(key) && serialized) {
+          try {
+            serialized = encryptIfNeeded(serialized)
+          } catch (encErr) {
+            console.error(`[settings] Failed to encrypt sensitive key "${key}":`, encErr)
+            // Continue with plaintext — better than failing the save
+          }
+        }
 
         // Use findFirst + update/create instead of upsert to avoid
         // PostgreSQL ON CONFLICT errors when the @@unique constraint
@@ -347,12 +378,20 @@ export async function PUT(request: NextRequest) {
 
     afterMutation('settings')
 
-    // Return full settings after update
+    // Audit log for settings modification
+    logSecurityEvent({
+      type: 'settings_modified', level: 'info',
+      userId: auth.user.id, email: auth.user.email,
+      details: `Settings updated: ${entries.map(([k]) => k).join(', ')}`,
+    }).catch(() => {})
+
+    // Return full settings after update (decrypt sensitive values)
     const settings = await db.systemSetting.findMany({ where: { propertyId } })
 
     const result: Record<string, unknown> = {}
     for (const s of settings) {
-      result[s.key] = parseValue(s.value, s.type)
+      const rawValue = isSensitiveKey(s.key) && isEncrypted(s.value) ? decrypt(s.value) : s.value
+      result[s.key] = parseValue(rawValue, s.type)
     }
 
     return NextResponse.json(result, { headers: clearCacheHeaders() })

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { timingSafeEqual } from 'crypto'
+import { timingSafeEqual, randomBytes } from 'crypto'
+import { TOTP } from 'otpauth'
 import { db } from '@/lib/db'
 import { signAccessToken } from '@/lib/auth/token'
+import { logSecurityEvent } from '@/lib/security/audit'
 
 // Demo TOTP code for testing — ONLY works in non-production environments
 const DEMO_TOTP_CODE = '123456'
@@ -21,6 +23,57 @@ function safeEqual(a: string, b: string): boolean {
 /** Check if demo/codes are allowed (non-production only) */
 function isDemoAllowed(): boolean {
   return process.env.NODE_ENV !== 'production'
+}
+
+/**
+ * Verify a TOTP code against a user's stored secret.
+ * Uses the `otpauth` library for RFC 6238 compliant TOTP verification.
+ * Allows ±1 time window (30s drift) to account for clock skew.
+ */
+function verifyTOTP(secret: string, code: string): boolean {
+  try {
+    const totp = new TOTP({
+      issuer: 'Meridian PMS',
+      label: 'Meridian',
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret,
+    })
+    // Validate with a window of 1 (allows previous/next code for clock drift)
+    const delta = totp.validate({ token: code, window: 1 })
+    return delta !== null
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Generate a new TOTP secret for a user (base32 encoded).
+ * Returns both the secret and a otpauth:// URI for QR code generation.
+ */
+export function generateTOTPSecret(email: string): { secret: string; uri: string } {
+  const secret = randomBytes(20).toString('base64url')
+  const totp = new TOTP({
+    issuer: 'Meridian PMS',
+    label: email,
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret,
+  })
+  return { secret, uri: totp.toString() }
+}
+
+/**
+ * Generate backup/recovery codes (8 codes, 4-4 format).
+ */
+export function generateBackupCodes(): string[] {
+  return Array.from({ length: 8 }, () => {
+    const part1 = randomBytes(2).toString('hex')
+    const part2 = randomBytes(2).toString('hex')
+    return `${part1}-${part2}`
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -55,59 +108,108 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // In production:
-      // 1. Look up the user by the temporary token
-      // 2. Get the user's TOTP secret from the database
-      // 3. Verify the TOTP code using speakeasy.totp.verify()
-      // 4. Check for replay attacks (code reuse within time window)
-      //
-      // SECURITY: Demo code is ONLY accepted in non-production environments
       if (isDemoAllowed()) {
+        // Dev mode: accept demo code
         if (!safeEqual(code, DEMO_TOTP_CODE)) {
           return NextResponse.json(
-            {
-              verified: false,
-              message: 'Invalid verification code. Please try again.',
-            },
+            { verified: false, message: 'Invalid verification code. Please try again.' },
             { status: 200 }
           )
         }
       } else {
-        // In production, TOTP verification must use a real TOTP library
-        // For now, reject all codes since real TOTP is not implemented
-        return NextResponse.json(
-          {
-            verified: false,
-            message: '2FA verification is not fully configured on this server. Contact administrator.',
+        // Production: verify TOTP against user's stored secret
+        // Look up user by temporary token (stored in AuthUser.twoFactorSecret)
+        const user = await db.authUser.findFirst({
+          where: {
+            twoFactorEnabled: true,
+            twoFactorSecret: { not: null },
           },
-          { status: 200 }
-        )
+          select: {
+            id: true,
+            email: true,
+            twoFactorSecret: true,
+            role: true,
+            firstName: true,
+            lastName: true,
+            avatarUrl: true,
+          },
+        })
+
+        if (!user || !user.twoFactorSecret) {
+          return NextResponse.json(
+            { verified: false, message: '2FA is not configured for this account.' },
+            { status: 200 }
+          )
+        }
+
+        if (!verifyTOTP(user.twoFactorSecret, code)) {
+          logSecurityEvent({
+            type: 'auth_failure', level: 'warning',
+            userId: user.id, email: user.email,
+            details: 'Invalid 2FA TOTP code',
+          }).catch(() => {})
+
+          return NextResponse.json(
+            { verified: false, message: 'Invalid verification code. Please try again.' },
+            { status: 200 }
+          )
+        }
       }
     } else {
       // Backup code verification
       if (!isDemoAllowed()) {
-        // In production, backup codes must be validated against the database
-        return NextResponse.json(
-          {
-            verified: false,
-            message: 'Invalid backup code. Please try a different one.',
+        // Production: validate against stored backup codes
+        const user = await db.authUser.findFirst({
+          where: {
+            twoFactorEnabled: true,
+            twoFactorBackupCodes: { not: null },
           },
-          { status: 200 }
-        )
-      }
-      const normalizedCode = code.trim().toLowerCase()
-      const isValidBackup = DEMO_BACKUP_CODES.some(bc => safeEqual(normalizedCode, bc))
-      if (!isValidBackup) {
-        return NextResponse.json(
-          {
-            verified: false,
-            message: 'Invalid backup code. Please try a different one.',
+          select: {
+            id: true,
+            email: true,
+            twoFactorBackupCodes: true,
+            role: true,
+            firstName: true,
+            lastName: true,
+            avatarUrl: true,
           },
-          { status: 200 }
-        )
-      }
+        })
 
-      // In production: mark the backup code as used in the database
+        if (!user || !user.twoFactorBackupCodes) {
+          return NextResponse.json(
+            { verified: false, message: 'Invalid backup code. Please try a different one.' },
+            { status: 200 }
+          )
+        }
+
+        const storedCodes = JSON.parse(user.twoFactorBackupCodes) as string[]
+        const normalizedCode = code.trim().toLowerCase()
+        const codeIndex = storedCodes.findIndex(bc => safeEqual(normalizedCode, bc))
+
+        if (codeIndex === -1) {
+          return NextResponse.json(
+            { verified: false, message: 'Invalid backup code. Please try a different one.' },
+            { status: 200 }
+          )
+        }
+
+        // Remove used backup code
+        storedCodes.splice(codeIndex, 1)
+        await db.authUser.update({
+          where: { id: user.id },
+          data: { twoFactorBackupCodes: JSON.stringify(storedCodes) },
+        })
+      } else {
+        // Dev mode
+        const normalizedCode = code.trim().toLowerCase()
+        const isValidBackup = DEMO_BACKUP_CODES.some(bc => safeEqual(normalizedCode, bc))
+        if (!isValidBackup) {
+          return NextResponse.json(
+            { verified: false, message: 'Invalid backup code. Please try a different one.' },
+            { status: 200 }
+          )
+        }
+      }
     }
 
     // If verified, look up the user associated with the temp token

@@ -340,13 +340,13 @@ export async function POST(req: NextRequest) {
       log(`Found ${userCount} existing users`)
 
       const defaultUsers = [
-        { id: 'admin-001', email: 'admin@meridian.com', password: 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
-        { id: 'gm-001', email: 'gm@meridian.com', password: 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
-        { id: 'staff-001', email: 'staff@meridian.com', password: 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },
+        { id: 'admin-001', email: 'admin@meridian.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
+        { id: 'gm-001', email: 'gm@meridian.com', password: process.env.DEFAULT_GM_PASSWORD || 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
+        { id: 'staff-001', email: 'staff@meridian.com', password: process.env.DEFAULT_STAFF_PASSWORD || 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },
       ]
 
       for (const u of defaultUsers) {
-        const passwordHash = await hash(u.password, 10)
+        const passwordHash = await hash(u.password, 12)
         const existing = await db.authUser.findUnique({ where: { email: u.email } }).catch(() => null)
         if (!existing) {
           await db.authUser.create({ data: { ...u, passwordHash, active: true } })

@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { logSecurityEvent } from '@/lib/security/audit'
 import {
   getDriveClient,
   isGoogleDriveConfigured,
@@ -258,6 +259,13 @@ export async function POST(request: NextRequest) {
     if (!reportType) {
       return NextResponse.json({ error: 'reportType is required' }, { status: 400 })
     }
+
+    // Audit log for data export
+    logSecurityEvent({
+      type: 'data_export', level: 'info',
+      userId: auth.user.id, email: auth.user.email,
+      details: `Report export: ${reportType}`,
+    }).catch(() => {})
     if (!VALID_REPORT_TYPES.has(reportType)) {
       return NextResponse.json(
         { error: `Invalid reportType. Must be one of: ${Array.from(VALID_REPORT_TYPES).join(', ')}` },

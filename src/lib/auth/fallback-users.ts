@@ -260,18 +260,18 @@ export async function seedDefaultUsers() {
   const { db } = await import('@/lib/db')
 
   const users = [
-    { id: 'super-admin-001', email: 'pappumahato98@gmail.com', password: 'Admin@2024', firstName: 'Pappu', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
-    { id: 'super-admin-002', email: 'mypradip98@gmail.com', password: 'Admin@2024', firstName: 'Pradip', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
-    { id: 'admin-001', email: 'admin@meridian.com', password: 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
-    { id: 'gm-001', email: 'gm@meridian.com', password: 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
-    { id: 'staff-001', email: 'staff@meridian.com', password: 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },
+    { id: 'super-admin-001', email: 'pappumahato98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2024', firstName: 'Pappu', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
+    { id: 'super-admin-002', email: 'mypradip98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2024', firstName: 'Pradip', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
+    { id: 'admin-001', email: 'admin@meridian.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
+    { id: 'gm-001', email: 'gm@meridian.com', password: process.env.DEFAULT_GM_PASSWORD || 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
+    { id: 'staff-001', email: 'staff@meridian.com', password: process.env.DEFAULT_STAFF_PASSWORD || 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },
   ]
 
   let created = 0
   for (const u of users) {
     const exists = await db.authUser.findUnique({ where: { email: u.email } }).catch(() => null)
     if (!exists) {
-      const passwordHash = await hash(u.password, 10)
+      const passwordHash = await hash(u.password, 12)
       await db.authUser.create({
         data: { ...u, passwordHash, active: true },
       })
