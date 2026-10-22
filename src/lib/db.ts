@@ -26,39 +26,17 @@ import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 
 // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
-// The system environment may have DATABASE_URL=file:/... (SQLite) which
-// overrides .env in Next.js/dotenv. We detect this and force-override
-// with the .env value. This runs at module import time, before any
-// Prisma operation. Only in Node.js runtime (not Edge).
+// The dev-wrapper.js handles env override before the server starts.
+// This is a runtime fallback that only activates if DATABASE_URL somehow
+// still points to SQLite at module load time (should not happen with dev-wrapper).
+// Uses dynamic import to avoid Edge Runtime and webpack issues.
 if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
   const _currentUrl = process.env.DATABASE_URL || ''
-  // If DATABASE_URL points to SQLite, override with .env values
   if (_currentUrl.startsWith('file:')) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { existsSync, readFileSync } = require('fs')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { join } = require('path')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { cwd } = require('process')
-      const envPath = join(cwd(), '.env')
-      if (existsSync(envPath)) {
-        const content = readFileSync(envPath, 'utf8')
-        for (const line of content.split('\n')) {
-          const trimmed = line.trim()
-          if (!trimmed || trimmed.startsWith('#')) continue
-          const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
-          if (match) {
-            const [, key, value] = match
-            const clean = value.replace(/^["']|["']$/g, '')
-            if (clean) process.env[key] = clean
-          }
-        }
-        console.log(`[db] ⚠️ System DATABASE_URL was SQLite, overridden with .env PostgreSQL URL`)
-      }
-    } catch (_e) {
-      // .env loading failed
-    }
+    // Try to load .env values via a server-only dynamic import
+    import('@/lib/force-env-server').catch(() => {
+      console.warn('[db] Could not load server env override')
+    })
   }
 }
 

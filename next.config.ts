@@ -17,18 +17,27 @@ const nextConfig: NextConfig = {
   // Compress responses (gzip/brotli) for faster transfers
   compress: true,
   // Externalize server-only packages so they don't get bundled on client
-  serverExternalPackages: ['@prisma/client', '.prisma/client', 'bcryptjs', 'ioredis'],
+  serverExternalPackages: ['@prisma/client', '.prisma/client', 'bcryptjs', 'ioredis', 'fs', 'path', 'crypto'],
   // Turbopack config (Next.js 16 default bundler)
   turbopack: {},
   // Webpack fallback config (used with --webpack flag or next build)
   webpack: (config, { isServer }) => {
     config.resolve = config.resolve || {}
+    config.resolve.fallback = config.resolve.fallback || {}
     if (!isServer) {
-      // Prevent ioredis from being bundled on the client
-      // (it's a server-only package that uses Node.js streams)
+      // Prevent server-only Node.js modules from being bundled on the client
       config.resolve.alias = {
         ...config.resolve.alias,
         ioredis: false,
+      }
+      config.resolve.fallback = {
+        ...config.resolve.fallback,
+        fs: false,
+        path: false,
+        crypto: false,
+        net: false,
+        tls: false,
+        dns: false,
       }
       config.optimization = {
         ...config.optimization,

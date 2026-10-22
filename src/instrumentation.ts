@@ -19,36 +19,14 @@ export async function register() {
   }
 
   // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
-  // The system environment may have DATABASE_URL=file:/... (SQLite) which
-  // overrides .env in Next.js/dotenv. Detect and force-override before
-  // any database operation. This is the FIRST thing that runs on server start.
-  // Uses require() inside the if-block so Edge Runtime checker doesn't flag it.
+  // The dev-wrapper.js handles env override before the server starts.
+  // This is a runtime fallback using a server-only dynamic import.
   const _currentUrl = process.env.DATABASE_URL || ''
   if (_currentUrl.startsWith('file:')) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fs = require('fs') as typeof import('fs')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const path = require('path') as typeof import('path')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { cwd } = require('process') as { cwd: () => string }
-      const envPath = path.join(cwd(), '.env')
-      if (fs.existsSync(envPath)) {
-        const content = fs.readFileSync(envPath, 'utf8')
-        for (const line of content.split('\n')) {
-          const trimmed = line.trim()
-          if (!trimmed || trimmed.startsWith('#')) continue
-          const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
-          if (match) {
-            const [, key, value] = match
-            const clean = value.replace(/^["']|["']$/g, '')
-            if (clean) process.env[key] = clean
-          }
-        }
-        console.log(`[startup] ⚠️ System DATABASE_URL was SQLite, overridden with .env PostgreSQL URL`)
-      }
+      await import('@/lib/force-env-server')
     } catch {
-      // .env loading failed
+      // .env loading failed — non-fatal
     }
   }
 

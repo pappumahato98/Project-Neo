@@ -214,3 +214,29 @@ Stage Summary:
 - DATABASE: Successfully connected to Supabase PostgreSQL (99 tables, 1283 columns, 22 users)
 - APP: Login page renders correctly, database queries work
 - KNOWN ISSUE: OOM kills in sandbox due to memory constraints (not related to auth fix)
+---
+Task ID: 1
+Agent: main
+Task: Fix "Service temporarily unavailable" auth page error with Supabase PostgreSQL
+
+Work Log:
+- Identified root cause: dev server OOM kills + system DATABASE_URL override
+- System env var DATABASE_URL=file:/home/z/my-project/db/custom.db overrides .env
+- Previous fixes (env -u, inline env vars) partially worked but server kept dying from OOM
+- Updated dev-wrapper.js to force-load .env values before spawning Next.js
+- Changed dev script to use dev-wrapper.js for auto-restart on OOM
+- Fixed eval('require') in db.ts and instrumentation.ts that caused Edge Runtime errors
+- Created src/lib/force-env-server.ts as server-only env override module
+- Added webpack resolve.fallback for Node.js modules (fs, path, crypto, etc.)
+- Set --max-old-space-size=768 for very aggressive GC in 4GB sandbox
+- Added serverExternalPackages for fs, path, crypto in next.config.ts
+- Pre-warmed server cache: /api/ping → /api/auth/login → / (login page)
+- Verified with browser: login page renders, auth works, dashboard loads
+
+Stage Summary:
+- Auth page now works correctly with Supabase PostgreSQL
+- Login with admin@meridian.com/admin123 succeeds
+- Dashboard loads with full data
+- Dev server stays alive with aggressive GC (768MB limit)
+- Dev-wrapper auto-restarts on OOM kills
+- Server uptime: 290+ seconds, memory: ~2.6GB RSS
