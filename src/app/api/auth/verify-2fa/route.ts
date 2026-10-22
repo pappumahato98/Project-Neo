@@ -4,6 +4,7 @@ import { TOTP } from 'otpauth'
 import { db } from '@/lib/db'
 import { signAccessToken } from '@/lib/auth/token'
 import { logSecurityEvent } from '@/lib/security/audit'
+import { checkRateLimit } from '@/lib/security/rate-limiter'
 
 // Demo TOTP code for testing — ONLY works in non-production environments
 const DEMO_TOTP_CODE = '123456'
@@ -78,11 +79,16 @@ export function generateBackupCodes(): string[] {
 
 export async function POST(request: NextRequest) {
   try {
+    // Rate limit 2FA attempts (10 per minute per IP) to prevent brute force
+    const rateErr = await checkRateLimit(request, 'auth:2fa')
+    if (rateErr) return rateErr
+
     const body = await request.json()
-    const { token, code, isBackup } = body as {
+    const { token, code, isBackup, userId } = body as {
       token?: string
       code?: string
       isBackup?: boolean
+      userId?: string
     }
 
     if (!token) {
@@ -95,6 +101,13 @@ export async function POST(request: NextRequest) {
     if (!code) {
       return NextResponse.json(
         { error: 'Missing verification code' },
+        { status: 400 }
+      )
+    }
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: 'Missing user identifier' },
         { status: 400 }
       )
     }
@@ -117,17 +130,15 @@ export async function POST(request: NextRequest) {
           )
         }
       } else {
-        // Production: verify TOTP against user's stored secret
-        // Look up user by temporary token (stored in AuthUser.twoFactorSecret)
-        const user = await db.authUser.findFirst({
-          where: {
-            twoFactorEnabled: true,
-            twoFactorSecret: { not: null },
-          },
+        // Production: verify TOTP against the SPECIFIC user's stored secret
+        // FIX: Use userId to identify the correct user instead of findFirst
+        const user = await db.authUser.findUnique({
+          where: { id: userId },
           select: {
             id: true,
             email: true,
             twoFactorSecret: true,
+            twoFactorEnabled: true,
             role: true,
             firstName: true,
             lastName: true,
@@ -135,7 +146,7 @@ export async function POST(request: NextRequest) {
           },
         })
 
-        if (!user || !user.twoFactorSecret) {
+        if (!user || !user.twoFactorEnabled || !user.twoFactorSecret) {
           return NextResponse.json(
             { verified: false, message: '2FA is not configured for this account.' },
             { status: 200 }
@@ -158,16 +169,15 @@ export async function POST(request: NextRequest) {
     } else {
       // Backup code verification
       if (!isDemoAllowed()) {
-        // Production: validate against stored backup codes
-        const user = await db.authUser.findFirst({
-          where: {
-            twoFactorEnabled: true,
-            twoFactorBackupCodes: { not: null },
-          },
+        // Production: validate against the SPECIFIC user's stored backup codes
+        // FIX: Use userId to identify the correct user instead of findFirst
+        const user = await db.authUser.findUnique({
+          where: { id: userId },
           select: {
             id: true,
             email: true,
             twoFactorBackupCodes: true,
+            twoFactorEnabled: true,
             role: true,
             firstName: true,
             lastName: true,
@@ -175,7 +185,7 @@ export async function POST(request: NextRequest) {
           },
         })
 
-        if (!user || !user.twoFactorBackupCodes) {
+        if (!user || !user.twoFactorEnabled || !user.twoFactorBackupCodes) {
           return NextResponse.json(
             { verified: false, message: 'Invalid backup code. Please try a different one.' },
             { status: 200 }
@@ -187,6 +197,12 @@ export async function POST(request: NextRequest) {
         const codeIndex = storedCodes.findIndex(bc => safeEqual(normalizedCode, bc))
 
         if (codeIndex === -1) {
+          logSecurityEvent({
+            type: 'auth_failure', level: 'warning',
+            userId: user.id, email: user.email,
+            details: 'Invalid 2FA backup code',
+          })
+
           return NextResponse.json(
             { verified: false, message: 'Invalid backup code. Please try a different one.' },
             { status: 200 }
@@ -212,21 +228,25 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If verified, look up the user associated with the temp token
-    // and issue a real access token
+    // If verified, look up the specific user and issue a real access token
     try {
-      // Try to find the admin user for demo purposes
-      const adminUser = await db.authUser.findFirst({
-        where: { email: 'admin@meridian.com' },
+      const verifiedUser = await db.authUser.findUnique({
+        where: { id: userId },
       })
 
-      if (adminUser) {
+      if (verifiedUser) {
         const accessToken = await signAccessToken({
-          id: adminUser.id,
-          email: adminUser.email,
-          role: adminUser.role,
-          firstName: adminUser.firstName,
-          lastName: adminUser.lastName,
+          id: verifiedUser.id,
+          email: verifiedUser.email,
+          role: verifiedUser.role,
+          firstName: verifiedUser.firstName,
+          lastName: verifiedUser.lastName,
+        })
+
+        logSecurityEvent({
+          type: 'auth_success', level: 'info',
+          userId: verifiedUser.id, email: verifiedUser.email,
+          details: '2FA verification successful',
         })
 
         return NextResponse.json({
@@ -234,12 +254,12 @@ export async function POST(request: NextRequest) {
           message: '2FA verified successfully',
           accessToken,
           user: {
-            id: adminUser.id,
-            email: adminUser.email,
-            firstName: adminUser.firstName,
-            lastName: adminUser.lastName,
-            role: adminUser.role,
-            avatarUrl: adminUser.avatarUrl,
+            id: verifiedUser.id,
+            email: verifiedUser.email,
+            firstName: verifiedUser.firstName,
+            lastName: verifiedUser.lastName,
+            role: verifiedUser.role,
+            avatarUrl: verifiedUser.avatarUrl,
           },
         })
       }

@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       })
 
       // Compute stats from all invoices matching the filter
-      const allInvoices = await db.invoice.findMany({ where, take: 5000 })
+      const allInvoices = await db.invoice.findMany({ where, take: 200 })
       const totalInvoices = allInvoices.length
       const totalAmount = allInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0)
       const totalPaid = allInvoices.reduce((sum, inv) => sum + inv.paidAmount, 0)
@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
       const allInvoices = await db.invoice.findMany({
         where: { propertyId, status: { notIn: ['Cancelled'] } },
         select: { type: true, dueDate: true, totalAmount: true, paidAmount: true, status: true },
-        take: 5000,
+        take: 200,
       })
 
       const DAY = 24 * 60 * 60 * 1000

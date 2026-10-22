@@ -114,6 +114,9 @@ export async function POST(req: NextRequest) {
     }
 
     // For fresh databases (no users), allow without token
+    // SECURITY: Only skip token check if we can CONFIRM the DB has zero users.
+    // If the DB query itself fails, we must NOT skip — an attacker could
+    // simulate a DB failure to bypass auth.
     let skipTokenCheck = false
     if (!providedToken) {
       try {
@@ -124,8 +127,9 @@ export async function POST(req: NextRequest) {
           log('No users in database — skipping token check for initial setup')
         }
       } catch {
-        skipTokenCheck = true
-        log('Cannot query database — assuming fresh setup')
+        // DB query failed — do NOT skip token check
+        // Require a valid token even if we can't query the DB
+        log('Cannot query database — token check REQUIRED')
       }
     }
 

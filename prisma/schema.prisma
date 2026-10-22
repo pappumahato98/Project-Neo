@@ -465,6 +465,7 @@ model FolioTransaction {
   @@index([transactionType])
   @@index([propertyId])
   @@index([journalEntryId])
+  @@index([folioId, createdAt])
 }
 
 model FolioPayment {
@@ -1402,6 +1403,8 @@ model RoomRatePosting {
   @@index([reservationId])
   @@index([folioId])
   @@index([status])
+  @@index([propertyId, status])
+  @@index([propertyId, postingDate])
 }
 
 // ─── ACTIVITY LOG ─────────────────────────────────────────
@@ -1424,6 +1427,7 @@ model ActivityLog {
   @@index([propertyId])
   @@index([action])
   @@index([module])
+  @@index([propertyId, createdAt])
 }
 
 model SecurityEvent {
@@ -1443,6 +1447,9 @@ model SecurityEvent {
   @@index([userId])
   @@index([createdAt])
   @@index([level])
+  @@index([email])
+  @@index([ipAddress])
+  @@index([type, createdAt])
 }
 
 // ─── WAITLIST ────────────────────────────────────────
@@ -1928,6 +1935,8 @@ model Grievance {
   property   Property             @relation(fields: [propertyId], references: [id])
 
   @@unique([grievanceNumber, propertyId])
+  @@index([propertyId])
+  @@index([propertyId, status])
   @@index([status])
   @@index([type])
   @@index([priority])
@@ -1969,6 +1978,7 @@ model DisciplinaryAction {
   @@index([grievanceId])
   @@index([status])
   @@index([issuedById])
+  @@index([propertyId, status])
 }
 
 // ─── OVERTIME ─────────────────────────────────────────────
@@ -2266,6 +2276,8 @@ model SystemSetting {
 
   @@unique([key, propertyId])
   @@index([propertyId])
+  @@index([category])
+  @@index([propertyId, category])
 }
 
 // ─── CRM CAMPAIGNS ──────────────────────────────────────────

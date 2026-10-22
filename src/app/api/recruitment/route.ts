@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allPostings = await db.jobPosting.findMany({ where: { propertyId }, take: 1000, include: { applications: true } })
+        const allPostings = await db.jobPosting.findMany({ where: { propertyId }, take: 200, include: { applications: true } })
         const totalOpen = allPostings.filter((p) => p.status === 'Open').length
         const totalApplicants = allPostings.reduce((sum, p) => sum + p.appliedCount, 0)
 

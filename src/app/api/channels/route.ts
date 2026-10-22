@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (type) where.type = type
     if (status) where.status = status
 
-    const channels = await db.channel.findMany({ where, orderBy: { name: 'asc' } })
+    const channels = await db.channel.findMany({ where, orderBy: { name: 'asc' }, take: 200 })
 
     const connected = channels.filter((c) => c.status === 'connected').length
     const disconnected = channels.filter((c) => c.status === 'disconnected').length

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { generateSecret, WEBHOOK_EVENTS } from '@/lib/webhooks'
@@ -12,16 +12,18 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const active = searchParams.get('active')
-    const propertyId = searchParams.get('propertyId')
 
-    const where: Record<string, unknown> = {}
+    // Property scoping for multi-tenant isolation
+    const propertyId = await resolvePropertyId(request)
+
+    const where: Record<string, unknown> = { propertyId }
     if (active === 'true') where.active = true
     else if (active === 'false') where.active = false
-    if (propertyId) where.propertyId = propertyId
 
     const subscriptions = await db.webhookSubscription.findMany({
       where,
       orderBy: { createdAt: 'desc' },
+      take: 200,
       include: {
         _count: {
           select: { deliveries: true },

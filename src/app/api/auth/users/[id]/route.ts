@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { isSuperAdmin } from '@/lib/auth/super-admins'
+import { isSuperAdmin, SUPER_ADMIN_EMAILS } from '@/lib/auth/super-admins'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── GET /api/auth/users/[id] ─────────────────────────────────

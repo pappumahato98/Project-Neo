@@ -1,15 +1,21 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/security/auth-helpers'
 
 /**
  * GET /api/config/realtime
  *
  * Returns the Supabase Realtime configuration needed by the client.
+ * REQUIRES AUTHENTICATION — Supabase credentials must not be exposed publicly.
  * Supports 3 discovery methods (in priority order):
  *   1. NEXT_PUBLIC_SUPABASE_URL + NEXT_PUBLIC_SUPABASE_ANON_KEY (zero-hop)
  *   2. Meta tags injected by layout.tsx (zero-hop, secure — not in NEXT_PUBLIC_)
  *   3. This API fallback (one HTTP round-trip)
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // Require authentication to prevent credential exposure
+  const auth = await requireAuth(req)
+  if (auth instanceof NextResponse) return auth
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 

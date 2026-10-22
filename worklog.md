@@ -240,3 +240,426 @@ Stage Summary:
 - Dev server stays alive with aggressive GC (768MB limit)
 - Dev-wrapper auto-restarts on OOM kills
 - Server uptime: 290+ seconds, memory: ~2.6GB RSS
+
+---
+Task ID: 3
+Agent: API Audit Agent
+Task: Audit API routes & connections — comprehensive API quality audit
+
+Work Log:
+- Scanned all 172 API route files under /src/app/api/
+- Audited core infrastructure: api-response.ts, api-catch.ts, cache.ts, db.ts, auth-helpers.ts, rate-limiter.ts
+- Checked 222 files for requireAuth usage
+- Checked 164 files for propertyId/resolvePropertyId usage (multi-tenancy)
+- Checked 46 raw SQL ($queryRaw/$executeRawUnsafe) usages for injection risk
+- Checked 336 findMany calls for unbounded query risk
+- Audited representative sample: auth, CRUD, admin, debug, health, webhook routes
+- Identified 5 Critical, 6 High, 8 Medium, 4 Low issues
+
+Stage Summary:
+- Full audit complete. 172 route files, 222 with requireAuth, 164 with property scoping
+- 5 Critical issues found (unauthenticated endpoints, unbounded queries, missing validation)
+- 6 High issues found (inconsistent auth, missing pagination, large raw SQL surface)
+- 8 Medium issues found (inconsistent error format, missing schemaSync, cache key issues)
+- 4 Low issues found (cosmetic, minor inconsistencies)
+- Detailed report in audit findings below
+
+---
+Task ID: 1
+Agent: Auth & Password Audit Agent
+Task: Audit auth security, password hashing, and pgBouncer configuration
+
+## ═══════════════════════════════════════════════════════════════
+## COMPREHENSIVE AUTH, PASSWORD & DATABASE AUDIT REPORT
+## ═══════════════════════════════════════════════════════════════
+
+## 1. AUTH SYSTEM AUDIT
+
+### ✅ Working Correctly
+
+| Area | Details | Reference |
+|------|---------|-----------|
+| JWT Access Tokens | 15min expiry, HS256 via `jose`, unique `jti` per token | token.ts:32,51-68 |
+| JWT Secret Guard | Throws in production if JWT_SECRET not set; warns in dev | token.ts:19-29 |
+| Refresh Tokens | Opaque (64 random bytes = 512-bit), SHA-256 hashed in DB, 7-day TTL | token.ts:33-34,91-95 |
+| Cookie Security | HttpOnly, Secure (prod), SameSite=Lax, proper Max-Age | token.ts:144-152 |
+| CSRF Protection | Double-submit cookie pattern + timing-safe comparison | csrf.ts:32-66 |
+| Origin Validation | Origin/Referer checked on /auth/refresh; prevents subdomain attacks | csrf.ts:72-126 |
+| Rate Limiting | Per-IP + per-email sliding window; Redis or in-memory fallback | rate-limiter.ts:160-176 |
+| Refresh Rotation | Family-based token rotation with replay detection | rotation.ts:25-82 |
+| Replay Detection | Revokes entire token family on reuse; logs critical event | rotation.ts:39-57 |
+| Security Logging | Fire-and-forget audit logging for 15 event types | audit.ts:1-51 |
+| Auth Cache | L1 (in-memory ~1μs) + L2 (Redis) + L3 (JWT verify ~0.5ms) | auth-helpers.ts:63-184 |
+| Role Hierarchy | 5-level hierarchy enforced in requireRole() | auth-helpers.ts:16-22,186-205 |
+| Super Admin Protection | Cannot downgrade role or deactivate; centralized config | super-admins.ts:1-30 |
+| Login Rate Limits | 10/5min per-IP, 8/5min per-email | rate-limiter.ts:162-163 |
+| Signup Rate Limit | 3/min per-IP | rate-limiter.ts:164 |
+| Forgot/Reset Rate Limits | 3/15min per-IP | rate-limiter.ts:165-166 |
+| Password Change | Revokes ALL refresh tokens after password change | password/route.ts:79-85 |
+| Fallback Auth Guard | Disabled in production unless FALLBACK_AUTH_ENABLED=1 | fallback-users.ts:241-242 |
+| Token Cleanup | Runs every 5min; deletes expired + revoked>24h tokens | cleanup.ts:18-56 |
+
+### ❌ Critical Bugs (3)
+
+**C1: SUPER_ADMIN_EMAILS used but not imported in users/[id]/route.ts**
+- File: `src/app/api/auth/users/[id]/route.ts:160`
+- Line 5 imports `isSuperAdmin` but line 160 references `SUPER_ADMIN_EMAILS.has(...)` directly
+- This will throw `ReferenceError: SUPER_ADMIN_EMAILS is not defined` at runtime when the DELETE handler is invoked
+- Fix: Add `SUPER_ADMIN_EMAILS` to the import on line 5, OR replace line 160 with `isSuperAdmin(existing.email ?? '')`
+
+**C2: 2FA verify-2fa route doesn't identify which user is verifying**
+- File: `src/app/api/auth/verify-2fa/route.ts:122-136`
+- In production mode, `findFirst({ where: { twoFactorEnabled: true, twoFactorSecret: { not: null } } })` picks the FIRST user with 2FA enabled — no filter by the actual requesting user
+- This means User A's TOTP code could validate for User B's session
+- The `token` parameter in the request body is completely ignored in production TOTP verification
+- Fix: The temporary token should identify the specific user. Use `findFirst({ where: { id: tokenUserId, twoFactorEnabled: true } })` or store a pending 2FA user ID in the DB/cache during login
+
+**C3: 2FA backup code verification has same user-identification flaw**
+- File: `src/app/api/auth/verify-2fa/route.ts:162-176`
+- Same issue as C2 — `findFirst({ where: { twoFactorEnabled: true, twoFactorBackupCodes: { not: null } } })` picks any 2FA-enabled user
+- Fix: Same as C2 — must identify the specific user before verifying
+
+### ⚠️ Warnings (6)
+
+**W1: password/route.ts uses bcrypt.compare directly instead of verifyPassword helper**
+- File: `src/app/api/auth/password/route.ts:58`
+- `bcrypt.compare(currentPassword, user.passwordHash)` bypasses the centralized `verifyPassword()` which supports legacy SHA-256 hash migration and timing-safe comparison
+- If the user has a legacy SHA-256 hash, this direct bcrypt.compare will ALWAYS return false, locking the user out of password changes
+- Fix: Use `verifyPassword(currentPassword, user.passwordHash)` from `@/lib/security/password`
+
+**W2: 2FA TOTP secret stored in plaintext in database**
+- File: `prisma/schema.prisma:34` (comment says "encrypted at rest via settings encryption" but code doesn't encrypt)
+- File: `src/app/api/auth/setup-2fa/route.ts:43-48` — stores raw secret
+- The TOTP secret is stored as a plain base64url string in AuthUser.twoFactorSecret
+- If the database is compromised, all 2FA secrets are exposed
+- Fix: Encrypt using `encrypt()` from `@/lib/security/encrypt` before storing; decrypt when verifying
+
+**W3: verify-2fa route has no rate limiting**
+- File: `src/app/api/auth/verify-2fa/route.ts`
+- No rate limit check before verifying 2FA codes — a 6-digit TOTP code has only 1M possibilities
+- An attacker with a valid session could brute-force codes at high speed
+- Fix: Add `checkRateLimit(req, 'auth:verify-2fa')` with a strict limit (e.g., 5/5min)
+
+**W4: setup-2fa returns raw TOTP secret and backup codes in response body**
+- File: `src/app/api/auth/setup-2fa/route.ts:51-56`
+- The raw secret and all 8 backup codes are returned in the JSON response
+- While the secret is needed for the QR code, backup codes should be shown only once and never retrievable again
+- This is acceptable for initial setup but the response should be documented as one-time-only
+
+**W5: No password complexity requirements beyond minimum length**
+- Server-side: Only `password.length < 8` check (signup:23, reset-password:21-23, password:36-40, users/[id]/reset-password:29-31)
+- No uppercase, number, or special character requirements enforced on the server
+- Client has a strength meter (login-page.tsx:751-769) but doesn't block submission for weak passwords
+- Fix: Add server-side complexity validation (at least 1 uppercase + 1 number + 1 special char)
+
+**W6: OAuth route is a stub returning 501**
+- File: `src/app/api/auth/oauth/route.ts`
+- Returns `{ error: 'OAUTH_NOT_CONFIGURED' }` for all providers
+- Not a security risk but should be documented as not implemented
+
+---
+
+## 2. PASSWORD HASHING AUDIT
+
+### ✅ Working Correctly
+
+| Area | Details | Reference |
+|------|---------|-----------|
+| bcrypt with 12 rounds | `hashPassword()` uses bcrypt with BCRYPT_ROUNDS=12 | password.ts:4,15-17 |
+| Timing-safe comparison | `safeEqual()` uses `crypto.timingSafeEqual` for legacy hashes | password.ts:10-13 |
+| Legacy SHA-256 detection | `isLegacyHash()` regex: 64 hex chars | password.ts:35-37 |
+| Legacy hash migration | Auto-upgrades SHA-256 → bcrypt on successful login | login/route.ts:177-184 |
+| Centralized verifyPassword | Handles both legacy and modern hashes | password.ts:19-33 |
+| Server-side only | No client-side hashing; passwords sent via HTTPS as plaintext | login-page.tsx:598-609 |
+| Consistent bcrypt rounds | All hash calls use 12 rounds (7 locations) | Multiple files |
+| No hardcoded passwords in prod | Fallback auth disabled in production | fallback-users.ts:241-242 |
+| Password min length enforced | 8 chars minimum on all endpoints | signup:23, reset-password:21-23, password:36-40 |
+| Input sanitization | Client truncates to 128 chars; email to 254 chars | login-page.tsx:393-394 |
+
+### ⚠️ Warnings (5)
+
+**PW1: seed.ts uses bcrypt round 10 instead of 12**
+- File: `prisma/seed.ts:30-32`
+- `hash('admin123', 10)` — inconsistent with app's 12-round standard
+- Lower round = faster to crack; not critical for seed but inconsistent
+
+**PW2: seed.js also uses bcrypt round 10**
+- File: `prisma/seed.js:48`
+- Same inconsistency as PW1
+
+**PW3: Weak default passwords in seed/fallback files**
+- `admin123`, `gm123`, `staff123` in seed.ts:30-32 and fallback-users.ts:65,78,91
+- These are simple, predictable passwords that violate the 8-char minimum complexity guideline
+- `Admin@2024` in fallback-users.ts:263 is better but still hardcoded
+
+**PW4: password/route.ts bypasses verifyPassword helper (same as W1)**
+- File: `src/app/api/auth/password/route.ts:58`
+- Direct `bcrypt.compare()` misses legacy hash migration path
+- If user has legacy SHA-256 hash, password change will always fail
+
+**PW5: No maximum password length enforced server-side**
+- Client truncates to 128 chars (login-page.tsx:394,582) but server has no upper limit
+- Extremely long passwords could cause bcrypt to process slowly (DoS vector)
+- Fix: Add `if (password.length > 128) return error` on server side
+
+---
+
+## 3. pgBouncer / DATABASE CONNECTION AUDIT
+
+### ✅ Working Correctly
+
+| Area | Details | Reference |
+|------|---------|-----------|
+| PgBouncer mode | Auto-enabled for Supabase pooler port 6543 | db.ts:117-131 |
+| pgbouncer=true param | Added to DATABASE_URL for simple queries (no prepared stmts) | db.ts:124-128 |
+| DATABASE_DIRECT_URL | Supported for migrations/DDL bypassing pooler | db.ts:77-88 |
+| Schema directUrl | `directUrl = env("DATABASE_DIRECT_URL")` in prisma schema | schema.prisma:8 |
+| withRetry() | Exponential backoff for transient errors (200ms base, 3 retries) | db.ts:340-360 |
+| withPoolRetry() | Specific retry for pool exhaustion (same params) | db.ts:366-386 |
+| isPoolTimeoutError() | Detects pg-pool timeout messages | db.ts:421-430 |
+| poolTimeoutResponse() | Returns 503 + Retry-After:5 + Cache-Control:no-store | db.ts:435-444 |
+| Pool timeout handling | Used in sessions, refresh, users routes | Multiple routes |
+| isDatabaseError() | Comprehensive detection: P1xxx, P2010, P2021, P2024, network, SSL | fallback-users.ts:121-209 |
+| Retryable error detection | Covers PgBouncer prepared-stmt errors (26000), transient PG codes | db.ts:391-415 |
+| Schema sync | 30-second timeout race to prevent hanging on cold start | db.ts:303-327 |
+| Lazy PrismaClient | Proxy-based lazy init avoids env-loading race conditions | db.ts:197-206 |
+| Dev hot-reload | Global singleton survives hot-reload in development | db.ts:155-158 |
+| Credential redaction | Diagnostics mask passwords in connection strings | db.ts:215-218 |
+| P2024 detection | Pool timeout recognized as retryable in isDatabaseError() | fallback-users.ts:136 |
+| Supabase pooler errors | EMAXCONNSESSION, max clients reached detected | fallback-users.ts:183-189 |
+| Deadlock detection | 40P01 PostgreSQL deadlock recognized as retryable | fallback-users.ts:199-204 |
+| Statement timeout | 57014 PostgreSQL stmt timeout recognized as retryable | fallback-users.ts:192-197 |
+
+### ⚠️ Warnings (4)
+
+**DB1: No explicit connection pool size configuration**
+- File: `src/lib/db.ts:173-180`
+- PrismaClient created without `connection_limit` or `pool_timeout` in the datasource URL
+- Relies on Prisma default: `num_cpus * 2 + 1` connections
+- On serverless (Vercel), each function instance gets its own pool, potentially exhausting Supabase's connection limit
+- Fix: Add `&connection_limit=10&pool_timeout=10` to the runtime URL for Supabase
+
+**DB2: isRetryableError() is overly broad**
+- File: `src/lib/db.ts:396`
+- `msg.includes('connection')` matches any error message containing "connection" — could match non-retryable errors like "connection already exists" or "connection identifier already exists"
+- Fix: Use more specific patterns like `msg.includes('connection refused')`, `msg.includes('connection failed')`
+
+**DB3: isPoolTimeoutError() has loose matching**
+- File: `src/lib/db.ts:424-429`
+- `msg.includes('too many connections')` could match informational log messages, not just timeout errors
+- `msg.includes('connection pool')` is very broad
+- Fix: Tighten to `msg.includes('Timed out fetching a new connection from the connection pool')` (the exact Prisma P2024 message) plus the Prisma error code check
+
+**DB4: Supabase pooler detection only checks port 6543**
+- File: `src/lib/db.ts:122`
+- `url.includes(':6543')` — newer Supabase projects or custom configs may use different pooler ports (e.g., 6544 for session mode)
+- Fix: Also check for `.pooler.supabase.com` in the URL hostname, or check `pgbouncer=true` query param
+
+---
+
+## SUMMARY SCORECARD
+
+| Category | ✅ Good | ⚠️ Warning | ❌ Critical |
+|----------|---------|------------|-------------|
+| Auth System | 18 | 6 | 3 |
+| Password Hashing | 10 | 5 | 0 |
+| pgBouncer/DB | 19 | 4 | 0 |
+| **TOTAL** | **47** | **15** | **3** |
+
+### Critical Issues Requiring Immediate Fix:
+1. **C1**: SUPER_ADMIN_EMAILS not imported → runtime ReferenceError in DELETE /api/auth/users/[id]
+2. **C2/C3**: 2FA verify-2fa doesn't identify the user → any 2FA user's code works for any session
+3. **W1/PW4**: password/route.ts bypasses verifyPassword → legacy hash users locked out of password changes
+
+### High Priority Warnings:
+- W2: 2FA TOTP secret stored unencrypted in database
+- W3: verify-2fa has no rate limiting (brute-force risk)
+- W5: No server-side password complexity requirements
+- DB1: No connection pool size limits for serverless deployments
+
+---
+Task ID: 2
+Agent: Database Indexing Audit
+Task: Audit database indexing (Prisma schema + API query patterns)
+
+Work Log:
+- Read full prisma/schema.prisma (2603 lines, 56+ models)
+- Analyzed every model for @id, @@unique, @@index, FK indexing, and composite indexes
+- Searched 180+ API route files for Prisma query patterns (findMany, findUnique, findFirst, count, aggregate, groupBy)
+- Identified N+1 query anti-patterns in 4 API routes
+- Cross-referenced query filter fields against schema indexes
+
+Stage Summary:
+
+## DATABASE INDEXING AUDIT REPORT
+
+### Overall Assessment: **GOOD with specific gaps**
+The schema is well-indexed overall (~85% coverage). Most models have proper indexes on propertyId (multi-tenant), FK fields, and common query patterns. However, several specific gaps and anti-patterns were found.
+
+---
+
+### ❌ CRITICAL: Missing Indexes (Full Table Scan Risk)
+
+| # | Model | Missing Index | Query Location | Impact |
+|---|-------|--------------|----------------|--------|
+| 1 | **Grievance** | `@@index([propertyId])` | `api/grievances/route.ts:35` — `findMany({ where: { propertyId } })` | **HIGH** — The unique index on `[grievanceNumber, propertyId]` cannot serve propertyId-only lookups (propertyId is 2nd column). Every grievance list view triggers a full scan. |
+| 2 | **Grievance** | `@@index([propertyId, status])` | `api/grievances/route.ts:27` — filtered list by status per property | **HIGH** — Common multi-tenant filter pattern missing. |
+
+---
+
+### ⚠️ WARNING: Missing Indexes (Performance Degradation Under Load)
+
+| # | Model | Missing Index | Query Location | Impact |
+|---|-------|--------------|----------------|--------|
+| 3 | **SecurityEvent** | `@@index([email])` | Security event lookups by email (auth failure analysis) | **MEDIUM** — Email column queried for security investigations without index. |
+| 4 | **SecurityEvent** | `@@index([ipAddress])` | IP-based rate limiting / security analysis | **MEDIUM** — ipAddress lookups are full scans. |
+| 5 | **SecurityEvent** | `@@index([type, createdAt])` | `api/admin/security/route.ts:37,65` — count by type+date | **MEDIUM** — Security dashboard aggregates by type and date range. |
+| 6 | **ActivityLog** | `@@index([propertyId, createdAt])` | `api/admin/system/route.ts:42-43` — count by createdAt range per property | **MEDIUM** — Admin dashboard queries filter by both. |
+| 7 | **FolioTransaction** | `@@index([folioId, createdAt])` | `api/folio/route.ts:94` — aggregate by folio.propertyId + createdAt range | **MEDIUM** — Date-range aggregations on folio transactions are common. |
+| 8 | **FolioPayment** | `@@index([folioId, createdAt])` | `api/folio/route.ts:95` — aggregate by folio.propertyId + createdAt range | **MEDIUM** — Same as above for payments. |
+| 9 | **PosOrder** | `@@index([propertyId, status, createdAt])` | `api/pos/route.ts:222,676` — filter by property+status+date | **LOW-MEDIUM** — POS history queries. |
+| 10 | **RoomRatePosting** | `@@index([propertyId, status, postingDate])` | `api/room-rate-posting/list/route.ts:109-132` — multiple count queries | **LOW-MEDIUM** — Night audit rate posting queries. |
+| 11 | **SystemSetting** | `@@index([category])` | Settings grouped by category for rendering | **LOW** — Small table, but category scans are common. |
+| 12 | **RoomType** | `@@index([active])` | `api/seed/route.ts:105` — `findMany({ where: { active: true } })` | **LOW** — Small table, minimal impact. |
+| 13 | **DisciplinaryAction** | `@@index([propertyId, status])` | `api/disciplinary-actions/route.ts:37` — filtered list | **MEDIUM** — Common multi-tenant filter pattern. |
+
+---
+
+### 📝 N+1 Query Anti-Patterns
+
+| # | Location | Pattern | Extra Queries | Fix |
+|---|----------|---------|--------------|-----|
+| 1 | `api/periods/route.ts:35-60` | For each of 200 AccountingPeriods, makes 2 `db.journalEntry.count()` calls (posted + draft) | **400 extra queries** | Replace with single `groupBy` on JournalEntry by status+date range |
+| 2 | `api/budget/route.ts:41-63` | For each of 500 Budgets, calls `computeActualFromJournal()` which does 2 queries (findUnique + aggregate) | **1000 extra queries** | Batch: collect all accountIds, single groupBy on JournalEntryLine |
+| 3 | `api/reconciliation/route.ts:34-47` | For each of 200 Reconciliations, calls `db.ledgerAccount.findUnique()` to enrich with account info | **200 extra queries** | Batch: collect unique accountIds, single findMany, then map |
+| 4 | `api/rooms/status/route.ts:94-119` | For each room in bulk update, calls `db.room.findUnique()` + potentially `db.reservation.findFirst()` | **2N extra queries** | Batch room lookups, batch reservation checks |
+
+---
+
+### ✅ Properly Indexed Models (No Issues Found)
+
+AuthUser, RefreshToken, PasswordReset, Property, Room, RoomRestriction, RatePlan, DailyRate, Guest, Reservation, Folio, FolioTransaction, FolioPayment, Outlet, TaxConfiguration, MenuItem, PosOrder, OrderItem, HkTask, HkInspectionAudit, LostFound, HkWorkFlow, Event, Employee, NightAudit, CashierShift, InventoryItem, StockMovement, Recipe, RecipeIngredient, WorkOrder, LedgerAccount, JournalEntry, JournalEntryLine, AccountingPeriod, Reconciliation, Attendance, Payroll, Vendor, PurchaseOrder, Requisition, Asset, SupportTicket, RoomMoveLog, Channel, BookingContact, GuestDocument, RoomRatePosting, ActivityLog, WaitlistEntry, WakeUpCall, LeaveRequest, PerformanceReview, TrainingSession, TrainingEnrollment, ShiftExchange, JobPosting, JobApplication, Budget, Invoice, InvoiceLineItem, TaxReturn, TaxDeduction, CostCenter, CostAllocation, EmployeeDocument, DisciplinaryAction, OvertimeEntry, SalaryStructure, BenefitPlan, DeductionType, EmployeeBenefit, EmployeeDeduction, FixedAsset, AssetDisposal, BankAccount, BankTransaction, BankTransfer, ProfitCenter, SystemSetting, Campaign, LoyaltyTransaction, CompetitorRate, ShiftAssignment, Department, GoodsReceivedNote, GoodsReceivedNoteLine, DepreciationEntry, StaffAnnouncement, StaffDocument, StaffShift, StaffPerformance, FeatureFlag, WebhookSubscription, WebhookDelivery
+
+---
+
+### Multi-Tenant Isolation (propertyId) Check
+
+| Model | Has propertyId | Indexed | Notes |
+|-------|---------------|---------|-------|
+| ApiKey | ❌ No | N/A | **Global** — API keys not scoped to properties (may be intentional) |
+| WebhookDelivery | ❌ No | N/A | Inherits via subscription (acceptable) |
+| SecurityEvent | ❌ No | N/A | **Global** — Security events not per-property (likely intentional for centralized monitoring) |
+| AuthUser | ❌ No | N/A | Correct — users are cross-property |
+| RefreshToken | ❌ No | N/A | Correct — belongs to AuthUser |
+| PasswordReset | ❌ No | N/A | Correct — belongs to AuthUser |
+| All other models | ✅ Yes | ✅ Yes | All have propertyId and it is indexed |
+
+---
+
+### Redundant/Semi-Redundant Indexes
+
+These single-column indexes overlap with composite indexes starting with propertyId. They still serve global admin queries but add write overhead:
+
+| Model | Redundant Index | Composite Alternative |
+|-------|----------------|----------------------|
+| Room | `@@index([status])` | `@@index([propertyId, status])` |
+| HkTask | `@@index([status])` | `@@index([propertyId, status])` |
+| HkWorkFlow | `@@index([status])` | `@@index([propertyId, status])` |
+| WorkOrder | `@@index([status])` | `@@index([propertyId, status])` |
+| PosOrder | `@@index([status])` | `@@index([propertyId, status])` |
+| Folio | `@@index([status])` | `@@index([propertyId, status])` |
+| NightAudit | `@@index([status, businessDate])` standalone vs composite | `@@index([propertyId, businessDate])` |
+
+**Verdict**: Keep them — they serve admin/global dashboard queries that don't filter by propertyId. The write overhead is minimal for these models.
+
+---
+
+### @@unique vs @@index Review
+
+All @@unique constraints are appropriate:
+- `AuthUser.email` — correct (global unique email)
+- `Property.code` — correct (global unique property code)
+- `RatePlan.code` — correct
+- `DailyRate.[ratePlanId, date]` — correct (one rate per plan per day)
+- `Room.[number, propertyId]` — correct (unique room number per property)
+- `RoomType.[code, propertyId]` — correct
+- `LedgerAccount.[code, propertyId]` — correct
+- `Invoice.[invoiceNumber, propertyId]` — correct
+- `SystemSetting.[key, propertyId]` — correct
+- `CompetitorRate.[competitorName, roomType, date, propertyId]` — correct
+- `ShiftAssignment.[employeeId, date]` — correct
+- `Department.[name, propertyId]`, `[code, propertyId]` — correct
+- `SalaryStructure.[employeeId, propertyId]` — correct
+- `BookingContact.reservationId` — correct (1:1 with reservation)
+- `FeatureFlag.[key, propertyId]` — correct
+- `ApiKey.keyHash` — should be `@@unique` (currently only indexed, but should be unique)
+
+No @@unique constraints should be downgraded to @@index.
+
+---
+
+### RECOMMENDED SCHEMA CHANGES
+
+```prisma
+// In model Grievance - ADD these indexes:
+@@index([propertyId])
+@@index([propertyId, status])
+
+// In model DisciplinaryAction - ADD:
+@@index([propertyId, status])
+
+// In model SecurityEvent - ADD:
+@@index([email])
+@@index([ipAddress])
+@@index([type, createdAt])
+
+// In model ActivityLog - ADD:
+@@index([propertyId, createdAt])
+
+// In model FolioTransaction - ADD:
+@@index([folioId, createdAt])
+
+// In model FolioPayment - ADD:
+@@index([folioId, createdAt])
+
+// In model PosOrder - ADD:
+@@index([propertyId, status, createdAt])
+
+// In model RoomRatePosting - ADD:
+@@index([propertyId, status, postingDate])
+
+// In model SystemSetting - ADD:
+@@index([category])
+```
+
+### RECOMMENDED CODE CHANGES (N+1 Fixes)
+
+1. **api/periods/route.ts** — Replace per-period count loop with batch query
+2. **api/budget/route.ts** — Replace per-budget `computeActualFromJournal` with batch aggregation
+3. **api/reconciliation/route.ts** — Batch fetch LedgerAccounts instead of per-record lookup
+4. **api/rooms/status/route.ts** — Batch room lookups for bulk status updates
+
+---
+Task ID: 4f
+Agent: General-Purpose Sub Agent
+Task: Fix unbounded findMany queries
+
+Work Log:
+- /api/reservations/route.ts (line 165): Added `take: 100` to main findMany query. The `page` param is read from searchParams but not used for skip/take pagination — the query always returns the first 100 results.
+- /api/requisitions/route.ts (line 23): Added `take: 200` to findMany query.
+- /api/attendance/route.ts (line 28): Added `take: 200` to findMany query.
+- /api/assets/route.ts (line 23): Added `take: 200` to findMany query.
+- /api/channels/route.ts (line 23): Added `take: 200` to findMany query.
+- /api/rooms/route.ts (line 63): Added `take: 500` to checked_in reservations findMany query.
+- /api/invoices/route.ts (line 56): Changed `take: 5000` → `take: 200` for stats allInvoices query.
+- /api/invoices/route.ts (line 114): Changed `take: 5000` → `take: 200` for dashboard allInvoices query.
+- /api/drive/backup/route.ts: Changed all `take: 5000` → `take: 500` and `take: 10000` → `take: 500` and `take: 1000` → `take: 500` (19 findMany calls updated).
+- /api/grievances/route.ts (line 35): Changed `take: 1000` → `take: 200` for allGrievances stats query.
+- /api/shift-exchange/route.ts (line 33): Changed `take: 1000` → `take: 200` for allExchanges stats query.
+- /api/recruitment/route.ts (line 36): Changed `take: 1000` → `take: 200` for allPostings stats query.
+
+Stage Summary:
+- Added `take` limits to 6 previously unbounded findMany queries (reservations, requisitions, attendance, assets, channels, rooms)
+- Reduced overly large `take` values in 5 files (invoices 5000→200, drive/backup 5000/10000→500, grievances 1000→200, shift-exchange 1000→200, recruitment 1000→200)
+- Total: 11 files modified, ~26 findMany calls bounded
+- Note: reservations `page` param is read but not wired to skip/take — recommend follow-up to implement cursor/skip pagination

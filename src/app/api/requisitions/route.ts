@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (department) where.department = department
     if (status) where.status = status
 
-    const requisitions = await db.requisition.findMany({ where, orderBy: { requestDate: 'desc' } })
+    const requisitions = await db.requisition.findMany({ where, orderBy: { requestDate: 'desc' }, take: 200 })
 
     // Parse JSON string fields so the client receives proper arrays, not raw JSON strings
     const parsedRequisitions = requisitions.map((r) => ({

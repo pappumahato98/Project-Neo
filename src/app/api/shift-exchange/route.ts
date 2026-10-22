@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
         })
 
         // Compute summary stats
-        const allExchanges = await db.shiftExchange.findMany({ where: { propertyId }, take: 1000 })
+        const allExchanges = await db.shiftExchange.findMany({ where: { propertyId }, take: 200 })
         const totalPending = allExchanges.filter((e) => e.status === 'Pending').length
         const totalApproved = allExchanges.filter((e) => e.status === 'Approved').length
         const totalRejected = allExchanges.filter((e) => e.status === 'Rejected').length

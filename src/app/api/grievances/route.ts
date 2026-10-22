@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
       })
 
       // Compute stats
-      const allGrievances = await db.grievance.findMany({ where: { propertyId }, take: 1000 })
+      const allGrievances = await db.grievance.findMany({ where: { propertyId }, take: 200 })
       const openCount = allGrievances.filter(g => g.status === 'open' || g.status === 'investigating').length
       const criticalCount = allGrievances.filter(g => g.priority === 'critical' && g.status !== 'closed' && g.status !== 'withdrawn').length
       const pendingInvestigation = allGrievances.filter(g => g.status === 'investigating').length

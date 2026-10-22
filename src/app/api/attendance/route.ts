@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
       where.date = { gte: new Date(d.getFullYear(), d.getMonth(), d.getDate()), lt: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) }
     }
 
-    const attendance = await db.attendance.findMany({ where, orderBy: { employeeName: 'asc' } })
+    const attendance = await db.attendance.findMany({ where, orderBy: { employeeName: 'asc' }, take: 200 })
     const departments = [...new Set(attendance.map((a) => a.department))]
     const present = attendance.filter((a) => a.status === 'present').length
     const absent = attendance.filter((a) => a.status === 'absent').length

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import bcrypt from 'bcryptjs'
 import { db, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { logSecurityEvent } from '@/lib/security'
+import { verifyPassword, hashPassword, isLegacyHash } from '@/lib/security/password'
 
 export async function PUT(req: NextRequest) {
   // Require authenticated session
@@ -54,8 +54,8 @@ export async function PUT(req: NextRequest) {
       )
     }
 
-    // Verify current password with bcrypt
-    const valid = await bcrypt.compare(currentPassword, user.passwordHash)
+    // Verify current password using centralized helper (supports legacy SHA-256 migration)
+    const valid = await verifyPassword(currentPassword, user.passwordHash)
     if (!valid) {
       logSecurityEvent({
         type: 'password_change_failure', level: 'warning',
@@ -69,8 +69,8 @@ export async function PUT(req: NextRequest) {
       )
     }
 
-    // Hash and update the new password
-    const newHash = await bcrypt.hash(newPassword, 12)
+    // Hash and update the new password using centralized helper (bcrypt with 12 rounds)
+    const newHash = await hashPassword(newPassword)
     await db.authUser.update({
       where: { id: user.id },
       data: { passwordHash: newHash },

@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
         include: {
           guest: { select: { id: true, firstName: true, lastName: true, vipLevel: true, phone: true, nationality: true } },
         },
+        take: 500,
       }),
     ]))
 

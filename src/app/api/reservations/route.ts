@@ -162,6 +162,7 @@ export async function GET(request: NextRequest) {
         bookingContact: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, companyName: true } },
       },
       orderBy: { checkIn: 'asc' },
+      take: 100,
     })
 
     const total = reservations.length
@@ -231,10 +232,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Check-out must be after check-in' }, { status: 400 })
     }
 
-    // Resolve property ID — look up from DB if not provided
-    const property = propertyId
-      ? await db.property.findUnique({ where: { id: propertyId } })
-      : await db.property.findFirst({ where: { active: true } })
+    // Resolve property ID — always use server-resolved propertyId for multi-tenant isolation
+    // Never trust client-provided propertyId to prevent cross-tenant reservation creation
+    const resolvedPropertyId = await resolvePropertyId(request)
+    const property = await db.property.findUnique({ where: { id: resolvedPropertyId } })
     if (!property) {
       return NextResponse.json({ error: 'No active property found in the system' }, { status: 400 })
     }

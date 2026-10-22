@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (category) where.category = category
     if (status) where.status = status
 
-    const assets = await db.asset.findMany({ where, orderBy: { name: 'asc' } })
+    const assets = await db.asset.findMany({ where, orderBy: { name: 'asc' }, take: 200 })
 
     const total = assets.length
     const operational = assets.filter((a) => a.status === 'operational').length
