@@ -1,18 +1,22 @@
 /**
- * Ultra-lightweight keep-alive ping endpoint.
- *
- * Used by cron jobs / UptimeRobot / Render cron to prevent
- * free-tier spin-down (Render sleeps after 15 min inactivity).
- *
- * This endpoint does NO database queries — just returns 200 immediately.
- * For a full health check with DB connectivity, use /api/health instead.
+ * Lightweight keep-alive ping endpoint with DB diagnostics.
  */
 import { getDbDiagnostics } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
+function redactUrl(url: string): string {
+  // Redact password but show its length and whether it has special chars
+  return url.replace(/\/\/([^:]+):([^@]+)@/, (_, user, pass) => {
+    return `//${user}:${pass.length}chars${pass.includes('%') ? '+pct' : ''}${pass.includes('@') ? '+at' : ''}@`
+  })
+}
+
 export async function GET() {
   const diag = getDbDiagnostics()
+  const rawUrl = process.env.DATABASE_URL || ''
+  const rawDirectUrl = process.env.DATABASE_DIRECT_URL || ''
+
   return Response.json(
     {
       status: 'ok',
@@ -25,6 +29,12 @@ export async function GET() {
         isPostgres: diag.isPostgres,
         isSupabase: diag.isSupabase,
         isSQLite: diag.isSQLite,
+        // Detailed URL analysis
+        rawUrlRedacted: redactUrl(rawUrl),
+        rawDirectUrlRedacted: rawDirectUrl ? redactUrl(rawDirectUrl) : '(not set)',
+        rawUrlLength: rawUrl.length,
+        rawUrlHasPercent: rawUrl.includes('%'),
+        rawUrlHasAt: (rawUrl.match(/@/g) || []).length,
       },
     },
     {
