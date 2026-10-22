@@ -1203,9 +1203,8 @@ export default function RestaurantView() {
 
   // Get the first restaurant outlet ID for creating orders
   const restaurantOutletId = useMemo(() => {
-    // outlets not available in PosData, will be fetched separately if needed
-    return ''
-  }, [])
+    return data?.outlets?.[0]?.id ?? 'outlet-001'
+  }, [data?.outlets])
 
   const handleSelectTable = (id: number) => {
     setSelectedTable(selectedTable === id ? null : id)
@@ -1229,8 +1228,8 @@ export default function RestaurantView() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
-    onError: () => {
-      toast.error('Failed to add item')
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to add item')
     },
   })
 
@@ -1252,8 +1251,8 @@ export default function RestaurantView() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
-    onError: () => {
-      toast.error('Failed to create order')
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to create order')
     },
   })
 
@@ -1272,8 +1271,8 @@ export default function RestaurantView() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
-    onError: () => {
-      toast.error('Failed to update quantity')
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : 'Failed to update quantity')
     },
   })
 

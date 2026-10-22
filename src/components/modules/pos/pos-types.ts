@@ -148,10 +148,17 @@ export interface GuestReservation {
   roomNumber: string
 }
 
+export interface PosOutlet {
+  id: string
+  name: string
+  type: string
+}
+
 export interface PosData {
   tables?: TableItem[]
   menuItems?: MenuItem[]
   orders?: Order[]
+  outlets?: PosOutlet[]
   guestReservations?: GuestReservation[]
   barStools?: BarStool[]
   barTabs?: BarTab[]
@@ -182,10 +189,11 @@ export function timeAgo(dateStr: string): string {
 // ─── TanStack Query Hook ─────────────────────────────────────────────
 export function usePosData(section: string = 'all') {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   return useQuery<PosData>({
     queryKey: ['pos', pid, section],
     queryFn: () => apiFetch(`/api/pos?section=${section}`),
     refetchInterval: 60000, // Auto refresh every 60 seconds
+    enabled: !!pid,
   })
 }

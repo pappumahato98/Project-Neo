@@ -227,46 +227,53 @@ export async function GET(request: NextRequest) {
     const orders: Order[] = activeOrders.map((o) => ({
       id: o.id,
       tableId: o.tableNumber || 1,
-      items: o.items.map((i) => ({
-        id: i.id,
-        menuItemId: i.menuItemId,
-        name: i.menuItem?.name || 'Unknown',
-        price: i.unitPrice,
-        quantity: i.quantity,
-        notes: i.notes || undefined,
-      })),
+      items: o.items
+        .filter((i) => i.status !== 'voided')
+        .map((i) => ({
+          id: i.id,
+          menuItemId: i.menuItemId,
+          name: i.menuItem?.name || 'Unknown',
+          price: i.unitPrice,
+          quantity: i.quantity,
+          notes: i.notes || undefined,
+        })),
       status: o.status,
       createdAt: o.createdAt.toISOString(),
       station: 'hot_kitchen',
       guestName: o.serverName || `Table ${o.tableNumber}`,
     }))
 
-    // Build virtual table layout from DB orders
-    // Find all table numbers ever used for restaurant outlets
-    const allRestaurantOrders = await db.posOrder.findMany({
-      where: { propertyId, outletId: { in: restaurantOutletIds }, tableNumber: { not: null } },
-      select: { tableNumber: true },
-      distinct: ['tableNumber'],
-      orderBy: { tableNumber: 'asc' },
-    })
-    const allTableNumbers = allRestaurantOrders.map((o) => o.tableNumber!)
-    const occupiedTableNumbers = new Set(
-      activeOrders.filter((o) => o.tableNumber != null).map((o) => o.tableNumber!)
-    )
-
-    // Create table entries for each known table number
-    const tables: TableItem[] = allTableNumbers.map((tn) => {
-      const activeOrder = activeOrders.find((o) => o.tableNumber === tn)
-      if (activeOrder) {
+    // Build table layout: static floor plan + dynamic order status
+    // Static floor plan ensures tables are always visible even with no orders
+    const FLOOR_PLAN_TABLES = [
+      { id: 1, seats: 4 }, { id: 2, seats: 2 }, { id: 3, seats: 4 }, { id: 4, seats: 6 },
+      { id: 5, seats: 2 }, { id: 6, seats: 4 }, { id: 7, seats: 4 }, { id: 8, seats: 2 },
+      { id: 9, seats: 6 }, { id: 10, seats: 4 }, { id: 11, seats: 2 }, { id: 12, seats: 4 },
+    ]
+    const occupiedMap = new Map<number, { id: string; guestCount: number }>()
+    for (const o of activeOrders) {
+      if (o.tableNumber != null) {
+        occupiedMap.set(o.tableNumber, { id: o.id, guestCount: o.guestCount })
+      }
+    }
+    // Merge static floor plan with any additional table numbers from orders
+    const allTableNumbers = new Set(FLOOR_PLAN_TABLES.map(t => t.id))
+    for (const o of activeOrders) {
+      if (o.tableNumber != null) allTableNumbers.add(o.tableNumber)
+    }
+    const tables: TableItem[] = Array.from(allTableNumbers).sort((a, b) => a - b).map((tn) => {
+      const occupied = occupiedMap.get(tn)
+      const floorPlanEntry = FLOOR_PLAN_TABLES.find(t => t.id === tn)
+      if (occupied) {
         return {
           id: tn,
-          seats: activeOrder.guestCount || 4,
+          seats: occupied.guestCount || floorPlanEntry?.seats || 4,
           status: 'occupied' as const,
-          guestCount: activeOrder.guestCount,
-          orderId: activeOrder.id,
+          guestCount: occupied.guestCount,
+          orderId: occupied.id,
         }
       }
-      return { id: tn, seats: 4, status: 'available' as const }
+      return { id: tn, seats: floorPlanEntry?.seats || 4, status: 'available' as const }
     })
 
     // Guest reservations (in-house guests)
@@ -966,6 +973,9 @@ export async function POST(request: NextRequest) {
       })
       if (!existingItem) {
         return cachedError('Order item not found', 404)
+      }
+      if (existingItem.status === 'voided') {
+        return cachedError('Cannot update voided item', 400)
       }
       const itemTotal = existingItem.unitPrice * newQty
       await db.orderItem.update({
