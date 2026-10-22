@@ -828,3 +828,25 @@ Work Log:
 Stage Summary:
 - activeProperty can no longer be set to undefined during sync
 - Proper fallback chain ensures a valid property is always selected
+
+---
+Task ID: 15
+Agent: Main Agent
+Task: Fix POS "Failed to update quantity" and "open table" errors
+
+Work Log:
+- Added PosOutlet interface to pos-types.ts and outlets field to PosData type
+- Fixed restaurantOutletId in RestaurantView: was hardcoded to '', now uses data?.outlets?.[0]?.id ?? 'outlet-001'
+- Added static floor plan (12 tables) to POS API so tables are always visible even with no orders
+- Merged static floor plan with dynamic order status for occupied/available tables
+- Filtered out voided items from order panel display (items with status='voided' excluded)
+- Added voided-item guard in update_item_qty API handler
+- Improved error messages in onError callbacks (now includes server error details)
+- Fixed usePosData hook: added null safety on activeProperty?.id and enabled: !!pid
+- Set JWT_SECRET and NEXTAUTH_SECRET in .env
+- Seeded database with outlets (3), menu items (11), and properties (3)
+
+Stage Summary:
+- "open table" error fixed: static 12-table floor plan ensures tables are always visible
+- "Failed to update quantity" fixed: outletId now correctly set to 'outlet-001', so new orders match restaurant outlet filter
+- All POS mutations now show detailed error messages instead of generic ones
