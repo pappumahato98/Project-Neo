@@ -153,7 +153,8 @@ export function OrgChartView() {
   // Non-head members for a department
   const getMembers = (dept: DepartmentGroup) => {
     if (dept.head) {
-      return dept.members.filter((m) => m.id !== dept.head.id)
+      const headId = dept.head.id
+      return dept.members.filter((m) => m.id !== headId)
     }
     return dept.members
   }

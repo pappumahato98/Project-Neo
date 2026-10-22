@@ -98,9 +98,6 @@ const STATUS_TABS = [
 
 // ── Badge Helpers ──────────────────────────────────────────
 function CategoryBadge({ category }: { category: string }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const map: Record<string, string> = {
     general: 'bg-secondary text-secondary-foreground',
     bug_report: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400',
@@ -162,6 +159,8 @@ function StatusBadge({ status }: { status: string }) {
 // ── Component ─────────────────────────────────────────────
 export function ContactSupportView() {
   const { user } = useAuthStore()
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
 
   // Form state

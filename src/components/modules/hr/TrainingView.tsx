@@ -65,9 +65,6 @@ const CATEGORIES = [
 const STATUS_OPTIONS = ['All Statuses', 'Upcoming', 'In Progress', 'Completed']
 
 function TrainingStatusBadge({ status }: { status: string }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const variant = status === 'Upcoming'
     ? 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-950 dark:text-sky-300'
     : status === 'In Progress'
@@ -79,6 +76,8 @@ function TrainingStatusBadge({ status }: { status: string }) {
 }
 
 export function TrainingView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [catFilter, setCatFilter] = useState('All Categories')
   const [statusFilter, setStatusFilter] = useState('All Statuses')

@@ -84,7 +84,12 @@ export function AttendanceView() {
   const dateStr = toDateOnly(selectedDate)
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading } = useQuery<{
+    attendance: AttendanceRecord[]
+    employees: EmployeeOption[]
+    summary: { present: number; absent: number; onLeave: number; late: number; total: number }
+    departmentSummary: DeptSummary[]
+  }>({
     queryKey: ['attendance', pid, dateStr, departmentFilter],
     queryFn: () => {
       const params = new URLSearchParams()

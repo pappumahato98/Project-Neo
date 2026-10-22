@@ -60,9 +60,6 @@ const SHIFT_OPTIONS = [
 ]
 
 function StatusBadge({ status }: { status: string }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const variant = status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Rejected'
@@ -74,6 +71,8 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export function ShiftExchangeView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState('all')
   const [dialogOpen, setDialogOpen] = useState(false)

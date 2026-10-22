@@ -181,6 +181,7 @@ export function BookingsView() {
       <Card className="py-0">
         <CardContent className="p-0">
           <ScrollArea className="max-h-[500px]">
+            <div className="overflow-x-auto">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
@@ -218,7 +219,7 @@ export function BookingsView() {
                   filteredBookings?.map((booking: ChannelBooking) => (
                     <TableRow key={booking.id}>
                       <TableCell className="font-mono text-xs">{booking.confirmationNo}</TableCell>
-                      <TableCell className="font-medium text-xs">{booking.guestName}</TableCell>
+                      <TableCell className="font-medium text-xs truncate max-w-[140px]">{booking.guestName}</TableCell>
                       <TableCell>
                         <Badge variant="outline" className="text-xs">{booking.channel}</Badge>
                       </TableCell>
@@ -239,6 +240,7 @@ export function BookingsView() {
                 )}
               </TableBody>
             </Table>
+            </div>
           </ScrollArea>
         </CardContent>
       </Card>

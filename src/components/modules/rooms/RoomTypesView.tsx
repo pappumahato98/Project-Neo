@@ -137,9 +137,6 @@ const BED_CONFIG_OPTIONS = [
 
 // ─── Rate Tag ──────────────────────────────────────────────────
 function RateTag({ name, rate, channel }: { name: string; rate: number; channel: string | null }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   return (
     <div className="flex items-center justify-between rounded-md border bg-muted/30 px-2 py-1.5">
       <div className="min-w-0">
@@ -622,6 +619,8 @@ function RoomTypesSkeleton() {
 
 // ─── Main Component ───────────────────────────────────────────
 export function RoomTypesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const { data: roomTypes, isLoading, error, refetch } = useQuery<RoomTypeData[]>({
     queryKey: ['rooms', pid, 'types'],

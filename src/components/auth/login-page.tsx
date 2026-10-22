@@ -810,14 +810,14 @@ export function LoginPage() {
         <GridPattern />
 
         {/* Main Split Card */}
-        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-0 rounded-[2.5rem] overflow-visible">
+        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-0 rounded-[2rem] lg:rounded-[2.5rem] overflow-visible">
 
           {/* ─── LEFT PANEL: Login Form ─── */}
-          <div className={leftPanelBase + ' p-8 sm:p-10 lg:p-12 flex flex-col justify-center'}>
+          <div className={leftPanelBase + ' p-6 sm:p-8 lg:p-10 flex flex-col justify-center'}>
             {/* Subtle gradient overlay for depth */}
             <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
 
-            <div className="relative z-10 w-full max-w-sm mx-auto space-y-8">
+            <div className="relative z-10 w-full max-w-sm mx-auto space-y-6">
               {/* Logo */}
               <div className="flex items-center gap-3">
                 <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-pink-400 to-rose-400 text-white shadow-lg shadow-pink-500/30">
@@ -835,7 +835,7 @@ export function LoginPage() {
 
               {/* Heading */}
               <div>
-                <h2 className="text-3xl font-bold text-white tracking-tight">Welcome back</h2>
+                <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">Welcome back</h2>
                 <p className="text-purple-200/70 text-sm mt-1.5">Please Enter your Email &amp; Password to Login</p>
               </div>
 
@@ -1063,20 +1063,20 @@ export function LoginPage() {
           </div>
 
           {/* ─── RIGHT PANEL: Testimonial ─── */}
-          <div className={rightPanelBase + ' p-8 sm:p-10 lg:p-12 flex flex-col justify-between min-h-[320px] lg:min-h-0'}>
+          <div className={rightPanelBase + ' p-6 sm:p-8 lg:p-10 flex flex-col justify-between min-h-[280px] lg:min-h-0'}>
             <Starburst />
 
             <div className="relative z-10">
               {/* Decorative Quote Mark */}
               <div className="text-7xl font-serif text-white/10 leading-none select-none mb-2">&ldquo;</div>
 
-              <h3 className="text-3xl sm:text-4xl font-bold text-white leading-tight mb-6">
+              <h3 className="text-2xl sm:text-3xl font-bold text-white leading-tight mb-4">
                 What&apos;s our<br />Clients Said.
               </h3>
 
               {/* Testimonial Content */}
               <div className="space-y-4">
-                <p className="text-gray-300 text-[15px] leading-relaxed italic max-w-sm">
+                <p className="text-gray-300 text-sm leading-relaxed italic max-w-xs">
                   &ldquo;{TESTIMONIALS[testimonialIdx].quote}&rdquo;
                 </p>
 
@@ -1088,7 +1088,7 @@ export function LoginPage() {
             </div>
 
             {/* Navigation Arrows */}
-            <div className="relative z-10 flex items-center gap-3 mt-8">
+            <div className="relative z-10 flex items-center gap-3 mt-6">
               <button
                 type="button"
                 onClick={() => setTestimonialIdx(prev => (prev === 0 ? TESTIMONIALS.length - 1 : prev - 1))}

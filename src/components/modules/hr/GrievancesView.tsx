@@ -131,9 +131,6 @@ const ACTION_STATUSES = ['issued', 'acknowledged', 'appealed', 'revoked', 'compl
 
 // ── Helpers ───────────────────────────────────────────────────
 function PriorityBadge({ priority }: { priority: string }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const cls = priority === 'critical'
     ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800'
     : priority === 'high'
@@ -203,6 +200,8 @@ function getTypeLabel(type: string): string {
 
 // ── View ──────────────────────────────────────────────────────
 export function GrievancesView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = React.useState('grievances')
   const [searchQuery, setSearchQuery] = React.useState('')

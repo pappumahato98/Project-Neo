@@ -48,7 +48,7 @@ interface DepartmentData {
 
 function fetchEmployees() {
 
-  return apiFetch('/api/employees')
+  return apiFetch('/api/employees') as Promise<{ employees: Employee[] }>
 }
 
 export function DepartmentsView() {
@@ -61,7 +61,7 @@ export function DepartmentsView() {
 
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading } = useQuery<{ employees: Employee[] }>({
     queryKey: ['employees', pid],
     queryFn: fetchEmployees,
   })

@@ -333,6 +333,7 @@ export function AuditTrailView() {
             </div>
           ) : (
             <ScrollArea className="max-h-[520px]">
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -340,7 +341,7 @@ export function AuditTrailView() {
                     <TableHead className="text-xs">Timestamp</TableHead>
                     <TableHead className="text-xs">Source</TableHead>
                     <TableHead className="text-xs">User</TableHead>
-                    <TableHead className="text-xs">Action</TableHead>
+                    <TableHead className="text-xs min-w-[120px]">Action</TableHead>
                     <TableHead className="text-xs">Module</TableHead>
                     <TableHead className="text-xs">IP Address</TableHead>
                     <TableHead className="text-xs">Level</TableHead>
@@ -365,7 +366,7 @@ export function AuditTrailView() {
                           </TableCell>
                           <TableCell className="py-1.5">{getSourceBadge(entry.source)}</TableCell>
                           <TableCell className="py-1.5 text-xs">{entry.userName ?? '-'}</TableCell>
-                          <TableCell className="py-1.5 text-xs font-medium">{entry.action}</TableCell>
+                          <TableCell className="py-1.5 text-xs font-medium truncate max-w-[200px]">{entry.action}</TableCell>
                           <TableCell className="py-1.5 text-xs">{entry.module ?? '-'}</TableCell>
                           <TableCell className="py-1.5 text-xs font-mono">{entry.ipAddress ?? '-'}</TableCell>
                           <TableCell className="py-1.5">{getLevelBadge(entry.level)}</TableCell>
@@ -415,6 +416,7 @@ export function AuditTrailView() {
                   })}
                 </TableBody>
               </Table>
+              </div>
             </ScrollArea>
           )}
         </CardContent>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { toast } from 'sonner'
@@ -79,9 +79,6 @@ const pipelineSteps = [
 ]
 
 function StatusBadge({ status }: { status: string }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const variant = status === 'Open'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Closed'
@@ -100,6 +97,8 @@ function TypeBadge({ type }: { type: string }) {
 }
 
 export function RecruitmentView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [deptFilter, setDeptFilter] = useState('All Departments')
   const [statusFilter, setStatusFilter] = useState('All Statuses')

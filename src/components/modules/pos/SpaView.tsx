@@ -514,7 +514,7 @@ export default function SpaView() {
   return (
     <div className="space-y-2">
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Card className="py-3">
           <CardContent className="flex items-center gap-2 px-4 py-0">
             <div className="rounded-lg p-1.5 bg-muted text-rose-600"><CalendarDays className="h-4 w-4" /></div>

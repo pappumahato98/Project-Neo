@@ -192,7 +192,7 @@ function OrderPanel({
     <Card className="flex h-full flex-col">
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
-          <CardTitle className="text-sm">
+          <CardTitle className="text-sm truncate min-w-0">
             Table {order?.tableId} — {order?.guestName}
           </CardTitle>
           {order?.rush && (

@@ -104,11 +104,11 @@ function TabOrderPanel({
       <Card className="flex h-full flex-col">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <span className="rounded-md bg-purple-100 dark:bg-purple-900/40 p-1">
+            <CardTitle className="text-sm flex items-center gap-2 truncate min-w-0">
+              <span className="rounded-md bg-purple-100 dark:bg-purple-900/40 p-1 shrink-0">
                 <Wine className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
               </span>
-              {tab ? `Stool #${tab.stoolId} — ${tab.guestName}` : 'Select a stool'}
+              <span className="truncate">{tab ? `Stool #${tab.stoolId} — ${tab.guestName}` : 'Select a stool'}</span>
             </CardTitle>
             {tab && (
               <Badge variant="outline" className="text-[10px] bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300 border-purple-200">

@@ -91,9 +91,6 @@ const LEAVE_BALANCES_DEFAULT: Record<string, number> = {
 
 // ── Helpers ──────────────────────────────────────────────────
 function LeaveStatusBadge({ status }: { status: LeaveEntry['status'] }) {
-  const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
-
   const variant = status === 'Approved'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
     : status === 'Rejected'
@@ -127,6 +124,8 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 
 // ── View ──────────────────────────────────────────────────────
 export function LeaveManagementView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty.id
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = React.useState('all')
   const [departmentFilter, setDepartmentFilter] = React.useState('all')

@@ -663,3 +663,61 @@ Stage Summary:
 - Reduced overly large `take` values in 5 files (invoices 5000→200, drive/backup 5000/10000→500, grievances 1000→200, shift-exchange 1000→200, recruitment 1000→200)
 - Total: 11 files modified, ~26 findMany calls bounded
 - Note: reservations `page` param is read but not wired to skip/take — recommend follow-up to implement cursor/skip pagination
+
+---
+Task ID: 1
+Agent: UI Zoom Fix Agent
+Task: Fix UI zoom issues all pages at 100% browser zoom (1280x800 viewport)
+
+Work Log:
+- Fixed login-page.tsx: Reduced excessive padding on split card from `p-8 sm:p-10 lg:p-12` to `p-6 sm:p-8 lg:p-10` for both left and right panels
+- Fixed login-page.tsx: Reduced form vertical spacing from `space-y-8` to `space-y-6`
+- Fixed login-page.tsx: Made "Welcome back" heading responsive: `text-3xl` → `text-2xl sm:text-3xl`
+- Fixed login-page.tsx: Reduced testimonials heading from `text-3xl sm:text-4xl` to `text-2xl sm:text-3xl` and margin from `mb-6` to `mb-4`
+- Fixed login-page.tsx: Reduced testimonials quote text from `text-[15px]` to `text-sm` and `max-w-sm` to `max-w-xs`
+- Fixed login-page.tsx: Reduced navigation arrows margin from `mt-8` to `mt-6`
+- Fixed login-page.tsx: Reduced right panel `min-h-[320px]` to `min-h-[280px]`
+- Fixed login-page.tsx: Made card border-radius responsive: `rounded-[2.5rem]` → `rounded-[2rem] lg:rounded-[2.5rem]`
+- Fixed InvoicesView.tsx: Changed table wrapper from `overflow-y-auto` to `overflow-auto` to enable horizontal scrolling on the 10-column invoice table
+- Fixed InvoicesView.tsx: Added `truncate max-w-[160px]` to Customer/Vendor table cell to prevent long names from pushing table wider
+- Fixed AuditTrailView.tsx: Added `overflow-x-auto` div wrapper inside ScrollArea around the 8-column audit trail table
+- Fixed AuditTrailView.tsx: Added `min-w-[120px]` to Action column header
+- Fixed AuditTrailView.tsx: Added `truncate max-w-[200px]` to Action cell to prevent long action names from overflowing
+- Fixed BookingsView.tsx (Channel Manager): Added `overflow-x-auto` div wrapper inside ScrollArea around the 11-column bookings table
+- Fixed BookingsView.tsx (Channel Manager): Added `truncate max-w-[140px]` to Guest name cell to prevent long names from overflowing
+- Fixed SpaView.tsx: Made stats bar responsive: `grid-cols-4` → `grid-cols-2 sm:grid-cols-4` to prevent card overflow at narrower widths
+- Fixed RestaurantView.tsx: Added `truncate min-w-0` to OrderPanel CardTitle to prevent long guest names from overflowing the sidebar
+- Fixed BarView.tsx: Added `truncate min-w-0` and `shrink-0` to TabOrderPanel CardTitle to prevent long guest names from overflowing
+
+Stage Summary:
+- 7 files modified across 5 modules (Auth, Accounting, Channel Manager, POS, Front Desk)
+- Login page: Reduced padding, heading sizes, and spacing to prevent content overflow at 1280px viewport
+- Table pages (Invoices, Audit Trail, Channel Bookings): Added `overflow-x-auto` wrappers to enable horizontal scrolling when columns exceed viewport width
+- Added `truncate` with `max-w-[Npx]` constraints to long text cells (guest names, customer/vendor, action names) to prevent tables from being pushed wider than viewport
+- POS views: Made stats grid responsive and added truncation to panel titles with long guest names
+- Reservations and Calendar pages were already well-handled with `overflow-x-auto` and dynamic grid widths
+- No lint errors introduced (only pre-existing warnings)
+
+---
+Task ID: 2
+Agent: Module Fix Agent
+Task: Fix Room Management, HR & Payroll, and Help & Support module errors
+
+Work Log:
+- Fixed RoomTypesView.tsx: Moved `usePropertyStore`/`pid` from `RateTag` helper to `RoomTypesView` main component — `pid` was undefined in the main component scope causing ReferenceError
+- Fixed GrievancesView.tsx: Moved `usePropertyStore`/`pid` from `PriorityBadge` helper to `GrievancesView` main component — same scope issue
+- Fixed LeaveManagementView.tsx: Moved `usePropertyStore`/`pid` from `LeaveStatusBadge` helper to `LeaveManagementView` main component
+- Fixed RecruitmentView.tsx: Moved `usePropertyStore`/`pid` from `StatusBadge` helper to `RecruitmentView` main component; added missing `useMemo` import from 'react'
+- Fixed ShiftExchangeView.tsx: Moved `usePropertyStore`/`pid` from `StatusBadge` helper to `ShiftExchangeView` main component
+- Fixed TrainingView.tsx: Moved `usePropertyStore`/`pid` from `TrainingStatusBadge` helper to `TrainingView` main component
+- Fixed AttendanceView.tsx: Added proper type parameter to `useQuery` call — data was typed as `{}` causing "Property does not exist on type '{}'" errors for `.attendance`, `.employees`, `.summary`, `.departmentSummary`
+- Fixed DepartmentsView.tsx: Added proper type parameter `{ employees: Employee[] }` to `useQuery` call and added type assertion to `fetchEmployees` return type
+- Fixed OrgChartView.tsx: Fixed `dept.head` null safety — TypeScript couldn't narrow `head: Employee | null` inside `.filter()` callback; stored `dept.head.id` in local variable before callback
+- Fixed ContactSupportView.tsx: Added `usePropertyStore`/`pid` to `ContactSupportView` component — `pid` was used in query keys but not declared; removed unused `usePropertyStore`/`pid` from `CategoryBadge` helper
+
+Stage Summary:
+- All 3 modules (Room Management, HR & Payroll, Help & Support) now compile with 0 TypeScript errors
+- Root cause: `pid` variable was incorrectly placed in helper/badge sub-components instead of the main export component, making it undefined where actually needed
+- Secondary cause: Missing `useQuery` type parameters caused data to be inferred as `{}`
+- Tertiary cause: Missing `useMemo` import and null safety issue in `.filter()` callback
+- Dev server returns HTTP 200 after fixes

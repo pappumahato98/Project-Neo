@@ -344,7 +344,7 @@ export function InvoicesView() {
             </Button>
           </div>
         ) : (
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-96 overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
@@ -369,7 +369,7 @@ export function InvoicesView() {
                       <TableCell className="py-1.5">
                         <Badge variant="outline" className={cn('text-xs', typeColors[inv.type] ?? '')}>{typeLabels[inv.type] ?? inv.type}</Badge>
                       </TableCell>
-                      <TableCell className="py-1.5 text-muted-foreground hidden md:table-cell">
+                      <TableCell className="py-1.5 text-muted-foreground hidden md:table-cell truncate max-w-[160px]">
                         {inv.type === 'purchase' ? inv.vendorName : inv.customerName || '—'}
                       </TableCell>
                       <TableCell className="py-1.5 text-muted-foreground hidden lg:table-cell">{formatDateShort(inv.date)}</TableCell>
