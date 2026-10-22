@@ -3,8 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "env -u DATABASE_URL -u DATABASE_DIRECT_URL NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0",
-    "dev:hot": "env -u DATABASE_URL -u DATABASE_DIRECT_URL NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0 --webpack",
+    "dev": "DATABASE_URL='postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:6543/postgres' DATABASE_DIRECT_URL='postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:5432/postgres' NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0",
+    "dev:hot": "DATABASE_URL='postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:6543/postgres' DATABASE_DIRECT_URL='postgresql://postgres.kiqnyuwypqhpjwamrqob:***REDACTED***@aws-1-ap-south-1.pooler.supabase.com:5432/postgres' NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0 --webpack",
     "build": "node scripts/setup-prisma.js && NODE_OPTIONS='--max-old-space-size=2048' prisma generate && NODE_OPTIONS='--max-old-space-size=2048' next build",
     "start": "node scripts/setup-prisma.js 2>&1; prisma generate 2>&1; node scripts/fix-schema.js 2>&1; node scripts/db-push-force.js 2>&1; node scripts/auto-seed.js 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "node -r ./scripts/force-env.js scripts/setup-prisma.js && prisma generate",

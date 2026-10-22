@@ -25,47 +25,40 @@
 import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 
-// ── Safety net: Force-load .env values if not already set ──────────────
-// Primary env override is done by scripts/dev-wrapper.js (dev) or
-// scripts/force-env.js (production), which run BEFORE any module loads.
-// This code serves as a lightweight safety net for cases where those
-// scripts aren't used (e.g., direct `next dev` without the wrapper).
-// Only in Node.js runtime — fs/path/process.cwd not available in Edge.
+// ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
+// The system environment may have DATABASE_URL=file:/... (SQLite) which
+// overrides .env in Next.js/dotenv. We detect this and force-override
+// with the .env value. This runs at module import time, before any
+// Prisma operation. Only in Node.js runtime (not Edge).
 if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { existsSync, readFileSync } = require('fs')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { join } = require('path')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { cwd } = require('process')
-    const envPath = join(cwd(), '.env')
-    if (existsSync(envPath)) {
-      const content = readFileSync(envPath, 'utf8')
-      let overrideCount = 0
-      for (const line of content.split('\n')) {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed.startsWith('#')) continue
-        const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
-        if (match) {
-          const [, key, value] = match
-          const clean = value.replace(/^["']|["']$/g, '')
-          if (clean && process.env[key] !== clean) {
-            // Only log overrides (when system env differs from .env)
-            if (process.env[key] !== undefined) {
-              console.log(`[db] Overriding system env ${key} with .env value`)
-            }
-            process.env[key] = clean
-            overrideCount++
+  const _currentUrl = process.env.DATABASE_URL || ''
+  // If DATABASE_URL points to SQLite, override with .env values
+  if (_currentUrl.startsWith('file:')) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { existsSync, readFileSync } = require('fs')
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { join } = require('path')
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { cwd } = require('process')
+      const envPath = join(cwd(), '.env')
+      if (existsSync(envPath)) {
+        const content = readFileSync(envPath, 'utf8')
+        for (const line of content.split('\n')) {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed.startsWith('#')) continue
+          const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
+          if (match) {
+            const [, key, value] = match
+            const clean = value.replace(/^["']|["']$/g, '')
+            if (clean) process.env[key] = clean
           }
         }
+        console.log(`[db] ⚠️ System DATABASE_URL was SQLite, overridden with .env PostgreSQL URL`)
       }
-      if (overrideCount > 0) {
-        console.log(`[db] Force-loaded ${overrideCount} env vars from .env (safety net)`)
-      }
+    } catch (_e) {
+      // .env loading failed
     }
-  } catch (_e) {
-    // .env loading failed — proceed with system env vars (dev-wrapper already set them)
   }
 }
 
