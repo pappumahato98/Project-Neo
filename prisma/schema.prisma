@@ -217,7 +217,7 @@ model RoomType {
   ratePlans    RatePlan[]
   restrictions RoomRestriction[]
   reservations Reservation[]
-  propertyId   String            @default("prop-1")
+  propertyId   String            @default("prop-001")
   property     Property          @relation(fields: [propertyId], references: [id])
 
   @@unique([code, propertyId])
@@ -231,7 +231,7 @@ model Room {
   wing             String?
   building         String?
   typeId           String
-  propertyId       String  @default("prop-1")
+  propertyId       String  @default("prop-001")
   status           String  @default("vacant_clean") // vacant_clean, vacant_dirty, occupied, cleaning, inspected, out_of_order, out_of_inventory, on_change
   view             String?
   accessibility    Boolean @default(false)
@@ -266,7 +266,7 @@ model RoomRestriction {
   reason          String?
   createdAt       DateTime @default(now())
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   roomType   RoomType @relation(fields: [roomTypeId], references: [id])
 
@@ -281,7 +281,7 @@ model RatePlan {
   name         String
   code         String   @unique
   description  String?
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   roomTypeId   String?
   baseRate     Float
   taxInclusive Boolean  @default(false)
@@ -306,7 +306,7 @@ model DailyRate {
   rate       Float
   available  Int      @default(0)
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   ratePlan   RatePlan @relation(fields: [ratePlanId], references: [id])
 
@@ -343,7 +343,7 @@ model Guest {
   reservations        Reservation[]
   folios              Folio[]
   loyaltyTransactions LoyaltyTransaction[]
-  propertyId          String               @default("prop-1")
+  propertyId          String               @default("prop-001")
   property            Property             @relation(fields: [propertyId], references: [id])
 
   @@index([firstName])
@@ -424,7 +424,7 @@ model Folio {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  propertyId   String             @default("prop-1")
+  propertyId   String             @default("prop-001")
   property     Property           @relation(fields: [propertyId], references: [id])
   reservation  Reservation        @relation(fields: [reservationId], references: [id])
   guest        Guest              @relation(fields: [guestId], references: [id])
@@ -455,7 +455,7 @@ model FolioTransaction {
   isVoided        Boolean  @default(false)
   createdAt       DateTime @default(now())
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   folio      Folio    @relation(fields: [folioId], references: [id], onDelete: Cascade)
 
@@ -480,7 +480,7 @@ model FolioPayment {
   status        String   @default("completed")
   createdAt     DateTime @default(now())
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   folio      Folio    @relation(fields: [folioId], references: [id], onDelete: Cascade)
 
@@ -505,7 +505,7 @@ model Outlet {
   orders            PosOrder[]
   recipes           Recipe[]
   taxConfigurations TaxConfiguration[]
-  propertyId        String             @default("prop-1")
+  propertyId        String             @default("prop-001")
   property          Property           @relation(fields: [propertyId], references: [id])
 
   @@unique([code, propertyId])
@@ -524,7 +524,7 @@ model TaxConfiguration {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   outlet     Outlet?  @relation(fields: [outletId], references: [id])
 
@@ -544,7 +544,7 @@ model MenuItem {
   sortOrder Int     @default(0)
   recipeId  String? // linked recipe for cost calculation
 
-  propertyId String      @default("prop-1")
+  propertyId String      @default("prop-001")
   property   Property    @relation(fields: [propertyId], references: [id])
   outlet     Outlet?     @relation(fields: [outletId], references: [id])
   recipe     Recipe?     @relation(fields: [recipeId], references: [id])
@@ -577,7 +577,7 @@ model PosOrder {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  propertyId String      @default("prop-1")
+  propertyId String      @default("prop-001")
   property   Property    @relation(fields: [propertyId], references: [id])
   outlet     Outlet?     @relation(fields: [outletId], references: [id])
   items      OrderItem[]
@@ -604,7 +604,7 @@ model OrderItem {
   notes      String?
   createdAt  DateTime @default(now())
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   order      PosOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
@@ -631,7 +631,7 @@ model HkTask {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  propertyId  String              @default("prop-1")
+  propertyId  String              @default("prop-001")
   property    Property            @relation(fields: [propertyId], references: [id])
   room        Room                @relation(fields: [roomId], references: [id])
   inspections HkInspectionAudit[]
@@ -655,7 +655,7 @@ model HkInspectionAudit {
   checklistJson String? // JSON snapshot of inspection checklist
   photosJson    String? // JSON array of captured photo base64 or URLs
   createdAt     DateTime @default(now())
-  propertyId    String   @default("prop-1")
+  propertyId    String   @default("prop-001")
   property      Property @relation(fields: [propertyId], references: [id])
   hkTask        HkTask   @relation(fields: [hkTaskId], references: [id])
   room          Room     @relation(fields: [roomId], references: [id])
@@ -680,7 +680,7 @@ model LostFound {
   identityVerified Boolean   @default(false)
   claimAttachment  String? // base64 or filename of claimant ID photo
   createdAt        DateTime  @default(now())
-  propertyId       String    @default("prop-1")
+  propertyId       String    @default("prop-001")
   property         Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -708,7 +708,7 @@ model HkWorkFlow {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   room       Room?    @relation(fields: [roomId], references: [id])
 
@@ -739,7 +739,7 @@ model Event {
   notes          String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -806,7 +806,7 @@ model NightAudit {
   revpar        Float     @default(0)
   notes         String?
   createdAt     DateTime  @default(now())
-  propertyId    String    @default("prop-1")
+  propertyId    String    @default("prop-001")
   property      Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status, businessDate])
@@ -829,7 +829,7 @@ model CashierShift {
   transactionCount Int       @default(0) // Number of transactions in this shift
   status           String    @default("open") // open, closed
   createdAt        DateTime  @default(now())
-  propertyId       String    @default("prop-1")
+  propertyId       String    @default("prop-001")
   property         Property  @relation(fields: [propertyId], references: [id])
   cashier          Employee? @relation(fields: [cashierId], references: [id])
 
@@ -861,7 +861,7 @@ model InventoryItem {
   grnLines          GoodsReceivedNoteLine[]
   movements         StockMovement[]
   recipeIngredients RecipeIngredient[]
-  propertyId        String                  @default("prop-1")
+  propertyId        String                  @default("prop-001")
   property          Property                @relation(fields: [propertyId], references: [id])
 
   @@unique([barcode, propertyId])
@@ -873,7 +873,7 @@ model InventoryItem {
 model StockMovement {
   id              String        @id @default(cuid())
   inventoryItemId String
-  propertyId      String        @default("prop-1")
+  propertyId      String        @default("prop-001")
   property        Property      @relation(fields: [propertyId], references: [id])
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
   type            String // sale, purchase, adjustment, return, void
@@ -894,7 +894,7 @@ model Recipe {
   name         String
   category     String? // food, beverage, housekeeping
   outletId     String?
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   property     Property @relation(fields: [propertyId], references: [id])
   outlet       Outlet?  @relation(fields: [outletId], references: [id])
   servings     Int      @default(1)
@@ -914,7 +914,7 @@ model Recipe {
 model RecipeIngredient {
   id              String        @id @default(cuid())
   recipeId        String
-  propertyId      String        @default("prop-1")
+  propertyId      String        @default("prop-001")
   property        Property      @relation(fields: [propertyId], references: [id])
   recipe          Recipe        @relation(fields: [recipeId], references: [id], onDelete: Cascade)
   inventoryItemId String
@@ -932,7 +932,7 @@ model RecipeIngredient {
 model WorkOrder {
   id          String    @id @default(cuid())
   roomId      String?
-  propertyId  String    @default("prop-1")
+  propertyId  String    @default("prop-001")
   property    Property  @relation(fields: [propertyId], references: [id])
   room        Room?     @relation(fields: [roomId], references: [id])
   title       String
@@ -968,7 +968,7 @@ model LedgerAccount {
 
   journalLines    JournalEntryLine[]
   costAllocations CostAllocation[]
-  propertyId      String             @default("prop-1")
+  propertyId      String             @default("prop-001")
   property        Property           @relation(fields: [propertyId], references: [id])
   subAccounts     LedgerAccount[]    @relation("SubAccounts")
   parentAccount   LedgerAccount?     @relation("SubAccounts", fields: [parentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1000,7 +1000,7 @@ model JournalEntry {
   createdAt    DateTime  @default(now())
 
   lines      JournalEntryLine[]
-  propertyId String             @default("prop-1")
+  propertyId String             @default("prop-001")
   property   Property           @relation(fields: [propertyId], references: [id])
 
   @@index([date])
@@ -1022,7 +1022,7 @@ model JournalEntryLine {
   narration    String? // line-level narration/remarks
   remarks      String? // additional remarks visible in entry table
 
-  propertyId String         @default("prop-1")
+  propertyId String         @default("prop-001")
   property   Property       @relation(fields: [propertyId], references: [id])
   entry      JournalEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
   account    LedgerAccount  @relation(fields: [accountId], references: [id])
@@ -1048,7 +1048,7 @@ model AccountingPeriod {
   notes               String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
-  propertyId          String    @default("prop-1")
+  propertyId          String    @default("prop-001")
   property            Property  @relation(fields: [propertyId], references: [id])
 
   @@unique([period, propertyId])
@@ -1076,7 +1076,7 @@ model Reconciliation {
   notes            String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
-  propertyId       String    @default("prop-1")
+  propertyId       String    @default("prop-001")
   property         Property  @relation(fields: [propertyId], references: [id])
 
   @@index([accountId])
@@ -1100,7 +1100,7 @@ model Attendance {
   notes        String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   property     Property @relation(fields: [propertyId], references: [id])
 
   @@index([date])
@@ -1128,7 +1128,7 @@ model Payroll {
   processedAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
-  propertyId   String    @default("prop-1")
+  propertyId   String    @default("prop-001")
   property     Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1153,7 +1153,7 @@ model Vendor {
   notes         String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  propertyId    String    @default("prop-1")
+  propertyId    String    @default("prop-001")
   property      Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1181,7 +1181,7 @@ model PurchaseOrder {
   updatedAt        DateTime  @updatedAt
 
   grns       GoodsReceivedNote[]
-  propertyId String              @default("prop-1")
+  propertyId String              @default("prop-001")
   property   Property            @relation(fields: [propertyId], references: [id])
 
   @@unique([poNumber, propertyId])
@@ -1206,7 +1206,7 @@ model Requisition {
   approvedAt  DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  propertyId  String    @default("prop-1")
+  propertyId  String    @default("prop-001")
   property    Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1230,7 +1230,7 @@ model Asset {
   notes           String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  propertyId      String    @default("prop-1")
+  propertyId      String    @default("prop-001")
   property        Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1257,7 +1257,7 @@ model SupportTicket {
   resolvedAt    DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  propertyId    String    @default("prop-1")
+  propertyId    String    @default("prop-001")
   property      Property  @relation(fields: [propertyId], references: [id])
 
   @@unique([ticketNo, propertyId])
@@ -1285,7 +1285,7 @@ model RoomMoveLog {
   changedBy      String?
   changedByName  String?
   createdAt      DateTime  @default(now())
-  propertyId     String    @default("prop-1")
+  propertyId     String    @default("prop-001")
   property       Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1310,7 +1310,7 @@ model Channel {
   notes             String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
-  propertyId        String    @default("prop-1")
+  propertyId        String    @default("prop-001")
   property          Property  @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1339,7 +1339,7 @@ model BookingContact {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  propertyId  String      @default("prop-1")
+  propertyId  String      @default("prop-001")
   property    Property    @relation(fields: [propertyId], references: [id])
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
@@ -1364,7 +1364,7 @@ model GuestDocument {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  propertyId  String      @default("prop-1")
+  propertyId  String      @default("prop-001")
   property    Property    @relation(fields: [propertyId], references: [id])
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
@@ -1390,7 +1390,7 @@ model RoomRatePosting {
   voidReason    String?
   createdAt     DateTime @default(now())
 
-  propertyId  String      @default("prop-1")
+  propertyId  String      @default("prop-001")
   property    Property    @relation(fields: [propertyId], references: [id])
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   folio       Folio       @relation(fields: [folioId], references: [id], onDelete: Cascade)
@@ -1468,7 +1468,7 @@ model WaitlistEntry {
   notes          String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1495,7 +1495,7 @@ model WakeUpCall {
   date           String // YYYY-MM-DD — which day this call is for
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
-  propertyId     String       @default("prop-1")
+  propertyId     String       @default("prop-001")
   property       Property     @relation(fields: [propertyId], references: [id])
   reservation    Reservation? @relation(fields: [reservationId], references: [id])
   room           Room?        @relation(fields: [roomId], references: [id])
@@ -1525,7 +1525,7 @@ model LeaveRequest {
   rejectionReason String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  propertyId      String    @default("prop-1")
+  propertyId      String    @default("prop-001")
   property        Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1559,7 +1559,7 @@ model PerformanceReview {
   notes            String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
-  propertyId       String   @default("prop-1")
+  propertyId       String   @default("prop-001")
   property         Property @relation(fields: [propertyId], references: [id])
 
   @@index([employeeId])
@@ -1587,7 +1587,7 @@ model TrainingSession {
   department  String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-  propertyId  String    @default("prop-1")
+  propertyId  String    @default("prop-001")
   property    Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1607,7 +1607,7 @@ model TrainingEnrollment {
   feedback     String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   property     Property @relation(fields: [propertyId], references: [id])
 
   @@index([sessionId])
@@ -1634,7 +1634,7 @@ model ShiftExchange {
   rejectionReason String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
-  propertyId      String    @default("prop-1")
+  propertyId      String    @default("prop-001")
   property        Property  @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1667,7 +1667,7 @@ model JobPosting {
   updatedAt      DateTime  @updatedAt
 
   applications JobApplication[]
-  propertyId   String           @default("prop-1")
+  propertyId   String           @default("prop-001")
   property     Property         @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -1688,7 +1688,7 @@ model JobApplication {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  propertyId String     @default("prop-1")
+  propertyId String     @default("prop-001")
   property   Property   @relation(fields: [propertyId], references: [id])
   posting    JobPosting @relation(fields: [postingId], references: [id], onDelete: Cascade)
 
@@ -1713,7 +1713,7 @@ model Budget {
   notes          String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@index([fiscalYear])
@@ -1743,7 +1743,7 @@ model Invoice {
   updatedAt     DateTime  @updatedAt
 
   lineItems  InvoiceLineItem[]
-  propertyId String            @default("prop-1")
+  propertyId String            @default("prop-001")
   property   Property          @relation(fields: [propertyId], references: [id])
 
   @@unique([invoiceNumber, propertyId])
@@ -1765,7 +1765,7 @@ model InvoiceLineItem {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
@@ -1792,7 +1792,7 @@ model TaxReturn {
   filedBy        String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@unique([period, propertyId])
@@ -1817,7 +1817,7 @@ model TaxDeduction {
   notes           String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
-  propertyId      String   @default("prop-1")
+  propertyId      String   @default("prop-001")
   property        Property @relation(fields: [propertyId], references: [id])
 
   @@index([propertyId])
@@ -1840,7 +1840,7 @@ model CostCenter {
   updatedAt       DateTime @updatedAt
 
   allocations CostAllocation[]
-  propertyId  String           @default("prop-1")
+  propertyId  String           @default("prop-001")
   property    Property         @relation(fields: [propertyId], references: [id])
 
   @@unique([code, propertyId])
@@ -1863,7 +1863,7 @@ model CostAllocation {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  propertyId String         @default("prop-1")
+  propertyId String         @default("prop-001")
   property   Property       @relation(fields: [propertyId], references: [id])
   costCenter CostCenter     @relation(fields: [costCenterId], references: [id])
   account    LedgerAccount? @relation(fields: [accountId], references: [id])
@@ -1895,7 +1895,7 @@ model EmployeeDocument {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   employee   Employee @relation(fields: [employeeId], references: [id])
 
@@ -1930,7 +1930,7 @@ model Grievance {
   updatedAt       DateTime @updatedAt
 
   actions    DisciplinaryAction[]
-  propertyId String               @default("prop-1")
+  propertyId String               @default("prop-001")
   property   Property             @relation(fields: [propertyId], references: [id])
 
   @@unique([grievanceNumber, propertyId])
@@ -1967,7 +1967,7 @@ model DisciplinaryAction {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  propertyId String     @default("prop-1")
+  propertyId String     @default("prop-001")
   property   Property   @relation(fields: [propertyId], references: [id])
   grievance  Grievance? @relation(fields: [grievanceId], references: [id])
   employee   Employee   @relation(fields: [employeeId], references: [id])
@@ -1999,7 +1999,7 @@ model OvertimeEntry {
   approvedAt    DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  propertyId    String    @default("prop-1")
+  propertyId    String    @default("prop-001")
   property      Property  @relation(fields: [propertyId], references: [id])
 
   @@index([employeeId])
@@ -2023,7 +2023,7 @@ model SalaryStructure {
   endDate       String? // ISO date
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  propertyId    String   @default("prop-1")
+  propertyId    String   @default("prop-001")
   property      Property @relation(fields: [propertyId], references: [id])
 
   @@unique([employeeId, propertyId])
@@ -2043,7 +2043,7 @@ model BenefitPlan {
   description        String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
-  propertyId         String   @default("prop-1")
+  propertyId         String   @default("prop-001")
   property           Property @relation(fields: [propertyId], references: [id])
 
   @@index([type])
@@ -2063,7 +2063,7 @@ model DeductionType {
   active            Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
-  propertyId        String   @default("prop-1")
+  propertyId        String   @default("prop-001")
   property          Property @relation(fields: [propertyId], references: [id])
 
   @@index([type])
@@ -2074,7 +2074,7 @@ model DeductionType {
 model EmployeeBenefit {
   id         String   @id @default(cuid())
   employeeId String
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   name       String // e.g. "Health Insurance", "Transport Allowance"
@@ -2092,7 +2092,7 @@ model EmployeeBenefit {
 model EmployeeDeduction {
   id         String   @id @default(cuid())
   employeeId String
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   name       String // e.g. "Provident Fund", "Social Security Fund"
@@ -2132,7 +2132,7 @@ model FixedAsset {
   updatedAt               DateTime  @updatedAt
 
   depreciationEntries DepreciationEntry[]
-  propertyId          String              @default("prop-1")
+  propertyId          String              @default("prop-001")
   property            Property            @relation(fields: [propertyId], references: [id])
 
   @@index([category])
@@ -2152,7 +2152,7 @@ model AssetDisposal {
   reason              String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
-  propertyId          String   @default("prop-1")
+  propertyId          String   @default("prop-001")
   property            Property @relation(fields: [propertyId], references: [id])
 
   @@index([assetId])
@@ -2179,7 +2179,7 @@ model BankAccount {
   updatedAt           DateTime @updatedAt
 
   transactions BankTransaction[]
-  propertyId   String            @default("prop-1")
+  propertyId   String            @default("prop-001")
   property     Property          @relation(fields: [propertyId], references: [id])
 
   @@unique([accountNumber, propertyId])
@@ -2203,7 +2203,7 @@ model BankTransaction {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  propertyId  String      @default("prop-1")
+  propertyId  String      @default("prop-001")
   property    Property    @relation(fields: [propertyId], references: [id])
   bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
 
@@ -2225,7 +2225,7 @@ model BankTransfer {
   status        String   @default("completed") // pending, completed, failed
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  propertyId    String   @default("prop-1")
+  propertyId    String   @default("prop-001")
   property      Property @relation(fields: [propertyId], references: [id])
 
   @@index([fromAccountId])
@@ -2251,7 +2251,7 @@ model ProfitCenter {
   period        String   @default("2025-01") // YYYY-MM
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  propertyId    String   @default("prop-1")
+  propertyId    String   @default("prop-001")
   property      Property @relation(fields: [propertyId], references: [id])
 
   @@unique([code, propertyId])
@@ -2270,7 +2270,7 @@ model SystemSetting {
   description String?
   updatedAt   DateTime @updatedAt
   createdAt   DateTime @default(now())
-  propertyId  String   @default("prop-1")
+  propertyId  String   @default("prop-001")
   property    Property @relation(fields: [propertyId], references: [id])
 
   @@unique([key, propertyId])
@@ -2299,7 +2299,7 @@ model Campaign {
   createdBy       String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
-  propertyId      String   @default("prop-1")
+  propertyId      String   @default("prop-001")
   property        Property @relation(fields: [propertyId], references: [id])
 
   @@index([status])
@@ -2318,7 +2318,7 @@ model LoyaltyTransaction {
   createdBy   String?
   createdAt   DateTime @default(now())
 
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   guest      Guest    @relation(fields: [guestId], references: [id])
 
@@ -2340,7 +2340,7 @@ model CompetitorRate {
   occupancyPct   Float? // Competitor occupancy percentage
   updatedAt      DateTime @updatedAt
   createdAt      DateTime @default(now())
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@unique([competitorName, roomType, date, propertyId])
@@ -2353,7 +2353,7 @@ model CompetitorRate {
 model ShiftAssignment {
   id         String   @id @default(cuid())
   employeeId String
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   employee   Employee @relation(fields: [employeeId], references: [id])
   date       DateTime
@@ -2377,7 +2377,7 @@ model Department {
   active     Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-  propertyId String   @default("prop-1")
+  propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
 
   @@unique([name, propertyId])
@@ -2393,7 +2393,7 @@ model GoodsReceivedNote {
   id              String        @id @default(cuid())
   grnNumber       String
   purchaseOrderId String
-  propertyId      String        @default("prop-1")
+  propertyId      String        @default("prop-001")
   property        Property      @relation(fields: [propertyId], references: [id])
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
   receivedDate    DateTime      @default(now())
@@ -2415,7 +2415,7 @@ model GoodsReceivedNote {
 model GoodsReceivedNoteLine {
   id              String            @id @default(cuid())
   grnId           String
-  propertyId      String            @default("prop-1")
+  propertyId      String            @default("prop-001")
   property        Property          @relation(fields: [propertyId], references: [id])
   grn             GoodsReceivedNote @relation(fields: [grnId], references: [id], onDelete: Cascade)
   inventoryItemId String
@@ -2436,7 +2436,7 @@ model GoodsReceivedNoteLine {
 model DepreciationEntry {
   id              String     @id @default(cuid())
   assetId         String
-  propertyId      String     @default("prop-1")
+  propertyId      String     @default("prop-001")
   property        Property   @relation(fields: [propertyId], references: [id])
   asset           FixedAsset @relation(fields: [assetId], references: [id])
   period          String // "2026-03" format
@@ -2464,7 +2464,7 @@ model StaffAnnouncement {
   createdBy  String
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
-  propertyId String    @default("prop-1")
+  propertyId String    @default("prop-001")
   property   Property  @relation(fields: [propertyId], references: [id])
 
   @@index([active, pinned])
@@ -2484,7 +2484,7 @@ model StaffDocument {
   uploadedBy String
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
-  propertyId String    @default("prop-1")
+  propertyId String    @default("prop-001")
   property   Property  @relation(fields: [propertyId], references: [id])
 
   @@index([employeeId])
@@ -2504,7 +2504,7 @@ model StaffShift {
   isTemplate   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   property     Property @relation(fields: [propertyId], references: [id])
 
   @@index([department])
@@ -2523,7 +2523,7 @@ model StaffPerformance {
   reviewedBy     String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-  propertyId     String   @default("prop-1")
+  propertyId     String   @default("prop-001")
   property       Property @relation(fields: [propertyId], references: [id])
 
   @@unique([employeeId, period])
@@ -2542,7 +2542,7 @@ model FeatureFlag {
   defaultValue Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-  propertyId   String   @default("prop-1")
+  propertyId   String   @default("prop-001")
   property     Property @relation(fields: [propertyId], references: [id])
 
   @@unique([key, propertyId])

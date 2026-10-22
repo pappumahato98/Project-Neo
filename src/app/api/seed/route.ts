@@ -649,6 +649,7 @@ export async function POST(req: NextRequest) {
             unitPrice: mi.price,
             totalPrice: lineTotal,
             status: status === 'closed' ? 'served' : status === 'ready' ? 'ready' : 'pending',
+            propertyId,
           })
         }
         if (orderItemsData.length > 0) {

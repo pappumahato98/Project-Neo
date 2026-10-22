@@ -188,12 +188,14 @@ export const usePropertyStore = create<PropertyState>()(
             // the current active if it still exists, then first available
             const activeProp = data.activePropertyId
               ? data.properties.find(p => p.id === data.activePropertyId)
-              : data.properties.find(p => p.id === currentActive.id)
-                ?? data.properties[0]
+              : null
+            const resolvedActive = activeProp
+              ?? (currentActive?.id ? data.properties.find(p => p.id === currentActive.id) : null)
+              ?? data.properties[0]
 
             set({
               properties: data.properties,
-              activeProperty: activeProp,
+              activeProperty: resolvedActive,
               canSwitchProperty: userRole ? canRoleSwitchProperty(userRole, userEmail) : get().canSwitchProperty,
               _loading: false,
             })

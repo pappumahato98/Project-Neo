@@ -786,6 +786,7 @@ export async function POST(request: NextRequest) {
             totalPrice: itemTotal,
             status: 'pending' as const,
             notes: item.notes || null,
+            propertyId,
           }
         })
 
@@ -862,6 +863,7 @@ export async function POST(request: NextRequest) {
             quantity: -su.qty,
             reference: closeOrderId,
             notes: `POS sale — ${su.menuItemName} (order ${closeOrderId.slice(-8)})`,
+            propertyId,
           },
         })
       }
@@ -935,6 +937,7 @@ export async function POST(request: NextRequest) {
           unitPrice: menuItem.price,
           totalPrice: itemTotal,
           status: 'pending',
+          propertyId,
         },
       })
       // Recalculate order totals
@@ -1058,6 +1061,7 @@ export async function POST(request: NextRequest) {
           totalPrice: 0,
           status: 'served',
           notes: splitInfo,
+          propertyId,
         },
       })
 
@@ -1078,7 +1082,7 @@ export async function POST(request: NextRequest) {
         if (!reservation) {
           return cachedError('Reservation not found', 404)
         }
-        folio = await db.folio.create({ data: { reservationId, guestId: reservation.guestId } })
+        folio = await db.folio.create({ data: { reservationId, guestId: reservation.guestId, propertyId } })
         // Re-fetch with guest info
         folio = await db.folio.findUnique({
           where: { id: folio.id },
@@ -1100,6 +1104,7 @@ export async function POST(request: NextRequest) {
           outlet: 'Restaurant',
           postedBy: 'POS',
           reference: chargeOrderId || null,
+          propertyId,
         },
       })
 

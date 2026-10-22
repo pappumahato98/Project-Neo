@@ -769,3 +769,62 @@ Stage Summary:
 - Accounting module fully functional - all API endpoints return 200
 - Unique constraint violations during seeding are caught and handled gracefully
 - Chart of accounts (60 accounts across 5 categories) loads correctly
+
+---
+Task ID: 10
+Agent: Main Agent
+Task: Fix missing propertyId in POS OrderItem creates
+
+Work Log:
+- Added propertyId to db.orderItem.create() in add_item action (pos/route.ts:931)
+- Added propertyId to orderItemsData items in create_order action (pos/route.ts:789)
+- Added propertyId to db.orderItem.create() in split_bill action (pos/route.ts:1054)
+- Added propertyId to db.stockMovement.create() in close_order action (pos/route.ts:859)
+- Added propertyId to db.folio.create() in post_to_room action (pos/route.ts:1085)
+- Added propertyId to db.folioTransaction.create() in post_to_room action (pos/route.ts:1095)
+- Added propertyId to seed route orderItemsData (seed/route.ts:645)
+
+Stage Summary:
+- All OrderItem, StockMovement, Folio, and FolioTransaction creates now include propertyId
+- This prevents FK constraint violations when the schema default "prop-1" doesn't match the actual Property ID
+
+---
+Task ID: 11
+Agent: Main Agent
+Task: Fix schema @default("prop-1") mismatch with actual DB property ID
+
+Work Log:
+- Changed all 88 occurrences of @default("prop-1") to @default("prop-001") in prisma/schema.prisma
+- The actual Property record in the database has id "prop-001", not "prop-1"
+- Regenerated Prisma client and pushed schema to DB
+
+Stage Summary:
+- Schema defaults now match the actual property ID in the database
+- No more FK constraint violations from mismatched propertyId defaults
+
+---
+Task ID: 12
+Agent: Main Agent
+Task: Fix PropertySelectorDialog null safety
+
+Work Log:
+- Changed useState(activeProperty.id) to useState(() => activeProperty?.id ?? '')
+- Prevents "Cannot read properties of undefined (reading 'id')" error when activeProperty is undefined
+
+Stage Summary:
+- PropertySelectorDialog no longer crashes when activeProperty is undefined/null
+
+---
+Task ID: 13
+Agent: Main Agent
+Task: Fix store syncFromBackend activeProperty undefined issue
+
+Work Log:
+- Rewrote active property resolution logic to be null-safe
+- activeProp is now calculated separately from resolvedActive
+- resolvedActive falls back: backend's activePropertyId → current active → first available
+- Added null checks on currentActive?.id before using it in find()
+
+Stage Summary:
+- activeProperty can no longer be set to undefined during sync
+- Proper fallback chain ensures a valid property is always selected

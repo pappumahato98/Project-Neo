@@ -21,7 +21,7 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
   const { user } = useAuthStore()
 
   // Track the property the user has selected (defaults to activeProperty)
-  const [selectedId, setSelectedId] = useState(activeProperty.id)
+  const [selectedId, setSelectedId] = useState(() => activeProperty?.id ?? '')
   const selectedProperty = properties.find(p => p.id === selectedId) ?? activeProperty
 
   // On mount, check IP-based property preference from the backend
