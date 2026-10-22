@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
             ipAddress: clientIp, userAgent: getClientUA(req),
             path: '/api/auth/refresh', method: 'POST',
             details: 'Refresh token expired',
-          }).catch(() => {})
+          })
         }
       }
       logSecurityEvent({

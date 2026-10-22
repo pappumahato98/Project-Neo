@@ -265,7 +265,7 @@ export async function POST(request: NextRequest) {
       type: 'data_export', level: 'info',
       userId: auth.user.id, email: auth.user.email,
       details: `Report export: ${reportType}`,
-    }).catch(() => {})
+    })
     if (!VALID_REPORT_TYPES.has(reportType)) {
       return NextResponse.json(
         { error: `Invalid reportType. Must be one of: ${Array.from(VALID_REPORT_TYPES).join(', ')}` },

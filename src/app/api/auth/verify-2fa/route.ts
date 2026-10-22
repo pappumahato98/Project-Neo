@@ -147,7 +147,7 @@ export async function POST(request: NextRequest) {
             type: 'auth_failure', level: 'warning',
             userId: user.id, email: user.email,
             details: 'Invalid 2FA TOTP code',
-          }).catch(() => {})
+          })
 
           return NextResponse.json(
             { verified: false, message: 'Invalid verification code. Please try again.' },

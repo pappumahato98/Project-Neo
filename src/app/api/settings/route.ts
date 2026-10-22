@@ -383,7 +383,7 @@ export async function PUT(request: NextRequest) {
       type: 'settings_modified', level: 'info',
       userId: auth.user.id, email: auth.user.email,
       details: `Settings updated: ${entries.map(([k]) => k).join(', ')}`,
-    }).catch(() => {})
+    })
 
     // Return full settings after update (decrypt sensitive values)
     const settings = await db.systemSetting.findMany({ where: { propertyId } })
