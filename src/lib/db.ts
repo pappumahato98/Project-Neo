@@ -39,6 +39,7 @@ if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
     const envPath = join(process.cwd(), '.env')
     if (existsSync(envPath)) {
       const content = readFileSync(envPath, 'utf8')
+      let overrideCount = 0
       for (const line of content.split('\n')) {
         const trimmed = line.trim()
         if (!trimmed || trimmed.startsWith('#')) continue
@@ -46,12 +47,19 @@ if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
         if (match) {
           const [, key, value] = match
           const clean = value.replace(/^["']|["']$/g, '')
-          if (clean) process.env[key] = clean
+          if (clean) {
+            process.env[key] = clean
+            overrideCount++
+          }
         }
       }
+      if (overrideCount > 0) {
+        console.log(`[db] Force-loaded ${overrideCount} env vars from .env (overriding system defaults)`)
+      }
     }
-  } catch {
+  } catch (e) {
     // .env loading failed — proceed with system env vars
+    console.warn('[db] .env force-load failed:', e instanceof Error ? e.message : String(e))
   }
 }
 
