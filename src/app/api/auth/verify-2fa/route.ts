@@ -4,7 +4,7 @@ import { TOTP } from 'otpauth'
 import { db } from '@/lib/db'
 import { signAccessToken } from '@/lib/auth/token'
 import { logSecurityEvent } from '@/lib/security/audit'
-import { checkRateLimit } from '@/lib/security/rate-limiter'
+import { checkRateLimit } from '@/lib/security/auth-helpers'
 
 // Demo TOTP code for testing — ONLY works in non-production environments
 const DEMO_TOTP_CODE = '123456'
