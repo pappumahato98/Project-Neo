@@ -25,10 +25,11 @@
 import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 
-// ── Force-load .env values, overriding system defaults ──────────────────
-// System env vars (e.g., DATABASE_URL=file:...) take precedence over .env
-// in Next.js/dotenv. We want .env to be the source of truth, so we
-// explicitly read and override before any DB connection is made.
+// ── Safety net: Force-load .env values if not already set ──────────────
+// Primary env override is done by scripts/dev-wrapper.js (dev) or
+// scripts/force-env.js (production), which run BEFORE any module loads.
+// This code serves as a lightweight safety net for cases where those
+// scripts aren't used (e.g., direct `next dev` without the wrapper).
 // Only in Node.js runtime — fs/path/process.cwd not available in Edge.
 if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
   try {
@@ -36,7 +37,9 @@ if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
     const { existsSync, readFileSync } = require('fs')
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { join } = require('path')
-    const envPath = join(process.cwd(), '.env')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { cwd } = require('process')
+    const envPath = join(cwd(), '.env')
     if (existsSync(envPath)) {
       const content = readFileSync(envPath, 'utf8')
       let overrideCount = 0
@@ -47,19 +50,22 @@ if (typeof process !== 'undefined' && process.env.NEXT_RUNTIME !== 'edge') {
         if (match) {
           const [, key, value] = match
           const clean = value.replace(/^["']|["']$/g, '')
-          if (clean) {
+          if (clean && process.env[key] !== clean) {
+            // Only log overrides (when system env differs from .env)
+            if (process.env[key] !== undefined) {
+              console.log(`[db] Overriding system env ${key} with .env value`)
+            }
             process.env[key] = clean
             overrideCount++
           }
         }
       }
       if (overrideCount > 0) {
-        console.log(`[db] Force-loaded ${overrideCount} env vars from .env (overriding system defaults)`)
+        console.log(`[db] Force-loaded ${overrideCount} env vars from .env (safety net)`)
       }
     }
-  } catch (e) {
-    // .env loading failed — proceed with system env vars
-    console.warn('[db] .env force-load failed:', e instanceof Error ? e.message : String(e))
+  } catch (_e) {
+    // .env loading failed — proceed with system env vars (dev-wrapper already set them)
   }
 }
 

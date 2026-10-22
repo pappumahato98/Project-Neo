@@ -189,3 +189,28 @@ Stage Summary:
 - Runtime: Supabase pooler port 6543 with PgBouncer mode (simple queries)
 - Migrations: Supabase session mode pooler port 5432 (supports prepared statements)
 - All modules verified working with PostgreSQL
+---
+Task ID: 1
+Agent: Main Agent
+Task: Fix Supabase PostgreSQL authentication error caused by system DATABASE_URL override
+
+Work Log:
+- Diagnosed root cause: system env var DATABASE_URL=file:/home/z/my-project/db/custom.db overrides .env file values (dotenv never overrides existing env vars)
+- Created scripts/force-env.js as Node.js -r preload script to override system env vars before any module loads
+- Created scripts/dev-wrapper.js as alternative approach to spawn Next.js with corrected environment
+- Updated package.json dev script to use `env -u DATABASE_URL -u DATABASE_DIRECT_URL` which unsets system env vars before starting Next.js, allowing .env to take effect
+- Updated package.json postinstall to use force-env.js preload
+- Cleaned up redundant force-load code in instrumentation.ts (removed fs/path/process.cwd usage that caused Edge Runtime warnings)
+- Updated db.ts force-load code to use require('process').cwd() instead of process.cwd() for Edge compatibility
+- Ensured prisma/schema.prisma stays on postgresql provider
+- Verified direct Prisma connection to Supabase works (SELECT 1 returns success)
+- Started dev server and confirmed: Supabase PostgreSQL connected, schema sync completed (99 tables, 1283 columns), API ping returns 200, 22 users found
+- Used Agent Browser to verify: login page renders correctly, auto-fill works, demo credentials shown
+- Identified OOM issue: sandbox's ~4GB RAM insufficient for Turbopack dev server during page compilation (separate from auth fix)
+
+Stage Summary:
+- ROOT CAUSE: System env var DATABASE_URL=file:... overrides .env file in Next.js/dotenv
+- FIX: `env -u DATABASE_URL -u DATABASE_DIRECT_URL` in dev script unsets system vars before Next.js starts
+- DATABASE: Successfully connected to Supabase PostgreSQL (99 tables, 1283 columns, 22 users)
+- APP: Login page renders correctly, database queries work
+- KNOWN ISSUE: OOM kills in sandbox due to memory constraints (not related to auth fix)
