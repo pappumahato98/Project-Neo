@@ -5,60 +5,68 @@ import { getDbDiagnostics } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
-function redactUrl(url: string): string {
-  return url.replace(/\/\/([^:]+):([^@]+)@/, (_, user, pass) => {
-    return `//${user}:${pass.length}chars@`
-  })
-}
-
 export async function GET() {
   const diag = getDbDiagnostics()
   const rawUrl = process.env.DATABASE_URL || ''
-  const rawDirectUrl = process.env.DATABASE_DIRECT_URL || ''
 
-  // Test multiple connection modes
-  const tests: Record<string, { ok: boolean; detail: string }> = {}
-
-  // Test 1: Original URL (pooler port 6543)
+  // Step-by-step password decoding analysis
+  let urlAnalysis: Record<string, unknown> = {}
   try {
-    const { Client } = await import('pg')
-    const client = new Client({ connectionString: rawUrl, ssl: { rejectUnauthorized: false } })
-    await client.connect()
-    const res = await client.query('SELECT 1 as test')
-    await client.end()
-    tests.pooler6543 = { ok: true, detail: `ok (test=${res.rows[0].test})` }
+    // Step 1: Raw env var
+    urlAnalysis.rawLength = rawUrl.length
+    urlAnalysis.rawAtCount = (rawUrl.match(/@/g) || []).length
+    urlAnalysis.rawHasPercent40 = rawUrl.includes('%40')
+
+    // Step 2: new URL() parsing
+    const u = new URL(rawUrl)
+    urlAnalysis.urlUsername = u.username
+    urlAnalysis.urlPassword = u.password
+    urlAnalysis.urlPasswordLen = u.password.length
+    urlAnalysis.urlPasswordHasAt = u.password.includes('@')
+    urlAnalysis.urlPasswordHasPercent = u.password.includes('%')
+    urlAnalysis.urlHost = u.hostname
+    urlAnalysis.urlPort = u.port
+
+    // Step 3: decodeURIComponent of URL.password
+    const decodedPass = decodeURIComponent(u.password)
+    urlAnalysis.decodedPasswordLen = decodedPass.length
+    urlAnalysis.decodedPasswordHasAt = decodedPass.includes('@')
+    urlAnalysis.decodedPasswordHasPercent = decodedPass.includes('%')
+
+    // Step 4: pg-connection-string parsing
+    const parseMod = await import('pg-connection-string')
+    const parsed = parseMod.parse(rawUrl)
+    urlAnalysis.pgsUser = parsed.user
+    urlAnalysis.pgsPasswordLen = (parsed.password || '').length
+    urlAnalysis.pgsPasswordHasAt = (parsed.password || '').includes('@')
+    urlAnalysis.pgsPasswordHasPercent = (parsed.password || '').includes('%')
+    urlAnalysis.pgsHost = parsed.host
+    urlAnalysis.pgsPort = parsed.port
   } catch (err) {
-    tests.pooler6543 = { ok: false, detail: (err instanceof Error ? err.message : String(err)).slice(0, 200) }
+    urlAnalysis.error = (err instanceof Error ? err.message : String(err)).slice(0, 200)
   }
 
-  // Test 2: Session mode pooler (port 5432 with pooler hostname)
-  try {
-    const { Client } = await import('pg')
-    // Replace :6543 with :5432 in the URL
-    const sessionUrl = rawUrl.replace(':6543', ':5432')
-    const client = new Client({ connectionString: sessionUrl, ssl: { rejectUnauthorized: false } })
-    await client.connect()
-    const res = await client.query('SELECT 1 as test')
-    await client.end()
-    tests.pooler5432 = { ok: true, detail: `ok (test=${res.rows[0].test})` }
-  } catch (err) {
-    tests.pooler5432 = { ok: false, detail: (err instanceof Error ? err.message : String(err)).slice(0, 200) }
-  }
-
-  // Test 3: Direct connection (db.project-ref.supabase.co:5432)
+  // Test connection with explicit credentials (bypass URL parsing)
+  let explicitTest: { ok: boolean; detail: string } = { ok: false, detail: 'not tested' }
   try {
     const { Client } = await import('pg')
     const parseMod = await import('pg-connection-string')
     const parsed = parseMod.parse(rawUrl)
-    const projectRef = (parsed.user || '').split('.')[1] || ''
-    const directUrl = `postgresql://postgres.${projectRef}:${encodeURIComponent(parsed.password || '')}@db.${projectRef}.supabase.co:5432/postgres`
-    const client = new Client({ connectionString: directUrl, ssl: { rejectUnauthorized: false } })
+    // Use parsed credentials directly (not from URL)
+    const client = new Client({
+      host: parsed.host,
+      port: parseInt(parsed.port || '6543'),
+      user: parsed.user,
+      password: parsed.password,
+      database: parsed.database,
+      ssl: { rejectUnauthorized: false },
+    })
     await client.connect()
     const res = await client.query('SELECT 1 as test')
     await client.end()
-    tests.direct = { ok: true, detail: `ok (test=${res.rows[0].test})` }
+    explicitTest = { ok: true, detail: `connected! test=${res.rows[0].test}` }
   } catch (err) {
-    tests.direct = { ok: false, detail: (err instanceof Error ? err.message : String(err)).slice(0, 200) }
+    explicitTest = { ok: false, detail: (err instanceof Error ? err.message : String(err)).slice(0, 300) }
   }
 
   return Response.json(
@@ -71,10 +79,9 @@ export async function GET() {
         directUrl: diag.directUrl,
         isPostgres: diag.isPostgres,
         isSupabase: diag.isSupabase,
-        rawUrlRedacted: redactUrl(rawUrl),
-        rawDirectUrlRedacted: rawDirectUrl ? redactUrl(rawDirectUrl) : '(not set)',
-        tests,
       },
+      urlAnalysis,
+      explicitTest,
     },
     {
       status: 200,
