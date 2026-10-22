@@ -199,10 +199,10 @@ export const usePropertyStore = create<PropertyState>()(
             })
           }
         } catch (err) {
-          // 401 is expected when not authenticated — don't pollute console
+          // 401/503 are expected when not authenticated or DB unavailable — don't pollute console
           const msg = err instanceof Error ? err.message : ''
-          if (!msg.includes('401') && !msg.includes('Authentication')) {
-            console.error('Failed to sync properties from backend:', err)
+          if (!msg.includes('401') && !msg.includes('Authentication') && !msg.includes('503') && !msg.includes('unavailable')) {
+            console.warn('Property sync skipped:', msg || err)
           }
         }
         set({ _loading: false })
@@ -511,10 +511,10 @@ export const useSettingsStore = create<SettingsState>()(
           set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true, _loading: false })
           return data
         } catch (err) {
-          // 401 is expected when not authenticated — don't pollute console
+          // 401/503 are expected when not authenticated or DB unavailable — don't pollute console
           const msg = err instanceof Error ? err.message : ''
-          if (!msg.includes('401') && !msg.includes('Authentication')) {
-            console.error('Failed to sync settings from backend:', err)
+          if (!msg.includes('401') && !msg.includes('Authentication') && !msg.includes('503') && !msg.includes('unavailable')) {
+            console.warn('Settings sync skipped:', msg || err)
           }
         }
         set({ _loading: false })
@@ -522,6 +522,7 @@ export const useSettingsStore = create<SettingsState>()(
       },
       // Push updates to backend — calls PUT and syncs store
       saveToBackend: async (updates) => {
+        const prevSettings = get().settings
         set((state) => ({
           settings: { ...state.settings, ...updates },
         }))
@@ -534,7 +535,12 @@ export const useSettingsStore = create<SettingsState>()(
           set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true })
           return data
         } catch (err) {
-          console.error('Failed to save settings to backend:', err)
+          const msg = err instanceof Error ? err.message : ''
+          if (!msg.includes('503') && !msg.includes('unavailable')) {
+            console.warn('Settings save skipped:', msg || err)
+          }
+          // Rollback optimistic update on failure
+          set({ settings: prevSettings })
         }
         return get().settings
       },

@@ -92,9 +92,19 @@ export async function GET(req: NextRequest) {
     // ── Auto-seed chart of accounts if empty ────────────────────
     const accountCount = await db.ledgerAccount.count({ where: { propertyId } })
     if (accountCount === 0) {
-      await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })), skipDuplicates: true })
-      afterMutation('accounting')
-      console.info('[Accounts] Auto-seeded chart of accounts (%d accounts)', DEFAULT_CHART_OF_ACCOUNTS.length)
+      try {
+        await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })) })
+        afterMutation('accounting')
+        console.info('[Accounts] Auto-seeded chart of accounts (%d accounts)', DEFAULT_CHART_OF_ACCOUNTS.length)
+      } catch (seedErr: unknown) {
+        // Handle unique constraint violation from concurrent seeds or partial data
+        const msg = seedErr instanceof Error ? seedErr.message : String(seedErr)
+        if (msg.includes('Unique constraint') || msg.includes('UNIQUE')) {
+          console.info('[Accounts] Chart of accounts already seeded by another request — skipping')
+        } else {
+          throw seedErr
+        }
+      }
     }
 
     const { searchParams } = req.nextUrl

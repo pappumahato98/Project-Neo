@@ -97,7 +97,17 @@ export async function POST(req: NextRequest) {
       { code: '5900', name: 'Travel & Entertainment', type: 'expense', subtype: 'admin', description: 'Staff travel and business entertainment' },
     ]
 
-    const created = await db.ledgerAccount.createMany({ data: accounts.map(a => ({ ...a, propertyId })), skipDuplicates: true })
+    let created
+    try {
+      created = await db.ledgerAccount.createMany({ data: accounts.map(a => ({ ...a, propertyId })) })
+    } catch (seedErr: unknown) {
+      const msg = seedErr instanceof Error ? seedErr.message : String(seedErr)
+      if (msg.includes('Unique constraint') || msg.includes('UNIQUE')) {
+        created = { count: 0 }
+      } else {
+        throw seedErr
+      }
+    }
     afterMutation('accounting')
 
     return NextResponse.json({

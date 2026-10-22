@@ -287,10 +287,19 @@ export async function POST(req: NextRequest) {
 
       if (existingAccounts === 0) {
         log('Seeding chart of accounts (50 accounts)...')
-        const result = await db.ledgerAccount.createMany({
-          data: CHART_OF_ACCOUNTS_DATA,
-          skipDuplicates: true,
-        })
+        let result
+        try {
+          result = await db.ledgerAccount.createMany({
+            data: CHART_OF_ACCOUNTS_DATA,
+          })
+        } catch (seedErr: unknown) {
+          const msg = seedErr instanceof Error ? seedErr.message : String(seedErr)
+          if (msg.includes('Unique constraint') || msg.includes('UNIQUE')) {
+            result = { count: 0 }
+          } else {
+            throw seedErr
+          }
+        }
         accountsSeeded = result.count
         log(`Seeded ${accountsSeeded} chart of accounts`)
       } else {

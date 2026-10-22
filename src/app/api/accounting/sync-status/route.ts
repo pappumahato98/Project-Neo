@@ -151,9 +151,17 @@ export async function POST(req: NextRequest) {
     const existing = await db.ledgerAccount.count()
     let seeded = 0
     if (existing === 0) {
-      const result = await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })),
-        skipDuplicates: true,
-      })
+      let result
+      try {
+        result = await db.ledgerAccount.createMany({ data: DEFAULT_CHART_OF_ACCOUNTS.map(a => ({ ...a, propertyId })) })
+      } catch (seedErr: unknown) {
+        const msg = seedErr instanceof Error ? seedErr.message : String(seedErr)
+        if (msg.includes('Unique constraint') || msg.includes('UNIQUE')) {
+          result = { count: 0 }
+        } else {
+          throw seedErr
+        }
+      }
       seeded = result.count
       afterMutation('accounting')
       console.info('[SyncStatus] Re-seeded chart of accounts (%d accounts)', seeded)

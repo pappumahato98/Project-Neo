@@ -721,3 +721,51 @@ Stage Summary:
 - Secondary cause: Missing `useQuery` type parameters caused data to be inferred as `{}`
 - Tertiary cause: Missing `useMemo` import and null safety issue in `.filter()` callback
 - Dev server returns HTTP 200 after fixes
+
+---
+Task ID: 6
+Agent: Main Agent
+Task: Fix Welcome overlay not dismissing after property selection
+
+Work Log:
+- Added sessionStorage.setItem('meridian-welcome-dismissed', 'true') in page.tsx handlePropertySelected()
+- This auto-dismisses the PropertyWelcomeOverlay when user just completed the property selector dialog
+
+Stage Summary:
+- Welcome overlay no longer persists after property selection
+- User goes directly from property selector to dashboard without extra overlay step
+
+---
+Task ID: 7
+Agent: Main Agent
+Task: Fix backend sync errors (console noise + rollback optimistic updates)
+
+Work Log:
+- Changed console.error to console.warn for property/settings sync failures
+- Added 503 and "unavailable" to suppressed error patterns (expected when DB unavailable)
+- Added rollback logic to settings saveToBackend: stores prevSettings before optimistic update, reverts on failure
+- All changes in src/lib/store.ts
+
+Stage Summary:
+- Console no longer shows noisy "Failed to sync" errors for expected 503/DB-unavailable scenarios
+- Settings saveToBackend now properly rolls back optimistic updates on API failure
+
+---
+Task ID: 8
+Agent: Main Agent
+Task: Fix Prisma PostgreSQL/SQLite mismatch and Accounting module errors
+
+Work Log:
+- Changed prisma/schema.prisma from provider="postgresql" to provider="sqlite" to match DATABASE_URL
+- Removed directUrl from datasource (not used by SQLite)
+- Regenerated Prisma client for SQLite (npx prisma generate)
+- Pushed schema to SQLite database (npx prisma db push)
+- Removed skipDuplicates from all createMany calls (not supported by SQLite): accounts, setup, sync-status, db-setup routes
+- Added try/catch around ledger account seeding to gracefully handle unique constraint violations from concurrent/partial seeds
+- Fixed all 4 files with seed logic
+
+Stage Summary:
+- Prisma client now correctly uses SQLite matching the DATABASE_URL
+- Accounting module fully functional - all API endpoints return 200
+- Unique constraint violations during seeding are caught and handled gracefully
+- Chart of accounts (60 accounts across 5 categories) loads correctly

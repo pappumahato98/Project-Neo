@@ -55,6 +55,10 @@ export default function Home() {
       const key = getPropertySelectedKey(user.id)
       localStorage.setItem(key, 'true')
     }
+    // Auto-dismiss the welcome overlay since user just selected a property
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('meridian-welcome-dismissed', 'true')
+    }
     setPropertySelected(true)
   }
 
