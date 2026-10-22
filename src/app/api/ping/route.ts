@@ -6,7 +6,6 @@ import { getDbDiagnostics } from '@/lib/db'
 export const dynamic = 'force-dynamic'
 
 function redactUrl(url: string): string {
-  // Redact password but show its length and whether it has special chars
   return url.replace(/\/\/([^:]+):([^@]+)@/, (_, user, pass) => {
     return `//${user}:${pass.length}chars${pass.includes('%') ? '+pct' : ''}${pass.includes('@') ? '+at' : ''}@`
   })
@@ -16,6 +15,23 @@ export async function GET() {
   const diag = getDbDiagnostics()
   const rawUrl = process.env.DATABASE_URL || ''
   const rawDirectUrl = process.env.DATABASE_DIRECT_URL || ''
+
+  // Try raw pg connection (bypasses Prisma) to isolate the issue
+  let rawPgResult: { ok: boolean; detail: string } = { ok: false, detail: 'not tested' }
+  try {
+    const { Client } = await import('pg')
+    const client = new Client({
+      connectionString: rawUrl,
+      ssl: { rejectUnauthorized: false },
+    })
+    await client.connect()
+    const res = await client.query('SELECT 1 as test')
+    await client.end()
+    rawPgResult = { ok: true, detail: `connected (test=${res.rows[0].test})` }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    rawPgResult = { ok: false, detail: msg.slice(0, 200) }
+  }
 
   return Response.json(
     {
@@ -29,12 +45,12 @@ export async function GET() {
         isPostgres: diag.isPostgres,
         isSupabase: diag.isSupabase,
         isSQLite: diag.isSQLite,
-        // Detailed URL analysis
         rawUrlRedacted: redactUrl(rawUrl),
         rawDirectUrlRedacted: rawDirectUrl ? redactUrl(rawDirectUrl) : '(not set)',
         rawUrlLength: rawUrl.length,
         rawUrlHasPercent: rawUrl.includes('%'),
-        rawUrlHasAt: (rawUrl.match(/@/g) || []).length,
+        rawUrlAtCount: (rawUrl.match(/@/g) || []).length,
+        rawPgTest: rawPgResult,
       },
     },
     {
