@@ -850,3 +850,23 @@ Stage Summary:
 - "open table" error fixed: static 12-table floor plan ensures tables are always visible
 - "Failed to update quantity" fixed: outletId now correctly set to 'outlet-001', so new orders match restaurant outlet filter
 - All POS mutations now show detailed error messages instead of generic ones
+
+---
+Task ID: 21
+Agent: Main Agent
+Task: Fix "pid is not defined", "Failed to open tab", "Failed to book appointment", "Failed to charge service", "Unknown action" errors
+
+Work Log:
+- Fixed `const pid = activeProperty.id` → `const pid = activeProperty?.id` across 122 files in all modules (pos, accounting, admin, front-desk, hr, inventory, rooms, etc.)
+- Added `outletId: 'outlet-002'` to BarView createTabMutation (was missing, causing orders to be invisible in bar section)
+- Fixed SpaView createBookingMutation: added `action: 'book_appointment'` and `outletId: 'outlet-003'` (was sending no action, causing "Unknown action")
+- Fixed BusinessCenterView chargeServiceMutation: added `action: 'charge_service'` (was sending no action, causing "Unknown action")
+- Added `book_appointment` action to POS API: creates a PosOrder for the spa outlet with appointment details in specialInstructions
+- Added `charge_service` action to POS API: creates a PosOrder for business center services
+
+Stage Summary:
+- "pid is not defined" fixed: all 100+ occurrences of `activeProperty.id` now use optional chaining `activeProperty?.id`
+- "Failed to open tab" fixed: Bar createTab now includes outletId
+- "Failed to book appointment" fixed: Spa mutation now sends `action: 'book_appointment'` and API handles it
+- "Failed to charge service" fixed: BusinessCenter mutation now sends `action: 'charge_service'` and API handles it
+- "Unknown action" fixed: API now supports book_appointment and charge_service actions
