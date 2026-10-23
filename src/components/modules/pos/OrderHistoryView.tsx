@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -129,6 +129,7 @@ function OrderDetailDialog({
             <Receipt className="h-4 w-4" />
             Order {order.id}
           </DialogTitle>
+          <DialogDescription className="sr-only">Order details and line items</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
@@ -218,10 +219,7 @@ function LoadingSkeleton() {
 export default function OrderHistoryView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const [dateFilter, setDateFilter] = useState(() => {
-    const today = new Date()
-    return today.toISOString().split('T')[0]
-  })
+  const [dateFilter, setDateFilter] = useState<string>('')  // empty = show all recent
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedOrder, setSelectedOrder] = useState<HistoryOrder | null>(null)
 
@@ -233,9 +231,9 @@ export default function OrderHistoryView() {
     queryFn: async () => {
       const params = new URLSearchParams({
         section: 'order-history',
-        date: dateFilter,
         status: statusFilter,
       })
+      if (dateFilter) params.set('date', dateFilter)
       return apiFetch(`/api/pos?${params}`)
     },
     refetchInterval: 60000, // 60-second auto-refresh

@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -208,6 +208,7 @@ export function TrainingView() {
             <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="text-sm">Schedule Training</DialogTitle>
+                <DialogDescription className="sr-only">Schedule a new training session</DialogDescription>
               </DialogHeader>
               <div className="grid gap-3 py-2">
                 <div className="grid gap-1.5">
@@ -428,6 +429,7 @@ export function TrainingView() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm">Enrollments — {selectedSession?.courseName}</DialogTitle>
+            <DialogDescription className="sr-only">View training session enrollments</DialogDescription>
           </DialogHeader>
           <ScrollArea className="max-h-96">
             <Table>

@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
+  const auth = await requireAuth(request, ['admin', 'gm', 'manager', 'staff'])
   if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(request)

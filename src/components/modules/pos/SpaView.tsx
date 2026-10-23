@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -372,6 +372,7 @@ function BookingDialog({
           <DialogTitle className="flex items-center gap-2">
             <Plus className="h-4 w-4" /> New Booking
           </DialogTitle>
+          <DialogDescription className="sr-only">Book a new spa appointment</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>

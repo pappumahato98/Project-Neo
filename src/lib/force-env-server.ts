@@ -14,7 +14,9 @@ if (typeof process === 'undefined' || process.env.NEXT_RUNTIME === 'edge') {
   // Not in Node.js server runtime — skip
 } else {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require('fs')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require('path')
     const envPath = path.join(process.cwd(), '.env')
     if (fs.existsSync(envPath)) {

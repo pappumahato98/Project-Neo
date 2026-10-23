@@ -651,7 +651,7 @@ export function RoomTypesView() {
     refetch()
     // Also invalidate the broader rooms query so other views refresh
     queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
-  }, [refetch, queryClient])
+  }, [refetch, queryClient, pid])
 
   if (isLoading) return <RoomTypesSkeleton />
 

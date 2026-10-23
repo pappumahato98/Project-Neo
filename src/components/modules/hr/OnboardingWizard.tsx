@@ -15,7 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
 import {
   User, Briefcase, DollarSign, FileCheck,
@@ -1119,6 +1119,7 @@ export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps
               </div>
               Employee Onboarded
             </DialogTitle>
+            <DialogDescription className="sr-only">Employee onboarding completed successfully</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
             <p className="text-sm text-muted-foreground">

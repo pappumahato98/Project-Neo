@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
 import { Search, DollarSign, CalendarDays, Users, MapPin, X } from 'lucide-react'
 import { useState } from 'react'
@@ -297,6 +297,7 @@ export function EventsView() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{selectedEvent?.name}</DialogTitle>
+            <DialogDescription className="sr-only">Event details and revenue breakdown</DialogDescription>
           </DialogHeader>
           {selectedEvent && (
             <div className="space-y-2">

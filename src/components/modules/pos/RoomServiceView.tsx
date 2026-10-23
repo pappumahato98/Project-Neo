@@ -18,7 +18,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -306,6 +306,7 @@ function NewOrderDialog({
             <BellRing className="h-4 w-4" />
             New Room Service Order
           </DialogTitle>
+          <DialogDescription className="sr-only">Create a new room service order</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           {/* Guest Selection */}

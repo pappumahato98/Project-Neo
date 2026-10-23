@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger, DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -281,6 +281,7 @@ export function RecruitmentView() {
             <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="text-sm">New Job Posting</DialogTitle>
+                <DialogDescription className="sr-only">Create a new job posting</DialogDescription>
               </DialogHeader>
               <div className="grid gap-3 py-2">
                 <div className="grid grid-cols-2 gap-2">
@@ -542,6 +543,7 @@ export function RecruitmentView() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-sm">Applicants — {selectedPosting?.position}</DialogTitle>
+            <DialogDescription className="sr-only">View job posting applicants</DialogDescription>
           </DialogHeader>
           <ScrollArea className="max-h-96">
             <Table>

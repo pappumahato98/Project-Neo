@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -650,6 +650,7 @@ export function ProfitCenterView() {
                 </>
               )}
             </DialogTitle>
+            <DialogDescription className="sr-only">Profit center performance details</DialogDescription>
           </DialogHeader>
 
           {selectedCenter && (

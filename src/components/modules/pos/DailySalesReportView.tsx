@@ -176,7 +176,7 @@ function NoDataState({ date }: { date: string }) {
       <CardContent className="flex flex-col items-center justify-center text-center gap-2">
         <Receipt className="h-8 w-8 text-muted-foreground" />
         <p className="text-sm font-medium text-muted-foreground">No Sales Data</p>
-        <p className="text-xs text-muted-foreground">No closed or voided orders found for {date}.</p>
+        <p className="text-xs text-muted-foreground">No orders found for {date}.</p>
       </CardContent>
     </Card>
   )

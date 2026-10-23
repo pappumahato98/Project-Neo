@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -163,6 +163,7 @@ function TabOrderPanel({
             <DialogTitle className="flex items-center gap-2">
               <Plus className="h-4 w-4" /> Add to Tab
             </DialogTitle>
+            <DialogDescription className="sr-only">Add an item to the bar tab</DialogDescription>
           </DialogHeader>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -288,6 +289,7 @@ function PaymentDialog({ open, onClose, total, onConfirm }: { open: boolean; onC
           <DialogTitle className="flex items-center gap-2">
             <CreditCard className="h-4 w-4" /> Close Tab
           </DialogTitle>
+          <DialogDescription className="sr-only">Close bar tab with payment</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="rounded-lg bg-muted p-4 text-center">
@@ -337,6 +339,7 @@ function NewTabDialog({
           <DialogTitle className="flex items-center gap-2">
             <Wine className="h-4 w-4" /> Open Tab — Stool #{stoolId}
           </DialogTitle>
+          <DialogDescription className="sr-only">Open a new bar tab</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>

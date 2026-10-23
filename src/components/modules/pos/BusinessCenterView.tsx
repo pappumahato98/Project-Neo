@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -287,6 +287,7 @@ function EndRentalDialog({
           <DialogTitle className="flex items-center gap-2">
             <CreditCard className="h-4 w-4" /> End Rental
           </DialogTitle>
+          <DialogDescription className="sr-only">End rental and charge to room</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="rounded-lg bg-muted p-3">
@@ -370,6 +371,7 @@ function ChargeServiceDialog({
           <DialogTitle className="flex items-center gap-2">
             <CreditCard className="h-4 w-4" /> Charge Service
           </DialogTitle>
+          <DialogDescription className="sr-only">Charge a service to guest room</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="rounded-lg bg-muted p-3">

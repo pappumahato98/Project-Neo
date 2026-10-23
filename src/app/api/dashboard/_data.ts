@@ -151,12 +151,12 @@ export async function fetchKpis(dateRange?: DateRange, req?: NextRequest): Promi
     }
 
     // FAST PATH — excludes today, aggregate from night audits only
-    return aggregateFromAudits(range, settingsMap, audits, defaultCreditLimit)
+    return aggregateFromAudits(range, settingsMap, audits, defaultCreditLimit, propertyId)
   })
 }
 
 /** Aggregate all KPIs from night audit data (no live DB counts). */
-function aggregateFromAudits(
+async function aggregateFromAudits(
   range: DateRange,
   settingsMap: Record<string, unknown>,
   audits: Array<{
@@ -166,7 +166,8 @@ function aggregateFromAudits(
     totalRooms: number; occupiedRooms: number
   }>,
   defaultCreditLimit: number,
-): KpisData {
+  propertyId?: string,
+): Promise<KpisData> {
   // Revenue chart from audits
   const revenueChart = audits.map((d) => ({
     date: d.businessDate.toISOString().split('T')[0],
@@ -176,7 +177,7 @@ function aggregateFromAudits(
   }))
 
   // Sum across all days in range
-  const totals = audits.reduce(
+  let totals = audits.reduce(
     (acc, d) => ({
       totalRevenue: acc.totalRevenue + d.totalRevenue,
       roomRevenue: acc.roomRevenue + d.roomRevenue,
@@ -187,6 +188,56 @@ function aggregateFromAudits(
     }),
     { totalRevenue: 0, roomRevenue: 0, fAndBRevenue: 0, otherRevenue: 0, arrivals: 0, departures: 0 },
   )
+
+  // If no audits found and propertyId available, fall back to live transaction data
+  if (audits.length === 0 && propertyId) {
+    const [folioTxns, posOrders, totalRoomsCount, occupiedRoomsCount] = await Promise.all([
+      withPoolRetry(() => db.folioTransaction.findMany({
+        where: { propertyId, createdAt: { gte: range.from, lt: range.to }, isVoided: false },
+        select: { transactionType: true, amount: true, totalAmount: true },
+      })).catch(() => []),
+      withPoolRetry(() => db.posOrder.findMany({
+        where: { propertyId, createdAt: { gte: range.from, lt: range.to }, status: { not: 'voided' } },
+        select: { totalAmount: true },
+      })).catch(() => []),
+      withPoolRetry(() => db.room.count({ where: { propertyId } })).catch(() => 0),
+      withPoolRetry(() => db.room.count({ where: { propertyId, status: 'occupied' } })).catch(() => 0),
+    ])
+
+    const roomRev = folioTxns.filter(t => t.transactionType === 'room').reduce((sum, t) => sum + t.amount, 0)
+    const fbRev = folioTxns.filter(t => ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+      + posOrders.reduce((sum, o) => sum + o.totalAmount, 0)
+    const otherRev = folioTxns.filter(t => !['room', 'f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+
+    totals = {
+      totalRevenue: roomRev + fbRev + otherRev,
+      roomRevenue: roomRev,
+      fAndBRevenue: fbRev,
+      otherRevenue: otherRev,
+      arrivals: 0,
+      departures: 0,
+    }
+
+    const occupancy = totalRoomsCount > 0 ? Math.round((occupiedRoomsCount / totalRoomsCount) * 100) : 0
+    const adr = occupiedRoomsCount > 0 ? totals.totalRevenue / occupiedRoomsCount : 0
+    const revpar = totalRoomsCount > 0 ? totals.totalRevenue / totalRoomsCount : 0
+
+    return {
+      kpis: {
+        totalRooms: totalRoomsCount, occupiedRooms: occupiedRoomsCount,
+        occupancy, occupancyTrend: 0,
+        arrivals: 0, departures: 0,
+        vacantClean: totalRoomsCount - occupiedRoomsCount,
+        totalRevenue: totals.totalRevenue, roomRevenue: totals.roomRevenue,
+        fAndBRevenue: totals.fAndBRevenue, otherRevenue: totals.otherRevenue,
+        adr, revpar, revenueTrend: 0, adrTrend: 0, revparTrend: 0,
+      },
+      roomStatusBreakdown: { occupied: occupiedRoomsCount, vacant_clean: totalRoomsCount - occupiedRoomsCount },
+      revenueChart: [],
+      defaultCreditLimit,
+      range: { type: range.type, label: range.label, from: range.from.toISOString(), to: range.to.toISOString() },
+    }
+  }
 
   // Use latest audit for current state (occupancy, ADR, RevPAR)
   const latest = audits[audits.length - 1]
@@ -275,12 +326,37 @@ async function fetchKpisLive(
   const latest = audits[audits.length - 1]
   const previous = audits.length >= 2 ? audits[audits.length - 2] : yesterdayAudit
 
-  const totalRevenue = latest?.totalRevenue ?? 0
-  const roomRevenue = latest?.roomRevenue ?? 0
-  const fAndBRevenue = latest?.fAndBRevenue ?? 0
-  const otherRevenue = latest?.otherRevenue ?? 0
-  const adr = latest?.adr ?? 0
-  const revpar = latest?.revpar ?? 0
+  let totalRevenue: number, roomRevenue: number, fAndBRevenue: number, otherRevenue: number, adr: number, revpar: number
+
+  if (latest) {
+    // Use pre-aggregated night audit data
+    totalRevenue = latest.totalRevenue
+    roomRevenue = latest.roomRevenue
+    fAndBRevenue = latest.fAndBRevenue
+    otherRevenue = latest.otherRevenue
+    adr = latest.adr
+    revpar = latest.revpar
+  } else {
+    // No completed night audit — compute live revenue from transactions
+    const [folioTxns, posOrders] = await Promise.all([
+      withPoolRetry(() => db.folioTransaction.findMany({
+        where: { propertyId, createdAt: { gte: today, lt: tomorrow }, isVoided: false },
+        select: { transactionType: true, amount: true, totalAmount: true },
+      })).catch(() => []),
+      withPoolRetry(() => db.posOrder.findMany({
+        where: { propertyId, createdAt: { gte: today, lt: tomorrow }, status: { not: 'voided' } },
+        select: { totalAmount: true, outlet: { select: { type: true } } },
+      })).catch(() => []),
+    ])
+
+    roomRevenue = folioTxns.filter(t => t.transactionType === 'room').reduce((sum, t) => sum + t.amount, 0)
+    fAndBRevenue = folioTxns.filter(t => ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+      + posOrders.reduce((sum, o) => sum + o.totalAmount, 0)
+    otherRevenue = folioTxns.filter(t => !['room', 'f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+    totalRevenue = roomRevenue + fAndBRevenue + otherRevenue
+    adr = occupiedRooms > 0 ? totalRevenue / occupiedRooms : 0
+    revpar = totalRooms > 0 ? totalRevenue / totalRooms : 0
+  }
 
   const prevRevenue = previous?.totalRevenue ?? 0
   const prevAdr = previous?.adr ?? 0

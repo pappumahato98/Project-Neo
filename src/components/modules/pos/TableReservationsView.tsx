@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -293,6 +293,7 @@ function NewReservationDialog({
             <CalendarCheck className="h-4 w-4" />
             New Reservation
           </DialogTitle>
+          <DialogDescription className="sr-only">Create a new table reservation</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>

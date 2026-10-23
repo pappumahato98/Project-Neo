@@ -57,27 +57,38 @@ export async function GET(request: NextRequest) {
       const nextDay = new Date(targetDate)
       nextDay.setDate(nextDay.getDate() + 1)
 
-      // Fetch all closed or voided orders for the date range with relations
-      const orders = await db.posOrder.findMany({
-        where: {
-          propertyId,
-          createdAt: { gte: targetDate, lt: nextDay },
-          status: { in: ['closed', 'voided'] },
-        },
-        include: {
-          outlet: { select: { id: true, name: true, code: true, type: true, active: true } },
-          items: {
-            where: { status: { not: 'voided' } },
-            include: {
-              menuItem: { select: { id: true, name: true, category: true, price: true, taxRate: true } },
+      // Fetch all orders for the date range (exclude only voided for revenue; include voided for audit)
+      const [orders, voidedOrders] = await Promise.all([
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            createdAt: { gte: targetDate, lt: nextDay },
+            status: { not: 'voided' },
+          },
+          include: {
+            outlet: { select: { id: true, name: true, code: true, type: true, active: true } },
+            items: {
+              where: { status: { not: 'voided' } },
+              include: {
+                menuItem: { select: { id: true, name: true, category: true, price: true, taxRate: true } },
+              },
             },
           },
-        },
-      })
+        }),
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            createdAt: { gte: targetDate, lt: nextDay },
+            status: 'voided',
+          },
+          select: { totalAmount: true, taxAmount: true },
+        }),
+      ])
 
       // ─── Compute summary metrics ──────────────────────────────────
       const totalRevenue = orders.reduce((sum, o) => sum + (o.totalAmount || 0), 0)
       const totalOrders = orders.length
+      const voidedCount = voidedOrders.length
       const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0
       const taxCollected = orders.reduce((sum, o) => sum + (o.taxAmount || 0), 0)
 
