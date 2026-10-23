@@ -68,7 +68,7 @@ const mockAttendance: AttendanceRecord[] = [
 
 export function StaffAttendanceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const [deptFilter, setDeptFilter] = useState('All')
   const [dateFilter, setDateFilter] = useState(today)

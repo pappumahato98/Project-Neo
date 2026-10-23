@@ -83,7 +83,7 @@ function TaxConfigDialog({
   editing: TaxConfig | null
 }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [type, setType] = useState('vat')
@@ -207,7 +207,7 @@ function TaxConfigDialog({
 // ── Main View ────────────────────────────────────────────────
 export default function TaxConfigView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TaxConfig | null>(null)

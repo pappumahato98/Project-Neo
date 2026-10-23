@@ -123,7 +123,7 @@ const sourceTypeLabels: Record<string, string> = {
 // ── Component ────────────────────────────────────────────────
 export function CostCenterView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('centers')
 

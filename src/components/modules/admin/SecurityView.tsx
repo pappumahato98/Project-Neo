@@ -53,7 +53,7 @@ interface UsersResponse {
 // ── Component ────────────────────────────────────────────────
 export function SecurityView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
 

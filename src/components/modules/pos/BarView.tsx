@@ -364,7 +364,7 @@ function NewTabDialog({
 // ─── Main BarView ───────────────────────────────────────────────────
 export default function BarView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading } = usePosData('bar')
   const queryClient = useQueryClient()
   const [selectedStool, setSelectedStool] = useState<number | null>(null)
@@ -382,7 +382,7 @@ export default function BarView() {
       return apiFetch('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'create_order', tableNumber: stoolId, serverName: guestName, guestCount: 1 }),
+        body: JSON.stringify({ action: 'create_order', outletId: 'outlet-002', tableNumber: stoolId, serverName: guestName, guestCount: 1 }),
       })
     },
     onSuccess: () => {

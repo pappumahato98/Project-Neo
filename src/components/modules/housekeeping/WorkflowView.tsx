@@ -125,7 +125,7 @@ const AREA_OPTIONS = [
 export function WorkflowView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<string>('all')

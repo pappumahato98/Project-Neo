@@ -653,7 +653,7 @@ function TaskCard({ task, onClick }: { task: HkTask; onClick: () => void }) {
 // ── Main Component ───────────────────────────────────────────
 export function TaskBoardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [selectedTask, setSelectedTask] = useState<HkTask | null>(null)
   const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'attendant'>('table')
 

@@ -589,7 +589,7 @@ function RoomBoardSkeleton() {
 // ─── Main Component ───────────────────────────────────────────
 export function RoomBoard() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [selectedRoom, setSelectedRoom] = useState<RoomData | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [expandedFloors, setExpandedFloors] = useState<Set<number>>(new Set())

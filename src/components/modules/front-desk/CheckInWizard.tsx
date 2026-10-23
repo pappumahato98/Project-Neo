@@ -178,7 +178,7 @@ interface CheckInResult {
 export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId }: CheckInWizardProps) {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { user } = useAuthStore()
   const { settings } = useSettingsStore()
   const today = getTodayString()

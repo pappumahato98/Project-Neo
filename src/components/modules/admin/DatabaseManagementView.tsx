@@ -28,7 +28,7 @@ interface DbData {
 
 export function DatabaseManagementView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
 

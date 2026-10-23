@@ -110,7 +110,7 @@ function getLevelBadge(level: string | null) {
 // ── Component ────────────────────────────────────────────────
 export function AuditTrailView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   // Filters
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')

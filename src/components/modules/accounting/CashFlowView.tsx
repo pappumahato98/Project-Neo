@@ -59,7 +59,7 @@ const categoryConfig = [
 
 export function CashFlowView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const [period, setPeriod] = useState('this-month')
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['operating', 'investing', 'financing']))

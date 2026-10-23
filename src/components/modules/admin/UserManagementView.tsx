@@ -112,7 +112,7 @@ const ROLE_DESCRIPTIONS: Record<string, string> = {
 // ── Component ────────────────────────────────────────────────
 export function UserManagementView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
 

@@ -26,7 +26,7 @@ interface AddRoomDialogProps {
 
 export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
   const [form, setForm] = useState({

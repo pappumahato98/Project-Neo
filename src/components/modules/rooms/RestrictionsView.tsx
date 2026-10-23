@@ -390,7 +390,7 @@ export function RestrictionsView() {
   const [dateOffset, setDateOffset] = useState(0)
   const [viewDays] = useState(14)
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const { data, isLoading, error, refetch } = useQuery<RestrictionsResponse>({
     queryKey: qk.rooms(pid),

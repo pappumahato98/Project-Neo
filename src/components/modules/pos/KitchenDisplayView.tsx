@@ -283,7 +283,7 @@ function StationColumn({
 // ─── Main KitchenDisplayView ────────────────────────────────────────
 export default function KitchenDisplayView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading } = usePosData('kitchen-display')
   const queryClient = useQueryClient()
   const [localOverrides, setLocalOverrides] = useState<Record<string, KitchenTicket>>({})

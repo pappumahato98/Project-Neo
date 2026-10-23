@@ -72,7 +72,7 @@ const PAYMENT_ICONS: Record<string, React.ElementType> = {
 // ─── Query Hook ─────────────────────────────────────────────────────
 function useDailySalesReport(date: string) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   return useQuery<DailyReportData>({
     queryKey: ['pos-daily-sales', pid, date],

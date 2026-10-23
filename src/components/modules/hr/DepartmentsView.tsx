@@ -53,7 +53,7 @@ function fetchEmployees() {
 
 export function DepartmentsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [selectedDept, setSelectedDept] = useState<DepartmentData | null>(null)
   const [showAddDialog, setShowAddDialog] = useState(false)
   const [newDeptName, setNewDeptName] = useState('')

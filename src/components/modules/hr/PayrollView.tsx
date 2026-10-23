@@ -116,7 +116,7 @@ function PayrollStatusBadge({ status }: { status?: string }) {
 
 export function PayrollView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const today = new Date()

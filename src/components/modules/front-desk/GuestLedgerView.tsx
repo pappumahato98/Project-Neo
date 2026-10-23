@@ -543,7 +543,7 @@ function TxTypeBadge({ type }: { type: string }) {
 export function GuestLedgerView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { navigateTo } = useNavigationStore()
   const { guestLedgerContext, clearGuestLedgerContext } = useGuestLedgerContextStore()
 

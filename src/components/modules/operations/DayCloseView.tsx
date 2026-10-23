@@ -82,7 +82,7 @@ function DayCloseSkeleton() {
 export function DayCloseView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [checklistOverrides, setChecklistOverrides] = useState<Record<number, boolean>>({})
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
 

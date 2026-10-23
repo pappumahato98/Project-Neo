@@ -41,7 +41,7 @@ function fetchRevenue() {
 
 export function PricingView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading } = useQuery({
     queryKey: ['revenue-pricing', pid],
     queryFn: fetchRevenue,

@@ -267,7 +267,7 @@ function GuestProfileSheet({
 // ── Main Component ───────────────────────────────────────────
 export function GuestProfilesView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [searchQuery, setSearchQuery] = useState('')
   const [vipFilter, setVipFilter] = useState<string>('all')
   const [selectedGuest, setSelectedGuest] = useState<Guest | null>(null)

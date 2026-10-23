@@ -168,7 +168,7 @@ const ROLE_DISPLAY: Record<string, string> = {
 // ─── Component ──────────────────────────────────────────────────
 export function RolesPermissionsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // ── Local state ──

@@ -228,7 +228,7 @@ function cn(...classes: (string | boolean | undefined | null)[]) {
 // ─── Main Component ───────────────────────────────────────────
 export function FloorsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [addFloorOpen, setAddFloorOpen] = useState(false)
   const [newFloorNumber, setNewFloorNumber] = useState('')
   const [adding, setAdding] = useState(false)

@@ -62,7 +62,7 @@ interface ShiftHandoverData {
 // ─── Skeleton Loader ──────────────────────────────────────────
 function HandoverSkeleton() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   return (
     <div className="flex flex-col gap-2">
@@ -78,7 +78,7 @@ function HandoverSkeleton() {
 export function ShiftHandoverView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const { data, isLoading, isError, refetch } = useQuery<ShiftHandoverData>({
     queryKey: ['operations', pid, 'shift-handover'],

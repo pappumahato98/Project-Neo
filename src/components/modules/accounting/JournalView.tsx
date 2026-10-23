@@ -214,7 +214,7 @@ function SourceBadge({ module }: { module?: string | null }) {
 // ── Main Component ───────────────────────────────────────────────
 export function JournalView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // Filter state

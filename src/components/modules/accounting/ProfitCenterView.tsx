@@ -143,7 +143,7 @@ function yoyColor(pct: number): string {
 
 export function ProfitCenterView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [period, setPeriod] = useState<PeriodFilter>('this-month')
   const [selectedCenter, setSelectedCenter] = useState<ProfitCenter | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)

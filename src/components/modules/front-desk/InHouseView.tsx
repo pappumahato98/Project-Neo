@@ -118,7 +118,7 @@ function formatDateValue(date: Date): string {
 export function InHouseView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
 

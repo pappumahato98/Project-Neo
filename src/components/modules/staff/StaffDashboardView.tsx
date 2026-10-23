@@ -84,7 +84,7 @@ const alertTypeIcons: Record<string, React.ReactNode> = {
 
 export function StaffDashboardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const { data, isLoading } = useQuery({
     queryKey: ['staff-dashboard', pid],

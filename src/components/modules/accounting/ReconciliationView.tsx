@@ -87,7 +87,7 @@ interface AdjustmentItem {
 
 export function ReconciliationView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState('')

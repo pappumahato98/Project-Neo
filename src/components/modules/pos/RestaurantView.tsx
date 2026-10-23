@@ -50,7 +50,7 @@ interface TaxConfig {
 function useTaxRate(): { totalRate: number; label: string } {
   const { settings } = useSettingsStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data: taxConfigs } = useQuery<TaxConfig[]>({
     queryKey: ['tax-config', pid],
     queryFn: () => apiFetch('/api/pos/tax-config'),
@@ -452,7 +452,7 @@ function PaymentDialog({
   orderId: string | null
 }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [method, setMethod] = useState('cash')
 
@@ -673,7 +673,7 @@ function PostToRoomDialog({
 }) {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [selectedReservation, setSelectedReservation] = useState('')
 
   const chargeMutation = useMutation({
@@ -751,7 +751,7 @@ function DiscountDialog({
   discountAmount: number
 }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [discountType, setDiscountType] = useState<'percentage' | 'fixed'>('percentage')
   const [discountValue, setDiscountValue] = useState('')
@@ -883,7 +883,7 @@ function SplitBillDialog({
   order: Order | null
 }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [splitCount, setSplitCount] = useState(2)
   const [assignments, setAssignments] = useState<Record<string, number>>({})

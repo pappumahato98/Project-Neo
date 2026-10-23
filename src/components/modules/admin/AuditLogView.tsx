@@ -65,7 +65,7 @@ const getActionColor = (action: string) => {
 // ── Component ────────────────────────────────────────────────
 export function AuditLogView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   // Filters & pagination
   const [search, setSearch] = useState('')
   const [actionFilter, setActionFilter] = useState<string>('')

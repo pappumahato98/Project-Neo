@@ -68,7 +68,7 @@ const messageTemplates = [
 
 export function StaffCommunicationView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const [showCreate, setShowCreate] = useState(false)
   const [deptFilter, setDeptFilter] = useState('All Departments')

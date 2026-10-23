@@ -1530,7 +1530,7 @@ function DashboardError({ error, refetch }: { error: Error; refetch: () => void 
 // ═══════════════════════════════════════════════════════════════════════════
 export function DashboardModule() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   // Dashboard view mode: 'overview' for KPI dashboard, 'integration' for Integration Flow
   // Sync with sidebar sub-module navigation (dashboard > overview / integration-flow)
   const { activeSubModule } = useNavigationStore()

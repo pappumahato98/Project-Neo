@@ -120,7 +120,7 @@ const FILTER_TABS: { key: FilterTab; label: string; icon: React.ReactNode }[] = 
 export function RoomRatePostingPage() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const navigateTo = useNavigationStore((s) => s.navigateTo)
   const setFolioContext = useFolioContextStore((s) => s.setFolioContext)
 

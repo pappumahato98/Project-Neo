@@ -93,7 +93,7 @@ const COUNTRIES = [
 ]
 function InfoItem({ label, value, icon }: { label: string; value: React.ReactNode; icon?: React.ReactNode }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   return (
     <div className="space-y-0.5">
@@ -147,7 +147,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
   const { setActiveSubModule } = useNavigationStore()
   const { setCheckInSession, setPrefillReservationId } = useFrontDeskContextStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const today = getTodayString()
 

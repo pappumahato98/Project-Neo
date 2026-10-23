@@ -49,7 +49,7 @@ const DEFAULT_NOTIFICATION_RULES = [
 
 export function EmailManagementView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
   const [smtpConfig, setSmtpConfig] = useState({

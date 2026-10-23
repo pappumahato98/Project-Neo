@@ -178,7 +178,7 @@ function formatCurrencyByCode(amount: number, currency: Currency): string {
 
 export function BankAccountsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // ── Local State ───────────────────────────────────────────

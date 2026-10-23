@@ -186,7 +186,7 @@ interface PerfSummary {
 // ── Component ────────────────────────────────────────────────
 export function HrDashboardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { navigateTo } = useNavigationStore()
   const queryClient = useQueryClient()
 

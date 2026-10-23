@@ -315,7 +315,7 @@ function BreakdownGroupCard({
 export function CashierView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [closeDialogOpen, setCloseDialogOpen] = useState(false)
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportType, setReportType] = useState<'X' | 'Z'>('X')

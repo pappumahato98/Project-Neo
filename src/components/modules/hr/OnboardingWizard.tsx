@@ -867,7 +867,7 @@ const initialForm: OnboardingForm = {
 
 export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [currentStep, setCurrentStep] = useState(1)
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set())
   const [validationError, setValidationError] = useState<string | null>(null)

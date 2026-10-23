@@ -620,7 +620,7 @@ function RoomTypesSkeleton() {
 // ─── Main Component ───────────────────────────────────────────
 export function RoomTypesView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const { data: roomTypes, isLoading, error, refetch } = useQuery<RoomTypeData[]>({
     queryKey: ['rooms', pid, 'types'],

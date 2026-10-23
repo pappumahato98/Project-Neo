@@ -98,7 +98,7 @@ function TypeBadge({ type }: { type: string }) {
 
 export function RecruitmentView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [deptFilter, setDeptFilter] = useState('All Departments')
   const [statusFilter, setStatusFilter] = useState('All Statuses')

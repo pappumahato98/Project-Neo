@@ -164,7 +164,7 @@ function DocTypeBadge({ type }: { type: string }) {
 // ── View ──────────────────────────────────────────────────────
 export function EmployeeDocumentsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = React.useState('documents')
   const [searchQuery, setSearchQuery] = React.useState('')

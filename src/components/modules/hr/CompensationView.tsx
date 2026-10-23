@@ -109,7 +109,7 @@ const FREQUENCIES = ['monthly', 'yearly', 'one-time'] as const
 
 export function CompensationView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // ── Fetch Employees ────────────────────────────────────────

@@ -109,7 +109,7 @@ const REDEMPTIONS = [
 // ── Tier Card Component ─────────────────────────────────────
 function TierCard({ tier }: { tier: typeof TIERS[number] }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   return (
     <Card className={cn('border', tier.border)}>
@@ -146,7 +146,7 @@ function TierCard({ tier }: { tier: typeof TIERS[number] }) {
 // ── Main Component ───────────────────────────────────────────
 export function LoyaltyView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [selectedGuestId, setSelectedGuestId] = useState<string>('')
 

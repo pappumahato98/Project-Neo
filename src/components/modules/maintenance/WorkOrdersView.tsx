@@ -48,7 +48,7 @@ function fetchWorkOrders(status?: string, priority?: string, category?: string) 
 
 export function WorkOrdersView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [filterStatus, setFilterStatus] = useState('')
   const [filterPriority, setFilterPriority] = useState('')
   const [filterCategory, setFilterCategory] = useState('')

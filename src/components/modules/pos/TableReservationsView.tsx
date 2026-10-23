@@ -438,7 +438,7 @@ function TimelineView({
 // ─── Main TableReservationsView ──────────────────────────────────────
 export default function TableReservationsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data: reservationsData, isLoading } = useQuery({
     queryKey: ['pos-reservations', pid],
     queryFn: () => apiFetch<{ reservations: ApiReservation[] }>('/api/reservations'),

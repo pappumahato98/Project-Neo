@@ -55,7 +55,7 @@ const SERVICE_ACCOUNT_EMAIL = 'meridian-drive@meridian-erp-510507.iam.gserviceac
 
 export function GoogleDriveSetupCard() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
   const [keyJson, setKeyJson] = useState('')

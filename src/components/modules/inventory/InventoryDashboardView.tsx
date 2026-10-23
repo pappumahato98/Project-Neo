@@ -79,7 +79,7 @@ function fetchRequisitions() {
 // ── Component ────────────────────────────────────────────────
 export function InventoryDashboardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [navigateToTab, setNavigateToTab] = useState<string | null>(null)
 
   // ── Queries ─────────────────────────────────────────────────

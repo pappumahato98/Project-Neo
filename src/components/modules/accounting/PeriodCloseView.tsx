@@ -69,7 +69,7 @@ const typeLabels: Record<string, string> = {
 
 export function PeriodCloseView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)

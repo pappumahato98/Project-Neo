@@ -237,7 +237,7 @@ function accumulatedDepUpToYear(asset: FixedAsset, year: number): number {
 
 export function FixedAssetsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // Tab state

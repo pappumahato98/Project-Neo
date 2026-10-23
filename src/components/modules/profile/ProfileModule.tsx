@@ -343,7 +343,7 @@ function InfoRow({ icon: Icon, label, value, color }: {
 function PersonalInfoTab() {
   const { user, updateUser } = useAuthStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   const [formData, setFormData] = React.useState({
@@ -677,7 +677,7 @@ function PersonalInfoTab() {
 function EmploymentDetailsTab() {
   const { user } = useAuthStore()
   const { activeProperty } = usePropertyStore()
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { settings } = useSettingsStore()
 
   const { data: profileData, isLoading } = useQuery({
@@ -828,7 +828,7 @@ function SecurityTab() {
   const { user, updateUser, logout } = useAuthStore()
   const queryClient = useQueryClient()
   const { activeProperty, properties, canSwitchProperty, setActiveProperty } = usePropertyStore()
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const showPropSwitch = canSwitchProperty && (user?.role?.toLowerCase() === 'admin' || (user?.email && isSuperAdmin(user.email)))
   const { saveToBackend } = useSettingsStore()
 
@@ -1124,7 +1124,7 @@ function SecurityTab() {
 function DevicesSessionsTab() {
   const { user, logout } = useAuthStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { settings } = useSettingsStore()
   const queryClient = useQueryClient()
   const [isLoggingOutAll, setIsLoggingOutAll] = React.useState(false)
@@ -1370,7 +1370,7 @@ function DevicesSessionsTab() {
 function SecurityEventsTab() {
   const { user } = useAuthStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const { data: sessionsData } = useQuery({
     queryKey: ['auth-sessions', pid, user?.id],
@@ -1721,7 +1721,7 @@ function getModuleBadgeColor(module: string) {
 function ActivityLogTab() {
   const { user } = useAuthStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [filter, setFilter] = React.useState('all')
 
   const { data, isLoading, isFetching } = useQuery({

@@ -81,7 +81,7 @@ function fetchRequisitions() {
 // ── Component ────────────────────────────────────────────────
 export function RequisitionsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')

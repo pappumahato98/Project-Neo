@@ -242,7 +242,7 @@ export function ReservationsView() {
   const { navigateTo } = useNavigationStore()
   const { settings } = useSettingsStore()
   const { activeProperty } = usePropertyStore()
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { setPrefillReservationId, setShowNewReservation } = useFrontDeskContextStore()
   const [statusFilter, setStatusFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')

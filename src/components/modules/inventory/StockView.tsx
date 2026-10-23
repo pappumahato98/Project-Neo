@@ -92,7 +92,7 @@ function fetchInventory(category?: string) {
 // ── Component ────────────────────────────────────────────────
 export function StockView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [filterCategory, setFilterCategory] = useState('')
   const [searchQuery, setSearchQuery] = useState('')

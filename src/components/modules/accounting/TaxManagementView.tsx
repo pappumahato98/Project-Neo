@@ -112,7 +112,7 @@ const tdsSections = ['194C', '194H', '194I', '194J', '194A', '194B', '194D', '19
 // ── Component ────────────────────────────────────────────────
 export function TaxManagementView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('returns')

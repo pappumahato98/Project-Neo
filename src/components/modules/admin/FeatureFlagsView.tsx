@@ -47,7 +47,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export function FeatureFlagsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
   const [search, setSearch] = useState('')

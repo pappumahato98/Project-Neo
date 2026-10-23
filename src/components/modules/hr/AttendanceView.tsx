@@ -69,7 +69,7 @@ const ATTENDANCE_STATUSES = ['present', 'absent', 'half_day', 'on_leave', 'late'
 
 export function AttendanceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const today = toDateOnly(new Date())
   const [selectedDate, setSelectedDate] = useState<Date>(new Date())

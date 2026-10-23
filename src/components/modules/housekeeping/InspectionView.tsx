@@ -353,7 +353,7 @@ function InspectionDialog({
 }) {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({})
   const [photos, setPhotos] = useState<string[]>([])
   const [rejectReason, setRejectReason] = useState('')

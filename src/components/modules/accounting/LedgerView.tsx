@@ -151,7 +151,7 @@ function computeNextCode(accounts: Account[], type: string): string {
 // ─── Component ───────────────────────────────────────────────────
 export function LedgerView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
 
   // ── Chart of Accounts state ──

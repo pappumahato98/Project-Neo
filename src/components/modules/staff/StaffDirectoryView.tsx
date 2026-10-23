@@ -73,7 +73,7 @@ const mockEmployees: Employee[] = [
 
 export function StaffDirectoryView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const [search, setSearch] = useState('')
   const [deptFilter, setDeptFilter] = useState('All')

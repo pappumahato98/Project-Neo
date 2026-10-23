@@ -106,7 +106,7 @@ function buildMarketInsights(data: CompetitorsResponse) {
 
 export function RateIntelligenceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading, isError } = useQuery<CompetitorsResponse>({
     queryKey: ['competitors', pid],
     queryFn: () => apiFetch('/api/competitors'),

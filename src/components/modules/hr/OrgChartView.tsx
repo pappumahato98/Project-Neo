@@ -92,7 +92,7 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
 // ── Component ────────────────────────────────────────────────
 export function OrgChartView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [filterDept, setFilterDept] = useState('all')
   const [expandedDepts, setExpandedDepts] = useState<Set<string>>(new Set())
 

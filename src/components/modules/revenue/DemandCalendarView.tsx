@@ -35,7 +35,7 @@ const cellLevelColors: Record<string, string> = {
 
 export function DemandCalendarView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading } = useQuery({
     queryKey: ['revenue', pid],
     queryFn: fetchRevenue,

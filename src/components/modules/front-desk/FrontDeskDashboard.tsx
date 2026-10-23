@@ -155,7 +155,7 @@ const QUICK_ACTIONS = [
 function DataFreshnessIndicator({ dataUpdatedAt, isFetching }: { dataUpdatedAt: number; isFetching: boolean }) {
   const [secondsAgo, setSecondsAgo] = useState(() => Math.floor((Date.now() - dataUpdatedAt) / 1000))
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -312,7 +312,7 @@ function UpcomingArrivalsSkeleton() {
 export function FrontDeskDashboard() {
   const { navigateTo, setActiveSubModule } = useNavigationStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const handleArrivalClick = (arrival: UpcomingArrival) => {
     useFrontDeskContextStore.getState().setPrefillReservationId(arrival.id)

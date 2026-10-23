@@ -325,7 +325,7 @@ function getDefaultNewForm(roomId: string = '', checkIn: string = ''): NewReserv
 
 export function CalendarView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const { navigateTo } = useNavigationStore()
   const scrollRef = useRef<HTMLDivElement>(null)

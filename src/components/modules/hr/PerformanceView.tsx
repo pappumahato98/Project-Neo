@@ -122,7 +122,7 @@ function PerformanceBar({ label, score }: { label: string; score: number }) {
 // ── Main View ────────────────────────────────────────────────
 export function PerformanceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState('reviews')
   const [filterDept, setFilterDept] = useState('All Departments')

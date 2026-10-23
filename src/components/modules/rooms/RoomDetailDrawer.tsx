@@ -245,7 +245,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
   const { navigateTo } = useNavigationStore()
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   // Fetch room types for edit form
   const { data: roomTypesData } = useQuery({

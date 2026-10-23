@@ -1201,6 +1201,54 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ recipes: recipesWithCost }, { headers: clearCacheHeaders() })
     }
 
+    if (action === 'book_appointment') {
+      // Book a spa appointment — creates a POS order for the spa outlet
+      const { guestName, serviceName, therapistId, therapistName, timeSlot, price } = body
+      if (!guestName || !serviceName) {
+        return cachedError('Guest name and service name required', 400)
+      }
+      const spaOutlet = await db.outlet.findFirst({ where: { propertyId, type: 'spa' } })
+      const order = await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: spaOutlet?.id || body.outletId || '',
+          guestCount: 1,
+          serverName: guestName,
+          status: 'open',
+          totalAmount: price || 0,
+          taxAmount: Math.round((price || 0) * taxRateDecimal),
+          specialInstructions: `Spa: ${serviceName} | Therapist: ${therapistName || 'Any'} | Time: ${timeSlot || 'TBD'}`,
+        },
+      })
+      broadcastEvent('pos:appointment_booked', { orderId: order.id, guestName, serviceName })
+      afterMutation('pos')
+      return NextResponse.json(order, { status: 201, headers: clearCacheHeaders() })
+    }
+
+    if (action === 'charge_service') {
+      // Charge a business center service — creates a POS order
+      const { guestName, roomNumber, serviceName, price: servicePrice, quantity: serviceQty } = body
+      if (!guestName || !serviceName) {
+        return cachedError('Guest name and service name required', 400)
+      }
+      const order = await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: body.outletId || '',
+          guestCount: 1,
+          serverName: guestName,
+          status: 'closed',
+          paymentStatus: 'paid',
+          totalAmount: servicePrice || 0,
+          taxAmount: Math.round((servicePrice || 0) * taxRateDecimal),
+          specialInstructions: `Service: ${serviceName} | Room: ${roomNumber || 'N/A'} | Qty: ${serviceQty || 1}`,
+        },
+      })
+      broadcastEvent('pos:service_charged', { orderId: order.id, guestName, serviceName })
+      afterMutation('pos')
+      return NextResponse.json(order, { status: 201, headers: clearCacheHeaders() })
+    }
+
     return cachedError('Unknown action', 400)
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

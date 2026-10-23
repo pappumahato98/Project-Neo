@@ -77,7 +77,7 @@ function TrainingStatusBadge({ status }: { status: string }) {
 
 export function TrainingView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [catFilter, setCatFilter] = useState('All Categories')
   const [statusFilter, setStatusFilter] = useState('All Statuses')

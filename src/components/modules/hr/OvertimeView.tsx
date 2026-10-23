@@ -143,7 +143,7 @@ function StatusBadge({ status }: { status: OvertimeEntry['status'] }) {
 // ── View ──────────────────────────────────────────────────────
 export function OvertimeView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const today = new Date()
   const [selectedMonth, setSelectedMonth] = useState(getMonthStr(today))

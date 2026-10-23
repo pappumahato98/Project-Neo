@@ -38,7 +38,7 @@ function fetchChannelBookings() {
 
 export function BookingsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [searchQuery, setSearchQuery] = useState('')
   const [filterChannel, setFilterChannel] = useState('')
 

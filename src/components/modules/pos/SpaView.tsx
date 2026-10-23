@@ -436,7 +436,7 @@ function BookingDialog({
 // ─── Main SpaView ───────────────────────────────────────────
 export default function SpaView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { data, isLoading } = usePosData('spa')
   const queryClient = useQueryClient()
   const [bookingOpen, setBookingOpen] = useState(false)
@@ -452,13 +452,15 @@ export default function SpaView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          outlet: 'Spa & Wellness',
-          items: [{ name: data.serviceName, price: data.price, quantity: 1 }],
+          action: 'book_appointment',
+          outletId: 'outlet-003',
           guestName: data.guestName,
           serviceId: data.serviceId,
+          serviceName: data.serviceName,
           therapistId: data.therapistId,
           therapistName: data.therapistName,
           timeSlot: data.timeSlot,
+          price: data.price,
         }),
       })
     },

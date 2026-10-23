@@ -172,7 +172,7 @@ interface CheckInResult {
 export function CheckInProcess({ onBack }: { onBack: () => void }) {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { user } = useAuthStore()
   const { settings } = useSettingsStore()
   const { checkInSession, clearCheckInSession } = useFrontDeskContextStore()

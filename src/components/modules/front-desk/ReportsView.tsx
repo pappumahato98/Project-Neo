@@ -204,7 +204,7 @@ type ReportType = (typeof REPORT_TABS)[number]['value']
 
 function useReportQuery<T>(type: ReportType, date?: string) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   return useQuery<T>({
     queryKey: ['front-desk-reports', pid, type, date],

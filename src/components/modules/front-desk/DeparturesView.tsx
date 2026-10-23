@@ -110,7 +110,7 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 export function DeparturesView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const { settings } = useSettingsStore()
   const { preferences } = usePreferencesStore()
   const { navigateTo } = useNavigationStore()

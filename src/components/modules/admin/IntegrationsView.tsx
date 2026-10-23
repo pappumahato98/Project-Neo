@@ -43,7 +43,7 @@ const DEFAULT_INTEGRATIONS: Integration[] = [
 
 export function IntegrationsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const qc = useQueryClient()
   const [integrations, setIntegrations] = useState<Integration[]>(DEFAULT_INTEGRATIONS)

@@ -105,7 +105,7 @@ function RatingStars({ rating }: { rating: number }) {
 // ── Component ────────────────────────────────────────────────
 export function VendorsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [searchQuery, setSearchQuery] = useState('')
   const [filterCategory, setFilterCategory] = useState('')

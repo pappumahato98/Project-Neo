@@ -256,7 +256,7 @@ function EndRentalDialog({
 }) {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [chargeTo, setChargeTo] = useState(`room-${rental?.roomNumber ?? ''}`)
 
   const chargeMutation = useMutation({
@@ -413,7 +413,7 @@ export default function BusinessCenterView() {
   const { data, isLoading } = usePosData('business-center')
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [chargeDialog, setChargeDialog] = useState<BizService | null>(null)
 
   const services = data?.bizServices ?? []
@@ -426,10 +426,13 @@ export default function BusinessCenterView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          outlet: 'Business Center',
-          items: [{ name: data.service.name, price: data.service.pricePerUnit * data.quantity, quantity: data.quantity }],
+          action: 'charge_service',
+          outletId: '',
           guestName: data.guestName,
           roomNumber: data.roomNumber,
+          serviceName: data.service.name,
+          price: data.service.pricePerUnit * data.quantity,
+          quantity: data.quantity,
         }),
       })
     },

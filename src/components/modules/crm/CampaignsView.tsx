@@ -66,7 +66,7 @@ const SEGMENT_OPTIONS = [
 // ── Main Component ───────────────────────────────────────────
 export function CampaignsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)

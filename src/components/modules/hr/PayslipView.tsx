@@ -307,7 +307,7 @@ function PayslipDocument({ data }: { data: PayslipData }) {
 // ── Main View ────────────────────────────────────────────────
 export function PayslipView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const today = new Date()
   const [selectedEmployee, setSelectedEmployee] = useState<string>('')
   const [selectedMonth, setSelectedMonth] = useState(getMonthStr(today))

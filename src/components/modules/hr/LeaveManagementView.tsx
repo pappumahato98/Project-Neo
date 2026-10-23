@@ -125,7 +125,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 // ── View ──────────────────────────────────────────────────────
 export function LeaveManagementView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = React.useState('all')
   const [departmentFilter, setDepartmentFilter] = React.useState('all')

@@ -257,7 +257,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   const user = useAuthStore((s) => s.user)
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   // ── Wizard State ──
   const [step, setStep] = useState(1)

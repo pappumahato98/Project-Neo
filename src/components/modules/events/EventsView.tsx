@@ -55,7 +55,7 @@ function fetchEvents(status?: string, eventType?: string) {
 
 export function EventsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const [filterStatus, setFilterStatus] = useState('')
   const [filterType, setFilterType] = useState('')
   const [searchQuery, setSearchQuery] = useState('')

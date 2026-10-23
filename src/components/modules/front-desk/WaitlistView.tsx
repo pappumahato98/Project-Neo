@@ -95,7 +95,7 @@ const ROOM_TYPE_OPTIONS = [
 export function WaitlistView() {
   const queryClient = useQueryClient()
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   // Fetch waitlist
   const { data: apiData, isLoading, error, refetch } = useQuery<ApiResult>({

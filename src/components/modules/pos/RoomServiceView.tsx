@@ -84,7 +84,7 @@ function SummaryCards({ orders }: { orders: RoomServiceOrder[] }) {
   const revenue = orders.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0)
 
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
 
   const cards = [
     { label: 'Active Orders', value: active, icon: BellRing, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-950/40' },
@@ -424,7 +424,7 @@ function NewOrderDialog({
 // ─── Main RoomServiceView ────────────────────────────────────────────
 export default function RoomServiceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
-  const pid = activeProperty.id
+  const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const { data: guestsData, isLoading } = useQuery({
     queryKey: ['pos-guests', pid],
