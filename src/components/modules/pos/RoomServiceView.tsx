@@ -431,6 +431,7 @@ export default function RoomServiceView() {
     queryKey: ['pos-guests', pid],
     queryFn: () => apiFetch<{ guests: Array<{ id: string; firstName: string; lastName: string; phone: string | null; reservations: Array<{ id: string; room: { number: string } | null; status: string }> }> }>('/api/guests'),
     refetchInterval: 120000,
+    enabled: !!pid,
   })
 
   const inHouseGuests: InHouseGuest[] = useMemo(() => {

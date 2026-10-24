@@ -444,6 +444,7 @@ export default function TableReservationsView() {
     queryKey: ['pos-reservations', pid],
     queryFn: () => apiFetch<{ reservations: ApiReservation[] }>('/api/reservations'),
     refetchInterval: 120000,
+    enabled: !!pid,
   })
 
   const apiReservations = useMemo(() => {

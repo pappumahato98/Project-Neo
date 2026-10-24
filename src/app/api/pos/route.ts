@@ -400,6 +400,7 @@ export async function GET(request: NextRequest) {
     result.barStools = barStools
     result.barTabs = barTabs.filter((t) => t.status === 'open')
     result.barMenuItems = barMenuItems
+    result.outlets = barOutlets.map(o => ({ id: o.id, name: o.name, type: o.type }))
   }
 
   // ─── Spa section ───
@@ -469,6 +470,7 @@ export async function GET(request: NextRequest) {
     result.spaServices = spaServices
     result.therapists = formattedTherapists
     result.appointments = spaAppointments
+    result.outlets = spaOutlets.map(o => ({ id: o.id, name: o.name, type: o.type }))
   }
 
   // ─── Business Center section ───
@@ -556,6 +558,7 @@ export async function GET(request: NextRequest) {
     result.bizServices = bizServices
     result.meetingRooms = meetingRooms
     result.activeRentals = activeRentals
+    result.outlets = bizCenterOutlets.map(o => ({ id: o.id, name: o.name, type: o.type }))
   }
 
   // ─── Kitchen Display section ───
@@ -760,7 +763,7 @@ export async function POST(request: NextRequest) {
       const order = await db.posOrder.create({
         data: {
           propertyId,
-          outletId: outletId || '',
+          outletId: outletId || null,
           tableNumber: tableNumber || null,
           guestCount: guestCount || 1,
           serverName: serverName || null,

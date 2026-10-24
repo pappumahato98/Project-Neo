@@ -78,6 +78,7 @@ function useDailySalesReport(date: string) {
     queryKey: ['pos-daily-sales', pid, date],
     queryFn: () => apiFetch<DailyReportData>(`/api/pos/daily-sales?date=${date}`),
     staleTime: 60_000, // 1 minute
+    enabled: !!pid,
   })
 }
 

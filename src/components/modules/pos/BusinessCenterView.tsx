@@ -1,7 +1,7 @@
 'use client'
 import { toast } from 'sonner'
 
-import React, { useState } from 'react'
+import React, { useState, useMemo } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import {
@@ -422,6 +422,11 @@ export default function BusinessCenterView() {
   const meetingRooms = data?.meetingRooms ?? []
   const activeRentals = data?.activeRentals ?? []
 
+  // Get the business center outlet ID for creating orders
+  const bizOutletId = useMemo(() => {
+    return data?.outlets?.find(o => o.type === 'business_center')?.id ?? data?.outlets?.[0]?.id ?? ''
+  }, [data?.outlets])
+
   const chargeServiceMutation = useMutation({
     mutationFn: async (data: { service: BizService; guestName: string; roomNumber: string; quantity: number }) => {
       return apiFetch('/api/pos', {
@@ -429,7 +434,7 @@ export default function BusinessCenterView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'charge_service',
-          outletId: '',
+          outletId: bizOutletId,
           guestName: data.guestName,
           roomNumber: data.roomNumber,
           serviceName: data.service.name,

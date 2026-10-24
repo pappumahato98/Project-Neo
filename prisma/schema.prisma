@@ -559,7 +559,7 @@ model MenuItem {
 
 model PosOrder {
   id             String    @id @default(cuid())
-  outletId       String
+  outletId       String?
   tableNumber    Int?
   reservationId  String?
   folioId        String?

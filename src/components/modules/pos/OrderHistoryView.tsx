@@ -237,6 +237,7 @@ export default function OrderHistoryView() {
       return apiFetch(`/api/pos?${params}`)
     },
     refetchInterval: 60000, // 60-second auto-refresh
+    enabled: !!pid,
   })
 
   const orders = historyData?.orders ?? []

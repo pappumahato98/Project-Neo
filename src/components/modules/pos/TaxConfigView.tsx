@@ -215,6 +215,7 @@ export default function TaxConfigView() {
   const { data: configs, isLoading } = useQuery<TaxConfig[]>({
     queryKey: ['tax-config', pid],
     queryFn: () => apiFetch('/api/pos/tax-config'),
+    enabled: !!pid,
   })
 
   const toggleActiveMutation = useMutation({

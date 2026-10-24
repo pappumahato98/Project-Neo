@@ -1,7 +1,7 @@
 'use client'
 import { toast } from 'sonner'
 
-import React, { useState } from 'react'
+import React, { useState, useMemo } from 'react'
 import {
   Wine, Plus, Minus, Trash2, CreditCard, Clock, Users, X, Search,
 } from 'lucide-react'
@@ -379,13 +379,18 @@ export default function BarView() {
 
   const currentTab = tabs.find((t) => t.stoolId === selectedStool) ?? null
 
+  // Get the bar outlet ID for creating orders
+  const barOutletId = useMemo(() => {
+    return data?.outlets?.find(o => o.type === 'bar')?.id ?? data?.outlets?.[0]?.id ?? ''
+  }, [data?.outlets])
+
   // ─── Create Tab Mutation ─────────────────────────────────────
   const createTabMutation = useMutation({
     mutationFn: async ({ guestName, stoolId }: { guestName: string; stoolId: number }) => {
       return apiFetch('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'create_order', outletId: 'outlet-002', tableNumber: stoolId, serverName: guestName, guestCount: 1 }),
+        body: JSON.stringify({ action: 'create_order', outletId: barOutletId, tableNumber: stoolId, serverName: guestName, guestCount: 1 }),
       })
     },
     onSuccess: () => {

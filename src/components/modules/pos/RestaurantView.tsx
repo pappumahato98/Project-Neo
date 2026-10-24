@@ -55,6 +55,7 @@ function useTaxRate(): { totalRate: number; label: string } {
     queryKey: ['tax-config', pid],
     queryFn: () => apiFetch('/api/pos/tax-config'),
     staleTime: 60_000,
+    enabled: !!pid,
   })
 
   const activeConfigs = taxConfigs?.filter(c => c.isActive) ?? []
@@ -1177,6 +1178,8 @@ function LinkRecipeDialog({
 
 // ─── Main RestaurantView ────────────────────────────────────────────
 export default function RestaurantView() {
+  const activeProperty = usePropertyStore(s => s.activeProperty)
+  const pid = activeProperty?.id
   const { data, isLoading } = usePosData('restaurant')
   const queryClient = useQueryClient()
   const [selectedTable, setSelectedTable] = useState<number | null>(null)
@@ -1203,7 +1206,7 @@ export default function RestaurantView() {
 
   // Get the first restaurant outlet ID for creating orders
   const restaurantOutletId = useMemo(() => {
-    return data?.outlets?.[0]?.id ?? 'outlet-001'
+    return data?.outlets?.find(o => o.type === 'restaurant')?.id ?? data?.outlets?.[0]?.id ?? ''
   }, [data?.outlets])
 
   const handleSelectTable = (id: number) => {

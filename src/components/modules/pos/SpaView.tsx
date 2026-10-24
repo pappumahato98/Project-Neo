@@ -1,7 +1,7 @@
 'use client'
 import { toast } from 'sonner'
 
-import React, { useState } from 'react'
+import React, { useState, useMemo } from 'react'
 import {
   Flower2, Clock, User, Plus, CalendarDays, CheckCircle, XCircle,
   AlertCircle, DollarSign, Play,
@@ -446,6 +446,11 @@ export default function SpaView() {
   const therapists = data?.therapists ?? []
   const appointments = data?.appointments ?? []
 
+  // Get the spa outlet ID for creating bookings
+  const spaOutletId = useMemo(() => {
+    return data?.outlets?.find(o => o.type === 'spa')?.id ?? data?.outlets?.[0]?.id ?? ''
+  }, [data?.outlets])
+
   // ─── Create Booking Mutation ────────────────────────────
   const createBookingMutation = useMutation({
     mutationFn: async (data: { guestName: string; serviceId: string; serviceName: string; therapistId?: string; therapistName: string; timeSlot: string; price: number }) => {
@@ -454,7 +459,7 @@ export default function SpaView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'book_appointment',
-          outletId: 'outlet-003',
+          outletId: spaOutletId,
           guestName: data.guestName,
           serviceId: data.serviceId,
           serviceName: data.serviceName,
