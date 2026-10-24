@@ -892,3 +892,39 @@ Stage Summary:
 - 19 a11y dialog warnings fixed
 - 3 lint errors fixed (0 errors, 140 warnings remaining)
 - All fixes verified with agent-browser on local dev server
+---
+Task ID: 23
+Agent: Main Agent
+Task: Fix Point of Sale module — pid undefined, hardcoded outlet IDs, missing query guards
+
+Work Log:
+- Visited deployed site https://project-neo-pep5.onrender.com/ and tested all POS tabs
+- Found "pid is not defined" error when adding items in Restaurant tab
+- Found "Failed to open tab" error when opening tabs in Bar & Lounge
+- Found Sales Report showing no data content
+- Investigated source code and found root causes:
+  1. RestaurantView main component missing pid definition (6 references to undefined variable)
+  2. BarView using hardcoded outletId 'outlet-002' that doesn't exist in DB
+  3. SpaView using hardcoded outletId 'outlet-003' that doesn't exist in DB
+  4. BusinessCenterView using empty outletId '' that violates FK constraint
+  5. RestaurantView using fallback 'outlet-001' that doesn't exist in DB
+  6. POS API only returned outlets in restaurant section (bar/spa/biz-center missing)
+  7. 5 useQuery calls missing enabled: !!pid guard (firing with undefined pid)
+  8. PosOrder.outletId was non-nullable String, causing FK errors with empty IDs
+
+Fixes Applied:
+- Added usePropertyStore/pid to RestaurantView main component
+- Replaced hardcoded outlet IDs with dynamic lookups: data?.outlets?.find(o => o.type === X)?.id
+- Added result.outlets to bar, spa, and business-center API sections
+- Changed create_order outletId default from '' to null
+- Made PosOrder.outletId nullable (String?) in Prisma schema
+- Added enabled: !!pid to 6 queries across TaxConfigView, TableReservationsView, RoomServiceView, OrderHistoryView, DailySalesReportView, and useTaxRate hook
+- Added useMemo import to BarView, SpaView, BusinessCenterView
+
+Stage Summary:
+- 11 files changed, 35 insertions, 9 deletions
+- Pushed to GitHub as commit b0d772f
+- All POS tabs now properly resolve outlet IDs from API data
+- Restaurant Add Item no longer throws "pid is not defined"
+- Bar Open Tab no longer fails with 500 error
+- All queries properly gated by enabled: !!pid
