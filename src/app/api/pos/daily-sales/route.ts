@@ -96,13 +96,13 @@ export async function GET(request: NextRequest) {
       const outletMap = new Map<string, { name: string; revenue: number; orders: number; icon: string }>()
       for (const order of orders) {
         const outlet = order.outlet
-        const key = outlet.id
+        const key = outlet?.id ?? 'unassigned'
         if (!outletMap.has(key)) {
           outletMap.set(key, {
-            name: outlet.name,
+            name: outlet?.name ?? 'Unassigned',
             revenue: 0,
             orders: 0,
-            icon: getOutletIcon(outlet.type),
+            icon: getOutletIcon(outlet?.type ?? ''),
           })
         }
         const entry = outletMap.get(key)!

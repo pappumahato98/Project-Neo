@@ -45,9 +45,10 @@ interface TaxConfig {
   isActive: boolean
   isDefault: boolean
   appliesTo: string | null
+  outletId: string | null
 }
 
-function useTaxRate(): { totalRate: number; label: string } {
+function useTaxRate(outletId?: string): { totalRate: number; label: string } {
   const { settings } = useSettingsStore()
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
@@ -61,9 +62,27 @@ function useTaxRate(): { totalRate: number; label: string } {
   const activeConfigs = taxConfigs?.filter(c => c.isActive) ?? []
 
   if (activeConfigs.length > 0) {
-    const totalRate = activeConfigs.reduce((sum, c) => sum + c.rate, 0)
-    const label = activeConfigs.map(c => `${c.name} (${c.rate}%)`).join(' + ')
-    return { totalRate, label }
+    // Group active configs by tax type. For each type, an outlet-specific
+    // config (matching the current outlet) REPLACES the general default
+    // (outletId === null) of the same type — they must never stack.
+    const byType = new Map<string, TaxConfig>()
+    for (const c of activeConfigs) {
+      if (c.outletId) {
+        // Outlet-specific: only applies to its own outlet
+        if (outletId && c.outletId === outletId) {
+          byType.set(c.type, c)
+        }
+      } else if (!byType.has(c.type)) {
+        // General config: fallback for the type
+        byType.set(c.type, c)
+      }
+    }
+    const selected = Array.from(byType.values())
+    if (selected.length > 0) {
+      const totalRate = selected.reduce((sum, c) => sum + c.rate, 0)
+      const label = selected.map(c => `${c.name} (${c.rate}%)`).join(' + ')
+      return { totalRate, label }
+    }
   }
 
   return { totalRate: settings.taxRate, label: `Tax (${settings.taxRate}%)` }
@@ -171,6 +190,7 @@ function OrderPanel({
   onVoidRefund,
   isRemoving,
   discountAmount,
+  outletId,
 }: {
   order: Order | null
   onUpdateQty: (itemId: string, delta: number) => void
@@ -183,8 +203,9 @@ function OrderPanel({
   onVoidRefund: () => void
   isRemoving: string | null
   discountAmount: number
+  outletId?: string
 }) {
-  const { totalRate, label: taxLabel } = useTaxRate()
+  const { totalRate, label: taxLabel } = useTaxRate(outletId)
   const subtotal = order?.items.reduce((sum, item) => sum + item.price * item.quantity, 0) ?? 0
   const tax = Math.round((subtotal - discountAmount) * (totalRate / 100))
   const total = subtotal - discountAmount + tax
@@ -384,13 +405,22 @@ function MenuBrowserSheet({
               <ScrollArea className="h-[calc(100vh-320px)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pr-2">
                   {filtered.map((item) => (
-                    <button
+                    <div
                       key={item.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         onAddItem(item)
                         onClose()
                       }}
-                      className="flex items-start gap-2 rounded-lg border p-3 text-left transition-all hover:shadow-md hover:border-primary/30"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onAddItem(item)
+                          onClose()
+                        }
+                      }}
+                      className="flex items-start gap-2 rounded-lg border p-3 text-left transition-all hover:shadow-md hover:border-primary/30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
@@ -422,7 +452,7 @@ function MenuBrowserSheet({
                         </Button>
                         <Plus className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                       </div>
-                    </button>
+                    </div>
                   ))}
                 </div>
                 {filtered.length === 0 && (
@@ -1326,7 +1356,7 @@ export default function RestaurantView() {
     })
   }
 
-  const { totalRate } = useTaxRate()
+  const { totalRate } = useTaxRate(restaurantOutletId)
   const subtotal = currentOrder?.items.reduce((s, i) => s + i.price * i.quantity, 0) ?? 0
   const tax = Math.round((subtotal - discountAmount) * (totalRate / 100))
   const total = subtotal - discountAmount + tax
@@ -1409,6 +1439,7 @@ export default function RestaurantView() {
           onVoidRefund={() => setVoidRefundOpen(true)}
           isRemoving={isRemoving}
           discountAmount={discountAmount}
+          outletId={restaurantOutletId}
         />
       </div>
 

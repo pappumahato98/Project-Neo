@@ -928,3 +928,25 @@ Stage Summary:
 - Restaurant Add Item no longer throws "pid is not defined"
 - Bar Open Tab no longer fails with 500 error
 - All queries properly gated by enabled: !!pid
+
+---
+Task ID: 3
+Agent: Main Agent
+Task: Fix remaining Point of Sale module issues (user reported "again not working")
+
+Work Log:
+- Killed orphaned dev server process blocking port 3000 (EADDRINUSE crash loop), restarted dev server
+- Verified login → dashboard → POS navigation works via agent-browser
+- Fixed RestaurantView.tsx MenuBrowserSheet: nested <button> inside <button> (invalid HTML causing hydration error "In HTML, <button> cannot be a descendant of <button>") — converted outer menu-item <button> to <div role="button" tabIndex={0}> with keyboard handlers
+- Fixed tax calculation bug in RestaurantView.tsx useTaxRate hook: was summing ALL 5 active tax configs (Service Charge 10% + VAT 13% + VAT Bar + VAT Restaurant + VAT Spa = 62% tax!). Now groups by tax type; outlet-specific config REPLACES the general default of same type. Restaurant outlet now correctly shows Service Charge 10% + VAT 13% - Restaurant = 23%
+- Added outletId param to useTaxRate hook and OrderPanel props; passed restaurantOutletId from main RestaurantView component
+- Fixed /api/pos/daily-sales/route.ts: crash "Cannot read properties of null (reading 'id')" when orders had null outlet — added null-safe fallback ('Unassigned' outlet group)
+- Ran lint: 0 errors
+- End-to-end verified ALL 10 POS tabs via agent-browser: Restaurant, Bar & Lounge, Spa, Business Center, Kitchen Display, Order History, Room Service, Reservations, Sales Report, Tax Config — all render with data
+- Verified golden path: select table → view order (correct 23% tax: Rs. 4,850 × 23% = Rs. 1,116) → add item → open payment dialog (total Rs. 5,966 correct) → Complete Payment → "Payment processed successfully" toast
+- Checked dev.log: clean, no runtime errors
+
+Stage Summary:
+- POS module fully functional: hydration error fixed, tax calc corrected (outlet-aware, 23% instead of 62%), Sales Report null-outlet crash fixed
+- All 10 POS tabs verified working in browser with real data
+- Full order lifecycle verified: table select → add items → correct tax → payment success
