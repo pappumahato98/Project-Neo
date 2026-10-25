@@ -1019,3 +1019,29 @@ Stage Summary:
 - POS is now fully realtime: mutations broadcast over socket.io → all connected views/users invalidate + refetch instantly (browser cache no longer serves stale POS data)
 - Degradation path for Render (no mini-service): same-client updates instant (cache fixes), cross-client fallback via 30s polling
 - 16 files changed; pre-existing non-fatal accounting auto-post error noted (ledger seed gap, postPosRevenue fails silently — separate issue)
+
+---
+Task ID: 4
+Agent: Main Agent
+Task: Fix POS "open tables + add items" not working (empty tables had no way to start an order)
+
+Work Log:
+- Reproduced in browser (agent-browser): selecting an AVAILABLE table (no active order) rendered OrderPanel with only "Select a table to view order" — the entire action section (incl. the Add Item button) was gated behind `{order && (...)}`, so no menu browser could be opened and no order could be started on empty tables
+- Verified occupied tables (existing order) still worked: Add Item → menu sheet → Chicken Momo added, subtotal Rs 2,400 + Service Charge 10% + VAT 13% (Rs 552) = Rs 2,952 total
+- Verified DB health via Prisma script: 4 active outlets (incl. The Terrace Restaurant), 8 restaurant menu items, orders/items intact
+- Verified realtime infra: socket.io service on :3004 running, usePosRealtime connected in PosModule, notifyPosChanged fired on every /api/pos mutation, instant query invalidation confirmed in network log
+- FIX in src/components/modules/pos/RestaurantView.tsx OrderPanel:
+  - Added `selectedTable: number | null` prop; header now shows "Table N" / "No active order — table is available" when a table is selected but has no order
+  - Converted `{order && (...)}` to `{order ? (...) : selectedTable != null ? (empty state) : null}`
+  - New empty state: icon + "Table N is available" + "Start Order — Add Items" button that opens the MenuBrowserSheet
+  - handleAddItem already supported the no-order path via createAndAddMutation (action: create_order with items) — now it is actually reachable
+- Browser E2E verification: Table 3 (available) → Start Order → Chicken Momo → order created instantly, table turned occupied (1 guest), 23% tax applied, all action buttons (Add Item/Pay/Discount/Split/Void/Post to Room) present
+- Realtime verification: Kitchen Display tab instantly showed the new Chicken Momo ticket for Table 3
+- Cleanup: voided the test order through the Void/Refund dialog (reason: "Test order cleanup") — table 3 back to available
+- Full POS tab sweep: Restaurant, Bar & Lounge (16 stools, 2 running tabs), Spa, Business Center, Kitchen Display (Hot/Cold/Bar stations), Order History, Room Service, Reservations, Sales Report, Tax Config — all render, 0 page errors, 0 console errors
+- bun run lint: 0 errors (pre-existing warnings only)
+
+Stage Summary:
+- Root cause: UX dead-end — empty tables had no entry point to add items; not a backend or realtime defect
+- Fix: OrderPanel empty-state with "Start Order — Add Items" button (commit-ready)
+- Realtime (socket.io :3004 + 30s polling fallback) verified working end-to-end

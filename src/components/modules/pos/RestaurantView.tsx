@@ -180,6 +180,7 @@ function TableGrid({
 // ─── Order Panel ────────────────────────────────────────────────────
 function OrderPanel({
   order,
+  selectedTable,
   onUpdateQty,
   onRemoveItem,
   onOpenMenu,
@@ -193,6 +194,7 @@ function OrderPanel({
   outletId,
 }: {
   order: Order | null
+  selectedTable: number | null
   onUpdateQty: (itemId: string, delta: number) => void
   onRemoveItem: (itemId: string) => void
   onOpenMenu: () => void
@@ -215,18 +217,26 @@ function OrderPanel({
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <CardTitle className="text-sm truncate min-w-0">
-            Table {order?.tableId} — {order?.guestName}
+            {order
+              ? `Table ${order.tableId} — ${order.guestName}`
+              : selectedTable != null
+                ? `Table ${selectedTable}`
+                : 'Table —'}
           </CardTitle>
           {order?.rush && (
             <Badge variant="destructive" className="text-[10px]">RUSH</Badge>
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          {order ? `Order ${order.id} · ${timeAgo(order.createdAt)} ago` : 'Select a table to view order'}
+          {order
+            ? `Order ${order.id} · ${timeAgo(order.createdAt)} ago`
+            : selectedTable != null
+              ? 'No active order — table is available'
+              : 'Select a table to view order'}
         </p>
       </CardHeader>
 
-      {order && (
+      {order ? (
         <>
           <CardContent className="flex-1 px-3 pb-0">
             <ScrollArea className="h-[240px]">
@@ -325,7 +335,22 @@ function OrderPanel({
             </div>
           </div>
         </>
-      )}
+      ) : selectedTable != null ? (
+        <CardContent className="flex flex-1 flex-col items-center justify-center gap-3 py-10">
+          <div className="rounded-full bg-emerald-50 dark:bg-emerald-950/40 p-3">
+            <UtensilsCrossed className="h-6 w-6 text-emerald-600" />
+          </div>
+          <div className="text-center">
+            <p className="text-sm font-medium">Table {selectedTable} is available</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Start an order by adding items from the menu
+            </p>
+          </div>
+          <Button onClick={onOpenMenu} className="gap-1.5">
+            <Plus className="h-4 w-4" /> Start Order — Add Items
+          </Button>
+        </CardContent>
+      ) : null}
     </Card>
   )
 }
@@ -1429,6 +1454,7 @@ export default function RestaurantView() {
         {/* Right: Order Panel */}
         <OrderPanel
           order={currentOrder}
+          selectedTable={selectedTable}
           onUpdateQty={handleUpdateQty}
           onRemoveItem={handleRemoveItem}
           onOpenMenu={() => setMenuOpen(true)}
