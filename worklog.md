@@ -950,3 +950,40 @@ Stage Summary:
 - POS module fully functional: hydration error fixed, tax calc corrected (outlet-aware, 23% instead of 62%), Sales Report null-outlet crash fixed
 - All 10 POS tabs verified working in browser with real data
 - Full order lifecycle verified: table select → add items → correct tax → payment success
+
+---
+Task ID: 4
+Agent: Main Agent
+Task: Fix "POS module tabs not working" on deployed Render site (https://project-neo-pep5.onrender.com/)
+
+Work Log:
+- Visited deployed site via agent-browser, logged in (admin@meridian.com/admin123), confirmed POS tabs rendered but sidebar overlapped main content
+- Debugged deployed DOM: sidebar-wrapper had scrollLeft=256 with scrollWidth=1536 vs clientWidth=1280 — content shifted under fixed sidebar, tabs unclickable
+- Found root cause chain: (1) POS 10-tab bar min-content width > available 1024px, (2) main (SidebarInset) is flex item without min-w-0 so automatic minimum (min-content) forced main to 1280px → 256px wrapper overflow, (3) tab focus()/scrollIntoView scrolled the overflow:hidden wrapper → everything shifted under fixed sidebar
+- Verified empirically: forcing main min-width:0 snapped layout back to correct 1024px; fresh page loads were correct until tab interaction
+- Fixed app-shell.tsx: added min-w-0 to SidebarInset and content wrapper div
+- Enhanced tabs.tsx: TabsList now translates vertical wheel to horizontal scroll when overflowing (POS/Settings/Profile tab bars were unreachable by mouse)
+- Local verification: fresh session → all 10 POS tabs clickable, wrapper scrollW 1280=clientW (no overflow), main stays 1024@x256 through entire tab cycle, wheel scroll works, Settings (14 tabs) + Profile (12 tabs) modules verified stable, no console errors
+- Note: local dev browser kept serving stale Turbopack chunks — needed fresh browser session to test; also re-seeded local admin user (AuthUser table had 0 users)
+- Lint: 0 errors. Committed 0e83ffe and pushed to GitHub → triggers Render auto-deploy
+
+Stage Summary:
+- Root cause was flexbox automatic minimum size (min-width:auto) on main + tab focus scrolling overflow:hidden wrapper under fixed sidebar
+- Fix: min-w-0 on SidebarInset + wheel-scrollable tab lists
+- Deployed site will be fixed once Render rebuilds from commit 0e83ffe
+
+---
+Task ID: 4 (verification)
+Agent: Main Agent
+Task: Verify deployed Render site after push
+
+Work Log:
+- Waited for Render auto-deploy of commit 0e83ffe
+- Logged into https://project-neo-pep5.onrender.com/ and confirmed fix is live (main has min-w-0)
+- POS Restaurant layout: wrapper 0/1280 (no overflow, no scroll), main 1024px @ x256, 10 tabs at x283, clickable
+- Clicked through all 10 POS tabs on deployed site: each activates, wrapper stays 0/1280 through the entire cycle (zero layout shift)
+- Tax Config content renders (Tax Configuration, Total Configs); no page errors
+- Screenshot: /tmp/deployed-fixed.png
+
+Stage Summary:
+- Deployed site fully fixed — POS tabs all clickable, sidebar no longer overlaps content
