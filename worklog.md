@@ -1068,3 +1068,19 @@ Stage Summary:
 - 4 code fixes: ghost-table mapping, create_order dedup, in-flight toasts, adaptive 8s polling fallback
 - Deployed data cleaned (6 voided orders with audit reason)
 - Local + API verification passed; pushed for Render redeploy
+
+---
+Task ID: 5 (verification addendum)
+Agent: Main Agent
+Task: Post-deploy verification on Render
+
+Work Log:
+- Waited for Render auto-deploy of commit 4b35674
+- Deployed API dedup test: two create_order calls for table 4 → SAME order reused (wmga7fvd, total 450→900) — guard live in production
+- Deployed browser E2E: table 3 → Start Order → Chicken Momo → in-flight toast "Opening table 3 and adding item…" then success toast "Order started for table 3"; 1 order / 1 item / Rs 450; table 3 turned occupied
+- Voided both verification test orders (table 4 + table 3) via API with audit reasons
+- Final deployed state: tables 6/7/11/12 occupied with exactly one order each; tables 1-5, 8-10 available; no ghost orders; no console/page errors (socket.io connect failures are expected on Render and now trigger the 8s adaptive polling)
+
+Stage Summary:
+- All 4 fixes verified live on https://project-neo-pep5.onrender.com/
+- Deployed DB left in clean state
