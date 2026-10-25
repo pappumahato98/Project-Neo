@@ -1283,11 +1283,18 @@ export default function RestaurantView() {
         }),
       })
     },
+    onMutate: () => {
+      // Visible feedback while the POST is in flight — on slow networks /
+      // cold-started servers this can take a while, and without a signal
+      // users retry and stack duplicate items.
+      toast.loading('Adding item to order…', { id: 'pos-add-item', duration: 120_000 })
+    },
     onSuccess: () => {
+      toast.success('Item added to order', { id: 'pos-add-item' })
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to add item')
+      toast.error(err instanceof Error ? err.message : 'Failed to add item', { id: 'pos-add-item' })
     },
   })
 
@@ -1306,11 +1313,17 @@ export default function RestaurantView() {
         }),
       })
     },
+    onMutate: () => {
+      // Creating an order can take 30-60s on a cold-started server — show
+      // progress so users never fire blind retries.
+      toast.loading(`Opening table ${selectedTable} and adding item…`, { id: 'pos-create-order', duration: 120_000 })
+    },
     onSuccess: () => {
+      toast.success(`Order started for table ${selectedTable}`, { id: 'pos-create-order' })
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to create order')
+      toast.error(err instanceof Error ? err.message : 'Failed to create order', { id: 'pos-create-order' })
     },
   })
 

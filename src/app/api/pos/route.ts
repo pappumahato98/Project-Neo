@@ -228,7 +228,11 @@ export async function GET(request: NextRequest) {
 
     const orders: Order[] = activeOrders.map((o) => ({
       id: o.id,
-      tableId: o.tableNumber || 1,
+      // ?? 0 (not || 1): orders without a table (e.g. room-service style
+      // orders on a restaurant outlet) must never attach to table 1 —
+      // table 0 doesn't exist in the floor plan, so the panel simply won't
+      // match them, while the floor plan keeps showing table 1 as available.
+      tableId: o.tableNumber ?? 0,
       items: o.items
         .filter((i) => i.status !== 'voided')
         .map((i) => ({
@@ -242,7 +246,7 @@ export async function GET(request: NextRequest) {
       status: o.status,
       createdAt: o.createdAt.toISOString(),
       station: 'hot_kitchen',
-      guestName: o.serverName || `Table ${o.tableNumber}`,
+      guestName: o.serverName || (o.tableNumber != null ? `Table ${o.tableNumber}` : 'No table'),
     }))
 
     // Build table layout: static floor plan + dynamic order status
@@ -765,7 +769,24 @@ export async function POST(request: NextRequest) {
     const { action, outletId, tableNumber, items, guestCount, serverName, guestName, rush, specialInstructions } = body
 
     if (action === 'create_order') {
-      const order = await db.posOrder.create({
+      // ── Dedup guard ────────────────────────────────────────────
+      // If an open order already exists for the same table + outlet,
+      // REUSE it instead of creating another one. Retries (slow networks,
+      // cold-start delays, double clicks, two terminals) must never stack
+      // duplicate open orders on the same table.
+      const existingOpen = tableNumber != null
+        ? await db.posOrder.findFirst({
+            where: {
+              propertyId,
+              outletId: outletId || null,
+              tableNumber,
+              status: { notIn: ['closed', 'voided'] },
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+        : null
+
+      const order = existingOpen ?? await db.posOrder.create({
         data: {
           propertyId,
           outletId: outletId || null,

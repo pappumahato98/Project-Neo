@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { usePropertyStore } from '@/lib/store'
+import { useRealtimeStore } from '@/hooks/use-pos-realtime'
 
 export interface TableItem {
   id: number
@@ -190,12 +191,15 @@ export function timeAgo(dateStr: string): string {
 export function usePosData(section: string = 'all') {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
+  const realtimeAvailable = useRealtimeStore(s => s.available)
   return useQuery<PosData>({
     queryKey: ['pos', pid, section],
     queryFn: () => apiFetch(`/api/pos?section=${section}`),
-    // Polling FALLBACK only — realtime pushes via usePosRealtime make
-    // updates instant; this covers deployments without the realtime service.
-    refetchInterval: 30000,
+    // Adaptive fallback: with realtime pushes (socket.io) a relaxed 30s
+    // poll is plenty; when the realtime service is unreachable (e.g.
+    // single-service deployments like Render) poll every 8s so the floor
+    // plan / order panel / kitchen display stay near-live.
+    refetchInterval: realtimeAvailable ? 30000 : 8000,
     refetchOnWindowFocus: true,
     enabled: !!pid,
   })

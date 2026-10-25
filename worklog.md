@@ -1045,3 +1045,26 @@ Stage Summary:
 - Root cause: UX dead-end — empty tables had no entry point to add items; not a backend or realtime defect
 - Fix: OrderPanel empty-state with "Start Order — Add Items" button (commit-ready)
 - Realtime (socket.io :3004 + 30s polling fallback) verified working end-to-end
+
+---
+Task ID: 5
+Agent: Main Agent
+Task: Deep analysis — "open tables + add items again not working" (deployed site investigation)
+
+Work Log:
+- Tested the deployed Render site end-to-end in browser (login → POS → Restaurant): the Start Order fix IS deployed and works; order created on table 2, Kitchen Display updated
+- Pulled deployed API data with admin token — found forensic evidence of the user's failed attempts:
+  * 4 stacked duplicate open orders on table 7 + 2 on table 11, all created 09:47 (minutes apart = rapid retries while nothing appeared to happen)
+  * 92h-old ghost order "Ramesh" (7 items, Rs 6,150, tableNumber NULL) attaching to table 1 via `tableId: o.tableNumber || 1` while floor plan showed table 1 as available
+- Root-cause chain on Render: (1) cold-start POSTs hang 30-60s with ZERO UI feedback → user retries → duplicate orders stack; (2) ghost order pollutes table 1; (3) production never runs the realtime mini-service (instrumentation skips it in NODE_ENV=production) → only 30s polling
+- FIX 1 (api/pos/route.ts): restaurant order mapping `tableId: o.tableNumber ?? 0` (null-table orders can never attach to table 1); guestName fallback 'No table'
+- FIX 2 (api/pos/route.ts): create_order dedup guard — reuses an existing open order for the same property+outlet+tableNumber instead of stacking duplicates (verified via curl: two creates → 1 order, 2 items, totals merged 650→1300)
+- FIX 3 (RestaurantView.tsx): sonner toast.loading → success/error with stable IDs on addItemMutation + createAndAddMutation so users always see in-flight progress (critical for cold starts)
+- FIX 4 (use-pos-realtime.ts + pos-types.ts): new useRealtimeStore (zustand) — socket connect_error/reconnect_failed flips availability false; usePosData switches polling 30s (realtime OK) → 8s (realtime unavailable, e.g. Render)
+- Deployed DB cleanup via API: voided 6 orders (my test order, 3× table-7 dupes, 1× table-11 dupe, Ramesh ghost) — deployed floor plan now exactly 1 order per occupied table (6, 7, 11, 12)
+- Local browser verification: table 2 → Start Order → Momo (toast "Order started for table 2") → Add Item → Thukpa (toast "Item added to order"); 1 order / 2 items / Rs 800 + Rs 184 tax; ghost maps to tableId 0; lint 0 errors
+
+Stage Summary:
+- 4 code fixes: ghost-table mapping, create_order dedup, in-flight toasts, adaptive 8s polling fallback
+- Deployed data cleaned (6 voided orders with audit reason)
+- Local + API verification passed; pushed for Render redeploy

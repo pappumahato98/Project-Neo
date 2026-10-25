@@ -21,12 +21,30 @@
 import { useEffect } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { useQueryClient } from '@tanstack/react-query'
+import { create } from 'zustand'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
+
+// ─── Realtime availability store ────────────────────────────────
+// Starts optimistic (true). Flips to false as soon as the socket fails
+// (single-service deployments like Render never run the realtime
+// mini-service). usePosData reads this to switch from the relaxed 30s
+// polling fallback to a fast 8s poll so POS views stay near-live even
+// without websocket pushes.
+interface RealtimeState {
+  available: boolean
+  setAvailable: (v: boolean) => void
+}
+
+export const useRealtimeStore = create<RealtimeState>((set) => ({
+  available: true,
+  setAvailable: (available) => set({ available }),
+}))
 
 export function usePosRealtime(): { connected: boolean } {
   const queryClient = useQueryClient()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const pid = usePropertyStore((s) => s.activeProperty?.id)
+  const setRealtimeAvailable = useRealtimeStore((s) => s.setAvailable)
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -46,7 +64,16 @@ export function usePosRealtime(): { connected: boolean } {
     const subscribe = () => {
       if (pid) socket.emit('subscribe-property', { propertyId: pid })
     }
-    socket.on('connect', subscribe)
+    socket.on('connect', () => {
+      setRealtimeAvailable(true)
+      subscribe()
+    })
+
+    // Realtime unreachable (e.g. Render single-service deploy): fall back
+    // to fast polling. First failure is enough to switch — reconnecting
+    // later flips it back.
+    socket.on('connect_error', () => setRealtimeAvailable(false))
+    socket.on('reconnect_failed', () => setRealtimeAvailable(false))
 
     socket.on('pos:changed', (data: { propertyId?: string; action?: string }) => {
       if (!pid) return
