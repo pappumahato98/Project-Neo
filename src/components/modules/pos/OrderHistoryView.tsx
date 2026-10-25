@@ -279,7 +279,7 @@ export default function OrderHistoryView() {
         </div>
         <div className="ml-auto flex items-center gap-2 text-[11px] text-muted-foreground">
           <span>{orders.length} orders</span>
-          <span className="text-[10px]">(Auto-refresh: 15s)</span>
+          <span className="text-[10px]">(Auto-refresh: 60s)</span>
         </div>
       </div>
 

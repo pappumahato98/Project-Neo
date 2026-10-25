@@ -488,7 +488,7 @@ export default function RoomServiceView() {
           serverName: `Room Service — ${params.serverName}`,
           specialInstructions: params.specialInstructions,
           items: params.items.map((i) => ({
-            menuItemId: '', // local menu items don't have real DB IDs
+            menuItemId: null, // local menu items don't have real DB IDs
             name: i.name,
             quantity: i.quantity,
             price: i.price,
@@ -584,8 +584,8 @@ export default function RoomServiceView() {
     setOrders((prev) => [newOrder, ...prev])
     toast.success(`Room service order placed for Room ${order.roomNumber}`)
 
-    // Persist to POS API in background
-    createOrderMutation.mutate({
+    // Persist to POS API in background (mutateAsync returns a Promise)
+    createOrderMutation.mutateAsync({
       reservationId: order.reservationId || '',
       serverName: order.guestName,
       items: order.items,
@@ -597,6 +597,9 @@ export default function RoomServiceView() {
           prev.map((o) => o.id === newOrder.id ? { ...o, posOrderId: (result as { id: string }).id } : o)
         )
       }
+    }).catch(() => {
+      // Mutation error is already handled by the mutation's onError;
+      // the optimistic local order remains visible.
     })
 
     setNewOrderOpen(false)

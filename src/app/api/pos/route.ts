@@ -616,7 +616,7 @@ export async function GET(request: NextRequest) {
       kitchenTickets.push({
         id: `KT-${orderId.slice(0, 8)}`,
         orderId,
-        tableId: order.tableNumber || 0,
+        tableId: order.tableNumber ?? 0,
         items: items.map((i) => ({
           name: i.menuItem?.name || 'Unknown',
           quantity: i.quantity,
@@ -711,8 +711,8 @@ export async function GET(request: NextRequest) {
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
 
   const [allOrders, todayOrders] = await Promise.all([
-    db.posOrder.findMany(),
-    db.posOrder.findMany({ where: { createdAt: { gte: todayStart } } }),
+    db.posOrder.findMany({ where: { propertyId } }),
+    db.posOrder.findMany({ where: { propertyId, createdAt: { gte: todayStart } } }),
   ])
 
   const openOrders = allOrders.filter((o) => o.status !== 'closed' && o.status !== 'voided')
@@ -790,7 +790,7 @@ export async function POST(request: NextRequest) {
         data: {
           propertyId,
           outletId: outletId || null,
-          tableNumber: tableNumber || null,
+          tableNumber: tableNumber ?? null,
           guestCount: guestCount || 1,
           serverName: serverName || null,
           status: 'open',
@@ -977,7 +977,7 @@ export async function POST(request: NextRequest) {
         },
       })
       // Recalculate order totals
-      const allItems = await db.orderItem.findMany({ where: { orderId: addItemOrderId } })
+      const allItems = await db.orderItem.findMany({ where: { orderId: addItemOrderId, status: { not: 'voided' } } })
       const newTotal = allItems.reduce((s, i) => s + i.totalPrice, 0)
       const updated = await db.posOrder.update({
         where: { id: addItemOrderId },
@@ -1012,7 +1012,7 @@ export async function POST(request: NextRequest) {
         data: { quantity: newQty, totalPrice: itemTotal },
       })
       // Recalculate order totals
-      const allItems = await db.orderItem.findMany({ where: { orderId: existingItem.orderId } })
+      const allItems = await db.orderItem.findMany({ where: { orderId: existingItem.orderId, status: { not: 'voided' } } })
       const newTotal = allItems.reduce((s, i) => s + i.totalPrice, 0)
       const updated = await db.posOrder.update({
         where: { id: existingItem.orderId },

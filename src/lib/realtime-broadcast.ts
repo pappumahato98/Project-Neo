@@ -23,6 +23,7 @@ export function notifyPosChanged(
   action: string,
   extra: Record<string, unknown> = {},
 ): void {
+  if (!propertyId) return
   void broadcast('pos:changed', { propertyId, action, ...extra })
 }
 

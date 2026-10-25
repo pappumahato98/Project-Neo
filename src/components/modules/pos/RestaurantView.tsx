@@ -522,7 +522,7 @@ function PaymentDialog({
     },
     ...optimisticOptions<PosData, undefined>({
       queryClient,
-      queryKeys: [['pos', 'restaurant']],
+      queryKeys: [['pos', pid, 'restaurant']],
       updateFn: (oldData) => {
         if (!oldData) return oldData
         const order = oldData.orders?.find((o) => o.id === orderId)
@@ -1246,7 +1246,6 @@ export default function RestaurantView() {
   const [discountOpen, setDiscountOpen] = useState(false)
   const [splitBillOpen, setSplitBillOpen] = useState(false)
   const [isRemoving, setIsRemoving] = useState<string | null>(null)
-  const [discountAmount, setDiscountAmount] = useState(0)
 
   const tables = data?.tables ?? []
   const menuItems = data?.menuItems ?? []
@@ -1259,6 +1258,11 @@ export default function RestaurantView() {
     return orders.find((o) => o.tableId === selectedTable) ?? null
   }, [selectedTable, orders])
 
+  // Derive discount from server order data — always in sync after mutations
+  const discountAmount = currentOrder?.discountAmount ?? 0
+
+
+
   // Get the first restaurant outlet ID for creating orders
   const restaurantOutletId = useMemo(() => {
     return data?.outlets?.find(o => o.type === 'restaurant')?.id ?? data?.outlets?.[0]?.id ?? ''
@@ -1266,7 +1270,6 @@ export default function RestaurantView() {
 
   const handleSelectTable = (id: number) => {
     setSelectedTable(selectedTable === id ? null : id)
-    setDiscountAmount(0)
   }
 
   // ─── Add Item Mutation ────────────────────────────────────────

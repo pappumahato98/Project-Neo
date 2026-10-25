@@ -431,7 +431,7 @@ export default function BarView() {
     },
     ...optimisticOptions<PosData, { orderId: string; paymentMethod: string }>({
       queryClient,
-      queryKeys: [['pos', 'bar']],
+      queryKeys: [['pos', pid, 'bar']],
       updateFn: (oldData, variables) => {
         if (!oldData) return oldData
         const tab = oldData.barTabs?.find((t) => t.id === variables.orderId)

@@ -89,6 +89,7 @@ export function usePosRealtime(): { connected: boolean } {
       // Payments / voids / refunds adjust stock; room charges touch folios
       void queryClient.invalidateQueries({ queryKey: ['inventory', pid], refetchType: 'active' })
       void queryClient.invalidateQueries({ queryKey: ['folios', pid], refetchType: 'active' })
+      void queryClient.invalidateQueries({ queryKey: ['pos-reservations', pid], refetchType: 'active' })
     })
 
     return () => {

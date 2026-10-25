@@ -213,7 +213,7 @@ function SummaryCards({ data }: { data: DailyReportData }) {
 
 // ─── Sales by Outlet ─────────────────────────────────────────────────
 function SalesByOutlet({ outlets, totalRevenue }: { outlets: DailyReportData['byOutlet']; totalRevenue: number }) {
-  const maxRevenue = Math.max(...outlets.map((o) => o.revenue))
+  const maxRevenue = outlets.length > 0 ? Math.max(...outlets.map((o) => o.revenue)) : 1
 
   return (
     <Card className="rounded-lg border">
@@ -418,7 +418,7 @@ function HourlySalesTrend({ hourly }: { hourly: DailyReportData['hourlySales'] }
     )
   }
 
-  const maxRevenue = Math.max(...hourly.map((h) => h.revenue))
+  const maxRevenue = hourly.length > 0 ? Math.max(...hourly.map((h) => h.revenue)) : 1
 
   return (
     <Card className="rounded-lg border">

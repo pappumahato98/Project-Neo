@@ -298,7 +298,7 @@ function ActiveSessions({
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] text-muted-foreground">{appt.room}</p>
-                  <p className="text-xs font-bold text-emerald-600">{formatNPR(appt.serviceName.includes('Gold') ? 6000 : 4500)}</p>
+                  <p className="text-xs font-bold text-emerald-600">{formatNPR(appt.price ?? 4500)}</p>
                 </div>
               </div>
             </div>
@@ -555,7 +555,7 @@ export default function SpaView() {
             <div className="rounded-lg p-1.5 bg-muted text-amber-600"><DollarSign className="h-4 w-4" /></div>
             <div>
               <p className="text-[10px] text-muted-foreground">Revenue</p>
-              <p className="text-sm font-bold">{formatNPR(appointments.filter(a => a.status !== 'cancelled').length * 4500)}</p>
+              <p className="text-sm font-bold">{formatNPR(appointments.filter(a => a.status !== 'cancelled').reduce((sum, a) => sum + (a.price ?? 4500), 0))}</p>
             </div>
           </CardContent>
         </Card>

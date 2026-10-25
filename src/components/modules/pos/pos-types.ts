@@ -92,6 +92,7 @@ export interface SpaAppointment {
   endTime: string
   status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
   room: string
+  price?: number
 }
 
 export interface BizService {
