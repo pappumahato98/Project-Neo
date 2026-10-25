@@ -14,6 +14,7 @@ import RoomServiceView from './RoomServiceView'
 import TableReservationsView from './TableReservationsView'
 import DailySalesReportView from './DailySalesReportView'
 import TaxConfigView from './TaxConfigView'
+import { usePosRealtime } from '@/hooks/use-pos-realtime'
 
 const SUB_TABS = [
   { id: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed },
@@ -31,6 +32,10 @@ const SUB_TABS = [
 export default function PosModule() {
   const { activeSubModule, navigateTo } = useNavigationStore()
   const currentTab = activeSubModule ?? 'restaurant'
+
+  // Live updates: items, tables, orders, payments, tax changes are pushed
+  // from the realtime service the moment any user makes a change.
+  usePosRealtime()
 
   return (
     <div className="flex flex-1 flex-col gap-2 p-4 md:p-6 overflow-y-auto">

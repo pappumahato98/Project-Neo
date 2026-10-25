@@ -164,15 +164,20 @@ export function afterMutation(module?: string): void {
 
   const keys = moduleKeys[module]
   if (keys) {
-    // Use startsWith for exact prefix matching (avoids false positives from 'includes')
+    // Match both bare keys ('pos:...') and property-scoped keys
+    // ('prop:{propertyId}:pos:...') produced by propertyCacheKey().
+    // A bare startsWith check would silently miss every property-scoped
+    // key, leaving stale cached data after mutations for up to 5 minutes.
+    const matches = (k: string, prefix: string) =>
+      k === prefix || k.startsWith(prefix + ':') || k.includes(':' + prefix + ':')
     for (const k of store.keys()) {
-      if (keys.some(prefix => k.startsWith(prefix + ':'))) {
+      if (keys.some(prefix => matches(k, prefix))) {
         store.delete(k)
       }
     }
     // Also clear any inflight promises for invalidated keys
     for (const k of inflight.keys()) {
-      if (keys.some(prefix => k.startsWith(prefix + ':'))) {
+      if (keys.some(prefix => matches(k, prefix))) {
         inflight.delete(k)
       }
     }

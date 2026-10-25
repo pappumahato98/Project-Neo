@@ -9,7 +9,15 @@ const httpServer = createServer((req, res) => {
     req.on('end', () => {
       try {
         const event = JSON.parse(body)
-        realtimeIo.emit(event.event, event.data)
+        const data = event.data ?? {}
+        // Property-scoped broadcast: deliver only to clients subscribed to
+        // that property's room (see subscribe-property). Falls back to a
+        // global emit for events without a propertyId.
+        if (data.propertyId && typeof data.propertyId === 'string') {
+          realtimeIo.to(`property:${data.propertyId}`).emit(event.event, data)
+        } else {
+          realtimeIo.emit(event.event, data)
+        }
         console.log(`[Broadcast] ${event.event}:`, JSON.stringify(event.data).slice(0, 120))
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ success: true, event: event.event }))

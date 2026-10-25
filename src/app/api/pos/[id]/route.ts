@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
-import { broadcastEvent } from '@/lib/broadcast'
+import { notifyPosChanged } from '@/lib/realtime-broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
@@ -30,7 +30,8 @@ export async function GET(
     if (order.propertyId !== propertyId) {
       return cachedError('Order not found', 404)
     }
-    return cachedJson({ order }, request, { tier: 'medium' })
+    // noCache — order state changes must always be reflected
+    return cachedJson({ order }, request, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('POS Order GET error:', error)
@@ -114,7 +115,7 @@ export async function PATCH(
 
       afterMutation('pos')
       afterMutation('inventory')
-      broadcastEvent('pos:order_voided', { orderId: id, reason })
+      notifyPosChanged(propertyId, 'void_order', { orderId: id, reason })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -213,7 +214,7 @@ export async function PATCH(
 
       afterMutation('pos')
       afterMutation('inventory')
-      broadcastEvent('pos:order_refunded', { orderId: id, reason })
+      notifyPosChanged(propertyId, 'refund_order', { orderId: id, reason })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -226,7 +227,7 @@ export async function PATCH(
         }),
       )
       afterMutation('pos')
-      broadcastEvent('pos:order_updated', updated)
+      notifyPosChanged(propertyId, 'update_order_status', { orderId: id, status: body.status })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -264,7 +265,7 @@ export async function DELETE(
     await db.posOrder.delete({ where: { id } })
 
     afterMutation('pos')
-    broadcastEvent('pos:order_deleted', { id })
+    notifyPosChanged(propertyId, 'delete_order', { orderId: id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

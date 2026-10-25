@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
-import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -49,8 +48,9 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const dateParam = searchParams.get('date')
 
-    const cacheKey = propertyCacheKey(`pos:daily-sales:${dateParam || 'today'}`, propertyId)
-    const response = await getOrSet(cacheKey, async () => {
+    // NOTE: intentionally NOT server-cached — the sales report must reflect
+    // new payments immediately instead of serving a stale 120s-cached copy.
+    const response = await (async () => {
       // Determine the target date range
       const targetDate = dateParam ? new Date(dateParam) : new Date()
       targetDate.setHours(0, 0, 0, 0)
@@ -206,9 +206,10 @@ export async function GET(request: NextRequest) {
         topItems,
         hourlySales,
       } satisfies DailySalesResponse
-    }, 120000)
+    })()
 
-    return cachedJson(response, request, { tier: 'short' })
+    // noCache — always revalidate so new payments show up immediately
+    return cachedJson(response, request, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('POS Daily Sales API error:', error)

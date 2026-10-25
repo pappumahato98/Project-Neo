@@ -193,7 +193,10 @@ export function usePosData(section: string = 'all') {
   return useQuery<PosData>({
     queryKey: ['pos', pid, section],
     queryFn: () => apiFetch(`/api/pos?section=${section}`),
-    refetchInterval: 60000, // Auto refresh every 60 seconds
+    // Polling FALLBACK only — realtime pushes via usePosRealtime make
+    // updates instant; this covers deployments without the realtime service.
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
     enabled: !!pid,
   })
 }

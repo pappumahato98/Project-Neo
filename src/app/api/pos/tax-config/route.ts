@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
+import { notifyPosChanged } from '@/lib/realtime-broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest) {
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     })
 
-    return cachedJson(configs, request, { tier: 'long' })
+    // noCache — tax edits (toggle/default/delete) must show up immediately
+    return cachedJson(configs, request, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Tax config GET error:', error)
@@ -64,6 +66,7 @@ export async function POST(request: NextRequest) {
     })
 
     afterMutation('pos')
+    notifyPosChanged(propertyId, 'tax_config_created', { configId: config.id })
     return NextResponse.json(config, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
@@ -109,6 +112,7 @@ export async function PATCH(request: NextRequest) {
     })
 
     afterMutation('pos')
+    notifyPosChanged(propertyId, 'tax_config_updated', { configId: config.id })
     return NextResponse.json(config, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
@@ -130,6 +134,7 @@ export async function DELETE(request: NextRequest) {
     await db.taxConfiguration.delete({ where: { id } })
 
     afterMutation('pos')
+    notifyPosChanged(propertyId, 'tax_config_deleted', { configId: id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

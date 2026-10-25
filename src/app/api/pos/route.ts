@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
-import { getSettingsMap, getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
-import { broadcastEvent } from '@/lib/broadcast'
+import { getSettingsMap, afterMutation } from '@/lib/cache'
+import { notifyPosChanged } from '@/lib/realtime-broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -157,9 +157,11 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const section = searchParams.get('section') ?? 'all'
 
-  const cacheKey = propertyCacheKey(`pos:data:${section}`, propertyId)
-
-  const data = await getOrSet(cacheKey, async () => {
+  // NOTE: POS data is intentionally NOT server-cached (getOrSet removed).
+  // The floor plan / order panel / kitchen display must reflect every
+  // mutation immediately (add item, open/close order, table status).
+  // A shared 60s cache served stale data for up to a minute after edits.
+  const data = await (async () => {
   const result: Record<string, unknown> = {}
 
   // ─── Pre-fetch all outlets grouped by type (used by multiple sections) ───
@@ -735,9 +737,12 @@ export async function GET(request: NextRequest) {
   }
 
   return result
-  }, 60000)
+  })()
 
-  return cachedJson(data, request, { tier: 'short' })
+  // noCache — the browser must always revalidate POS data so React Query
+  // refetches (polling + realtime invalidation) hit the server and get
+  // fresh data instead of a max-age/SWR-cached stale response.
+  return cachedJson(data, request, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('[pos] GET error:', error)
@@ -811,7 +816,7 @@ export async function POST(request: NextRequest) {
         data: { totalAmount, taxAmount: Math.round(totalAmount * taxRateDecimal) },
       })
 
-      broadcastEvent('pos:order_created', updated)
+      notifyPosChanged(propertyId, 'create_order', { orderId: order.id, tableNumber })
       afterMutation('pos')
       return NextResponse.json(updated, { status: 201, headers: clearCacheHeaders() })
     }
@@ -891,7 +896,7 @@ export async function POST(request: NextRequest) {
             : paymentMethod || (isRoomCharge ? 'room_charge' : 'cash'),
         },
       })
-      broadcastEvent('order:closed', { orderId: closeOrderId, paymentMethod, finalAmount, isRoomCharge })
+      notifyPosChanged(propertyId, 'close_order', { orderId: closeOrderId, paymentMethod, finalAmount })
       afterMutation('pos')
       afterMutation('inventory')
 
@@ -960,7 +965,7 @@ export async function POST(request: NextRequest) {
           taxAmount: Math.round(newTotal * taxRateDecimal),
         },
       })
-      broadcastEvent('order:item_added', { orderId: addItemOrderId, menuItemId, quantity: qty })
+      notifyPosChanged(propertyId, 'add_item', { orderId: addItemOrderId, menuItemId, quantity: qty })
       afterMutation('pos')
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
@@ -992,7 +997,7 @@ export async function POST(request: NextRequest) {
         where: { id: existingItem.orderId },
         data: { totalAmount: newTotal, taxAmount: Math.round(newTotal * taxRateDecimal) },
       })
-      broadcastEvent('order:item_updated', { itemId: updateItemId, quantity: newQty })
+      notifyPosChanged(propertyId, 'update_item_qty', { itemId: updateItemId, quantity: newQty })
       afterMutation('pos')
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
@@ -1003,7 +1008,7 @@ export async function POST(request: NextRequest) {
         where: { id: itemId },
         data: { status: itemStatus },
       })
-      broadcastEvent('order:item_updated', { itemId, status: itemStatus })
+      notifyPosChanged(propertyId, 'update_item_status', { itemId, status: itemStatus })
       afterMutation('pos')
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
@@ -1014,7 +1019,8 @@ export async function POST(request: NextRequest) {
         where: { id: orderId },
         data: { status },
       })
-      broadcastEvent('pos:order_updated', updated)
+      notifyPosChanged(propertyId, 'update_order_status', { orderId, status })
+      afterMutation('pos')
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
 
@@ -1045,7 +1051,8 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      broadcastEvent('pos:discount_applied', { orderId: discOrderId, discountAmount, reason: discReason })
+      notifyPosChanged(propertyId, 'apply_discount', { orderId: discOrderId, discountAmount })
+      afterMutation('pos')
       return NextResponse.json(updated, { headers: clearCacheHeaders() })
     }
 
@@ -1078,7 +1085,8 @@ export async function POST(request: NextRequest) {
         },
       })
 
-      broadcastEvent('pos:bill_split', { orderId: splitOrderId, splitSubtotals })
+      notifyPosChanged(propertyId, 'split_bill', { orderId: splitOrderId })
+      afterMutation('pos')
       return NextResponse.json({ success: true, orderId: splitOrderId, splitSubtotals }, { headers: clearCacheHeaders() })
     }
 
@@ -1145,7 +1153,7 @@ export async function POST(request: NextRequest) {
 
       afterMutation('folio')
       afterMutation('reservations')
-      broadcastEvent('pos:charge_to_room', { folioId: folio!.id, amount, reservationId })
+      notifyPosChanged(propertyId, 'charge_to_room', { folioId: folio!.id, amount, reservationId })
 
       // Auto-post to accounting: DR Accounts Receivable, CR Revenue (fire-and-forget)
       const { postFolioCharge } = await import('@/lib/accounting/auto-post')
@@ -1181,7 +1189,7 @@ export async function POST(request: NextRequest) {
         data: { recipeId: linkRecipeId || null },
         include: menuItemsInclude,
       })
-      broadcastEvent('pos:recipe_linked', { menuItemId: linkMenuItemId, recipeId: linkRecipeId })
+      notifyPosChanged(propertyId, 'link_recipe', { menuItemId: linkMenuItemId, recipeId: linkRecipeId })
       afterMutation('pos')
       return NextResponse.json({ item: updated }, { headers: clearCacheHeaders() })
     }
@@ -1223,7 +1231,7 @@ export async function POST(request: NextRequest) {
           specialInstructions: `Spa: ${serviceName} | Therapist: ${therapistName || 'Any'} | Time: ${timeSlot || 'TBD'}`,
         },
       })
-      broadcastEvent('pos:appointment_booked', { orderId: order.id, guestName, serviceName })
+      notifyPosChanged(propertyId, 'book_appointment', { orderId: order.id, guestName, serviceName })
       afterMutation('pos')
       return NextResponse.json(order, { status: 201, headers: clearCacheHeaders() })
     }
@@ -1247,7 +1255,7 @@ export async function POST(request: NextRequest) {
           specialInstructions: `Service: ${serviceName} | Room: ${roomNumber || 'N/A'} | Qty: ${serviceQty || 1}`,
         },
       })
-      broadcastEvent('pos:service_charged', { orderId: order.id, guestName, serviceName })
+      notifyPosChanged(propertyId, 'charge_service', { orderId: order.id, guestName, serviceName })
       afterMutation('pos')
       return NextResponse.json(order, { status: 201, headers: clearCacheHeaders() })
     }
