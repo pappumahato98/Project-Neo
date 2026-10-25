@@ -5,6 +5,23 @@ import * as TabsPrimitive from "@radix-ui/react-tabs"
 
 import { cn } from "@/lib/utils"
 
+// Allows mouse-wheel scrolling of horizontally-overflowing tab lists
+// (vertical wheel deltas are translated to horizontal scroll). Without
+// this, tabs that overflow the list (e.g. POS/Settings/Profile modules)
+// are unreachable with a mouse.
+function handleTabsWheel(event: React.WheelEvent<HTMLDivElement>) {
+  const el = event.currentTarget
+  if (el.scrollWidth <= el.clientWidth) return // nothing to scroll
+  const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  if (delta === 0) return
+  const before = el.scrollLeft
+  el.scrollLeft += delta
+  // Only preventDefault when we actually consumed the scroll
+  if (el.scrollLeft !== before) {
+    event.preventDefault()
+  }
+}
+
 function Tabs({
   className,
   ...props
@@ -20,11 +37,16 @@ function Tabs({
 
 function TabsList({
   className,
+  onWheel,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
+      onWheel={(e) => {
+        handleTabsWheel(e)
+        onWheel?.(e)
+      }}
       className={cn(
         "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]",
         className

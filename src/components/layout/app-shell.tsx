@@ -228,9 +228,14 @@ export function AppShell() {
   return (
     <SidebarProvider className="h-svh max-h-svh overflow-hidden">
       <AppSidebar />
-      <SidebarInset className="min-h-0">
+      {/* min-w-0: prevents the flex automatic minimum (min-content) from
+          forcing main wider than the viewport when module content (e.g. the
+          POS tab bar) has a large intrinsic width — which previously caused
+          horizontal overflow and let the wrapper scroll under the fixed
+          sidebar, breaking the POS tabs. */}
+      <SidebarInset className="min-h-0 min-w-0">
         <AppHeader />
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+        <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
           <MainContent />
         </div>
       </SidebarInset>
