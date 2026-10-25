@@ -987,3 +987,35 @@ Work Log:
 
 Stage Summary:
 - Deployed site fully fixed — POS tabs all clickable, sidebar no longer overlaps content
+---
+Task ID: 5
+Agent: Main Agent
+Task: Fix "items/tables not adding in realtime" in POS module
+
+Work Log:
+- Diagnosed the realtime gap: found FOUR stacked root causes
+- Root cause 1: afterMutation('pos') in src/lib/cache.ts only matched keys starting with 'pos:' but actual cache keys are 'prop:{propertyId}:pos:data:{section}' — server-side cache was NEVER invalidated after mutations (stale up to 60s POS / 120s sales report)
+- Root cause 2: src/proxy.ts middleware OVERWRITES Cache-Control on all API GETs (default rule max-age=30 + SWR=120 for /api/pos) — browser HTTP cache served stale responses even after React Query invalidation, so refetches never hit the server
+- Root cause 3: route-level getOrSet server cache (60s/120s TTL) served stale POS data between mutations
+- Root cause 4: no cross-client push (Supabase realtime unconfigured; only 60s polling)
+- Fixed afterMutation: now matches property-scoped keys (k.includes(':'+prefix+':'))
+- Removed getOrSet caching from /api/pos and /api/pos/daily-sales GETs; switched all POS GET responses to noCache (pos, daily-sales, tax-config, [id])
+- Added src/lib/realtime-broadcast.ts: notifyPosChanged() POSTs 'pos:changed' events to the socket.io mini-service on :3004 (fire-and-forget, 2s timeout, silently no-ops when service absent e.g. on Render)
+- Wired notifyPosChanged into all 19 POS mutation branches (create_order, close_order, add_item, update_item_qty, update_item_status, update_order_status, apply_discount, split_bill, charge_to_room, link_recipe, book_appointment, charge_service, void/refund/status/delete, tax-config create/update/delete)
+- Enhanced mini-services/realtime-service: /broadcast now targets property:{propertyId} room (multi-tenant safety) instead of global emit
+- Created src/hooks/use-pos-realtime.ts: socket.io client hook (io('/?XTransformPort=3004')) — subscribes to property room, on pos:changed invalidates ['pos',pid] + ['pos-daily-sales',pid] + ['tax-config',pid] + ['inventory',pid] + ['folios',pid]; mounted in PosModule.tsx
+- Added src/instrumentation/node.ts: dev-server auto-starts the realtime mini-service (guarded: NODE_ENV != production, health-check dedupe) — needed because the sandbox reaps background processes started from tool sessions
+- proxy.ts: POS cache rule → maxAge 0 (no-store) for /api/pos, /api/pos/*
+- usePosData: refetchInterval 60s → 30s fallback + refetchOnWindowFocus
+- Local DB had been wiped by sandbox reset: re-seeded (properties, outlets, 17 menu items; 5 tax configs survived)
+- E2E verified via agent-browser + API-simulated second user:
+  * add_item via API → order panel subtotal Rs. 5,200 → Rs. 5,850 in <1s (no interaction)
+  * close_order via API → table 12 freed ("4 guests" → available) + order panel cleared in ~1s
+  * create_order on table 7 via API → table turned occupied ("2 guests") in ~2s
+  * Kitchen Display shows the API-created ticket; manual probe broadcasts 10/10 delivered
+  * socket connection live (health connections:1), lint 0 errors
+
+Stage Summary:
+- POS is now fully realtime: mutations broadcast over socket.io → all connected views/users invalidate + refetch instantly (browser cache no longer serves stale POS data)
+- Degradation path for Render (no mini-service): same-client updates instant (cache fixes), cross-client fallback via 30s polling
+- 16 files changed; pre-existing non-fatal accounting auto-post error noted (ledger seed gap, postPosRevenue fails silently — separate issue)
