@@ -8,6 +8,7 @@ import { initAuthFetch } from '@/lib/api'
 import { setAccessToken, getAccessToken, setCsrfToken, getCsrfToken } from '@/lib/supabase/client'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { GlobalErrorBoundary } from '@/components/error-boundary'
+import { StaleBundleRecovery } from '@/components/shared/stale-bundle-recovery'
 import { setRealtimeQueryClient } from '@/hooks/use-realtime'
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -277,6 +278,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem storageKey="fixoria-theme" disableTransitionOnChange>
       <GlobalErrorBoundary>
         <QueryClientProvider client={queryClient}>
+          <StaleBundleRecovery />
           {children}
         </QueryClientProvider>
       </GlobalErrorBoundary>

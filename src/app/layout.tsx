@@ -65,53 +65,59 @@ export default function RootLayout({
       >
         <Providers>{children}</Providers>
         <Toaster />
-        {/* ChunkLoadError auto-recovery */}
+        {/* Stale-bundle auto-recovery (pre-hydration layer).
+            Catches chunk/dynamic-import failures that happen before React mounts.
+            Shares the 'meridian-stale-reload' session guard with the
+            StaleBundleRecovery component (post-hydration layer) so the two
+            layers never double-reload. Covers ALL chunk error variants,
+            including Next.js/Turbopack's "Failed to fetch dynamically
+            imported module" which older webpack-style matchers missed. */}
         <script
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
-                var reloadCount = parseInt(sessionStorage.getItem('_chunkReload') || '0', 10);
-                var lastReloadTime = parseInt(sessionStorage.getItem('_chunkReloadTime') || '0', 10);
+                var GUARD = 'meridian-stale-reload';
+                var lastReloadTime = parseInt(sessionStorage.getItem(GUARD + '-time') || '0', 10);
                 var now = Date.now();
                 if (lastReloadTime && (now - lastReloadTime) < 10000) return;
 
+                function isChunkError(msg) {
+                  if (!msg) return false;
+                  return msg.indexOf('Failed to fetch dynamically imported module') !== -1 ||
+                         msg.indexOf('Importing a module script failed') !== -1 ||
+                         msg.indexOf('ChunkLoadError') !== -1 ||
+                         msg.indexOf('Loading chunk') !== -1 ||
+                         msg.indexOf('error loading chunk') !== -1;
+                }
+
                 function safeReload() {
-                  if (reloadCount < 3) {
-                    sessionStorage.setItem('_chunkReload', String(reloadCount + 1));
-                    sessionStorage.setItem('_chunkReloadTime', String(Date.now()));
-                    window.location.reload();
-                  } else {
-                    console.error('[ChunkLoadError] Max reload attempts reached (3). Giving up.');
-                    sessionStorage.removeItem('_chunkReload');
-                    sessionStorage.removeItem('_chunkReloadTime');
-                  }
+                  try {
+                    if (sessionStorage.getItem(GUARD) === '1') return;
+                    sessionStorage.setItem(GUARD, '1');
+                    sessionStorage.setItem(GUARD + '-time', String(Date.now()));
+                  } catch (e) {}
+                  window.location.reload();
                 }
 
                 window.addEventListener('error', function(e) {
-                  if (e.target && e.target.tagName === 'SCRIPT' && e.message && (
-                    e.message.includes('Loading chunk') ||
-                    e.message.includes('ChunkLoadError')
-                  )) {
+                  var msg = e.message || '';
+                  if (!msg && e.target && e.target.tagName === 'SCRIPT' && e.target.src) {
+                    msg = 'Failed to fetch dynamically imported module: ' + e.target.src;
+                  }
+                  if (isChunkError(msg)) {
                     e.preventDefault();
-                    console.warn('[ChunkLoadError] Auto-recovering (attempt ' + (reloadCount + 1) + '/3)...');
+                    console.warn('[stale-bundle] Auto-recovering…');
                     safeReload();
                   }
                 }, true);
 
                 window.addEventListener('unhandledrejection', function(e) {
                   var msg = e.reason && (e.reason.message || String(e.reason));
-                  if (msg && (
-                    msg.includes('Loading chunk') ||
-                    msg.includes('ChunkLoadError')
-                  ) && !msg.includes('socket.io')) {
+                  if (isChunkError(msg) && msg.indexOf('socket.io') === -1) {
                     e.preventDefault();
-                    console.warn('[ChunkLoadError] Auto-recovering (attempt ' + (reloadCount + 1) + '/3)...');
+                    console.warn('[stale-bundle] Auto-recovering…');
                     safeReload();
                   }
-                });
-
-                window.addEventListener('load', function() {
-                  sessionStorage.removeItem('_chunkReload');
                 });
               })();
             `,

@@ -1084,3 +1084,28 @@ Work Log:
 Stage Summary:
 - All 4 fixes verified live on https://project-neo-pep5.onrender.com/
 - Deployed DB left in clean state
+
+---
+Task ID: 6
+Agent: Main Agent
+Task: Deep analysis — "I think the POS's all tab pages were removed"
+
+Work Log:
+- Verified code integrity: PosModule.tsx (10 SUB_TABS), navigation.ts pos children, app-shell MODULE_IMPORTS 'pos' entry, permissions (all roles have Restaurant != 'none' so POS is never hidden) — nothing was removed
+- Deployed site (Render) full verification in browser: login → POS → all 10 tabs render (Restaurant, Bar & Lounge, Spa, Business Center, Kitchen Display, Order History, Room Service, Reservations, Sales Report, Tax Config); floor plan 12 tables; vision-verified Tax Config + Restaurant content; 0 page/console errors
+- Deployed E2E: Table 2 (available) → "Start Order — Add Items" → Chicken Momo Rs. 450 → table turned occupied (1 guest), success toast "Order started for table 2" → voided test order via API (audit reason) leaving deployed DB clean
+- Local verification: same flow on Table 3 → occupied → voided; lint 0 errors
+- ROOT CAUSE of user's report found in src/components/layout/app-shell.tsx DynamicModule: when a lazy module import fails, the catch branch silently rendered ModulePlaceholder ("This module is ready to be implemented") with NO tabs and NO retry — visually identical to "POS pages removed"
+- Trigger scenario: Render auto-deploys after git pushes change chunk filenames; a browser tab open since before the deploy requests old chunks → 404 → "Failed to fetch dynamically imported module" → import rejects → misleading placeholder
+- Also found pre-existing ChunkLoadError inline script in layout.tsx only matched OLD webpack messages ("Loading chunk"/"ChunkLoadError"), NOT Next.js 16's actual "Failed to fetch dynamically imported module" — so the old recovery never fired for the real error
+- FIX 1 (src/lib/stale-bundle.ts): isChunkLoadError() pattern matcher (all 7 variants incl. modern dynamic-import failures) + triggerStaleBundleReload() with shared session guard
+- FIX 2 (src/components/shared/stale-bundle-recovery.tsx): global post-hydration listener on error + unhandledrejection; auto-reloads once on chunk failure; on repeat shows toast "A new version is available — hard-refresh"
+- FIX 3 (providers.tsx): mounted StaleBundleRecovery inside QueryClientProvider
+- FIX 4 (app-shell.tsx): DynamicModule now has 'error' status → renders ModuleLoadError component (amber warning, "X couldn't load", "Reload Page" + "Try Again" buttons) instead of the misleading "ready to be implemented" placeholder; chunk-type failures trigger the auto-reload
+- FIX 5 (layout.tsx): rewrote pre-hydration inline recovery script — full pattern coverage, shares 'meridian-stale-reload' guard with the React layer (no double-reload), script-tag-only src fallback (no false positives from broken images), socket.io exclusions kept
+- Browser tests: T1 modern chunk error → auto-reload PASS; T2 second error (old-style ChunkLoadError) → no reload loop PASS; T3 repeat failure → toast shown PASS; POS + all 10 tabs load after changes; Start Order flow re-verified end-to-end
+
+Stage Summary:
+- POS was never removed — user saw ModulePlaceholder after a stale-tab chunk-load failure (post-deploy old bundle)
+- App now self-heals: stale chunk error → single auto-reload fetches new bundle; if that fails → clear error UI with Retry instead of a fake "not implemented" page
+- Deployed + local POS fully functional; test orders cleaned up on both

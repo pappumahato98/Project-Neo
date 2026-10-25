@@ -1,7 +1,7 @@
 'use client'
 
 import React, { Suspense, useState, useEffect, ComponentType } from 'react'
-import { LayoutDashboard, Loader2, Lock, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, LayoutDashboard, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
@@ -11,6 +11,8 @@ import { AppHeader } from '@/components/layout/header'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
+import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
+import { Button } from '@/components/ui/button'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -84,17 +86,51 @@ function ModulePlaceholder({ moduleId, subModuleId }: { moduleId: string; subMod
   )
 }
 
+// ─── Module Load Error — shown when a module chunk fails to load ──
+// (e.g. network failure or a stale tab that survived a redeploy)
+function ModuleLoadError({ moduleId, onRetry }: { moduleId: string; onRetry: () => void }) {
+  const navItem = NAV_ITEMS.find((item) => item.id === moduleId)
+  const label = navItem?.label ?? moduleId
+  return (
+    <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="flex size-16 items-center justify-center rounded-2xl bg-amber-50 dark:bg-amber-950/30">
+          <AlertTriangle className="size-8 text-amber-500" />
+        </div>
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">{label} couldn&apos;t load</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            A new version of the app may have been deployed. Reload the page or retry below.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button onClick={() => window.location.reload()} variant="outline" size="sm">
+            <RefreshCw className="size-4" />
+            Reload Page
+          </Button>
+          <Button onClick={onRetry} size="sm">
+            <RefreshCw className="size-4" />
+            Try Again
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Dynamic Module Loader — loads modules on demand ──
 // propertyId is included so the module fully remounts on property switch.
 // This resets ModuleErrorBoundary state and avoids stale data/closures.
 function DynamicModule({ moduleId, propertyId }: { moduleId: string; propertyId: string }) {
-  const [modState, setModState] = useState<{ status: 'loading' | 'loaded'; component: ComponentType<any> | null }>(() => {
+  const [modState, setModState] = useState<
+    { status: 'loading' | 'loaded' | 'error'; component: ComponentType<any> | null }
+  >(() => {
     const cached = moduleCache.get(moduleId)
     return cached ? { status: 'loaded', component: cached } : { status: 'loading', component: null }
   })
 
   useEffect(() => {
-    if (modState.status === 'loaded') return
+    if (modState.status !== 'loading') return
 
     const importFn = MODULE_IMPORTS[moduleId]
     if (!importFn) return
@@ -110,14 +146,31 @@ function DynamicModule({ moduleId, propertyId }: { moduleId: string; propertyId:
       console.error(`[module] Failed to load module: ${moduleId}`, err)
       // Clear cache so next mount retries the import
       moduleCache.delete(moduleId)
-      setModState({ status: 'loaded', component: null })
+      // Stale bundle (tab open across a redeploy): the old chunk 404s.
+      // Reload once to pick up the new bundle — this self-heals the app
+      // instead of showing a blank/placeholder page.
+      if (isChunkLoadError(err)) {
+        triggerStaleBundleReload()
+        return
+      }
+      setModState({ status: 'error', component: null })
     })
 
     return () => { cancelled = true }
   }, [moduleId, modState.status])
 
+  // Genuine placeholder (module id not in MODULE_IMPORTS or no default export)
   if (modState.status === 'loaded' && !modState.component) {
     return <ModulePlaceholder moduleId={moduleId} subModuleId={null} />
+  }
+
+  if (modState.status === 'error') {
+    return (
+      <ModuleLoadError
+        moduleId={moduleId}
+        onRetry={() => setModState({ status: 'loading', component: null })}
+      />
+    )
   }
 
   if (!modState.component) return <ModuleLoader />
