@@ -5,7 +5,7 @@ import {
   Bell, CheckCheck, Trash2,
   Radio, Wifi, WifiOff,
   LogIn, BedDouble, CreditCard,
-  Wrench, AlertTriangle, ShoppingCart,
+  Wrench, AlertTriangle,
   ClipboardList, Shield, Package,
   Megaphone, Pin, ExternalLink,
 } from 'lucide-react'
@@ -40,7 +40,6 @@ const categoryIconMap: Record<NotificationCategory, React.ReactNode> = {
   maintenance: <Wrench className="size-3.5" />,
   inventory: <Package className="size-3.5" />,
   security: <Shield className="size-3.5" />,
-  pos: <ShoppingCart className="size-3.5" />,
   activity: <AlertTriangle className="size-3.5" />,
   system: <Radio className="size-3.5" />,
 }

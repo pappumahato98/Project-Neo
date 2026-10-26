@@ -27,7 +27,6 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
   'help': () => import('@/components/modules/help/HelpModule').then(m => ({ default: m.HelpModule })),
   'hr': () => import('@/components/modules/hr/HrModule'),
   'rooms': () => import('@/components/modules/rooms/RoomManagementModule'),
-  'pos': () => import('@/components/modules/pos/PosModule'),
   'operations': () => import('@/components/modules/operations/OperationsModule'),
   'events': () => import('@/components/modules/events/EventsModule'),
   'accounting': () => import('@/components/modules/accounting/AccountingModule'),
@@ -282,10 +281,9 @@ export function AppShell() {
     <SidebarProvider className="h-svh max-h-svh overflow-hidden">
       <AppSidebar />
       {/* min-w-0: prevents the flex automatic minimum (min-content) from
-          forcing main wider than the viewport when module content (e.g. the
-          POS tab bar) has a large intrinsic width — which previously caused
-          horizontal overflow and let the wrapper scroll under the fixed
-          sidebar, breaking the POS tabs. */}
+          forcing main wider than the viewport when module content has a
+          large intrinsic width — which previously caused horizontal overflow
+          and let the wrapper scroll under the fixed sidebar. */}
       <SidebarInset className="min-h-0 min-w-0">
         <AppHeader />
         <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">

@@ -10,7 +10,6 @@ import {
   CalendarDays,
   BedDouble,
   Clock,
-  UtensilsCrossed,
   ClipboardCheck,
   Users,
   UserCog,
@@ -97,20 +96,6 @@ const MODULE_DOCS: ModuleDoc[] = [
       'Shift handover notes',
     ],
     tip: 'Complete night audit before running day close to ensure data accuracy.',
-  },
-  {
-    id: 'pos',
-    name: 'Point of Sale',
-    icon: UtensilsCrossed,
-    color: 'orange',
-    overview:
-      'Manage all F&B outlets and services including restaurant, bar, spa, and business center.',
-    features: [
-      'Table management for restaurants',
-      'Menu ordering and kitchen display',
-      'Order tracking and status updates',
-    ],
-    tip: 'Room charges from POS automatically post to guest folios.',
   },
   {
     id: 'housekeeping',

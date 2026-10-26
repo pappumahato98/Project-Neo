@@ -1139,3 +1139,32 @@ Stage Summary:
 - 15 bugs fixed across 9 files (8 CRITICAL + 7 WARNING)
 - Most impactful: optimistic query keys (payments now update instantly), voided items exclusion (no more overcharging), discount sync, multi-tenant data leak, Math.max NaN charts
 - POS module now fundamentally more correct and reliable
+
+---
+Task ID: 7
+Agent: Main Agent
+Task: Permanently remove the Point of Sale module (all tabs/pages) from the codebase
+
+Work Log:
+- Deleted src/components/modules/pos/ (12 files: PosModule + Restaurant/Bar/Spa/BusinessCenter/KitchenDisplay/OrderHistory/RoomService/TableReservations/DailySalesReport/TaxConfig views + pos-types)
+- Deleted src/app/api/pos/ (route.ts, [id], daily-sales, tax-config) and src/app/api/outlets/ (outlets + menu-items CRUD — consumed only by POS UI)
+- Deleted src/hooks/use-pos-realtime.ts (socket.io client hook for pos:changed)
+- navigation.ts: removed the 'pos' NAV_ITEMS block (7 children) + unused UtensilsCrossed import
+- app-shell.tsx: removed 'pos' entry from MODULE_IMPORTS registry + updated stale comment
+- permissions.ts: removed the pos MODULE_PERMISSION_MAP entry (kept Restaurant/Bar/Kitchen Display permission keys — still used by Events & Inventory modules)
+- realtime-broadcast.ts: removed notifyPosChanged(); kept generic broadcast() helper
+- use-realtime.ts: removed POS_ORDER_SUB subscription + PosOrder query-key invalidation entry
+- realtime-notifications.ts + notification-bell.tsx + ProfileModule.tsx: removed 'pos' notification category from union type, color map, icon maps, and filter lists (+ unused ShoppingCart imports)
+- DashboardModule.tsx: removed POS row from realtime subscribed-tables list
+- IntegrationFlowView.tsx: removed POS module node, both POS flow connections, POS room-charges status item + its /api/pos fetch, POS integration rules, UtensilsCrossed import
+- UserManualView.tsx (help): removed POS manual section + icon import
+- proxy.ts: removed /api/pos no-cache rule; instrumentation/node.ts: updated comment
+- cache.ts: removed 'pos' afterMutation tag group; feature-flags route: removed pos_kitchen_display + pos_qr_ordering defaults
+- Created local admin user (admin@meridian.com) in sandbox DB to enable E2E verification
+- Verified in browser: login → property select → app shell renders with NO "Point of Sale" in sidebar; Dashboard, Integration Flow, Inventory (incl. Recipes/BOM which reads outlets), Front Desk all render with zero page errors; no frontend requests to /api/pos or /api/outlets; mobile viewport renders
+
+Stage Summary:
+- POS module fully removed from the codebase (21 files deleted, 15 files cleaned) — lint passes with 0 errors
+- Deliberately KEPT (cross-module, non-POS consumers): Prisma models PosOrder/Outlet/MenuItem/TaxConfig and their readers — dashboard revenue totals, night-audit, VAT reports, operations route, inventory recipes (outlets), drive backup, seed demo data — so revenue reporting and historical data don't break
+- Historical journal entries with sourceModule 'pos' still display correctly in Accounting (labels kept)
+- Realtime mini-service (:3004) kept running — generic broadcast utility remains for future use

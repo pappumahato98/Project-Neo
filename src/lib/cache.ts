@@ -151,7 +151,6 @@ export function afterMutation(module?: string): void {
     'work-orders': ['work-orders', 'maintenance'],
     housekeeping: ['housekeeping', 'hk-tasks', 'hk-workflow'],
     inventory: ['inventory', 'stock', 'purchase-orders', 'requisitions'],
-    pos: ['pos', 'pos-orders', 'pos-daily-sales'],
     settings: ['settings', 'system-settings'],
     accounting: ['accounting', 'journal', 'ledger', 'financial-reports', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
     events: ['events', 'banquet-orders'],

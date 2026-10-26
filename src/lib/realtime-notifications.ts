@@ -18,7 +18,6 @@ export type NotificationCategory =
   | 'maintenance'
   | 'inventory'
   | 'security'
-  | 'pos'
   | 'activity'
   | 'system'
 
@@ -51,7 +50,6 @@ export const categoryColorMap: Record<NotificationCategory, string> = {
   maintenance: 'bg-orange-500',
   inventory: 'bg-amber-500',
   security: 'bg-red-500',
-  pos: 'bg-pink-500',
   activity: 'bg-indigo-500',
   system: 'bg-gray-500',
 }

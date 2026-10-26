@@ -7,7 +7,6 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 // Default feature flags seeded on first access
 const DEFAULT_FLAGS = [
   { key: 'night_audit_auto', name: 'Auto Night Audit', description: 'Automatically run night audit at scheduled time', category: 'operations', defaultValue: true },
-  { key: 'pos_kitchen_display', name: 'Kitchen Display System', description: 'Enable KDS for restaurant orders', category: 'pos', defaultValue: true },
   { key: 'cbms_enabled', name: 'CBMS Integration', description: 'Enable Central Booking Management System', category: 'integrations', defaultValue: false },
   { key: 'online_checkin', name: 'Online Check-In', description: 'Allow guests to check in online before arrival', category: 'front_desk', defaultValue: false },
   { key: 'digital_folio', name: 'Digital Folio', description: 'Enable digital guest folio with email delivery', category: 'front_desk', defaultValue: true },
@@ -17,7 +16,6 @@ const DEFAULT_FLAGS = [
   { key: 'guest_mobile_app', name: 'Guest Mobile App', description: 'Enable guest-facing mobile app features', category: 'general', defaultValue: false },
   { key: 'auto_room_assignment', name: 'Auto Room Assignment', description: 'Automatically assign rooms at check-in', category: 'front_desk', defaultValue: true },
   { key: 'housekeeping_smart_dispatch', name: 'Smart HK Dispatch', description: 'AI-based housekeeping task dispatch', category: 'general', defaultValue: false },
-  { key: 'pos_qr_ordering', name: 'QR Table Ordering', description: 'Allow guests to order via QR code at table', category: 'pos', defaultValue: false },
   { key: 'inventory_auto_reorder', name: 'Auto Reorder', description: 'Automatic purchase order generation at reorder level', category: 'inventory', defaultValue: false },
   { key: 'loyalty_points', name: 'Loyalty Points', description: 'Enable loyalty points earning and redemption', category: 'crm', defaultValue: true },
   { key: 'email_notifications', name: 'Email Notifications', description: 'Send email notifications for key events', category: 'general', defaultValue: true },

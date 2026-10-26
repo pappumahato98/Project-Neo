@@ -5,8 +5,8 @@
  *
  * Dev-only: auto-starts the socket.io realtime mini-service
  * (mini-services/realtime-service, port 3004) if it is not already
- * running. The mini-service powers cross-client realtime POS updates
- * (see src/lib/realtime-broadcast.ts + src/hooks/use-pos-realtime.ts).
+ * running. The mini-service powers cross-client realtime updates
+ * (see src/lib/realtime-broadcast.ts).
  * The Caddy gateway routes /socket.io/* to port 3004.
  *
  * Skipped in production (NODE_ENV=production): single-service hosts

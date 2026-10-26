@@ -43,7 +43,6 @@ const TABLE_QUERY_KEYS: Record<string, readonly (readonly [string, ...unknown[]]
   Folio:         [['folios'], ['guest-folios'], ['guest-ledger']],
   HkTask:        [['housekeeping'], ['front-desk-dashboard']],
   WorkOrder:     [['work-orders'], ['maintenance']],
-  PosOrder:      [['pos'], ['pos-orders'], ['pos-daily-sales']],
   InventoryItem: [['inventory'], ['stock']],
   SecurityEvent: [[]],
   ActivityLog:   [[]],
@@ -220,23 +219,6 @@ const SECURITY_SUB: TableSubscription = {
   }),
 }
 
-// ─── PosOrder subscriptions ───────────────────────────────────────
-
-const POS_ORDER_SUB: TableSubscription = {
-  table: 'PosOrder',
-  onUpdate: ({ new: row, old: prev }) => {
-    if (prev.status === row.status) return null
-    return {
-      category: 'pos',
-      severity: row.status === 'completed' ? 'success' : 'info',
-      title: `POS Order #${String(row.id).slice(-6)} → ${formatStatus(row.status as string)}`,
-      description: `${row.outletName || 'Outlet'}`,
-      showToast: false,
-      action: { module: 'pos' },
-    }
-  },
-}
-
 // ─── InventoryItem subscriptions ─────────────────────────────────
 
 const INVENTORY_SUB: TableSubscription = {
@@ -279,7 +261,6 @@ const ALL_SUBSCRIPTIONS: TableSubscription[] = [
   HK_TASK_SUB,
   WORK_ORDER_SUB,
   SECURITY_SUB,
-  POS_ORDER_SUB,
   INVENTORY_SUB,
   ACTIVITY_SUB,
 ]

@@ -1452,7 +1452,6 @@ function RealtimeStatusCard() {
             { name: 'Housekeeping', key: 'housekeeping' },
             { name: 'Maintenance', key: 'maintenance' },
             { name: 'Security', key: 'security' },
-            { name: 'POS', key: 'pos' },
             { name: 'Activity', key: 'activity' },
           ].map((table) => (
             <div key={table.key} className="flex items-center justify-between text-xs">

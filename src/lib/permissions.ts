@@ -239,16 +239,6 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     cashier: 'Reservations',
     'shift-handover': 'Reservations',
   },
-  pos: {
-    _self: 'Restaurant',
-    restaurant: 'Restaurant',
-    bar: 'Bar & Lounge',
-    spa: 'Restaurant',
-    'business-center': 'Restaurant',
-    'kitchen-display': 'Kitchen Display',
-    'order-history': 'Restaurant',
-    'tax-config': 'Restaurant',
-  },
   housekeeping: {
     _self: 'Task Board',
     tasks: 'Task Board',

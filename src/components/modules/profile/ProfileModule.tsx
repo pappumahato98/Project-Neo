@@ -10,7 +10,7 @@ import {
   LogOut, RefreshCw, Wifi, Download,
   Trash2, CheckCheck, Filter, BellOff,
   BedDouble, LogIn, ClipboardList, Wrench, Package,
-  ShoppingCart, Radio, Megaphone, Eye as EyeIcon,
+  Radio, Megaphone, Eye as EyeIcon,
 } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -1942,7 +1942,6 @@ const NOTIFICATION_CATEGORIES: { value: NotificationCategory; label: string; ico
   { value: 'maintenance', label: 'Maintenance', icon: Wrench },
   { value: 'inventory', label: 'Inventory', icon: Package },
   { value: 'security', label: 'Security', icon: Shield },
-  { value: 'pos', label: 'POS', icon: ShoppingCart },
   { value: 'activity', label: 'Activity', icon: AlertTriangle },
   { value: 'system', label: 'System', icon: Radio },
 ]
@@ -1962,7 +1961,6 @@ const categoryIconMapProfile: Record<NotificationCategory, React.ReactNode> = {
   maintenance: <Wrench className="size-4" />,
   inventory: <Package className="size-4" />,
   security: <Shield className="size-4" />,
-  pos: <ShoppingCart className="size-4" />,
   activity: <AlertTriangle className="size-4" />,
   system: <Radio className="size-4" />,
 }
