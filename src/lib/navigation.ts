@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, CalendarDays, BedDouble, Clock,
+  LayoutDashboard, CalendarDays, BedDouble, Clock, UtensilsCrossed,
   ClipboardCheck, Users, UserCog, PartyPopper, Calculator, Package,
   Wrench, TrendingUp, Globe, LifeBuoy, BarChart3, Settings, UserCircle,
   Shield, UserCheck,
@@ -93,6 +93,19 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'day-close', label: 'Day Close' },
       { id: 'cashier', label: 'Cashier Shifts' },
       { id: 'shift-handover', label: 'Shift Handover' },
+    ],
+  },
+  {
+    id: 'pos',
+    label: 'Point of Sale',
+    icon: UtensilsCrossed,
+    color: 'text-orange-600',
+    children: [
+      { id: 'terminal', label: 'Sales Terminal' },
+      { id: 'kitchen', label: 'Kitchen Display' },
+      { id: 'orders', label: 'Orders' },
+      { id: 'sales-report', label: 'Daily Sales' },
+      { id: 'tax-config', label: 'Tax Setup' },
     ],
   },
   {

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import {
-  Building2, BedDouble, Calculator, Moon,
+  Building2, UtensilsCrossed, BedDouble, Calculator, Moon,
   AlertTriangle, CheckCircle2, ArrowRight, RefreshCw, Loader2, Zap,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,8 @@ interface FlowConnection {
 const FLOW_CONNECTIONS: FlowConnection[] = [
   { from: 'front-desk', to: 'rooms', label: 'Check-in/Out', detail: 'Check-in → Room occupied; Check-out → vacant_dirty + HK task' },
   { from: 'front-desk', to: 'accounting', label: 'Folio Charges', detail: 'Room charges & payments → Journal entries (DR AR, CR Revenue)' },
+  { from: 'pos', to: 'front-desk', label: 'Charge to Room', detail: 'POS order → FolioTransaction on guest folio' },
+  { from: 'pos', to: 'accounting', label: 'Sales Revenue', detail: 'Cash: DR Cash/CR Rev; Room: DR AR/CR Rev' },
   { from: 'rooms', to: 'accounting', label: 'Room Rate Posting', detail: 'Daily room rates → FolioTransaction + Journal entry' },
   { from: 'night-audit', to: 'front-desk', label: 'Auto Check-out', detail: 'Expected departures → checked_out + room vacant_dirty' },
   { from: 'night-audit', to: 'accounting', label: 'Audit Summary', detail: 'Night audit → Summary journal entry for daily revenue' },
@@ -29,6 +31,7 @@ const FLOW_CONNECTIONS: FlowConnection[] = [
 
 const MODULE_CONFIG: Record<string, { label: string; icon: React.ElementType; color: string; bg: string; border: string }> = {
   'front-desk': { label: 'Front Desk', icon: Building2, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-200' },
+  'pos': { label: 'Point of Sale', icon: UtensilsCrossed, color: 'text-orange-600', bg: 'bg-orange-50', border: 'border-orange-200' },
   'rooms': { label: 'Room Mgmt', icon: BedDouble, color: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-200' },
   'accounting': { label: 'Accounting', icon: Calculator, color: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-200' },
   'night-audit': { label: 'Night Audit', icon: Moon, color: 'text-slate-600', bg: 'bg-slate-50', border: 'border-slate-200' },
@@ -47,6 +50,7 @@ interface StatusItem {
 const DEFAULT_STATUSES: StatusItem[] = [
   { id: 'pending-rates', label: 'Pending Rate Postings', status: 'ok', count: 0, detail: 'All room rates posted' },
   { id: 'unsettled-folios', label: 'Unsettled Folios', status: 'ok', count: 0, detail: 'All folios settled' },
+  { id: 'pos-room-charges', label: 'POS Room Charges', status: 'ok', count: 0, detail: 'No pending room charges' },
   { id: 'void-reversals', label: 'Void Reversals', status: 'ok', count: 0, detail: 'All voids have reversals' },
   { id: 'expected-departures', label: 'Overdue Departures', status: 'ok', count: 0, detail: 'No overdue check-outs' },
 ]
@@ -64,17 +68,20 @@ export function IntegrationFlowView() {
         const results = await Promise.allSettled([
           fetch('/api/room-rate-posting/pending').then(r => r.ok ? r.json() : null),
           fetch('/api/folio?status=open').then(r => r.ok ? r.json() : null),
+          fetch('/api/pos?view=orders&range=today&payment=room_charge').then(r => r.ok ? r.json() : null),
           fetch('/api/reservations?status=checked_in&checkoutOverdue=true').then(r => r.ok ? r.json() : null),
         ])
 
         const pendingRates = results[0].status === 'fulfilled' && results[0].value?.postings?.length || 0
         const unsettledFolios = results[1].status === 'fulfilled' && results[1].value?.folios?.filter((f: any) => f.balance > 0)?.length || 0
-        const overdueDepartures = results[2].status === 'fulfilled' && results[2].value?.reservations?.length || 0
+        const posRoomCharges = results[2].status === 'fulfilled' && results[2].value?.orders?.length || 0
+        const overdueDepartures = results[3].status === 'fulfilled' && results[3].value?.reservations?.length || 0
 
         if (!cancelled) {
           setStatuses([
             { id: 'pending-rates', label: 'Pending Rate Postings', status: pendingRates > 0 ? 'pending' : 'ok', count: pendingRates, detail: pendingRates > 0 ? `${pendingRates} nights not yet posted` : 'All room rates posted' },
             { id: 'unsettled-folios', label: 'Unsettled Folios', status: unsettledFolios > 0 ? 'action' : 'ok', count: unsettledFolios, detail: unsettledFolios > 0 ? `${unsettledFolios} folios with balance > 0` : 'All folios settled' },
+            { id: 'pos-room-charges', label: 'POS Room Charges', status: posRoomCharges > 0 ? 'pending' : 'ok', count: posRoomCharges, detail: posRoomCharges > 0 ? `${posRoomCharges} orders charged to rooms` : 'No pending room charges' },
             { id: 'void-reversals', label: 'Void Reversals', status: 'ok', count: 0, detail: 'All voids have reversals' },
             { id: 'expected-departures', label: 'Overdue Departures', status: overdueDepartures > 0 ? 'action' : 'ok', count: overdueDepartures, detail: overdueDepartures > 0 ? `${overdueDepartures} guests past checkout` : 'No overdue check-outs' },
           ])
@@ -99,7 +106,7 @@ export function IntegrationFlowView() {
             Module Integration Flow
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Cross-module data flow between Front Desk, Room Management & Accounting
+            Cross-module data flow between Front Desk, POS, Room Management & Accounting
           </p>
         </div>
       </div>
@@ -118,11 +125,11 @@ export function IntegrationFlowView() {
               <FlowArrow label="Folio Charges" />
               <ModuleNode id="accounting" />
             </div>
-            {/* Row 2: Room Mgmt → Accounting */}
+            {/* Row 2: Room Mgmt + POS */}
             <div className="flex items-center justify-center gap-4">
               <ModuleNode id="rooms" />
               <FlowArrow label="Rate Posting" />
-              <ModuleNode id="accounting" />
+              <ModuleNode id="pos" />
             </div>
             {/* Night Audit */}
             <div className="flex items-center justify-center">
@@ -132,7 +139,7 @@ export function IntegrationFlowView() {
 
           {/* Mobile: vertical layout */}
           <div className="md:hidden space-y-3">
-            {['front-desk', 'rooms', 'accounting', 'night-audit'].map(id => (
+            {['front-desk', 'pos', 'rooms', 'accounting', 'night-audit'].map(id => (
               <div key={id} className="flex items-center gap-2">
                 <ModuleNode id={id} small />
                 {id !== 'night-audit' && <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />}
@@ -203,6 +210,8 @@ export function IntegrationFlowView() {
         <CardContent className="space-y-3 text-sm">
           <Rule title="Check-in → Room + Folio + Accounting" detail="Room status → occupied; Guest folio created; Room rates auto-posted to folio & journal (DR AR, CR Room Revenue + VAT)" />
           <Rule title="Check-out → Room + Housekeeping + Accounting" detail="Room status → vacant_dirty; HK checkout_clean task created (high priority); Folio closed if balance = 0; Payment → settlement entry (DR Cash, CR AR)" />
+          <Rule title="POS Charge to Room → Folio + Accounting" detail="FolioTransaction created on guest folio; Journal entry auto-posted (DR AR, CR F&B Revenue + VAT); POS order linked to folio via reservationId" />
+          <Rule title="POS Cash Sale → Accounting" detail="Journal entry auto-posted on close: DR Cash, CR F&B Revenue + VAT; Inventory stock decremented per order item" />
           <Rule title="Void Transaction → Reversal Entry" detail="Folio amounts zeroed; Reversal journal entry created (swaps original DR/CR); Original entry marked 'voided'; Reservation totals decremented" />
           <Rule title="Night Audit → All Modules" detail="Auto-posts pending room rates for all in-house guests; Auto check-outs expected departures; Creates daily summary journal entry; Triggers housekeeping for vacated rooms" />
         </CardContent>

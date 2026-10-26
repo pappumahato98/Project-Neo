@@ -43,6 +43,7 @@ const TABLE_QUERY_KEYS: Record<string, readonly (readonly [string, ...unknown[]]
   Folio:         [['folios'], ['guest-folios'], ['guest-ledger']],
   HkTask:        [['housekeeping'], ['front-desk-dashboard']],
   WorkOrder:     [['work-orders'], ['maintenance']],
+  PosOrder:      [['pos']],
   InventoryItem: [['inventory'], ['stock']],
   SecurityEvent: [[]],
   ActivityLog:   [[]],
