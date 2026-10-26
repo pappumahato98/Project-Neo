@@ -560,7 +560,9 @@ model MenuItem {
 model PosOrder {
   id             String    @id @default(cuid())
   outletId       String?
+  orderType      String    @default("dine_in") // dine_in, room_service, take_away, appointment
   tableNumber    Int?
+  guestName      String?
   reservationId  String?
   folioId        String?
   status         String    @default("open") // open, in_progress, ready, served, closed, voided, refunded

@@ -1168,3 +1168,31 @@ Stage Summary:
 - Deliberately KEPT (cross-module, non-POS consumers): Prisma models PosOrder/Outlet/MenuItem/TaxConfig and their readers — dashboard revenue totals, night-audit, VAT reports, operations route, inventory recipes (outlets), drive backup, seed demo data — so revenue reporting and historical data don't break
 - Historical journal entries with sourceModule 'pos' still display correctly in Accounting (labels kept)
 - Realtime mini-service (:3004) kept running — generic broadcast utility remains for future use
+
+---
+Task ID: 8
+Agent: Main Agent
+Task: Rebuild Point of Sale as a fresh, original "NeoPOS" module with detailed features and cross-module integrations
+
+Work Log:
+- Schema: added orderType (dine_in|room_service|take_away|appointment) + guestName to PosOrder; pushed to local DB
+- Backend (4 new API routes, action-oriented design):
+  - /api/pos/route.ts — GET views (terminal: outlets+menu+open orders+in-house guests w/ folio balances; kitchen: live tickets; orders: filtered history) + POST actions (create_order, add_items, update_item_qty, set_item_status, update_order_status, apply_discount, close_order, void_order, refund_order); auto-seeds 4 outlets + 32 menu items on first use; serializeOrder() flattens Prisma includes
+  - /api/pos/menu — menu item CRUD (soft-delete when item has order history)
+  - /api/pos/daily-sales — KPIs, by-outlet, payment mix, top sellers, hourly buckets
+  - /api/pos/tax-config — tax CRUD (seeds VAT 13% + Service Charge 10%)
+- Cross-module integrations wired into close_order:
+  - cash/card → postPosRevenue() → Journal (DR Cash, CR outlet Revenue, CR VAT)
+  - room_charge → FolioTransaction on guest folio + balance increment + postPosRoomCharge() (DR AR, CR Revenue, CR VAT) + order linked to reservation/folio
+  - any close → recipe-linked items decrement Inventory stock + StockMovement records
+- Frontend (6 new files, fresh 3-pane terminal design):
+  - PosModule.tsx (5 tabs), pos-data.ts (types/hooks), TerminalView (outlet pills, table floor plan w/ live status colors, room-service guest picker w/ folio balances, take-away, category-chip menu, live ticket panel, payment dialog w/ cash change calc + room-charge guest picker, menu manager dialog), KitchenView (3-column live board w/ escalating timers, 8s auto-refresh), OrdersView (filters, expandable rows, void/refund w/ reasons), SalesReportView (6 KPI cards, outlet/payment bars, top sellers, hourly CSS chart), TaxConfigView (CRUD)
+- Wire-up: navigation POS block (5 children), permissions map, app-shell registry, proxy /api/pos no-cache rule, use-realtime PosOrder invalidation, IntegrationFlowView POS node/flows/rules restored
+- BUG FIX (pre-existing, critical): findAccountByCode() in accounting/auto-post.ts used findUnique({where:{code}}) but LedgerAccount.code is only unique per property (@@unique([code, propertyId])) → PrismaClientValidationError thrown on EVERY auto-post → all journal auto-posting silently skipped app-wide (POS, folio, payroll, night audit). Fixed with findFirst()
+- Fixed reset-race in TerminalView (stale-cache effect cleared just-created tickets; added 5s grace guard)
+- E2E verified in browser: T3 dine-in (Masala Tea + 2 Lassi = Rs 497.20) → Settle → cash Rs 500 → closed/paid_cash + journal "POS Revenue — Restaurant"; room-service charge to Room 101 (Ram Bahadur) → FolioTransaction 180+23.40 VAT, folio balance 203.40, journal; bar card sale → journal DR Cash 1017 / CR F&B Bar 900 / CR VAT 117 (balanced); all 5 tabs render (kitchen live ticket w/ timer, orders history w/ badges, daily sales report correct, tax setup); menu manager + room-service guest panel show folio balance; mobile viewport renders; 0 page errors; lint 0 errors
+
+Stage Summary:
+- NeoPOS MVP complete: 4 outlets auto-seeded, 5 views, action-based API, full payment lifecycle
+- Verified integrations: POS→Folio (charge-to-room), POS→Accounting (balanced journals for cash/card/room-charge), POS→Inventory (recipe stock decrement), POS→Dashboard/Night Audit (via existing posOrder readers), POS→Front Desk (folio balance visible in guest picker)
+- NOTE for deployment: PosOrder gained 2 columns (orderType, guestName) — run schema sync on Render (Admin → apply-schema/full-sync) after deploy

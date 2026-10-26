@@ -73,7 +73,11 @@ interface JournalLineInput {
 }
 
 async function findAccountByCode(code: string) {
-  return db.ledgerAccount.findUnique({ where: { code } })
+  // NOTE: LedgerAccount.code is unique *per property* (compound
+  // @@unique([code, propertyId])), so findUnique({ where: { code } })
+  // throws a PrismaClientValidationError at runtime — which silently
+  // skipped EVERY auto-posted journal entry. findFirst is the safe lookup.
+  return db.ledgerAccount.findFirst({ where: { code } })
 }
 
 function round2(n: number): number {

@@ -20,6 +20,10 @@ const CACHE_RULES: Array<{
 }> = [
   // Dashboard — highest change rate
   { pattern: /\/api\/dashboard\//, maxAge: 15, swr: 60 },
+  // POS — NEVER browser-cache. POS data (floor plan, open tickets, kitchen
+  // board) must reflect mutations instantly; an HTTP-cached response would
+  // serve stale data and make the UI look "not live".
+  { pattern: /\/api\/pos(\/|$)/, maxAge: 0, swr: 0 },
   // Operations — cashier, shifts
   { pattern: /\/api\/operations\//, maxAge: 15, swr: 60 },
   // Real-time endpoints — no cache
