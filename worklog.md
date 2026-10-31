@@ -1225,3 +1225,13 @@ Follow-up (Task ID 9, merge resolution):
 - Merged origin/main into local lineage (content identical except my fixes; add/add file-mode conflicts normalized 755→644; 4 route files auto-resolved to the awaitSchemaSync-guarded versions)
 - Removed 15 dead files accidentally re-added by the original local rebuild commit: 9 old 10-tab POS views (RestaurantView…DailySalesReportView), pos-types.ts, use-pos-realtime.ts, api-auth.ts, session-store.ts (security branch has its own copies), middleware.ts.bak/.bak2 — all verified zero importers
 - Post-merge E2E re-verified: POS terminal renders, T6 dine-in order → cash settle → closed/paid_cash + balanced "POS Revenue — Sky Lounge Bar" journal; 0 browser/console errors; lint 0 errors (139 warnings, pre-existing)
+
+Follow-up 2 (Task ID 9, deploy unblocking + production verification):
+- Both prior pushes (cc6925f, 72a8aa4) failed to deploy: pos/[id]/route.ts imported notifyPosChanged, an export the POS-removal commit had deleted — Turbopack dev never compiles unvisited routes so it slipped through, but next build compiles ALL routes → build failure → old instance kept serving 42703
+- Fixed by removing the dangling import + all 5 call sites (order updates flow via React Query polling + Supabase Realtime, same as the main /api/pos route); ran a full 544-file/3039-import audit — only reachable broken import in the tree
+- Also consolidated instrumentation to a single src/instrumentation.ts (merged the never-loaded instrumentation/node.ts realtime autostart; deleted dead instrumentation-shutdown.ts) and capped db-push-force worst-case at ~6 min
+- PRODUCTION VERIFIED after deploy went live (uptime reset confirmed new instance):
+  - All POS endpoints 200: terminal (4 outlets, 17 menu items, 18 open orders), kitchen, orders, daily-sales, tax-config, outlets
+  - Full lifecycle via API: create_order (orderType=take_away, guestName written) → add_items (Rs 1,017) → close_order (closed/paid_cash, VAT 117) → visible in orders view → DELETE cleanup (user's 38 orders intact)
+  - The exact user-reported error "42703 column PosOrder.orderType does not exist" is GONE — new columns live on Supabase
+- Note for user: production chart of accounts (56 codes, older set: 4100/4110/4120...) lacks the codes the POS auto-poster targets (4030 F&B Bar, 2020 VAT Payable) — POS sale journals gracefully skip until those codes are added via Accounting setup; verified posting works with the full 60-code chart (balanced DR Cash/CR Revenue/CR VAT)
