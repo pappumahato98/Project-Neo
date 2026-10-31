@@ -103,18 +103,30 @@ async function createJournalEntry(params: {
     const accountIds = [...new Set(lines.map(l => l.accountId))]
     const accounts = await db.ledgerAccount.findMany({
       where: { id: { in: accountIds } },
-      select: { id: true, active: true },
+      select: { id: true, active: true, propertyId: true },
     })
-    const accountMap = new Map(accounts.map(a => [a.id, a.active]))
+    const accountMap = new Map(accounts.map(a => [a.id, a]))
     for (const aid of accountIds) {
       if (!accountMap.has(aid)) {
         console.warn(`[AutoPost] Account ${aid} not found, skipping entry: ${rest.description}`)
         return { success: false, error: `Account ${aid} not found` }
       }
-      if (!accountMap.get(aid)) {
+      if (!accountMap.get(aid)!.active) {
         console.warn(`[AutoPost] Account ${aid} is inactive, skipping entry: ${rest.description}`)
         return { success: false, error: `Account ${aid} is inactive` }
       }
+    }
+
+    // Derive propertyId from the accounts themselves.
+    // CRITICAL: JournalEntry/JournalEntryLine default propertyId is 'prop-001',
+    // but the seeded property id is 'prop-1' (and other deployments may differ).
+    // Relying on the schema default causes a silent FK violation (P2003) that
+    // skips EVERY auto-posted journal. Using the account's propertyId makes
+    // the entry land on the same property as its accounts — always valid.
+    const propertyId = accounts[0]?.propertyId
+    if (!propertyId) {
+      console.warn(`[AutoPost] Could not derive propertyId from accounts, skipping entry: ${rest.description}`)
+      return { success: false, error: 'No propertyId on accounts' }
     }
 
     // Validate balance (tolerance 0.01)
@@ -136,7 +148,8 @@ async function createJournalEntry(params: {
         createdBy: rest.createdBy,
         postedBy: rest.createdBy,
         postedAt: new Date(),
-        lines: { create: lines },
+        propertyId,
+        lines: { create: lines.map(l => ({ ...l, propertyId })) },
       },
     })
 

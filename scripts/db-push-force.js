@@ -10,10 +10,53 @@
  *
  * Runs on every app start BEFORE Next.js serves requests.
  *
+ * PostgreSQL connection ladder (each candidate is tried in order):
+ *   1. DATABASE_DIRECT_URL            — direct connection (Supabase db.xxx:5432)
+ *   2. Supavisor session-mode URL     — derived from pooled DATABASE_URL by
+ *                                       swapping :6543 → :5432 on the pooler host.
+ *                                       IPv4-friendly; supports DDL + prepared
+ *                                       statements. Fixes the common failure where
+ *                                       the direct URL is IPv6-only and unreachable
+ *                                       from the host (Render free tier).
+ *   3. DATABASE_URL as-is             — last resort (may fail on transaction poolers)
+ *
+ * For SQLite there is a single candidate (the file URL).
+ *
+ * Fallback if ALL db push candidates fail: prisma migrate deploy.
+ *
  * Usage: node scripts/db-push-force.js
  */
 
 const { execSync } = require('child_process')
+
+function runPrisma(cmd, env, timeoutMs) {
+  const output = execSync(cmd, {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout: timeoutMs,
+    env,
+  })
+  return output.toString()
+}
+
+function logKeyLines(label, stdout) {
+  const lines = stdout.split('\n').filter(l =>
+    l.includes('applied') || l.includes('sync') || l.includes('changed') ||
+    l.includes('Created') || l.includes('Altered') || l.includes('Added') ||
+    l.includes('✔') || l.includes('✅') || l.includes('Error')
+  )
+  if (lines.length > 0) {
+    console.log(`[db-push-force] ${label} output:`)
+    lines.forEach(l => console.log(`  ${l}`))
+  }
+}
+
+function errDetails(err) {
+  const stderr = err.stderr?.toString() || ''
+  const stdout = err.stdout?.toString() || ''
+  return (stderr + stdout).split('\n')
+    .filter(l => l.trim() && !l.includes('Environment variables') && !l.includes('Prisma schema loaded'))
+    .slice(0, 6)
+}
 
 function main() {
   const dbUrl = process.env.DATABASE_URL || ''
@@ -28,76 +71,84 @@ function main() {
 
   console.log(`[db-push-force] Database: ${isPostgres ? 'PostgreSQL' : isSqlite ? 'SQLite' : 'unknown'}`)
 
-  // For PostgreSQL: try direct URL first (DDL needs direct connection, not pooled)
-  // For SQLite: just use the normal URL
-  const env = { ...process.env }
-
-  // If we have DATABASE_DIRECT_URL, use it for DDL operations
-  if (isPostgres && process.env.DATABASE_DIRECT_URL) {
-    console.log('[db-push-force] Using DATABASE_DIRECT_URL for DDL (bypassing pooler)')
-    env.DATABASE_URL = process.env.DATABASE_DIRECT_URL
+  if (isSqlite) {
+    // SQLite — single attempt with the file URL
+    try {
+      const out = runPrisma('prisma db push --accept-data-loss', { ...process.env }, 180000)
+      logKeyLines('prisma db push', out)
+      console.log('[db-push-force] ✅ prisma db push succeeded — schema is in sync')
+    } catch (err) {
+      console.error('[db-push-force] ❌ prisma db push failed')
+      errDetails(err).forEach(l => console.error(`  ${l}`))
+    }
+    return
   }
 
-  // Strategy: try prisma db push first (stateless, most reliable)
-  // If it fails, try prisma migrate deploy (for migration-based setups)
-  // If both fail, log the error but don't crash — app might still work partially
+  if (!isPostgres) {
+    console.log('[db-push-force] Unknown database type, skipping')
+    return
+  }
 
-  const commands = [
-    {
-      cmd: 'prisma db push --accept-data-loss',
-      label: 'prisma db push',
-      desc: 'Stateless schema diff — adds missing columns/tables',
-    },
-    {
-      cmd: 'prisma migrate deploy',
-      label: 'prisma migrate deploy',
-      desc: 'Applies pending migrations (fallback)',
-    },
-  ]
+  // ── PostgreSQL: build the connection candidate ladder ────────────────
+  const candidates = []
 
-  for (const { cmd, label, desc } of commands) {
-    console.log(`[db-push-force] Trying: ${label} (${desc})`)
-    try {
-      const output = execSync(cmd, {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 180000, // 3 minutes
-        env,
-      })
-      const stdout = output.toString()
-      // Log key output lines
-      const lines = stdout.split('\n').filter(l =>
-        l.includes('applied') || l.includes('sync') || l.includes('changed') ||
-        l.includes('Created') || l.includes('Altered') || l.includes('Added') ||
-        l.includes('✔') || l.includes('✅') || l.includes('Error')
-      )
-      if (lines.length > 0) {
-        console.log(`[db-push-force] ${label} output:`)
-        lines.forEach(l => console.log(`  ${l}`))
-      }
-      console.log(`[db-push-force] ✅ ${label} succeeded — schema is in sync`)
-      return // Success — no need to try fallback
-    } catch (err) {
-      const stderr = err.stderr?.toString() || ''
-      const stdout = err.stdout?.toString() || ''
-      console.error(`[db-push-force] ❌ ${label} failed`)
-      // Show relevant error lines
-      const errorLines = (stderr + stdout).split('\n').filter(l =>
-        l.trim() && !l.includes('Environment variables') && !l.includes('Prisma schema loaded')
-      ).slice(0, 10)
-      if (errorLines.length > 0) {
-        console.error('[db-push-force] Error details:')
-        errorLines.forEach(l => console.error(`  ${l}`))
-      }
+  if (process.env.DATABASE_DIRECT_URL) {
+    candidates.push({ label: 'DATABASE_DIRECT_URL', url: process.env.DATABASE_DIRECT_URL, timeout: 180000 })
+  }
 
-      if (label === 'prisma db push') {
-        console.log('[db-push-force] Trying fallback: prisma migrate deploy')
-        // Continue to next command
-      } else {
-        console.error('[db-push-force] ❌ All schema sync methods failed')
-        console.error('[db-push-force] The app will start anyway — some features may not work')
-        console.error('[db-push-force] Try calling /api/admin/apply-schema with {action:"apply"} manually')
-      }
+  // Supavisor session-mode fallback: pooled :6543 (transaction mode) → :5432
+  // (session mode) on the same pooler host. Session mode supports prepared
+  // statements and DDL, and resolves over IPv4 — unlike the IPv6-only direct
+  // db.<ref>.supabase.co hostname which many hosts (e.g. Render free tier)
+  // cannot reach.
+  if (/:6543/.test(dbUrl) && dbUrl.includes('pooler.supabase.com')) {
+    candidates.push({ label: 'Supavisor session-mode (:5432 on pooler host)', url: dbUrl.replace(':6543', ':5432'), timeout: 90000 })
+  }
+
+  // Last resort: the pooled URL itself (works when the pooler is in session
+  // mode already, or for non-pooled PostgreSQL)
+  candidates.push({ label: 'DATABASE_URL (pooled)', url: dbUrl, timeout: 90000 })
+
+  // ── Try prisma db push on each candidate ─────────────────────────────
+  for (const { label, url, timeout } of candidates) {
+    // prisma uses directUrl (declared in schema.prisma for postgresql) for DDL.
+    // Point BOTH urls at the candidate so it always resolves, even when
+    // DATABASE_DIRECT_URL is not configured in the environment.
+    const env = {
+      ...process.env,
+      DATABASE_URL: url,
+      DATABASE_DIRECT_URL: url,
     }
+
+    console.log(`[db-push-force] Trying: prisma db push via ${label}`)
+    try {
+      const out = runPrisma('prisma db push --accept-data-loss', env, timeout)
+      logKeyLines('prisma db push', out)
+      console.log(`[db-push-force] ✅ prisma db push succeeded via ${label} — schema is in sync`)
+      return // Success — no need to try fallbacks
+    } catch (err) {
+      console.error(`[db-push-force] ❌ prisma db push failed via ${label}`)
+      errDetails(err).forEach(l => console.error(`  ${l}`))
+      // Continue to next candidate
+    }
+  }
+
+  // ── Final fallback: prisma migrate deploy ────────────────────────────
+  console.log('[db-push-force] All db push candidates failed — trying fallback: prisma migrate deploy')
+  try {
+    const env = { ...process.env }
+    if (process.env.DATABASE_DIRECT_URL) {
+      env.DATABASE_URL = process.env.DATABASE_DIRECT_URL
+    }
+    const out = runPrisma('prisma migrate deploy', env, 180000)
+    logKeyLines('prisma migrate deploy', out)
+    console.log('[db-push-force] ✅ prisma migrate deploy succeeded')
+  } catch (err) {
+    console.error('[db-push-force] ❌ prisma migrate deploy failed')
+    errDetails(err).forEach(l => console.error(`  ${l}`))
+    console.error('[db-push-force] ❌ All schema sync methods failed')
+    console.error('[db-push-force] The app will start anyway — the runtime self-healing sync (instrumentation.ts)')
+    console.error('[db-push-force] will add missing columns on server start, or call /api/admin/apply-schema manually')
   }
 }
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, resolvePropertyId } from '@/lib/db'
+import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postPosRevenue, postPosRoomCharge } from '@/lib/accounting/auto-post'
 
@@ -167,6 +167,9 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
@@ -271,6 +274,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>

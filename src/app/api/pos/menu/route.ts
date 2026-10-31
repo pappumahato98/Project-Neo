@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, resolvePropertyId } from '@/lib/db'
+import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 /**
@@ -20,6 +20,9 @@ function bad(message: string, status = 400) {
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
@@ -39,6 +42,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const body = await request.json()
@@ -74,6 +80,9 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)
@@ -103,6 +112,9 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { searchParams } = new URL(request.url)

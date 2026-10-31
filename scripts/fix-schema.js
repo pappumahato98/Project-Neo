@@ -39,6 +39,9 @@ const KNOWN_COLUMNS = [
   ['PosOrder', 'voidedAt', 'DATETIME', null],
   ['PosOrder', 'voidedBy', 'TEXT', null],
   ['PosOrder', 'voidReason', 'TEXT', null],
+  // NeoPOS fields (added 2026-10-26)
+  ['PosOrder', 'orderType', 'TEXT', "'dine_in'"],
+  ['PosOrder', 'guestName', 'TEXT', null],
   // Cross-module relations (added 2026-10-16)
   ['FolioTransaction', 'journalEntryId', 'TEXT', null],
   ['FolioTransaction', 'isVoided', 'BOOLEAN', '0'],

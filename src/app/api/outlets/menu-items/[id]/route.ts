@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, resolvePropertyId } from '@/lib/db'
+import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { broadcastEvent } from '@/lib/broadcast'
@@ -11,6 +11,9 @@ export async function GET(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
@@ -33,6 +36,9 @@ export async function PATCH(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
@@ -66,6 +72,9 @@ export async function DELETE(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params

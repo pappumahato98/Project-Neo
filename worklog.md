@@ -1196,3 +1196,26 @@ Stage Summary:
 - NeoPOS MVP complete: 4 outlets auto-seeded, 5 views, action-based API, full payment lifecycle
 - Verified integrations: POS→Folio (charge-to-room), POS→Accounting (balanced journals for cash/card/room-charge), POS→Inventory (recipe stock decrement), POS→Dashboard/Night Audit (via existing posOrder readers), POS→Front Desk (folio balance visible in guest picker)
 - NOTE for deployment: PosOrder gained 2 columns (orderType, guestName) — run schema sync on Render (Admin → apply-schema/full-sync) after deploy
+
+---
+Task ID: 9
+Agent: Main Agent
+Task: Fix production 42703 "column PosOrder.orderType does not exist" after NeoPOS rebuild deploy
+
+Work Log:
+- Root cause: commit d1d3640 added PosOrder.orderType + guestName to schema.prisma, but src/lib/schema-patches.json (the self-healing startup sync's column list in instrumentation.ts) was NEVER regenerated — the runtime sync on Render didn't know the columns, `prisma db push` in the start command fails on Supabase (pooled/direct URL issues), and `prisma migrate deploy` had no migration for them → production Postgres never received the columns → every /api/pos query SELECTs orderType → 42703
+- FIX 1 (root cause): wrote scripts/generate-schema-patches.js (the original generator was never committed — added `bun run db:schema-patches` alias) and regenerated schema-patches.json from schema.prisma: +PosOrder.orderType, +PosOrder.guestName, +AuthUser.twoFactorSecret, +AuthUser.twoFactorBackupCodes (latent same-bug risk on 2FA login), 88x propertyId default 'prop-1'→'prop-001' resync, 'Asia/Katmandu'→'Asia/Kathmandu' typo fix — structural diff verified: 4 added, 0 removed, 90 default-value corrections
+- FIX 2 (cold-start race): added `await awaitSchemaSync()` guard to all 9 POS/outlets API routes (pos, pos/[id], daily-sales, tax-config, menu, outlets, outlets/[id], outlets/menu-items, outlets/menu-items/[id]) — matches the rooms/reservations/settings/dashboard convention; instrumentation sync now completes before POS queries on Render free-tier cold starts
+- FIX 3 (defense in depth): added idempotent migration 20261026120000_pos_order_fields (ALTER TABLE ADD COLUMN IF NOT EXISTS + backfill) for migrate-deploy environments
+- FIX 4 (start-command robustness): db-push-force.js now tries a connection ladder for PostgreSQL DDL — DATABASE_DIRECT_URL → Supavisor session-mode (pooled :6543 → :5432 on pooler host, IPv4-friendly, supports prepared statements+DDL; fixes unreachable IPv6-only direct URL on Render free tier) → raw DATABASE_URL; always sets DATABASE_DIRECT_URL so schema's directUrl env never fails to resolve
+- FIX 5 (related latent bug found during E2E): auto-post createJournalEntry relied on schema default propertyId 'prop-001' but seeded property is 'prop-1' → silent FK violation (P2003, empty error message) skipped EVERY auto-posted journal on prop-1 databases; now derives propertyId from the entry's own ledger accounts and passes it to both JournalEntry and each JournalEntryLine — POS→Accounting journals post again (verified: DR Cash 508.5 / CR F&B Bar 450 / CR VAT 58.5, balanced, property prop-1)
+- FIX 6 (repo hygiene): deleted src/middleware.ts (stale file accidentally re-added by d1d3640; commit 584ef06 had removed it because Next 16 middleware+proxy cannot coexist — it crashed `next dev` with "Both middleware file and proxy file are detected") and src/app/layout.tsx.backup (junk from same commit); added orderType/guestName to fix-schema.js SQLite safety net
+- Local sandbox had been rebuilt (empty DB) — re-seeded via prisma/seed.js (22 users, 1 property, 81 rooms, 4 outlets, 17 menu items) + /api/accounting/setup (60 accounts)
+- Verification: dropped orderType+guestName from local SQLite to reproduce production state exactly → restarted dev server → instrumentation self-heal re-added both columns (log: "[schema-sync] ✅ Added PosOrder.orderType / PosOrder.guestName") — this is exactly what will happen on Render at next deploy
+- E2E in browser: login → property → POS Sales Terminal (outlets/floor plan/menu/ticket) → T1 dine-in 2 beers Rs 1,017 → settle cash → Closed/Paid Cash; T5 card sale → balanced POS Revenue journal auto-posted; Kitchen Display / Orders / Daily Sales (Rs 63,584) / Tax Setup all render; 0 browser errors, 0 console errors; mobile viewport responsive; lint 0 errors (141 pre-existing warnings)
+- Note: /api/seed route still creates demo ledger accounts/journals without explicit propertyId (same latent class, non-critical demo-data path — /api/accounting/setup is the canonical initializer and is correct)
+
+Stage Summary:
+- 42703 fixed at the root: schema-patches.json now tracks every schema.prisma column, with a committed generator script (bun run db:schema-patches) to keep them in sync forever
+- 6-layer schema safety: prisma db push (connection ladder) → migrate deploy (idempotent migration) → instrumentation runtime self-heal (regenerated patches) → awaitSchemaSync request guards → fix-schema.js SQLite net → /api/admin/apply-schema
+- Bonus fixes: journal auto-posting propertyId FK bug (POS/accounting integration restored), 2FA columns added to self-heal list, dev-server-crashing stale middleware.ts removed

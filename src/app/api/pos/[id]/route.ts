@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { notifyPosChanged } from '@/lib/realtime-broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -14,6 +14,9 @@ export async function GET(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
@@ -47,6 +50,9 @@ export async function PATCH(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
@@ -247,6 +253,9 @@ export async function DELETE(
 ) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
   try {
     const propertyId = await resolvePropertyId(request)
     const { id } = await params

@@ -10,6 +10,7 @@
     "postinstall": "node -r ./scripts/force-env.js scripts/setup-prisma.js && prisma generate",
     "lint": "eslint .",
     "db:push": "node -r ./scripts/force-env.js -e 'require(\"child_process\").execSync(\"prisma db push\", {stdio: \"inherit\", env: {...process.env}})'",
+    "db:schema-patches": "node scripts/generate-schema-patches.js",
     "db:generate": "node -r ./scripts/force-env.js scripts/setup-prisma.js && prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
