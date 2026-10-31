@@ -70,7 +70,7 @@ interface DraftPayment {
   folioId?: string
 }
 
-export type SettleFn = (payload: Record<string, unknown>, onSuccess: () => void) => void
+export type SettleFn = (payload: Record<string, unknown>, onSuccess: (result?: { billNo?: string | null }) => void) => void
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -107,6 +107,7 @@ export function PaymentSheet({
   const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
   const [guestQuery, setGuestQuery] = React.useState('')
   const [settledDrafts, setSettledDrafts] = React.useState<DraftPayment[]>([])
+  const [settledBillNo, setSettledBillNo] = React.useState<string | null>(null)
 
   // preset guest via ref — the reset effect must only fire on open/close,
   // otherwise resetTicket() (which nulls the terminal guest) would wipe the
@@ -217,8 +218,9 @@ export function PaymentSheet({
         orderId: order!.id,
         payments: list,
       },
-      () => {
+      (result) => {
         setSettledDrafts(list)
+        setSettledBillNo(result?.billNo ?? null)
         setStep('done')
       },
     )
@@ -387,9 +389,11 @@ export function PaymentSheet({
                                 <button
                                   key={v}
                                   onClick={() => {
-                                    setAmountStr(String(round2(v)))
-                                    const t = Number(tenderedStr) || 0
-                                    if (t < v) setTenderedStr(String(round2(v)))
+                                    // chips are quick CASH-RECEIVED values: the applied
+                                    // amount stays at the remaining balance so change
+                                    // computes correctly (tendered − amount)
+                                    setTenderedStr(String(round2(v)))
+                                    setAmountStr(String(round2(Math.min(v, remaining))))
                                   }}
                                   className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium hover:border-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950"
                                 >
@@ -552,7 +556,7 @@ export function PaymentSheet({
                   <div>
                     <p className="text-sm font-semibold">Ticket settled</p>
                     <p className="text-xs text-muted-foreground">
-                      {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded · journal posted · receipt #{order.id.slice(-8).toUpperCase()}
+                      {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded · journal posted · bill {settledBillNo ?? `#${order.id.slice(-8).toUpperCase()}`}
                     </p>
                   </div>
                 </div>

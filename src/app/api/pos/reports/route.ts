@@ -1,0 +1,663 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { Prisma } from '@prisma/client'
+import NepaliDate from 'nepali-date-converter'
+import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { requireAuth } from '@/lib/security/auth-helpers'
+import type {
+  BillWiseRow,
+  CancelRow,
+  CategoryWiseRow,
+  ComplementaryRow,
+  DayBookRow,
+  DiscountedRow,
+  ItemWiseRow,
+  ReportMeta,
+  SalesRegisterRow,
+  SettlementRow,
+  StaffSalesRow,
+  VoidRow,
+} from '@/components/modules/pos/pos-data'
+
+/**
+ * POS reports — GET /api/pos/reports?type=…&from=YYYY-MM-DD&to=YYYY-MM-DD&outletId=…
+ *
+ * Uniform response (matches ReportResponse in pos-data.ts):
+ *   { type, meta: { from, to, outletId, bsFrom, bsTo, generatedAt },
+ *     rows: […], totals: { … } }
+ *
+ * Report types:
+ *   bill-wise       — one row per settled bill (time asc)
+ *   item-wise       — per menu item + outlet (net revenue desc)
+ *   category-wise   — per category + outlet (revenue desc)
+ *   settlement      — every PosPayment record with references (time asc)
+ *   complementary   — comped bills / items with approval trail (date desc)
+ *   discounted      — bills with discounts (date desc)
+ *   cancel          — cancelled items + cancelled orders (date desc)
+ *   void            — voided tickets (date desc)
+ *   staff-sales     — server performance (gross desc)
+ *   day-book        — per-day totals with payment break-up (date desc)
+ *   sales-register  — VAT register with Bikram Sambat dates (time asc)
+ *
+ * Shared definitions:
+ *   • "settled orders" = status IN (closed, refunded) AND settledAt
+ *     (fallback createdAt) within [from 00:00, to+1day 00:00).
+ *   • Nepali (Bikram Sambat) dates via nepali-date-converter, wrapped so a
+ *     calendar edge case can never crash a report.
+ *   • 'daily' is rejected here — use /api/pos/daily-sales.
+ */
+
+const NO_STORE = { 'Cache-Control': 'no-store' } as const
+
+const REPORT_TYPES = [
+  'bill-wise', 'item-wise', 'category-wise', 'settlement', 'complementary',
+  'discounted', 'cancel', 'void', 'staff-sales', 'day-book', 'sales-register',
+]
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function bad(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status, headers: NO_STORE })
+}
+
+type ReportOrder = Prisma.PosOrderGetPayload<{
+  include: {
+    outlet: { select: { name: true } }
+    items: { include: { menuItem: { select: { name: true; category: true } } } }
+  }
+}>
+
+/** Bikram Sambat formatting — never let a calendar edge crash a report. */
+function toBs(date: Date, format = 'YYYY MMMM DD'): string {
+  try {
+    return new NepaliDate(date).format(format)
+  } catch {
+    return ''
+  }
+}
+
+function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Σ unitPrice × quantity over non-voided items (optionally excluding comps). */
+function itemsValue(order: ReportOrder, excludeComp = false): number {
+  return order.items
+    .filter((i) => i.status !== 'voided' && (!excludeComp || !i.isComplimentary))
+    .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+}
+
+const settleTime = (o: ReportOrder): number => (o.settledAt ?? o.createdAt).getTime()
+
+export async function GET(request: NextRequest) {
+  const auth = await requireAuth(request)
+  if (auth instanceof NextResponse) return auth
+
+  // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
+  await awaitSchemaSync()
+  try {
+    const propertyId = await resolvePropertyId(request)
+    const { searchParams } = new URL(request.url)
+    const type = searchParams.get('type') ?? ''
+    if (!type) return bad('A report type is required')
+    if (type === 'daily') return bad('Use /api/pos/daily-sales for the daily summary')
+    if (!REPORT_TYPES.includes(type)) return bad('Unknown report type')
+
+    const today = ymd(new Date())
+    const fromStr = searchParams.get('from') ?? today
+    const toStr = searchParams.get('to') ?? today
+    const outletId = searchParams.get('outletId') ?? 'all'
+
+    const fromDate = new Date(`${fromStr}T00:00:00`)
+    const toDate = new Date(`${toStr}T00:00:00`)
+    if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+      return bad('Invalid from/to date (expected YYYY-MM-DD)')
+    }
+    if (fromDate.getTime() > toDate.getTime()) return bad('"from" must be on or before "to"')
+
+    const fromStart = new Date(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate())
+    // "to" is inclusive — query up to (and excluding) the next midnight
+    const toEnd = new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate() + 1)
+
+    const meta: ReportMeta = {
+      from: fromStr,
+      to: toStr,
+      outletId,
+      bsFrom: toBs(fromStart),
+      bsTo: toBs(toDate),
+      generatedAt: new Date().toISOString(),
+    }
+
+    const outletFilter = outletId !== 'all' ? { outletId } : {}
+
+    const settledWhere: Record<string, unknown> = {
+      propertyId,
+      status: { in: ['closed', 'refunded'] },
+      OR: [
+        { settledAt: { gte: fromStart, lt: toEnd } },
+        { settledAt: null, createdAt: { gte: fromStart, lt: toEnd } },
+      ],
+      ...outletFilter,
+    }
+    const fetchSettled = (): Promise<ReportOrder[]> =>
+      db.posOrder.findMany({
+        where: settledWhere as Parameters<typeof db.posOrder.findMany>[0]['where'],
+        include: {
+          outlet: { select: { name: true } },
+          items: { include: { menuItem: { select: { name: true, category: true } } } },
+        },
+      })
+
+    // ── bill-wise ──
+    if (type === 'bill-wise') {
+      const orders = (await fetchSettled()).sort((a, b) => settleTime(a) - settleTime(b))
+      const rows: BillWiseRow[] = orders.map((o) => ({
+        id: o.id,
+        billNo: o.billNo,
+        createdAt: o.createdAt.toISOString(),
+        settledAt: o.settledAt?.toISOString() ?? null,
+        outletName: o.outlet?.name ?? null,
+        orderType: o.orderType as BillWiseRow['orderType'],
+        tableNumber: o.tableNumber,
+        guestName: o.guestName,
+        serverName: o.serverName,
+        status: o.status,
+        paymentStatus: o.paymentStatus,
+        subtotal: round2(itemsValue(o, true)),
+        discount: o.discountAmount,
+        serviceCharge: o.serviceCharge,
+        tax: o.taxAmount,
+        total: o.totalAmount,
+      }))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            bills: rows.length,
+            gross: round2(rows.reduce((s, r) => s + r.subtotal, 0)),
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            serviceCharge: round2(rows.reduce((s, r) => s + r.serviceCharge, 0)),
+            tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
+            net: round2(rows.reduce((s, r) => s + r.total - r.tax, 0)),
+            total: round2(rows.reduce((s, r) => s + r.total, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── item-wise ──
+    if (type === 'item-wise') {
+      const orders = await fetchSettled()
+      const map = new Map<string, {
+        name: string; outletName: string | null; category: string
+        quantity: number; compQuantity: number; cancelledQuantity: number
+        gross: number; netRevenue: number
+      }>()
+      for (const o of orders) {
+        for (const it of o.items) {
+          const key = `${it.menuItemId}|${o.outletId ?? ''}`
+          const cur = map.get(key) ?? {
+            name: it.menuItem.name,
+            outletName: o.outlet?.name ?? null,
+            category: it.menuItem.category,
+            quantity: 0, compQuantity: 0, cancelledQuantity: 0, gross: 0, netRevenue: 0,
+          }
+          if (it.status === 'voided') {
+            cur.cancelledQuantity += it.quantity
+          } else {
+            cur.quantity += it.quantity
+            cur.gross += it.unitPrice * it.quantity
+            if (it.isComplimentary) cur.compQuantity += it.quantity
+            else cur.netRevenue += it.unitPrice * it.quantity
+          }
+          map.set(key, cur)
+        }
+      }
+      const rows: ItemWiseRow[] = Array.from(map.values())
+        .map((v) => ({
+          name: v.name,
+          outletName: v.outletName,
+          category: v.category,
+          quantity: v.quantity,
+          compQuantity: v.compQuantity,
+          cancelledQuantity: v.cancelledQuantity,
+          gross: round2(v.gross),
+          netRevenue: round2(v.netRevenue),
+        }))
+        .sort((a, b) => b.netRevenue - a.netRevenue)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            items: rows.length,
+            quantity: round2(rows.reduce((s, r) => s + r.quantity, 0)),
+            compQuantity: round2(rows.reduce((s, r) => s + r.compQuantity, 0)),
+            gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+            netRevenue: round2(rows.reduce((s, r) => s + r.netRevenue, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── category-wise ──
+    if (type === 'category-wise') {
+      const orders = await fetchSettled()
+      const map = new Map<string, { outletName: string | null; category: string; quantity: number; revenue: number }>()
+      for (const o of orders) {
+        for (const it of o.items) {
+          if (it.status === 'voided' || it.isComplimentary) continue
+          const key = `${o.outlet?.name ?? 'Outlet'}|${it.menuItem.category}`
+          const cur = map.get(key) ?? {
+            outletName: o.outlet?.name ?? null,
+            category: it.menuItem.category,
+            quantity: 0,
+            revenue: 0,
+          }
+          cur.quantity += it.quantity
+          cur.revenue += it.unitPrice * it.quantity
+          map.set(key, cur)
+        }
+      }
+      const rows: CategoryWiseRow[] = Array.from(map.values())
+        .map((v) => ({ ...v, revenue: round2(v.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            categories: rows.length,
+            quantity: round2(rows.reduce((s, r) => s + r.quantity, 0)),
+            revenue: round2(rows.reduce((s, r) => s + r.revenue, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── settlement ──
+    if (type === 'settlement') {
+      const payments = await db.posPayment.findMany({
+        where: {
+          propertyId,
+          createdAt: { gte: fromStart, lt: toEnd },
+          ...(outletId !== 'all' ? { order: { outletId } } : {}),
+        } as Parameters<typeof db.posPayment.findMany>[0]['where'],
+        include: { order: { select: { billNo: true, outlet: { select: { name: true } } } } },
+        orderBy: { createdAt: 'asc' },
+        take: 1000,
+      })
+      const rows: SettlementRow[] = payments.map((p) => ({
+        id: p.id,
+        createdAt: p.createdAt.toISOString(),
+        billNo: p.order?.billNo ?? null,
+        outletName: p.order?.outlet?.name ?? null,
+        method: p.method as SettlementRow['method'],
+        amount: p.amount,
+        tenderedAmount: p.tenderedAmount,
+        changeAmount: p.changeAmount,
+        reference:
+          p.method === 'card'
+            ? [p.cardType, p.cardLast4 ? `•• ${p.cardLast4}` : null].filter(Boolean).join(' ') || null
+            : p.method === 'wallet_bank'
+              ? [p.provider, p.referenceNo].filter(Boolean).join(' · ') || null
+              : p.method === 'credit'
+                ? p.customerName
+                : null,
+        customerName: p.customerName,
+        receivedBy: p.receivedBy,
+        status: p.status,
+      }))
+      const methodTotals: Record<string, number> = { cash: 0, card: 0, wallet_bank: 0, credit: 0, room_charge: 0 }
+      let amount = 0
+      for (const p of payments) {
+        if (p.status === 'unsettled') continue // excluded from money totals entirely
+        const signed = p.status === 'refunded' ? -p.amount : p.amount
+        amount += signed
+        methodTotals[p.method] = round2((methodTotals[p.method] ?? 0) + signed)
+      }
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            count: payments.length,
+            amount: round2(amount),
+            cash: methodTotals.cash ?? 0,
+            card: methodTotals.card ?? 0,
+            wallet_bank: methodTotals.wallet_bank ?? 0,
+            credit: methodTotals.credit ?? 0,
+            room_charge: methodTotals.room_charge ?? 0,
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── complementary ──
+    if (type === 'complementary') {
+      const orders = await fetchSettled()
+      const rows: ComplementaryRow[] = orders
+        .filter((o) => o.isComplimentary || o.items.some((it) => it.isComplimentary && it.status !== 'voided'))
+        .map((o) => {
+          const active = o.items.filter((i) => i.status !== 'voided')
+          const value = o.isComplimentary
+            ? active.reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+            : active.filter((i) => i.isComplimentary).reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+          return {
+            id: o.id,
+            billNo: o.billNo,
+            createdAt: o.createdAt.toISOString(),
+            outletName: o.outlet?.name ?? null,
+            guestName: o.guestName,
+            compBy: o.compBy,
+            reason: o.compReason ?? active.find((i) => i.isComplimentary)?.compReason ?? null,
+            value: round2(value),
+          }
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            count: rows.length,
+            value: round2(rows.reduce((s, r) => s + r.value, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── discounted ──
+    if (type === 'discounted') {
+      const orders = await fetchSettled()
+      const rows: DiscountedRow[] = orders
+        .filter((o) => o.discountAmount > 0)
+        .map((o) => {
+          const subtotal = round2(itemsValue(o, true))
+          return {
+            id: o.id,
+            billNo: o.billNo,
+            createdAt: o.createdAt.toISOString(),
+            outletName: o.outlet?.name ?? null,
+            guestName: o.guestName,
+            serverName: o.serverName,
+            subtotal,
+            discount: o.discountAmount,
+            afterDiscount: round2(subtotal - o.discountAmount),
+          }
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            bills: rows.length,
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            afterDiscount: round2(rows.reduce((s, r) => s + r.afterDiscount, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── cancel (cancelled items + cancelled orders) ──
+    if (type === 'cancel') {
+      const [voidedItems, cancelledOrders] = await Promise.all([
+        db.orderItem.findMany({
+          where: {
+            propertyId,
+            status: 'voided',
+            voidReason: { not: null },
+            order: {
+              propertyId,
+              createdAt: { gte: fromStart, lt: toEnd },
+              ...outletFilter,
+            },
+          } as Parameters<typeof db.orderItem.findMany>[0]['where'],
+          include: {
+            menuItem: { select: { name: true } },
+            order: { select: { tableNumber: true, billNo: true, serverName: true, outlet: { select: { name: true } } } },
+          },
+        }),
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: 'cancelled',
+            cancelledAt: { gte: fromStart, lt: toEnd },
+            ...outletFilter,
+          } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+          include: {
+            outlet: { select: { name: true } },
+            items: { include: { menuItem: { select: { name: true, category: true } } } },
+          },
+        }),
+      ])
+
+      const itemRows: CancelRow[] = voidedItems.map((it) => ({
+        type: 'item',
+        id: it.id,
+        createdAt: it.createdAt.toISOString(),
+        outletName: it.order?.outlet?.name ?? null,
+        tableNumber: it.order?.tableNumber ?? null,
+        billNo: it.order?.billNo ?? null,
+        name: it.menuItem?.name ?? 'Item',
+        quantity: it.quantity,
+        value: round2(it.unitPrice * it.quantity),
+        reason: it.voidReason,
+        userName: it.order?.serverName ?? null,
+      }))
+      const orderRows: CancelRow[] = cancelledOrders.map((o) => ({
+        type: 'order',
+        id: o.id,
+        createdAt: (o.cancelledAt ?? o.createdAt).toISOString(),
+        outletName: o.outlet?.name ?? null,
+        tableNumber: o.tableNumber,
+        billNo: o.billNo,
+        name: `Table ${o.tableNumber ?? '—'} — ${o.guestName ?? 'Guest'}`,
+        quantity: o.items.reduce((s, i) => s + i.quantity, 0),
+        value: round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),
+        reason: o.cancelReason,
+        userName: o.serverName,
+      }))
+      const rows = [...itemRows, ...orderRows].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            items: itemRows.length,
+            orders: orderRows.length,
+            value: round2(rows.reduce((s, r) => s + r.value, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── void ──
+    if (type === 'void') {
+      const orders = await db.posOrder.findMany({
+        where: {
+          propertyId,
+          status: 'voided',
+          voidedAt: { gte: fromStart, lt: toEnd },
+          ...outletFilter,
+        } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+        include: {
+          outlet: { select: { name: true } },
+          items: { include: { menuItem: { select: { name: true, category: true } } } },
+        },
+      })
+      const rows: VoidRow[] = orders
+        .map((o) => ({
+          id: o.id,
+          createdAt: o.createdAt.toISOString(),
+          voidedAt: o.voidedAt?.toISOString() ?? null,
+          outletName: o.outlet?.name ?? null,
+          tableNumber: o.tableNumber,
+          billNo: o.billNo,
+          value: round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),
+          reason: o.voidReason,
+          serverName: o.serverName,
+        }))
+        .sort((a, b) => (b.voidedAt ?? b.createdAt).localeCompare(a.voidedAt ?? a.createdAt))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            count: rows.length,
+            value: round2(rows.reduce((s, r) => s + r.value, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── staff-sales ──
+    if (type === 'staff-sales') {
+      const orders = await fetchSettled()
+      const map = new Map<string, { orders: number; guests: number; gross: number; discount: number; net: number; total: number }>()
+      for (const o of orders) {
+        const key = o.serverName ?? 'Unassigned'
+        const cur = map.get(key) ?? { orders: 0, guests: 0, gross: 0, discount: 0, net: 0, total: 0 }
+        cur.orders += 1
+        cur.guests += o.guestCount
+        cur.gross += itemsValue(o, true)
+        cur.discount += o.discountAmount
+        cur.net += o.totalAmount - o.taxAmount
+        cur.total += o.totalAmount
+        map.set(key, cur)
+      }
+      const rows: StaffSalesRow[] = Array.from(map.entries())
+        .map(([serverName, v]) => ({
+          serverName,
+          orders: v.orders,
+          guests: v.guests,
+          gross: round2(v.gross),
+          discount: round2(v.discount),
+          net: round2(v.net),
+          avgTicket: v.orders > 0 ? round2(v.total / v.orders) : 0,
+        }))
+        .sort((a, b) => b.gross - a.gross)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            staff: rows.length,
+            orders: rows.reduce((s, r) => s + r.orders, 0),
+            guests: rows.reduce((s, r) => s + r.guests, 0),
+            gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            net: round2(rows.reduce((s, r) => s + r.net, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── day-book ──
+    if (type === 'day-book') {
+      const [orders, payments] = await Promise.all([
+        fetchSettled(),
+        db.posPayment.findMany({
+          where: {
+            propertyId,
+            createdAt: { gte: fromStart, lt: toEnd },
+            ...(outletId !== 'all' ? { order: { outletId } } : {}),
+          } as Parameters<typeof db.posPayment.findMany>[0]['where'],
+          select: { method: true, amount: true, status: true, createdAt: true },
+        }),
+      ])
+
+      const ordersByDay = new Map<string, ReportOrder[]>()
+      for (const o of orders) {
+        const key = ymd(o.settledAt ?? o.createdAt)
+        const cur = ordersByDay.get(key) ?? []
+        cur.push(o)
+        ordersByDay.set(key, cur)
+      }
+      const paysByDay = new Map<string, Record<string, number>>()
+      for (const p of payments) {
+        const key = ymd(p.createdAt)
+        const cur = paysByDay.get(key) ?? { cash: 0, card: 0, wallet_bank: 0, credit: 0, room_charge: 0 }
+        if (p.status !== 'unsettled') {
+          const signed = p.status === 'refunded' ? -p.amount : p.amount
+          cur[p.method] = round2((cur[p.method] ?? 0) + signed)
+        }
+        paysByDay.set(key, cur)
+      }
+
+      const rows: DayBookRow[] = []
+      for (let d = new Date(fromStart); d.getTime() < toEnd.getTime(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+        const dateStr = ymd(d)
+        const dayOrders = ordersByDay.get(dateStr) ?? []
+        const pays = paysByDay.get(dateStr) ?? { cash: 0, card: 0, wallet_bank: 0, credit: 0, room_charge: 0 }
+        rows.push({
+          date: dateStr,
+          bsDate: toBs(d),
+          orders: dayOrders.length,
+          gross: round2(dayOrders.reduce((s, o) => s + itemsValue(o, true), 0)),
+          discount: round2(dayOrders.reduce((s, o) => s + o.discountAmount, 0)),
+          serviceCharge: round2(dayOrders.reduce((s, o) => s + o.serviceCharge, 0)),
+          tax: round2(dayOrders.reduce((s, o) => s + o.taxAmount, 0)),
+          net: round2(dayOrders.reduce((s, o) => s + (o.totalAmount - o.taxAmount), 0)),
+          cash: round2(pays.cash ?? 0),
+          card: round2(pays.card ?? 0),
+          wallet_bank: round2(pays.wallet_bank ?? 0),
+          credit: round2(pays.credit ?? 0),
+          room_charge: round2(pays.room_charge ?? 0),
+        })
+      }
+      rows.sort((a, b) => b.date.localeCompare(a.date))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            orders: rows.reduce((s, r) => s + r.orders, 0),
+            gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            serviceCharge: round2(rows.reduce((s, r) => s + r.serviceCharge, 0)),
+            tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
+            net: round2(rows.reduce((s, r) => s + r.net, 0)),
+            cash: round2(rows.reduce((s, r) => s + r.cash, 0)),
+            card: round2(rows.reduce((s, r) => s + r.card, 0)),
+            wallet_bank: round2(rows.reduce((s, r) => s + r.wallet_bank, 0)),
+            credit: round2(rows.reduce((s, r) => s + r.credit, 0)),
+            room_charge: round2(rows.reduce((s, r) => s + r.room_charge, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── sales-register (Nepali VAT standard) ──
+    const orders = (await fetchSettled()).sort((a, b) => settleTime(a) - settleTime(b))
+    const rows: SalesRegisterRow[] = orders.map((o, i) => ({
+      sn: i + 1,
+      bsDate: toBs(o.settledAt ?? o.createdAt),
+      billNo: o.billNo,
+      outletName: o.outlet?.name ?? null,
+      party: o.guestName ?? 'Walk-in',
+      taxableAmount: round2(o.totalAmount - o.taxAmount),
+      tax: o.taxAmount,
+      total: o.totalAmount,
+      method: o.paymentStatus,
+    }))
+    return NextResponse.json(
+      {
+        type, meta, rows,
+        totals: {
+          bills: rows.length,
+          taxable: round2(rows.reduce((s, r) => s + r.taxableAmount, 0)),
+          tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
+          total: round2(rows.reduce((s, r) => s + r.total, 0)),
+        },
+      },
+      { headers: NO_STORE },
+    )
+  } catch (err) {
+    console.error('[pos-reports:GET]', err)
+    return bad('Could not generate report', 500)
+  }
+}

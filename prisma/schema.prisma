@@ -120,6 +120,10 @@ model Property {
   posOrders              PosOrder[]
   orderItems             OrderItem[]
   posPayments            PosPayment[]
+  posTables              PosTable[]
+  posReservations        PosReservation[]
+  posActivities          PosActivity[]
+  posSetting             PosSetting?
   taxConfigurations      TaxConfiguration[]
   hkTasks                HkTask[]
   hkInspectionAudits     HkInspectionAudit[]
@@ -505,6 +509,8 @@ model Outlet {
   menuItems         MenuItem[]
   orders            PosOrder[]
   recipes           Recipe[]
+  tables            PosTable[]
+  posReservations   PosReservation[]
   taxConfigurations TaxConfiguration[]
   propertyId        String             @default("prop-001")
   property          Property           @relation(fields: [propertyId], references: [id])
@@ -564,15 +570,32 @@ model PosOrder {
   orderType      String    @default("dine_in") // dine_in, room_service, take_away, appointment
   tableNumber    Int?
   guestName      String?
+  guestPhone     String?
+  notes          String?
   reservationId  String?
   folioId        String?
-  status         String    @default("open") // open, in_progress, ready, served, closed, voided, refunded
+  status         String    @default("open") // open, in_progress, ready, served, closed, cancelled, voided, refunded
   serverName     String?
   guestCount     Int       @default(1)
   totalAmount    Float     @default(0)
   taxAmount      Float     @default(0)
   discountAmount Float     @default(0)
+  serviceCharge  Float     @default(0)
   paymentStatus  String    @default("unpaid")
+  billNo         String? // sequential bill number assigned at settlement
+  settledAt      DateTime?
+  settledBy      String?
+  resettleCount  Int       @default(0)
+  reprintCount   Int       @default(0)
+  kotPrintedAt   DateTime?
+  billPrintedAt  DateTime?
+  isComplimentary Boolean   @default(false)
+  compReason     String?
+  compBy         String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  splitFromId    String? // parent order this bill was split from
+  mergedFrom     String? // JSON array of source order ids merged into this bill
   voidedAt       DateTime?
   voidReason     String?
   refundedAt     DateTime?
@@ -591,10 +614,12 @@ model PosOrder {
   @@index([status])
   @@index([createdAt])
   @@index([outletId])
+  @@index([billNo])
   @@index([reservationId])
   @@index([folioId])
   @@index([propertyId, status])
   @@index([propertyId, createdAt])
+  @@index([propertyId, settledAt])
 }
 
 // ─── POS PAYMENTS ─────────────────────────────────────────────
@@ -644,14 +669,17 @@ model PosPayment {
 }
 
 model OrderItem {
-  id         String   @id @default(cuid())
-  orderId    String
-  menuItemId String
-  quantity   Int      @default(1)
-  unitPrice  Float
-  totalPrice Float
-  status     String   @default("pending") // pending, preparing, ready, served, voided
-  notes      String?
+  id              String   @id @default(cuid())
+  orderId         String
+  menuItemId      String
+  quantity        Int      @default(1)
+  unitPrice       Float
+  totalPrice      Float
+  status          String   @default("pending") // pending, preparing, ready, served, voided
+  notes           String?
+  voidReason      String?
+  isComplimentary Boolean  @default(false)
+  compReason      String?
   createdAt  DateTime @default(now())
 
   propertyId String   @default("prop-001")
@@ -663,6 +691,87 @@ model OrderItem {
   @@index([menuItemId])
   @@index([status])
   @@index([propertyId, orderId])
+}
+
+// ─── POS SETTINGS (per property) ──────────────────────────────
+// Bill numbering, service charge, rounding and receipt printer text.
+model PosSetting {
+  id                 String  @id @default(cuid())
+  billPrefix         String  @default("INV")
+  billNextNo         Int     @default(1)
+  kotPrefix          String  @default("KOT")
+  enableServiceCharge Boolean @default(false)
+  serviceChargeRate  Float   @default(10) // % applied on (subtotal - discount)
+  roundTo            Float   @default(0) // 0 = off, 1 = nearest rupee
+  printHeader        String?
+  printFooter        String?
+  updatedAt          DateTime @updatedAt
+
+  propertyId String   @default("prop-001") @unique
+  property   Property @relation(fields: [propertyId], references: [id])
+}
+
+// ─── POS TABLES (outlet floor plan) ───────────────────────────
+model PosTable {
+  id        String   @id @default(cuid())
+  outletId  String
+  number    Int
+  seats     Int      @default(4)
+  zone      String? // Main Hall, Terrace, VIP…
+  status    String   @default("available") // available | occupied | reserved | dirty
+  notes     String?
+  createdAt DateTime @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  outlet     Outlet   @relation(fields: [outletId], references: [id])
+
+  @@unique([outletId, number])
+  @@index([propertyId])
+  @@index([outletId])
+}
+
+// ─── POS TABLE RESERVATIONS (restaurant bookings) ──────────────
+model PosReservation {
+  id          String   @id @default(cuid())
+  outletId    String
+  tableNumber Int?
+  guestName   String
+  guestPhone  String?
+  partySize   Int      @default(2)
+  reservedAt  DateTime
+  status      String   @default("booked") // booked | seated | completed | cancelled | no_show
+  notes       String?
+  orderId     String? // POS order created when the party is seated
+  createdAt   DateTime @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  outlet     Outlet   @relation(fields: [outletId], references: [id])
+
+  @@index([propertyId, reservedAt])
+  @@index([status])
+  @@index([outletId])
+}
+
+// ─── POS ACTIVITY TRAIL (ticket analyzer + audit) ──────────────
+// Every terminal action (KOT printed, bill reprinted, item cancelled,
+// table transferred, order merged/split, settled/unsettled/comped…)
+// writes one row here — powers the Ticket Analyzer and audit reports.
+model PosActivity {
+  id        String   @id @default(cuid())
+  orderId   String?
+  action    String // order_opened, item_cancelled, kot_printed, bill_printed, bill_reprinted, settled, unsettled, resettle, table_transferred, order_merged, order_split, comp_applied, order_cancelled, guest_updated, reservation_*
+  details   String? // human-readable summary
+  userName  String?
+  createdAt DateTime @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+
+  @@index([orderId])
+  @@index([action])
+  @@index([propertyId, createdAt])
 }
 
 // ─── HOUSEKEEPING ─────────────────────────────────────────────

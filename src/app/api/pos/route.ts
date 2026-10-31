@@ -2,20 +2,28 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
+import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
 
 /**
  * NeoPOS API — single action-oriented route.
  *
  * Views (GET /api/pos?view=…):
- *   terminal — outlets, menu, open orders, in-house guests (for room service)
+ *   terminal — outlets, menu, open orders, in-house guests (for room service),
+ *              floor-plan tables, today's reservations and POS settings
  *   kitchen  — live tickets (open / in_progress / ready)
  *   orders   — order history with filters
  *   payments — payment ledger: every cash / card / wallet-bank / credit /
  *              room-charge record with method details + method totals
+ *   bills    — settled bills (reprint / unsettle / resettle workflows)
+ *   analyzer — ticket analyzer: timings + server performance
  *
  * Actions (POST /api/pos { action: … }):
  *   create_order · add_items · update_item_qty · set_item_status
- *   update_order_status · apply_discount · close_order · void_order · refund_order
+ *   update_order_status · apply_discount · close_order (settle/resettle) ·
+ *   void_order · refund_order
+ *   update_guest · transfer_table · merge_orders · split_order · cancel_item
+ *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
+ *   print_kot · create_reservation · update_reservation_status · seat_reservation
  *
  * close_order takes a payments[] array (split settlements supported):
  *   { action: 'close_order', orderId, payments: [
@@ -33,9 +41,22 @@ import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accou
  *   room_charge  → FolioTransaction on the guest folio + balance update
  *                → postPosRoomCharge() → Journal (DR AR, CR Revenue, CR VAT)
  *   any close    → recipe-linked items decrement Inventory stock + StockMovement
+ *
+ * Money math (server-authoritative, see recomputeOrder):
+ *   subtotal excludes voided AND complimentary items; tax is pro-rated by the
+ *   discount factor; service charge applies on (subtotal − discount) when
+ *   enabled in PosSetting; the grand total is rounded to settings.roundTo.
+ *   Settling assigns a sequential billNo (kept across unsettle/resettle).
  */
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const
+
+/** Statuses that end a ticket's lifecycle — no further edits afterwards. */
+const TERMINAL_STATUSES = ['closed', 'voided', 'refunded', 'cancelled']
+
+function isTerminal(status: string): boolean {
+  return TERMINAL_STATUSES.includes(status)
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -76,6 +97,66 @@ function serializePayment<
         }
       : null,
   }
+}
+
+/** Fetch one order with the standard include shape (items + outlet name). */
+async function loadOrder(orderId: string) {
+  return db.posOrder.findUnique({
+    where: { id: orderId },
+    include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+  })
+}
+
+/** Write one PosActivity audit row — must never block the business action. */
+async function logActivity(
+  propertyId: string,
+  orderId: string | null,
+  action: string,
+  details: string | null,
+  userName: string,
+): Promise<void> {
+  try {
+    await db.posActivity.create({ data: { propertyId, orderId, action, details, userName } })
+  } catch (err) {
+    console.warn('[pos] activity log skipped:', err instanceof Error ? err.message : String(err))
+  }
+}
+
+/**
+ * Mark a table available again when its order ends. Skips the update when
+ * another open ticket still occupies the same table (split bills share one).
+ */
+async function releaseTable(
+  propertyId: string,
+  outletId: string | null,
+  tableNumber: number | null,
+): Promise<void> {
+  if (!outletId || tableNumber == null) return
+  const stillOpen = await db.posOrder.findFirst({
+    where: {
+      propertyId,
+      outletId,
+      tableNumber,
+      status: { notIn: TERMINAL_STATUSES },
+    },
+  })
+  if (stillOpen) return
+  await db.posTable.updateMany({
+    where: { propertyId, outletId, number: tableNumber },
+    data: { status: 'available' },
+  })
+}
+
+/**
+ * Sequential bill number — assigned on first settlement, kept forever after
+ * (unsettle → resettle reuses the same number). Read-then-increment is fine.
+ */
+async function assignBillNo(propertyId: string, order: { billNo: string | null }): Promise<string> {
+  if (order.billNo) return order.billNo
+  const settings = await getOrCreatePosSetting(propertyId)
+  const billNo = `${settings.billPrefix}-${String(settings.billNextNo).padStart(4, '0')}`
+  await db.posSetting.update({ where: { id: settings.id }, data: { billNextNo: { increment: 1 } } })
+  return billNo
 }
 
 // ─── Default outlets & menu seeding (first use) ─────────────────────
@@ -148,18 +229,29 @@ async function recomputeOrder(orderId: string) {
   const order = await db.posOrder.findUnique({ where: { id: orderId } })
   if (!order) return null
 
-  const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)
-  const rawTax = items.reduce((s, i) => s + i.unitPrice * i.quantity * i.menuItem.taxRate, 0)
+  // Complimentary items are free — excluded from subtotal AND tax.
+  const billable = items.filter((i) => !i.isComplimentary)
+  const subtotal = billable.reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+  const rawTax = billable.reduce((s, i) => s + i.unitPrice * i.quantity * i.menuItem.taxRate, 0)
   const discount = Math.min(Math.max(0, order.discountAmount), subtotal)
   const factor = subtotal > 0 ? (subtotal - discount) / subtotal : 0
   const tax = rawTax * factor
 
+  const settings = await getOrCreatePosSetting(order.propertyId)
+  const serviceCharge = settings.enableServiceCharge
+    ? (subtotal - discount) * (settings.serviceChargeRate / 100)
+    : 0
+
+  let total = subtotal - discount + serviceCharge + tax
+  if (settings.roundTo > 0) total = Math.round(total / settings.roundTo) * settings.roundTo
+
   return db.posOrder.update({
     where: { id: orderId },
     data: {
-      totalAmount: round2(subtotal - discount + tax),
+      totalAmount: round2(total),
       taxAmount: round2(tax),
       discountAmount: round2(discount),
+      serviceCharge: round2(serviceCharge),
     },
     include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: true },
   })
@@ -197,7 +289,7 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
   }
 }
 
-/** Restore recipe-linked stock when a settled order is refunded. */
+/** Restore recipe-linked stock when a settled order is refunded / unsettled. */
 async function restoreInventoryForOrder(orderId: string): Promise<void> {
   try {
     const items = await db.orderItem.findMany({
@@ -243,15 +335,19 @@ export async function GET(request: NextRequest) {
 
     if (view === 'terminal') {
       await ensureDefaults(propertyId)
+      await ensurePosTables(propertyId)
 
-      const [outlets, menuItems, openOrders, checkedIn] = await Promise.all([
+      const now = new Date()
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+
+      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings] = await Promise.all([
         db.outlet.findMany({ where: { propertyId, active: true }, orderBy: { createdAt: 'asc' } }),
         db.menuItem.findMany({
           where: { propertyId },
           orderBy: [{ outletId: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
         }),
         db.posOrder.findMany({
-          where: { propertyId, status: { notIn: ['closed', 'voided', 'refunded'] } },
+          where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
           include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
@@ -263,6 +359,15 @@ export async function GET(request: NextRequest) {
             folios: { where: { status: 'open' }, select: { id: true, balance: true }, take: 1 },
           },
         }),
+        db.posTable.findMany({
+          where: { propertyId },
+          orderBy: [{ outletId: 'asc' }, { number: 'asc' }],
+        }),
+        db.posReservation.findMany({
+          where: { propertyId, reservedAt: { gte: startOfToday } },
+          orderBy: { reservedAt: 'asc' },
+        }),
+        getOrCreatePosSetting(propertyId),
       ])
 
       const inHouseGuests = checkedIn
@@ -281,6 +386,9 @@ export async function GET(request: NextRequest) {
           menuItems,
           openOrders: openOrders.map(serializeOrder),
           inHouseGuests,
+          tables,
+          reservations,
+          settings,
         },
         { headers: NO_STORE },
       )
@@ -326,6 +434,141 @@ export async function GET(request: NextRequest) {
         take: 200,
       })
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
+    }
+
+    // ── bills — settled bills for reprint / unsettle / resettle ──
+    if (view === 'bills') {
+      const range = searchParams.get('range') ?? 'today'
+      const q = (searchParams.get('q') ?? '').trim()
+      const outletId = searchParams.get('outletId')
+
+      const and: Record<string, unknown>[] = [
+        { propertyId },
+        { status: { in: ['closed', 'refunded'] } },
+      ]
+      if (outletId && outletId !== 'all') and.push({ outletId })
+
+      const now = new Date()
+      let start: Date | null = null
+      if (range === 'today') start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      else if (range === '7d') start = new Date(now.getTime() - 7 * 86400000)
+      else if (range === '30d') start = new Date(now.getTime() - 30 * 86400000)
+      // range applies to settledAt, falling back to createdAt when null
+      if (start) {
+        and.push({ OR: [{ settledAt: { gte: start } }, { settledAt: null, createdAt: { gte: start } }] })
+      }
+
+      if (q) {
+        const conds: Record<string, unknown>[] = [
+          { billNo: { contains: q } },
+          { guestName: { contains: q } },
+          { serverName: { contains: q } },
+        ]
+        if (/^\d+$/.test(q)) conds.push({ tableNumber: Number(q) })
+        and.push({ OR: conds })
+      }
+
+      const bills = await db.posOrder.findMany({
+        where: { AND: and } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+        include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+        orderBy: [{ settledAt: 'desc' }, { createdAt: 'desc' }],
+        take: 300,
+      })
+      return NextResponse.json({ bills: bills.map(serializeOrder) }, { headers: NO_STORE })
+    }
+
+    // ── analyzer — live + recent ticket timings & server performance ──
+    if (view === 'analyzer') {
+      const range = searchParams.get('range') ?? 'today'
+      const now = new Date()
+      const start = range === '7d'
+        ? new Date(now.getTime() - 7 * 86400000)
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate())
+
+      const orders = await db.posOrder.findMany({
+        where: { propertyId, createdAt: { gte: start } },
+        include: { items: true, outlet: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+      })
+
+      const minsSince = (from: Date, to: Date) => Math.max(0, Math.floor((to.getTime() - from.getTime()) / 60000))
+
+      const rows = orders.map((o) => ({
+        id: o.id,
+        billNo: o.billNo,
+        outletName: o.outlet?.name ?? null,
+        orderType: o.orderType,
+        tableNumber: o.tableNumber,
+        guestName: o.guestName,
+        serverName: o.serverName,
+        createdAt: o.createdAt.toISOString(),
+        firstKotAt: o.kotPrintedAt?.toISOString() ?? null,
+        servedAt: o.billPrintedAt?.toISOString() ?? null, // bill printed ≈ service complete
+        settledAt: o.settledAt?.toISOString() ?? null,
+        status: o.status,
+        paymentStatus: o.paymentStatus,
+        totalAmount: o.totalAmount,
+        itemCount: o.items.filter((i) => i.status !== 'voided').reduce((s, i) => s + i.quantity, 0),
+        kotMinutes: o.kotPrintedAt ? minsSince(o.createdAt, o.kotPrintedAt) : null,
+        dineMinutes: o.settledAt ? minsSince(o.createdAt, o.settledAt) : minsSince(o.createdAt, now),
+        settleMinutes: o.billPrintedAt && o.settledAt ? minsSince(o.billPrintedAt, o.settledAt) : null,
+      }))
+
+      const settledIds = new Set(rows.filter((r) => ['closed', 'refunded'].includes(r.status)).map((r) => r.id))
+      const kotValues = rows.filter((r) => r.kotMinutes != null).map((r) => r.kotMinutes as number)
+      const dineValues = rows.filter((r) => settledIds.has(r.id)).map((r) => r.dineMinutes ?? 0)
+      const settleValues = rows.filter((r) => r.settleMinutes != null).map((r) => r.settleMinutes as number)
+      const avg = (xs: number[]) => (xs.length > 0 ? round2(xs.reduce((s, x) => s + x, 0) / xs.length) : 0)
+
+      const byServerMap = new Map<string, { orders: number; revenue: number; dine: number[] }>()
+      const byOutletMap = new Map<string, { orders: number; revenue: number; dine: number[] }>()
+      for (const r of rows) {
+        const serverKey = r.serverName ?? 'Unassigned'
+        const outletKey = r.outletName ?? 'Outlet'
+        const sc = byServerMap.get(serverKey) ?? { orders: 0, revenue: 0, dine: [] }
+        const oc = byOutletMap.get(outletKey) ?? { orders: 0, revenue: 0, dine: [] }
+        sc.orders += 1
+        oc.orders += 1
+        if (settledIds.has(r.id)) {
+          sc.revenue += r.totalAmount
+          oc.revenue += r.totalAmount
+          if (r.dineMinutes != null) {
+            sc.dine.push(r.dineMinutes)
+            oc.dine.push(r.dineMinutes)
+          }
+        }
+        byServerMap.set(serverKey, sc)
+        byOutletMap.set(outletKey, oc)
+      }
+
+      return NextResponse.json(
+        {
+          orders: rows,
+          kpis: {
+            orderCount: rows.length,
+            avgKotMinutes: avg(kotValues),
+            avgDineMinutes: avg(dineValues),
+            avgSettleMinutes: avg(settleValues),
+            byServer: Array.from(byServerMap.entries())
+              .map(([serverName, v]) => ({
+                serverName,
+                orders: v.orders,
+                revenue: round2(v.revenue),
+                avgDineMinutes: avg(v.dine),
+              }))
+              .sort((a, b) => b.revenue - a.revenue),
+            byOutlet: Array.from(byOutletMap.entries())
+              .map(([outletName, v]) => ({
+                outletName,
+                orders: v.orders,
+                revenue: round2(v.revenue),
+                avgDineMinutes: avg(v.dine),
+              }))
+              .sort((a, b) => b.revenue - a.revenue),
+          },
+        },
+        { headers: NO_STORE },
+      )
     }
 
     // ── payments ledger — every recorded settlement, with method details ──
@@ -388,11 +631,14 @@ export async function GET(request: NextRequest) {
         }),
       ])
 
+      // unsettled rows are listed but excluded from money totals entirely
       const byMethod = new Map<string, { count: number; amount: number }>()
       for (const p of payments) {
         const cur = byMethod.get(p.method) ?? { count: 0, amount: 0 }
         cur.count += 1
-        cur.amount += p.status === 'refunded' ? -p.amount : p.amount
+        if (p.status !== 'unsettled') {
+          cur.amount += p.status === 'refunded' ? -p.amount : p.amount
+        }
         byMethod.set(p.method, cur)
       }
 
@@ -402,7 +648,12 @@ export async function GET(request: NextRequest) {
           outlets: outlets.map((o) => ({ id: o.id, name: o.name })),
           totals: {
             count: payments.length,
-            amount: round2(payments.reduce((s, p) => s + (p.status === 'refunded' ? -p.amount : p.amount), 0)),
+            amount: round2(
+              payments.reduce(
+                (s, p) => (p.status === 'unsettled' ? s : s + (p.status === 'refunded' ? -p.amount : p.amount)),
+                0,
+              ),
+            ),
             byMethod: Array.from(byMethod.entries())
               .map(([m, v]) => ({ method: m, count: v.count, amount: round2(v.amount) }))
               .sort((a, b) => b.amount - a.amount),
@@ -412,7 +663,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    return bad('Unknown view. Use terminal | kitchen | orders | payments.')
+    return bad('Unknown view. Use terminal | kitchen | orders | payments | bills | analyzer.')
   } catch (err) {
     console.error('[pos:GET]', err)
     return bad('Could not load POS data', 500)
@@ -447,11 +698,11 @@ export async function POST(request: NextRequest) {
       let existing: { id: string } | null = null
       if (orderType === 'dine_in' && body.tableNumber != null) {
         existing = await db.posOrder.findFirst({
-          where: { propertyId, outletId, tableNumber: Number(body.tableNumber), status: { notIn: ['closed', 'voided', 'refunded'] } },
+          where: { propertyId, outletId, tableNumber: Number(body.tableNumber), status: { notIn: TERMINAL_STATUSES } },
         })
       } else if (orderType === 'room_service' && body.reservationId) {
         existing = await db.posOrder.findFirst({
-          where: { propertyId, reservationId: String(body.reservationId), status: { notIn: ['closed', 'voided', 'refunded'] } },
+          where: { propertyId, reservationId: String(body.reservationId), status: { notIn: TERMINAL_STATUSES } },
         })
       }
 
@@ -472,6 +723,22 @@ export async function POST(request: NextRequest) {
 
       await addItemsToOrder(orderId, rawItems, propertyId)
       const order = await recomputeOrder(orderId)
+
+      if (orderType === 'dine_in' && body.tableNumber != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId, number: Number(body.tableNumber) },
+          data: { status: 'occupied' },
+        })
+      }
+      if (!existing) {
+        await logActivity(
+          propertyId,
+          orderId,
+          'order_opened',
+          `${outlet.name}${body.tableNumber != null ? ` · T${Number(body.tableNumber)}` : ''}${body.guestName ? ` · ${String(body.guestName)}` : ''}`,
+          postedBy,
+        )
+      }
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
     }
 
@@ -482,7 +749,7 @@ export async function POST(request: NextRequest) {
       if (!orderId || rawItems.length === 0) return bad('orderId and items are required')
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
       if (!order) return bad('Order not found', 404)
-      if (['closed', 'voided', 'refunded'].includes(order.status)) return bad('Order is already settled')
+      if (isTerminal(order.status)) return bad('Order is already settled')
 
       await addItemsToOrder(orderId, rawItems, propertyId)
       const updated = await recomputeOrder(orderId)
@@ -498,7 +765,7 @@ export async function POST(request: NextRequest) {
         include: { order: true },
       })
       if (!item) return bad('Item not found', 404)
-      if (['closed', 'voided', 'refunded'].includes(item.order.status)) return bad('Order is already settled')
+      if (isTerminal(item.order.status)) return bad('Order is already settled')
 
       if (qty <= 0) {
         await db.orderItem.update({ where: { id: itemId }, data: { status: 'voided', quantity: 0, totalPrice: 0 } })
@@ -546,7 +813,7 @@ export async function POST(request: NextRequest) {
       const discountAmount = Math.max(0, Number(body.discountAmount ?? 0))
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
       if (!order) return bad('Order not found', 404)
-      if (['closed', 'voided', 'refunded'].includes(order.status)) return bad('Order is already settled')
+      if (isTerminal(order.status)) return bad('Order is already settled')
       await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(discountAmount) } })
       const updated = await recomputeOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
@@ -563,6 +830,8 @@ export async function POST(request: NextRequest) {
       if (!order) return bad('Order not found', 404)
       if (order.status === 'closed') return bad('Order is already closed')
       if (order.status === 'voided') return bad('Order was voided')
+      if (order.status === 'cancelled') return bad('Order was cancelled')
+      if (order.status === 'refunded') return bad('Order was refunded — open a new ticket instead')
 
       const activeItems = order.items.filter((i) => i.status !== 'voided')
       if (activeItems.length === 0) return bad('Nothing to settle — all items were removed')
@@ -604,7 +873,7 @@ export async function POST(request: NextRequest) {
       payments = payments.filter((p) => p.method && p.amount > 0)
       if (payments.length === 0) return bad('At least one payment (method + amount) is required')
 
-      const grandTotal = order.totalAmount
+      const grandTotal = order.totalAmount // includes service charge + rounding
       const paidSum = round2(payments.reduce((s, p) => s + p.amount, 0))
       if (Math.abs(paidSum - grandTotal) > 0.011) {
         return bad(`Payments total ${paidSum.toFixed(2)} must equal the amount due ${grandTotal.toFixed(2)}`)
@@ -692,6 +961,9 @@ export async function POST(request: NextRequest) {
         : payments[0].method === 'credit' ? 'paid_credit'
         : 'room_charge'
 
+      // ── Bill numbering: assign on first settlement, keep on resettle ──
+      const billNo = await assignBillNo(propertyId, order)
+
       await db.posOrder.update({
         where: { id: order.id },
         data: {
@@ -699,8 +971,19 @@ export async function POST(request: NextRequest) {
           paymentStatus,
           folioId: roomCharge?.folioId ?? order.folioId,
           reservationId: roomCharge?.reservationId ?? order.reservationId,
+          billNo,
+          settledAt: new Date(), // resettle refreshes the time, billNo is kept
+          settledBy: postedBy,
         },
       })
+      await releaseTable(propertyId, order.outletId, order.tableNumber)
+      await logActivity(
+        propertyId,
+        order.id,
+        'settled',
+        `Bill ${billNo} settled via ${payments.map((p) => p.method).join('+')}`,
+        postedBy,
+      )
 
       // ── Accounting: one journal per order, DR lines per method ──
       if (roomCharge) {
@@ -729,8 +1012,16 @@ export async function POST(request: NextRequest) {
       // ── Inventory: decrement recipe-linked stock ──
       await decrementInventoryForOrder(order.id)
 
+      const settled = await loadOrder(order.id)
       return NextResponse.json(
-        { ok: true, orderId: order.id, paymentStatus, paymentsCreated: payments.length },
+        {
+          ok: true,
+          orderId: order.id,
+          paymentStatus,
+          paymentsCreated: payments.length,
+          billNo,
+          order: settled ? serializeOrder(settled) : null,
+        },
         { headers: NO_STORE },
       )
     }
@@ -749,6 +1040,8 @@ export async function POST(request: NextRequest) {
         data: { status: 'voided', voidedAt: new Date(), voidReason: reason },
       })
       await db.orderItem.updateMany({ where: { orderId }, data: { status: 'voided' } })
+      await releaseTable(propertyId, order.outletId, order.tableNumber)
+      await logActivity(propertyId, orderId, 'order_voided', reason, postedBy)
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
@@ -798,6 +1091,9 @@ export async function POST(request: NextRequest) {
         where: { id: orderId },
         data: { status: 'refunded', refundedAt: new Date(), refundReason: reason },
       })
+      if (order.orderType === 'dine_in') {
+        await releaseTable(propertyId, order.outletId, order.tableNumber)
+      }
 
       // reversal journal: DR Revenue + DR VAT, CR each original method account
       await postPosRefund({
@@ -812,7 +1108,540 @@ export async function POST(request: NextRequest) {
       // restore recipe-linked inventory stock
       await restoreInventoryForOrder(order.id)
 
+      await logActivity(propertyId, orderId, 'order_refunded', reason, postedBy)
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
+    }
+
+    // ── update_guest ──
+    if (action === 'update_guest') {
+      const orderId = String(body.orderId ?? '')
+      if (!orderId) return bad('orderId is required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      const data: Record<string, unknown> = {}
+      if (body.guestName !== undefined) {
+        const v = body.guestName == null ? '' : String(body.guestName).trim()
+        data.guestName = v === '' ? null : v
+      }
+      if (body.guestPhone !== undefined) {
+        const v = body.guestPhone == null ? '' : String(body.guestPhone).trim()
+        data.guestPhone = v === '' ? null : v
+      }
+      if (body.guestCount !== undefined) {
+        data.guestCount = Math.max(1, Math.floor(Number(body.guestCount) || 1))
+      }
+      if (body.notes !== undefined) {
+        const v = body.notes == null ? '' : String(body.notes).trim()
+        data.notes = v === '' ? null : v
+      }
+      if (Object.keys(data).length === 0) return bad('Nothing to update — provide guestName, guestPhone, guestCount or notes')
+
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: data as Parameters<typeof db.posOrder.update>[0]['data'],
+      })
+      await logActivity(propertyId, orderId, 'guest_updated', `Updated ${Object.keys(data).join(', ')}`, postedBy)
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── transfer_table ──
+    if (action === 'transfer_table') {
+      const orderId = String(body.orderId ?? '')
+      const toTableNumber = Number(body.toTableNumber)
+      const reason = body.reason ? String(body.reason).trim() : ''
+      if (!orderId || !Number.isFinite(toTableNumber) || toTableNumber <= 0) {
+        return bad('orderId and a positive toTableNumber are required')
+      }
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already closed')
+      if (order.orderType !== 'dine_in') return bad('Only dine-in orders can change tables')
+
+      const clash = await db.posOrder.findFirst({
+        where: {
+          propertyId,
+          outletId: order.outletId ?? undefined,
+          tableNumber: toTableNumber,
+          id: { not: order.id },
+          status: { notIn: TERMINAL_STATUSES },
+        },
+      })
+      if (clash) return bad(`Table ${toTableNumber} is already occupied by another open ticket`)
+
+      const fromTable = order.tableNumber
+      await db.posOrder.update({ where: { id: orderId }, data: { tableNumber: toTableNumber } })
+      if (order.outletId) {
+        if (fromTable != null) {
+          await releaseTable(propertyId, order.outletId, fromTable)
+        }
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: order.outletId, number: toTableNumber },
+          data: { status: 'occupied' },
+        })
+      }
+      await logActivity(
+        propertyId,
+        orderId,
+        'table_transferred',
+        `T${fromTable ?? '—'} → T${toTableNumber}${reason ? `: ${reason}` : ''}`,
+        postedBy,
+      )
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── merge_orders ──
+    if (action === 'merge_orders') {
+      const targetOrderId = String(body.targetOrderId ?? '')
+      const sourceOrderIds = Array.isArray(body.sourceOrderIds)
+        ? (body.sourceOrderIds as unknown[]).map((v) => String(v)).filter(Boolean)
+        : []
+      if (!targetOrderId || sourceOrderIds.length === 0) return bad('targetOrderId and sourceOrderIds are required')
+      if (sourceOrderIds.includes(targetOrderId)) return bad('Cannot merge a bill into itself')
+
+      const found = await db.posOrder.findMany({
+        where: { id: { in: [targetOrderId, ...sourceOrderIds] }, propertyId },
+      })
+      const target = found.find((o) => o.id === targetOrderId)
+      if (!target) return bad('Target order not found', 404)
+      const sources = found.filter((o) => o.id !== targetOrderId)
+      if (sources.length !== sourceOrderIds.length) return bad('A source order was not found', 404)
+      for (const o of [target, ...sources]) {
+        if (isTerminal(o.status)) return bad(`Order ${o.billNo ?? o.id.slice(-6)} is already closed`)
+      }
+      const outletSet = new Set([target, ...sources].map((o) => o.outletId))
+      if (outletSet.size > 1) return bad('Bills can only be merged within the same outlet')
+
+      const billLabel = target.billNo ?? target.id.slice(-6)
+      let mergedIds: string[] = []
+      try {
+        const parsed: unknown = target.mergedFrom ? JSON.parse(target.mergedFrom) : []
+        if (Array.isArray(parsed)) mergedIds = parsed.map(String)
+      } catch {
+        mergedIds = []
+      }
+
+      for (const src of sources) {
+        await db.orderItem.updateMany({ where: { orderId: src.id }, data: { orderId: targetOrderId } })
+        await db.posOrder.update({
+          where: { id: src.id },
+          data: {
+            status: 'voided',
+            voidedAt: new Date(),
+            voidReason: `Merged into bill ${billLabel}`,
+          },
+        })
+        if (src.tableNumber != null && src.tableNumber !== target.tableNumber) {
+          await releaseTable(propertyId, src.outletId, src.tableNumber)
+        }
+      }
+
+      await db.posOrder.update({
+        where: { id: targetOrderId },
+        data: { mergedFrom: JSON.stringify([...mergedIds, ...sourceOrderIds]) },
+      })
+      const updated = await recomputeOrder(targetOrderId)
+      await logActivity(
+        propertyId,
+        targetOrderId,
+        'order_merged',
+        `Merged ${sources.length} bill${sources.length > 1 ? 's' : ''} into ${billLabel}`,
+        postedBy,
+      )
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── split_order ──
+    if (action === 'split_order') {
+      const orderId = String(body.orderId ?? '')
+      const itemIds = Array.isArray(body.itemIds)
+        ? (body.itemIds as unknown[]).map((v) => String(v)).filter(Boolean)
+        : []
+      if (!orderId || itemIds.length === 0) return bad('orderId and itemIds are required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      const items = await db.orderItem.findMany({ where: { id: { in: itemIds }, orderId, propertyId } })
+      if (items.length !== itemIds.length) return bad('Some items do not belong to this order')
+
+      const newOrder = await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: order.outletId,
+          orderType: order.orderType,
+          tableNumber: order.tableNumber,
+          guestName: body.guestName ? String(body.guestName) : `${order.guestName ?? 'Guest'} (B)`,
+          guestCount: 1,
+          serverName: order.serverName,
+          status: 'open',
+          splitFromId: orderId,
+        },
+      })
+      await db.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { orderId: newOrder.id } })
+
+      const [parent, child] = await Promise.all([recomputeOrder(orderId), recomputeOrder(newOrder.id)])
+      await logActivity(propertyId, orderId, 'order_split', `Split ${itemIds.length} item(s) to bill ${newOrder.id.slice(-6)}`, postedBy)
+      await logActivity(propertyId, newOrder.id, 'order_split', `Split from bill ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      return NextResponse.json(
+        { order: child ? serializeOrder(child) : null, source: parent ? serializeOrder(parent) : null },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── cancel_item ──
+    if (action === 'cancel_item') {
+      const itemId = String(body.itemId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      if (!itemId) return bad('itemId is required')
+      if (!reason) return bad('A cancel reason is required')
+      const item = await db.orderItem.findFirst({
+        where: { id: itemId, propertyId },
+        include: { order: true, menuItem: { select: { name: true } } },
+      })
+      if (!item) return bad('Item not found', 404)
+      if (isTerminal(item.order.status)) return bad('Order is already settled')
+
+      // keep quantity — cancel reports value the item at unitPrice × quantity
+      await db.orderItem.update({ where: { id: itemId }, data: { status: 'voided', voidReason: reason } })
+      const order = await recomputeOrder(item.orderId)
+      await logActivity(
+        propertyId,
+        item.orderId,
+        'item_cancelled',
+        `${item.menuItem.name} × ${item.quantity} — ${reason}`,
+        postedBy,
+      )
+      return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
+    }
+
+    // ── cancel_order ──
+    if (action === 'cancel_order') {
+      const orderId = String(body.orderId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      if (!orderId) return bad('orderId is required')
+      if (!reason) return bad('A cancel reason is required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (order.paymentStatus !== 'unpaid') {
+        return bad('Settled orders must be unsettled or refunded, not cancelled')
+      }
+      if (order.status === 'cancelled') return NextResponse.json({ ok: true }, { headers: NO_STORE })
+
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: { status: 'cancelled', cancelledAt: new Date(), cancelReason: reason },
+      })
+      await db.orderItem.updateMany({ where: { orderId }, data: { status: 'voided' } })
+      await releaseTable(propertyId, order.outletId, order.tableNumber)
+      await logActivity(propertyId, orderId, 'order_cancelled', reason, postedBy)
+      return NextResponse.json({ ok: true }, { headers: NO_STORE })
+    }
+
+    // ── unsettle_order (reopen a settled bill; reverses folio & journal) ──
+    if (action === 'unsettle_order') {
+      const orderId = String(body.orderId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      if (!orderId) return bad('orderId is required')
+      if (!reason) return bad('An unsettle reason is required')
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { outlet: true, payments: true },
+      })
+      if (!order) return bad('Order not found', 404)
+      if (order.status !== 'closed') {
+        return bad('Only settled orders can be unsettled (refunded/voided bills cannot)')
+      }
+
+      const grandTotal = order.totalAmount
+      const net = round2(grandTotal - order.taxAmount)
+      const outletName = order.outlet?.name ?? 'Outlet'
+      const outletCode = order.outlet?.code
+
+      // reverse the folio transaction for room-charge settlements (mirrors refund)
+      const roomPayment = order.payments.find((p) => p.method === 'room_charge' && p.folioId)
+      if (roomPayment?.folioId) {
+        const folio = await db.folio.findFirst({ where: { id: roomPayment.folioId, propertyId } })
+        if (folio) {
+          await db.folioTransaction.create({
+            data: {
+              folioId: folio.id,
+              transactionType: 'miscellaneous',
+              description: `POS unsettle — ${outletName} (${reason.slice(0, 48)})`,
+              amount: -net,
+              taxAmount: -order.taxAmount,
+              totalAmount: -grandTotal,
+              reference: `POS-US-${order.id.slice(0, 8)}`,
+              outlet: outletName,
+              postedBy,
+              propertyId,
+            },
+          })
+          await db.folio.update({ where: { id: folio.id }, data: { balance: { decrement: grandTotal } } })
+        }
+      }
+
+      // the original payments stay on the ledger, flagged as unsettled
+      await db.posPayment.updateMany({ where: { orderId: order.id }, data: { status: 'unsettled' } })
+
+      // reversal journal — a later resettle posts a fresh settlement entry
+      await postPosRefund({
+        orderId: order.id, outletName, outletCode,
+        payments: order.payments.map((p) => ({
+          method: p.method, amount: p.amount,
+          reference: p.customerName ?? p.provider ?? undefined,
+        })),
+        amount: net, taxAmount: order.taxAmount, reason: `Unsettle: ${reason}`, postedBy,
+      })
+
+      // restore recipe-linked stock so a resettle re-decrements cleanly
+      await restoreInventoryForOrder(order.id)
+
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: {
+          status: 'open',
+          paymentStatus: 'unpaid',
+          resettleCount: { increment: 1 },
+          settledAt: null,
+          settledBy: null,
+          // billNo is intentionally kept for the resettle
+        },
+      })
+      if (order.orderType === 'dine_in' && order.outletId && order.tableNumber != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: order.outletId, number: order.tableNumber },
+          data: { status: 'occupied' },
+        })
+      }
+      await logActivity(propertyId, orderId, 'unsettled', reason, postedBy)
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── comp_order (whole bill complimentary — zero revenue) ──
+    if (action === 'comp_order') {
+      const orderId = String(body.orderId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      const approvedBy = String(body.approvedBy ?? '').trim()
+      if (!orderId) return bad('orderId is required')
+      if (!reason || !approvedBy) return bad('reason and approvedBy are required')
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { items: true, outlet: true },
+      })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+      if (!order.items.some((i) => i.status !== 'voided')) return bad('Nothing to comp — all items were removed')
+
+      // 100% of the billable subtotal; recompute caps it and zeroes the total
+      const billableSubtotal = order.items
+        .filter((i) => i.status !== 'voided' && !i.isComplimentary)
+        .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: {
+          isComplimentary: true,
+          compReason: reason,
+          compBy: approvedBy,
+          discountAmount: round2(billableSubtotal),
+        },
+      })
+      await recomputeOrder(orderId)
+
+      const billNo = await assignBillNo(propertyId, order)
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: {
+          status: 'closed',
+          paymentStatus: 'complimentary',
+          settledAt: new Date(),
+          settledBy: postedBy,
+          billNo,
+        },
+      })
+      // comped items still consume stock; NO PosPayment rows, NO journal
+      await decrementInventoryForOrder(orderId)
+      await releaseTable(propertyId, order.outletId, order.tableNumber)
+      await logActivity(propertyId, orderId, 'comp_applied', `Comped by ${approvedBy} — ${reason}`, postedBy)
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── comp_item (single item complimentary) ──
+    if (action === 'comp_item') {
+      const itemId = String(body.itemId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      if (!itemId) return bad('itemId is required')
+      if (!reason) return bad('A comp reason is required')
+      const item = await db.orderItem.findFirst({
+        where: { id: itemId, propertyId },
+        include: { order: true, menuItem: { select: { name: true } } },
+      })
+      if (!item) return bad('Item not found', 404)
+      if (isTerminal(item.order.status)) return bad('Order is already settled')
+
+      // status/quantity are kept — recompute excludes comps from the totals
+      await db.orderItem.update({ where: { id: itemId }, data: { isComplimentary: true, compReason: reason } })
+      const order = await recomputeOrder(item.orderId)
+      await logActivity(
+        propertyId,
+        item.orderId,
+        'comp_applied',
+        `${item.menuItem.name} × ${item.quantity} comped — ${reason}`,
+        postedBy,
+      )
+      return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
+    }
+
+    // ── print_bill (first print vs reprint) ──
+    if (action === 'print_bill') {
+      const orderId = String(body.orderId ?? '')
+      if (!orderId) return bad('orderId is required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      const billLabel = order.billNo ?? orderId.slice(-6)
+      if (order.billPrintedAt) {
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: { reprintCount: { increment: 1 }, billPrintedAt: new Date() },
+        })
+        await logActivity(propertyId, orderId, 'bill_reprinted', `Bill ${billLabel} reprinted (×${order.reprintCount + 1})`, postedBy)
+      } else {
+        await db.posOrder.update({ where: { id: orderId }, data: { billPrintedAt: new Date() } })
+        await logActivity(propertyId, orderId, 'bill_printed', `Bill ${billLabel} printed`, postedBy)
+      }
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── print_kot (kitchen order ticket) ──
+    if (action === 'print_kot') {
+      const orderId = String(body.orderId ?? '')
+      if (!orderId) return bad('orderId is required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (!order.kotPrintedAt) {
+        await db.posOrder.update({ where: { id: orderId }, data: { kotPrintedAt: new Date() } })
+      }
+      await logActivity(propertyId, orderId, 'kot_printed', `KOT for ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      const updated = await loadOrder(orderId)
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── create_reservation ──
+    if (action === 'create_reservation') {
+      const outletId = String(body.outletId ?? '')
+      const guestName = String(body.guestName ?? '').trim()
+      const reservedAtRaw = body.reservedAt ? String(body.reservedAt) : ''
+      if (!outletId || !guestName || !reservedAtRaw) {
+        return bad('outletId, guestName and reservedAt are required')
+      }
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
+      if (!outlet) return bad('Outlet not found', 404)
+      const reservedAt = new Date(reservedAtRaw)
+      if (Number.isNaN(reservedAt.getTime())) return bad('Invalid reservedAt date')
+
+      const partySize = Math.max(1, Math.floor(Number(body.partySize ?? 2)) || 2)
+      const tableNumber = body.tableNumber != null && String(body.tableNumber) !== '' ? Number(body.tableNumber) : null
+      const reservation = await db.posReservation.create({
+        data: {
+          propertyId,
+          outletId,
+          guestName,
+          guestPhone: body.guestPhone ? String(body.guestPhone) : null,
+          partySize,
+          reservedAt,
+          tableNumber: tableNumber != null && Number.isFinite(tableNumber) ? tableNumber : null,
+          notes: body.notes ? String(body.notes) : null,
+          status: 'booked',
+        },
+      })
+      if (reservation.tableNumber != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId, number: reservation.tableNumber },
+          data: { status: 'reserved' },
+        })
+      }
+      await logActivity(
+        propertyId,
+        null,
+        'reservation_created',
+        `${guestName} · ${partySize} pax · ${outlet.name}`,
+        postedBy,
+      )
+      return NextResponse.json({ reservation }, { headers: NO_STORE })
+    }
+
+    // ── update_reservation_status ──
+    if (action === 'update_reservation_status') {
+      const reservationId = String(body.reservationId ?? '')
+      const status = String(body.status ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      if (!['booked', 'seated', 'completed', 'cancelled', 'no_show'].includes(status)) {
+        return bad('Invalid reservation status')
+      }
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+
+      const updated = await db.posReservation.update({ where: { id: reservationId }, data: { status } })
+      // free the table when the booking dies or the party is done
+      if (
+        reservation.tableNumber != null &&
+        ['cancelled', 'no_show', 'completed'].includes(status)
+      ) {
+        await releaseTable(propertyId, reservation.outletId, reservation.tableNumber)
+      }
+      await logActivity(propertyId, updated.orderId, `reservation_${status}`, `${updated.guestName} → ${status}`, postedBy)
+      return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
+    }
+
+    // ── seat_reservation (open a dine-in ticket for the booking) ──
+    if (action === 'seat_reservation') {
+      const reservationId = String(body.reservationId ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+      if (reservation.status !== 'booked') return bad('Only booked reservations can be seated')
+
+      const tableNumber =
+        body.tableNumber != null && String(body.tableNumber) !== ''
+          ? Number(body.tableNumber)
+          : reservation.tableNumber
+      const order = await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: reservation.outletId,
+          orderType: 'dine_in',
+          tableNumber: tableNumber != null && Number.isFinite(tableNumber) ? tableNumber : null,
+          guestName: reservation.guestName,
+          guestCount: Math.max(1, reservation.partySize),
+          serverName: postedBy,
+          status: 'open',
+        },
+      })
+      await db.posReservation.update({
+        where: { id: reservationId },
+        data: { status: 'seated', orderId: order.id },
+      })
+      if (order.tableNumber != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: reservation.outletId, number: order.tableNumber },
+          data: { status: 'occupied' },
+        })
+      }
+      await logActivity(
+        propertyId,
+        order.id,
+        'reservation_seated',
+        `${reservation.guestName} seated${order.tableNumber != null ? ` at T${order.tableNumber}` : ''}`,
+        postedBy,
+      )
+      const created = await loadOrder(order.id)
+      return NextResponse.json({ order: created ? serializeOrder(created) : null }, { headers: NO_STORE })
     }
 
     return bad('Unknown action')

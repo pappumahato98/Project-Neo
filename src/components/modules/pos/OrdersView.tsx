@@ -3,13 +3,15 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  Loader2, ChevronDown, ChevronRight, CircleOff, Undo2, ReceiptText, Filter,
+  Loader2, ChevronDown, ChevronRight, CircleOff, Undo2, ReceiptText, Filter, ChefHat,
+  RotateCcw, XCircle, BarChart3, Hourglass, CheckCircle2,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -18,10 +20,12 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  useOrdersData, usePosAction, fmt, ORDER_TYPE_LABEL, type PosOrder,
+  useOrdersData, useTerminalData, usePosAction, fmt, ORDER_TYPE_LABEL,
+  type PosOrder,
 } from './pos-data'
-import { usePropertyStore } from '@/lib/store'
-import { useTerminalData } from './pos-data'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
+import { BillPrintDialog } from './BillPrint'
+import { PaymentSheet } from './PaymentSheet'
 
 const RANGES = [
   { value: 'today', label: 'Today' },
@@ -29,6 +33,8 @@ const RANGES = [
   { value: '7d', label: 'Last 7 days' },
   { value: 'all', label: 'All time' },
 ]
+
+const OPENISH = ['open', 'in_progress', 'ready', 'served']
 
 const STATUS_BADGE: Record<string, string> = {
   open: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
@@ -51,21 +57,94 @@ const PAYMENT_BADGE: Record<string, string> = {
   refunded: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
 }
 
-export function OrdersView() {
+type ReasonKind = 'void' | 'refund' | 'cancel' | 'resettle'
+
+export function OrdersView({ serverName }: { serverName?: string }) {
   const { activeProperty } = usePropertyStore()
+  const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
   const [range, setRange] = React.useState('today')
   const [outletId, setOutletId] = React.useState('all')
   const [status, setStatus] = React.useState('all')
   const [payment, setPayment] = React.useState('all')
   const [expanded, setExpanded] = React.useState<string | null>(null)
-  const [actionOrder, setActionOrder] = React.useState<{ order: PosOrder; kind: 'void' | 'refund' } | null>(null)
+
+  const [actionOrder, setActionOrder] = React.useState<{ order: PosOrder; kind: ReasonKind } | null>(null)
+  const [billOrder, setBillOrder] = React.useState<PosOrder | null>(null)
+  const [billMode, setBillMode] = React.useState<'bill' | 'kot'>('bill')
+  const [billOpen, setBillOpen] = React.useState(false)
+  const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
+  const [payOpen, setPayOpen] = React.useState(false)
 
   const { data, isLoading } = useOrdersData(pid, { range, outletId, status, payment })
   const terminal = useTerminalData(pid)
   const action = usePosAction(pid)
   const orders = data?.orders ?? []
   const outlets = terminal.data?.outlets ?? []
+  const busy = action.isPending
+
+  const openValue = orders
+    .filter((o) => OPENISH.includes(o.status) && o.paymentStatus === 'unpaid')
+    .reduce((s, o) => s + o.totalAmount, 0)
+  const settledValue = orders
+    .filter((o) => o.status === 'closed')
+    .reduce((s, o) => s + o.totalAmount, 0)
+  const refundedCount = orders.filter((o) => o.status === 'refunded').length
+
+  function openBillPrint(order: PosOrder, mode: 'bill' | 'kot') {
+    setBillOrder(order)
+    setBillMode(mode)
+    setBillOpen(true)
+  }
+
+  function logPrint(orderId: string, kind: 'print_bill' | 'print_kot') {
+    action.mutate(
+      { action: kind, orderId },
+      { onError: (e: Error) => toast.error(e.message || 'Could not log the print') },
+    )
+  }
+
+  function confirmReason(reason: string) {
+    if (!actionOrder) return
+    const { kind, order } = actionOrder
+    if (kind === 'resettle') {
+      action.mutate(
+        { action: 'unsettle_order', orderId: order.id, reason },
+        {
+          onSuccess: (res) => {
+            toast.success('Bill reopened — capture the new payment')
+            setActionOrder(null)
+            if (res.order) {
+              setPayOrder(res.order)
+              setPayOpen(true)
+            }
+          },
+          onError: (e: Error) => toast.error(e.message || 'Reopen failed'),
+        },
+      )
+      return
+    }
+    if (kind === 'cancel') {
+      action.mutate(
+        { action: 'cancel_order', orderId: order.id, reason },
+        {
+          onSuccess: () => { toast.success('Order cancelled'); setActionOrder(null) },
+          onError: (e: Error) => toast.error(e.message || 'Cancel failed'),
+        },
+      )
+      return
+    }
+    action.mutate(
+      { action: kind === 'void' ? 'void_order' : 'refund_order', orderId: order.id, reason },
+      {
+        onSuccess: () => {
+          toast.success(kind === 'void' ? 'Order voided' : 'Refund recorded')
+          setActionOrder(null)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Action failed'),
+      },
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -114,15 +193,32 @@ export function OrdersView() {
             </SelectContent>
           </Select>
         </div>
-        <Badge variant="outline" className="mb-1.5 ml-auto gap-1 text-[11px]">
+        <Badge variant="outline" className="mb-1.5 gap-1 text-[11px]">
           <Filter className="size-3" /> {orders.length} order{orders.length === 1 ? '' : 's'}
         </Badge>
+        <Button
+          variant="outline"
+          size="sm"
+          className="mb-1 ml-auto gap-1.5"
+          onClick={() => navigateTo('pos', 'reports')}
+          title="Ticket Analyzer — timing & server performance"
+        >
+          <BarChart3 className="size-3.5" /> <span className="hidden sm:inline">Ticket Analyzer</span>
+        </Button>
+      </div>
+
+      {/* stats */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat icon={ReceiptText} label="Orders" value={String(orders.length)} tone="text-orange-600" />
+        <Stat icon={Hourglass} label="Open value" value={fmt(openValue)} tone="text-amber-600" />
+        <Stat icon={CheckCircle2} label="Settled revenue" value={fmt(settledValue)} tone="text-emerald-600" />
+        <Stat icon={Undo2} label="Refunded" value={String(refundedCount)} tone={refundedCount > 0 ? 'text-rose-600' : 'text-muted-foreground'} />
       </div>
 
       {/* list */}
       {isLoading ? (
-        <div className="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" /> Loading orders…
+        <div className="space-y-2">
+          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}
         </div>
       ) : (
         <ScrollArea className="min-h-0 flex-1 rounded-2xl border border-border bg-card">
@@ -131,6 +227,8 @@ export function OrdersView() {
               const isOpen = expanded === o.id
               const canVoid = o.paymentStatus === 'unpaid' && !['closed', 'voided', 'refunded'].includes(o.status)
               const canRefund = o.status === 'closed' && o.paymentStatus !== 'unpaid'
+              const canCancel = o.paymentStatus === 'unpaid' && OPENISH.includes(o.status)
+              const canResettle = o.status === 'closed'
               return (
                 <div key={o.id}>
                   <div className="flex items-center gap-2 px-3 py-2.5 hover:bg-muted/40">
@@ -145,6 +243,29 @@ export function OrdersView() {
                       {new Date(o.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
                       <div className="text-[9px] opacity-70">
                         {new Date(o.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+                      </div>
+                    </div>
+                    <div className="hidden w-[104px] shrink-0 flex-col gap-0.5 md:flex">
+                      <span className="truncate font-mono text-[11px] font-semibold">{o.billNo ?? '—'}</span>
+                      <div className="flex flex-wrap gap-0.5">
+                        {o.isComplimentary && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-violet-600" title={o.compReason ?? 'Complimentary'}>COMP</Badge>
+                        )}
+                        {o.splitFromId && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-cyan-600" title="Split from another ticket">Split</Badge>
+                        )}
+                        {o.mergedFrom && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-teal-600" title={`Merged from ${o.mergedFrom}`}>Merged</Badge>
+                        )}
+                        {(o.resettleCount ?? 0) > 0 && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-amber-600" title={`Resettled ${o.resettleCount} time(s)`}>resettle ×{o.resettleCount}</Badge>
+                        )}
+                        {o.status === 'cancelled' && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-rose-600" title={o.cancelReason ?? 'Cancelled'}>CXL</Badge>
+                        )}
+                        {o.status === 'voided' && (
+                          <Badge variant="outline" className="h-4 px-1 text-[8px] text-rose-600" title={o.voidReason ?? 'Voided'}>Void</Badge>
+                        )}
                       </div>
                     </div>
                     <div className="min-w-0 flex-1">
@@ -164,13 +285,54 @@ export function OrdersView() {
                       {o.paymentStatus.replace('_', ' ')}
                     </span>
                     <span className="w-20 text-right text-xs font-bold">{fmt(o.totalAmount)}</span>
-                    <div className="flex w-16 shrink-0 justify-end gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                      <button
+                        onClick={() => openBillPrint(o, 'bill')}
+                        className="rounded-md border border-border p-1 text-muted-foreground hover:text-foreground"
+                        aria-label="Print bill"
+                        title="Print bill"
+                        disabled={busy}
+                      >
+                        <ReceiptText className="size-3" />
+                      </button>
+                      <button
+                        onClick={() => openBillPrint(o, 'kot')}
+                        className="rounded-md border border-border p-1 text-muted-foreground hover:text-foreground"
+                        aria-label="Print KOT"
+                        title="Print KOT / BOT"
+                        disabled={busy}
+                      >
+                        <ChefHat className="size-3" />
+                      </button>
+                      {canResettle && (
+                        <button
+                          onClick={() => setActionOrder({ order: o, kind: 'resettle' })}
+                          className="rounded-md border border-border p-1 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
+                          aria-label="Resettle order"
+                          title="Resettle — reopen and capture a new payment"
+                          disabled={busy}
+                        >
+                          <RotateCcw className="size-3" />
+                        </button>
+                      )}
+                      {canCancel && (
+                        <button
+                          onClick={() => setActionOrder({ order: o, kind: 'cancel' })}
+                          className="rounded-md border border-border p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
+                          aria-label="Cancel order"
+                          title="Cancel order"
+                          disabled={busy}
+                        >
+                          <XCircle className="size-3" />
+                        </button>
+                      )}
                       {canVoid && (
                         <button
                           onClick={() => setActionOrder({ order: o, kind: 'void' })}
                           className="rounded-md border border-border p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
                           aria-label="Void order"
                           title="Void order"
+                          disabled={busy}
                         >
                           <CircleOff className="size-3" />
                         </button>
@@ -181,6 +343,7 @@ export function OrdersView() {
                           className="rounded-md border border-border p-1 text-fuchsia-500 hover:bg-fuchsia-50 dark:hover:bg-fuchsia-950"
                           aria-label="Refund order"
                           title="Refund order"
+                          disabled={busy}
                         >
                           <Undo2 className="size-3" />
                         </button>
@@ -202,14 +365,17 @@ export function OrdersView() {
                         ))}
                       </div>
                       <div className="mt-2 flex flex-wrap justify-end gap-4 text-[11px] text-muted-foreground">
+                        <span>Bill No: <b className="text-foreground">{o.billNo ?? '—'}</b></span>
                         <span>Net: <b className="text-foreground">{fmt(o.totalAmount - o.taxAmount)}</b></span>
                         <span>VAT: <b className="text-foreground">{fmt(o.taxAmount)}</b></span>
                         {o.discountAmount > 0 && <span>Discount: <b className="text-foreground">− {fmt(o.discountAmount)}</b></span>}
                         <span>Served by: <b className="text-foreground">{o.serverName ?? '—'}</b></span>
                         {o.reservationId && <span>Linked to reservation</span>}
                       </div>
+                      {o.cancelReason && <p className="mt-1 text-[11px] text-rose-500">Cancel reason: {o.cancelReason}</p>}
                       {o.voidReason && <p className="mt-1 text-[11px] text-rose-500">Void reason: {o.voidReason}</p>}
                       {o.refundReason && <p className="mt-1 text-[11px] text-fuchsia-500">Refund reason: {o.refundReason}</p>}
+                      {o.compReason && <p className="mt-1 text-[11px] text-violet-500">Complimentary — {o.compReason}{o.compBy ? ` (by ${o.compBy})` : ''}</p>}
                     </div>
                   )}
                 </div>
@@ -225,29 +391,53 @@ export function OrdersView() {
         </ScrollArea>
       )}
 
-      {/* void / refund dialog */}
+      {/* reason dialog (void / refund / cancel / resettle) */}
       <ReasonDialog
         state={actionOrder}
-        busy={action.isPending}
+        busy={busy}
         onClose={() => setActionOrder(null)}
-        onConfirm={(reason) => {
-          if (!actionOrder) return
-          action.mutate(
-            {
-              action: actionOrder.kind === 'void' ? 'void_order' : 'refund_order',
-              orderId: actionOrder.order.id,
-              reason,
-            },
-            {
-              onSuccess: () => {
-                toast.success(actionOrder.kind === 'void' ? 'Order voided' : 'Refund recorded')
-                setActionOrder(null)
-              },
-              onError: (e: Error) => toast.error(e.message || 'Action failed'),
-            },
-          )
-        }}
+        onConfirm={confirmReason}
       />
+
+      {/* bill / KOT print */}
+      <BillPrintDialog
+        open={billOpen}
+        onOpenChange={(v) => { setBillOpen(v); if (!v) setBillOrder(null) }}
+        order={billOrder}
+        settings={terminal.data?.settings}
+        outletType={billOrder ? outlets.find((o) => o.id === billOrder.outletId)?.type ?? null : null}
+        mode={billMode}
+        onPrinted={() => { if (billOrder) logPrint(billOrder.id, billMode === 'bill' ? 'print_bill' : 'print_kot') }}
+      />
+
+      {/* resettle payment sheet */}
+      <PaymentSheet
+        open={payOpen}
+        onOpenChange={(v) => { setPayOpen(v); if (!v) setPayOrder(null) }}
+        order={payOrder}
+        inHouseGuests={terminal.data?.inHouseGuests ?? []}
+        presetGuest={null}
+        busy={busy}
+        cashierName={serverName}
+        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'settlement') }}
+        onSettle={(payload, onSuccess) =>
+          action.mutate(payload, {
+            onSuccess: (res) => { onSuccess(res); toast.success('Bill settled — payment recorded in the ledger') },
+            onError: (e: Error) => toast.error(e.message || 'Settlement failed'),
+          })
+        }
+      />
+    </div>
+  )
+}
+
+function Stat({ icon: Icon, label, value, tone }: { icon: React.ElementType; label: string; value: string; tone: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+      <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        <Icon className={cn('size-3.5', tone)} /> {label}
+      </div>
+      <p className="mt-1 text-base font-bold tabular-nums">{value}</p>
     </div>
   )
 }
@@ -255,7 +445,7 @@ export function OrdersView() {
 function ReasonDialog({
   state, busy, onClose, onConfirm,
 }: {
-  state: { order: PosOrder; kind: 'void' | 'refund' } | null
+  state: { order: PosOrder; kind: ReasonKind } | null
   busy: boolean
   onClose: () => void
   onConfirm: (reason: string) => void
@@ -263,17 +453,42 @@ function ReasonDialog({
   const [reason, setReason] = React.useState('')
   React.useEffect(() => { if (state) setReason('') }, [state])
   if (!state) return null
-  const isVoid = state.kind === 'void'
+
+  const meta: Record<ReasonKind, { title: string; desc: string; btn: string; cls: string }> = {
+    void: {
+      title: 'Void order',
+      desc: 'Voiding removes the ticket from service. Only unpaid orders can be voided.',
+      btn: 'Void order',
+      cls: 'bg-rose-600 text-white hover:bg-rose-700',
+    },
+    refund: {
+      title: 'Record refund',
+      desc: 'Marks this settled order as refunded. Journal reversal should be handled in Accounting.',
+      btn: 'Record refund',
+      cls: 'bg-fuchsia-600 text-white hover:bg-fuchsia-700',
+    },
+    cancel: {
+      title: 'Cancel order',
+      desc: 'Cancelling closes the open ticket without settlement. The reason is kept in the audit trail.',
+      btn: 'Cancel order',
+      cls: 'bg-rose-600 text-white hover:bg-rose-700',
+    },
+    resettle: {
+      title: 'Resettle bill',
+      desc: 'Reopens this settled bill as an unpaid ticket so you can capture a new payment. Previous payment records are reversed.',
+      btn: 'Reopen bill',
+      cls: 'bg-amber-600 text-white hover:bg-amber-700',
+    },
+  }
+  const m = meta[state.kind]
+
   return (
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{isVoid ? 'Void order' : 'Record refund'}</DialogTitle>
+          <DialogTitle>{m.title}</DialogTitle>
           <DialogDescription>
-            {isVoid
-              ? 'Voiding removes the ticket from service. Only unpaid orders can be voided.'
-              : 'Marks this settled order as refunded. Journal reversal should be handled in Accounting.'}
-            {' '}#{state.order.id.slice(-6)} — {fmt(state.order.totalAmount)}
+            {m.desc} #{state.order.id.slice(-6)} — {fmt(state.order.totalAmount)}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -283,12 +498,12 @@ function ReasonDialog({
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
           <Button
-            className={isVoid ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-fuchsia-600 text-white hover:bg-fuchsia-700'}
+            className={m.cls}
             disabled={busy || !reason.trim()}
             onClick={() => onConfirm(reason.trim())}
           >
             {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            {isVoid ? 'Void order' : 'Record refund'}
+            {m.btn}
           </Button>
         </DialogFooter>
       </DialogContent>

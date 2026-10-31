@@ -1,0 +1,694 @@
+'use client'
+
+/**
+ * SettingsView — POS configuration.
+ *
+ *   • Billing & Receipts — bill/KOT prefixes, bill counter (reset),
+ *     service charge, rounding, receipt header/footer
+ *   • Tables & Floor    — per-outlet table registry with live status
+ *     and open-ticket markers
+ *   • Tax Setup         — tax rates applied to new orders (ported
+ *     from TaxConfigView)
+ */
+
+import * as React from 'react'
+import { toast } from 'sonner'
+import {
+  Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
+  Armchair, Hash,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Textarea } from '@/components/ui/textarea'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import { useQueryClient } from '@tanstack/react-query'
+import { apiFetch } from '@/lib/api'
+import {
+  usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
+  type PosTable, type TaxConfig,
+} from './pos-data'
+import { usePropertyStore } from '@/lib/store'
+
+const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
+  { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
+  { id: 'occupied', label: 'Occupied', dot: 'bg-amber-500' },
+  { id: 'reserved', label: 'Reserved', dot: 'bg-violet-500' },
+  { id: 'dirty', label: 'Dirty', dot: 'bg-slate-400' },
+]
+
+function nextBillNo(prefix: string, n: number): string {
+  const p = prefix || 'INV'
+  return `${p}${p.endsWith('-') ? '' : '-'}${String(n).padStart(4, '0')}`
+}
+
+export function SettingsView() {
+  const { activeProperty } = usePropertyStore()
+  const pid = activeProperty?.id
+  const settingsQ = usePosSettings(pid)
+  const terminal = useTerminalData(pid)
+  const mutation = useSettingsAction(pid)
+
+  const settings = settingsQ.data?.settings
+  const tables = settingsQ.data?.tables ?? []
+  const outlets = React.useMemo(
+    () => settingsQ.data?.outlets ?? [],
+    [settingsQ.data?.outlets],
+  )
+
+  // ── billing form ──
+  const [form, setForm] = React.useState<{
+    billPrefix: string
+    kotPrefix: string
+    enableServiceCharge: boolean
+    serviceChargeRate: string
+    roundTo: string
+    printHeader: string
+    printFooter: string
+  } | null>(null)
+
+  React.useEffect(() => {
+    if (settings && !form) {
+      setForm({
+        billPrefix: settings.billPrefix,
+        kotPrefix: settings.kotPrefix,
+        enableServiceCharge: settings.enableServiceCharge,
+        serviceChargeRate: String(settings.serviceChargeRate),
+        roundTo: String(settings.roundTo),
+        printHeader: settings.printHeader ?? '',
+        printFooter: settings.printFooter ?? '',
+      })
+    }
+  }, [settings, form])
+
+  // ── bill counter reset ──
+  const [resetOpen, setResetOpen] = React.useState(false)
+  const [counterInput, setCounterInput] = React.useState('')
+
+  // ── tables ──
+  const [tableOutlet, setTableOutlet] = React.useState('')
+  React.useEffect(() => {
+    if (!tableOutlet && outlets.length > 0) setTableOutlet(outlets[0].id)
+  }, [outlets, tableOutlet])
+
+  const [newTable, setNewTable] = React.useState({ number: '', seats: '', zone: '' })
+  const [deleteTable, setDeleteTable] = React.useState<PosTable | null>(null)
+
+  const outletTables = tables.filter((t) => t.outletId === tableOutlet)
+  const openTickets = terminal.data?.openOrders ?? []
+  const hasOpenTicket = (t: PosTable) =>
+    openTickets.some((o) => o.outletId === t.outletId && o.tableNumber === t.number)
+
+  const busy = mutation.isPending
+
+  function saveSettings() {
+    if (!form) return
+    mutation.mutate(
+      {
+        action: 'save_settings',
+        billPrefix: form.billPrefix.trim() || 'INV',
+        kotPrefix: form.kotPrefix.trim() || 'KOT',
+        enableServiceCharge: form.enableServiceCharge,
+        serviceChargeRate: Number(form.serviceChargeRate) || 0,
+        roundTo: Number(form.roundTo) || 0,
+        printHeader: form.printHeader || null,
+        printFooter: form.printFooter || null,
+      },
+      {
+        onSuccess: () => toast.success('Billing settings saved'),
+        onError: (e: Error) => toast.error(e.message || 'Save failed'),
+      },
+    )
+  }
+
+  function resetCounter() {
+    const n = Number(counterInput)
+    if (!Number.isInteger(n) || n < 1) { toast.error('Enter a positive whole number'); return }
+    mutation.mutate(
+      { action: 'reset_counter', billNextNo: n },
+      {
+        onSuccess: () => {
+          toast.success(`Bill counter set — next bill ${nextBillNo(form?.billPrefix ?? settings?.billPrefix ?? 'INV', n)}`)
+          setResetOpen(false)
+          setCounterInput('')
+        },
+        onError: (e: Error) => toast.error(e.message || 'Reset failed'),
+      },
+    )
+  }
+
+  function addTable() {
+    const n = Number(newTable.number)
+    if (!tableOutlet) { toast.error('Select an outlet first'); return }
+    if (!Number.isInteger(n) || n < 1) { toast.error('Table number must be a positive whole number'); return }
+    mutation.mutate(
+      {
+        action: 'add_table',
+        outletId: tableOutlet,
+        number: n,
+        seats: Number(newTable.seats) || 2,
+        zone: newTable.zone.trim() || null,
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Table ${n} added`)
+          setNewTable({ number: '', seats: '', zone: '' })
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not add table'),
+      },
+    )
+  }
+
+  function updateTableStatus(t: PosTable, status: string) {
+    mutation.mutate(
+      { action: 'update_table', tableId: t.id, status },
+      {
+        onSuccess: () => toast.success(`Table ${t.number} marked ${status}`),
+        onError: (e: Error) => toast.error(e.message || 'Update failed'),
+      },
+    )
+  }
+
+  function confirmDeleteTable() {
+    if (!deleteTable) return
+    mutation.mutate(
+      { action: 'delete_table', tableId: deleteTable.id },
+      {
+        onSuccess: () => { toast.success(`Table ${deleteTable.number} deleted`); setDeleteTable(null) },
+        onError: (e: Error) => toast.error(e.message || 'Delete failed'),
+      },
+    )
+  }
+
+  if (settingsQ.isLoading) {
+    return (
+      <div className="h-full space-y-4">
+        <Skeleton className="h-72 rounded-2xl" />
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-80 rounded-2xl" />
+          <Skeleton className="h-80 rounded-2xl" />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <ScrollArea className="h-full">
+      <div className="grid gap-4 pb-4 lg:grid-cols-2">
+        {/* ── Billing & Receipts ── */}
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <ReceiptText className="size-4 text-orange-600" /> Billing &amp; Receipts
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Bill prefix</Label>
+                <Input
+                  value={form?.billPrefix ?? ''}
+                  onChange={(e) => form && setForm({ ...form, billPrefix: e.target.value.toUpperCase() })}
+                  placeholder="INV"
+                  className="h-9 font-mono text-xs uppercase"
+                  disabled={!form}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">KOT prefix</Label>
+                <Input
+                  value={form?.kotPrefix ?? ''}
+                  onChange={(e) => form && setForm({ ...form, kotPrefix: e.target.value.toUpperCase() })}
+                  placeholder="KOT"
+                  className="h-9 font-mono text-xs uppercase"
+                  disabled={!form}
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label className="text-xs">Bill counter — next number</Label>
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 flex-1 items-center gap-2 rounded-lg border border-border bg-muted/40 px-3">
+                    <Hash className="size-3.5 text-muted-foreground" />
+                    <span className="font-mono text-sm font-bold tracking-wide">
+                      {settings ? nextBillNo(form?.billPrefix ?? settings.billPrefix, settings.billNextNo) : '—'}
+                    </span>
+                  </div>
+                  <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setResetOpen(true)} disabled={busy}>
+                    <RotateCcw className="size-3.5" /> Reset
+                  </Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground">Counters increment on each settled bill</p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs">Service charge</Label>
+                  <Switch
+                    checked={form?.enableServiceCharge ?? false}
+                    onCheckedChange={(v) => form && setForm({ ...form, enableServiceCharge: v })}
+                    aria-label="Enable service charge"
+                    disabled={!form}
+                  />
+                </div>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={form?.serviceChargeRate ?? ''}
+                  onChange={(e) => form && setForm({ ...form, serviceChargeRate: e.target.value })}
+                  placeholder="10"
+                  className="h-9 text-xs"
+                  disabled={!form || !form.enableServiceCharge}
+                />
+                <p className="text-[10px] text-muted-foreground">% on (subtotal − discount), added before VAT</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Rounding</Label>
+                <Select
+                  value={form?.roundTo ?? '0'}
+                  onValueChange={(v) => form && setForm({ ...form, roundTo: v })}
+                  disabled={!form}
+                >
+                  <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">Off — keep exact amount</SelectItem>
+                    <SelectItem value="1">Nearest rupee</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] text-muted-foreground">Rounding and service charge apply to new tickets</p>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Receipt header</Label>
+                <Textarea
+                  value={form?.printHeader ?? ''}
+                  onChange={(e) => form && setForm({ ...form, printHeader: e.target.value })}
+                  placeholder={'MERIDIAN GRAND\nKathmandu, Nepal'}
+                  className="min-h-20 font-mono text-xs"
+                  disabled={!form}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Receipt footer</Label>
+                <Textarea
+                  value={form?.printFooter ?? ''}
+                  onChange={(e) => form && setForm({ ...form, printFooter: e.target.value })}
+                  placeholder="Thank you for dining with us!"
+                  className="min-h-20 font-mono text-xs"
+                  disabled={!form}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+              <p className="text-[10px] text-muted-foreground">Rounding and service charge apply to new tickets</p>
+              <Button size="sm" className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={saveSettings} disabled={busy || !form}>
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save settings
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Tables & Floor ── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Armchair className="size-4 text-teal-600" /> Tables &amp; Floor
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Select value={tableOutlet} onValueChange={setTableOutlet}>
+              <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Outlet" /></SelectTrigger>
+              <SelectContent>
+                {outlets.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {outletTables.map((t) => {
+                const meta = TABLE_STATUSES.find((s) => s.id === t.status) ?? TABLE_STATUSES[0]
+                const open = hasOpenTicket(t)
+                return (
+                  <div key={t.id} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold">
+                        Table {t.number}
+                        {open && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" title="This table has an open ticket">
+                            <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> open ticket
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {t.seats} seats{t.zone ? ` · ${t.zone}` : ''}
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                      <span className={cn('size-2 rounded-full', meta.dot)} /> {meta.label}
+                    </span>
+                    <Select value={t.status} onValueChange={(v) => updateTableStatus(t, v)} disabled={busy}>
+                      <SelectTrigger className="h-7 w-[104px] text-[11px]" aria-label={`Table ${t.number} status`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TABLE_STATUSES.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <button
+                      onClick={() => setDeleteTable(t)}
+                      className="rounded-md border border-border p-1.5 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
+                      aria-label={`Delete table ${t.number}`}
+                      title="Delete table"
+                      disabled={busy}
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </div>
+                )
+              })}
+              {outletTables.length === 0 && (
+                <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
+                  <Armchair className="size-7 opacity-40" />
+                  <p className="text-xs">No tables for this outlet — add the first one below</p>
+                </div>
+              )}
+            </div>
+
+            {/* add table inline form */}
+            <div className="rounded-xl border border-dashed border-border p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                <Plus className="size-3.5" /> Add table
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <Input
+                  type="number" min={1}
+                  value={newTable.number}
+                  onChange={(e) => setNewTable((f) => ({ ...f, number: e.target.value }))}
+                  placeholder="No."
+                  className="h-8 text-xs"
+                  aria-label="Table number"
+                />
+                <Input
+                  type="number" min={1}
+                  value={newTable.seats}
+                  onChange={(e) => setNewTable((f) => ({ ...f, seats: e.target.value }))}
+                  placeholder="Seats"
+                  className="h-8 text-xs"
+                  aria-label="Seats"
+                />
+                <Input
+                  value={newTable.zone}
+                  onChange={(e) => setNewTable((f) => ({ ...f, zone: e.target.value }))}
+                  placeholder="Zone"
+                  className="h-8 text-xs"
+                  aria-label="Zone"
+                />
+              </div>
+              <Button size="sm" variant="outline" className="mt-2 w-full gap-1.5" onClick={addTable} disabled={busy || !tableOutlet}>
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add table
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Tax Setup (ported from TaxConfigView) ── */}
+        <TaxSetupCard pid={pid} />
+      </div>
+
+      {/* ── reset counter dialog ── */}
+      <Dialog open={resetOpen} onOpenChange={setResetOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Reset bill counter</DialogTitle>
+            <DialogDescription>
+              Set the next bill number. Current:{' '}
+              <span className="font-mono font-semibold">
+                {settings ? nextBillNo(settings.billPrefix, settings.billNextNo) : '—'}
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Next number</Label>
+            <Input
+              type="number" min={1}
+              value={counterInput}
+              onChange={(e) => setCounterInput(e.target.value)}
+              placeholder="e.g. 100"
+              className="text-xs"
+            />
+            <p className="text-[10px] text-muted-foreground">
+              The next settled bill will be numbered{' '}
+              <span className="font-mono">{nextBillNo(form?.billPrefix ?? settings?.billPrefix ?? 'INV', Number(counterInput) || 0)}</span>
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetOpen(false)} disabled={busy}>Cancel</Button>
+            <Button className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={resetCounter} disabled={busy || !counterInput.trim()}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />} Reset counter
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── delete table confirm ── */}
+      <Dialog open={!!deleteTable} onOpenChange={(v) => !v && setDeleteTable(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete table {deleteTable?.number}?</DialogTitle>
+            <DialogDescription>
+              This removes the table from the floor plan. Historical orders keep their table number.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTable(null)} disabled={busy}>Cancel</Button>
+            <Button className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700" onClick={confirmDeleteTable} disabled={busy}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </ScrollArea>
+  )
+}
+
+// ─── Tax Setup card (ported from TaxConfigView) ───────────────────
+
+const TAX_TYPES = [
+  { value: 'vat', label: 'VAT' },
+  { value: 'service_charge', label: 'Service Charge' },
+  { value: 'tourist_tax', label: 'Tourist Tax' },
+  { value: 'other', label: 'Other' },
+]
+
+function TaxSetupCard({ pid }: { pid: string | undefined }) {
+  const { data, isLoading } = useTaxConfigs(pid)
+  const queryClient = useQueryClient()
+  const [dialog, setDialog] = React.useState<{ config: TaxConfig | null } | null>(null)
+
+  const configs = data?.configs ?? []
+
+  function refresh() {
+    void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+  }
+
+  async function remove(config: TaxConfig) {
+    try {
+      await apiFetch(`/api/pos/tax-config?id=${config.id}`, { method: 'DELETE' })
+      toast.success(`${config.name} deleted`)
+      refresh()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Delete failed')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Percent className="size-4 text-violet-600" /> Tax Setup
+        </CardTitle>
+        <Button size="sm" className="gap-1.5 bg-orange-500 text-xs text-white hover:bg-orange-600" onClick={() => setDialog({ config: null })}>
+          <Plus className="size-3.5" /> New tax
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <p className="mb-3 text-[11px] text-muted-foreground">
+          Tax rates applied to new orders. Defaults flow into each menu item&apos;s VAT rate.
+        </p>
+
+        {isLoading ? (
+          <div className="space-y-2">
+            {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-14 rounded-xl" />)}
+          </div>
+        ) : (
+          <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-xl border border-border pr-1">
+            {configs.map((c) => (
+              <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+                <div className={cn(
+                  'flex size-8 shrink-0 items-center justify-center rounded-full',
+                  c.isActive ? 'bg-orange-100 text-orange-600 dark:bg-orange-950 dark:text-orange-400' : 'bg-muted text-muted-foreground',
+                )}>
+                  <Percent className="size-3.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-xs font-medium">
+                    {c.name}
+                    {c.isDefault && <Badge variant="secondary" className="text-[9px]">default</Badge>}
+                  </p>
+                  <p className="text-[10px] capitalize text-muted-foreground">
+                    {c.type.replace('_', ' ')} · applies to {c.appliesTo ?? 'all'}
+                  </p>
+                </div>
+                <span className="text-xs font-bold">{c.rate}%</span>
+                <Badge variant={c.isActive ? 'default' : 'outline'} className="text-[10px]">
+                  {c.isActive ? 'active' : 'inactive'}
+                </Badge>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => setDialog({ config: c })}
+                    className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                    aria-label={`Edit ${c.name}`}
+                  >
+                    <Pencil className="size-3" />
+                  </button>
+                  <button
+                    onClick={() => remove(c)}
+                    className="rounded-md border border-border p-1.5 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
+                    aria-label={`Delete ${c.name}`}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+            {configs.length === 0 && (
+              <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+                <Percent className="size-7 opacity-40" />
+                <p className="text-xs">No taxes configured — orders will be created with each item&apos;s saved VAT rate</p>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+
+      {dialog && (
+        <TaxDialog
+          initial={dialog.config}
+          onClose={() => setDialog(null)}
+          onSaved={() => { setDialog(null); refresh() }}
+        />
+      )}
+    </Card>
+  )
+}
+
+function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = React.useState(initial?.name ?? '')
+  const [type, setType] = React.useState(initial?.type ?? 'vat')
+  const [rate, setRate] = React.useState(initial ? String(initial.rate) : '13')
+  const [isActive, setIsActive] = React.useState(initial?.isActive ?? true)
+  const [isDefault, setIsDefault] = React.useState(initial?.isDefault ?? false)
+  const [appliesTo, setAppliesTo] = React.useState(initial?.appliesTo ?? 'all')
+  const [saving, setSaving] = React.useState(false)
+
+  async function save() {
+    if (!name || rate === '') { toast.error('Name and rate are required'); return }
+    setSaving(true)
+    try {
+      const body = { name, type, rate: Number(rate), isActive, isDefault, appliesTo }
+      if (initial) {
+        await apiFetch(`/api/pos/tax-config?id=${initial.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } else {
+        await apiFetch('/api/pos/tax-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      }
+      toast.success(initial ? `${name} updated` : `${name} created`)
+      onSaved()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{initial ? 'Edit tax' : 'New tax'}</DialogTitle>
+          <DialogDescription>Applied when building new orders in the terminal</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Name</Label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. VAT 13%" className="h-9 text-xs" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Type</Label>
+              <Select value={type} onValueChange={setType}>
+                <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TAX_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Rate (%)</Label>
+              <Input type="number" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 text-xs" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Applies to</Label>
+            <Select value={appliesTo} onValueChange={setAppliesTo}>
+              <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {['all', 'food', 'beverage', 'spa', 'services'].map((a) => (
+                  <SelectItem key={a} value={a} className="capitalize">{a}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <span className="text-xs font-medium">Active</span>
+            <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Active" />
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <span className="text-xs font-medium">Default for new items</span>
+            <Switch checked={isDefault} onCheckedChange={setIsDefault} aria-label="Default" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={save} disabled={saving}>
+            {saving ? <Loader2 className="size-4 animate-spin" /> : null} Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

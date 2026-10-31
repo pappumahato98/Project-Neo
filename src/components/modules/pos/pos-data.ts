@@ -12,9 +12,33 @@
  *                        ┌──────────────┐   auto-post   ┌────────────┐
  *                        │ Journal (GL) │ ◄──────────── │  Accounting│
  *                        └──────────────┘               └────────────┘
- *  Every settlement method writes a PosPayment record — the Payments tab
+ *  Every settlement method writes a PosPayment record — the Settlement tab
  *  tracks them all. Menu items linked to recipes also decrement/restore
- *  Inventory stock on close/refund.
+ *  Inventory stock on close/refund. Every terminal action writes a
+ *  PosActivity row (ticket analyzer + audit trail).
+ *
+ * API contract (all routes relative, JSON):
+ *  GET  /api/pos?view=terminal   → TerminalData (outlets, menu, open orders,
+ *                                  in-house guests, tables, reservations, settings)
+ *  GET  /api/pos?view=kitchen    → { orders }
+ *  GET  /api/pos?view=orders     → { orders }        (filters: range/outletId/status/payment)
+ *  GET  /api/pos?view=payments   → PaymentsLedgerData
+ *  GET  /api/pos?view=bills      → { bills }         (settled bills for reprint/unsettle)
+ *  GET  /api/pos?view=analyzer   → AnalyzerData      (ticket analyzer)
+ *  GET  /api/pos/settings        → { settings, tables, outlets }
+ *  GET  /api/pos/reports?type=…  → ReportResponse    (from/to/outletId params)
+ *
+ *  POST /api/pos { action: … }:
+ *    create_order · add_items · update_item_qty · set_item_status
+ *    update_order_status · apply_discount · close_order (settle/resettle)
+ *    void_order · refund_order
+ *    ── new ──
+ *    update_guest · transfer_table · merge_orders · split_order
+ *    cancel_item · cancel_order · unsettle_order · comp_order · comp_item
+ *    print_bill · print_kot · seat_reservation · create_reservation
+ *    update_reservation_status
+ *
+ *  POST /api/pos/settings { action: save_settings | add_table | update_table | delete_table }
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -49,6 +73,9 @@ export interface PosOrderItem {
   totalPrice: number
   status: string // pending | preparing | ready | served | voided
   notes?: string | null
+  voidReason?: string | null
+  isComplimentary?: boolean
+  compReason?: string | null
 }
 
 export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment'
@@ -60,15 +87,36 @@ export interface PosOrder {
   orderType: PosOrderType
   tableNumber: number | null
   guestName: string | null
+  guestPhone?: string | null
+  notes?: string | null
   reservationId: string | null
   folioId: string | null
-  status: string // open | in_progress | ready | served | closed | voided | refunded
+  status: string // open | in_progress | ready | served | closed | cancelled | voided | refunded
   serverName: string | null
   guestCount: number
   totalAmount: number
   taxAmount: number
   discountAmount: number
-  paymentStatus: string // unpaid | paid_cash | paid_card | room_charge | refunded
+  serviceCharge?: number
+  paymentStatus: string // unpaid | paid_cash | paid_card | paid_wallet | paid_credit | paid_split | room_charge | complimentary
+  billNo?: string | null
+  settledAt?: string | null
+  settledBy?: string | null
+  resettleCount?: number
+  reprintCount?: number
+  kotPrintedAt?: string | null
+  billPrintedAt?: string | null
+  isComplimentary?: boolean
+  compReason?: string | null
+  compBy?: string | null
+  cancelledAt?: string | null
+  cancelReason?: string | null
+  splitFromId?: string | null
+  mergedFrom?: string | null
+  voidedAt?: string | null
+  voidReason?: string | null
+  refundedAt?: string | null
+  refundReason?: string | null
   createdAt: string
   updatedAt: string
   items: PosOrderItem[]
@@ -80,6 +128,56 @@ export interface InHouseGuest {
   roomNumber: string
   guestName: string
   folioBalance: number
+}
+
+// ─── Tables & reservations ────────────────────────────────────────
+
+export interface PosTable {
+  id: string
+  outletId: string
+  number: number
+  seats: number
+  zone: string | null
+  status: string // available | occupied | reserved | dirty
+  notes: string | null
+}
+
+export interface PosReservation {
+  id: string
+  outletId: string
+  tableNumber: number | null
+  guestName: string
+  guestPhone: string | null
+  partySize: number
+  reservedAt: string
+  status: string // booked | seated | completed | cancelled | no_show
+  notes: string | null
+  orderId: string | null
+}
+
+// ─── POS settings ─────────────────────────────────────────────────
+
+export interface PosSettings {
+  id: string
+  billPrefix: string
+  billNextNo: number
+  kotPrefix: string
+  enableServiceCharge: boolean
+  serviceChargeRate: number // % on (subtotal − discount)
+  roundTo: number // 0 = off, 1 = nearest rupee
+  printHeader: string | null
+  printFooter: string | null
+}
+
+// ─── Activity trail (ticket analyzer) ─────────────────────────────
+
+export interface PosActivity {
+  id: string
+  orderId: string | null
+  action: string
+  details: string | null
+  userName: string | null
+  createdAt: string
 }
 
 // ─── Payments ─────────────────────────────────────────────────────
@@ -104,7 +202,7 @@ export interface PosPayment {
   dueDate: string | null
   reservationId: string | null
   folioId: string | null
-  status: string // completed | refunded
+  status: string // completed | refunded | unsettled
   receivedBy: string | null
   notes: string | null
   createdAt: string
@@ -189,6 +287,9 @@ export interface TerminalData {
   menuItems: PosMenuItem[]
   openOrders: PosOrder[]
   inHouseGuests: InHouseGuest[]
+  tables: PosTable[]
+  reservations: PosReservation[]
+  settings: PosSettings
 }
 
 export interface DailySalesData {
@@ -217,6 +318,238 @@ export interface TaxConfig {
   appliesTo: string | null
 }
 
+// ─── Ticket analyzer ──────────────────────────────────────────────
+
+export interface AnalyzerOrderRow {
+  id: string
+  billNo: string | null
+  outletName: string | null
+  orderType: PosOrderType
+  tableNumber: number | null
+  guestName: string | null
+  serverName: string | null
+  createdAt: string
+  firstKotAt: string | null
+  servedAt: string | null
+  settledAt: string | null
+  status: string
+  paymentStatus: string
+  totalAmount: number
+  itemCount: number
+  kotMinutes: number | null // open → first KOT
+  dineMinutes: number | null // open → settled
+  settleMinutes: number | null // served → settled
+}
+
+export interface AnalyzerData {
+  orders: AnalyzerOrderRow[]
+  kpis: {
+    orderCount: number
+    avgKotMinutes: number
+    avgDineMinutes: number
+    avgSettleMinutes: number
+    byServer: { serverName: string; orders: number; revenue: number; avgDineMinutes: number }[]
+    byOutlet: { outletName: string; orders: number; revenue: number; avgDineMinutes: number }[]
+  }
+}
+
+// ─── Reports ──────────────────────────────────────────────────────
+
+export type ReportType =
+  | 'daily' // dashboard overview (uses /api/pos/daily-sales)
+  | 'bill-wise'
+  | 'item-wise'
+  | 'category-wise'
+  | 'settlement'
+  | 'complementary'
+  | 'discounted'
+  | 'cancel'
+  | 'void'
+  | 'staff-sales'
+  | 'day-book'
+  | 'sales-register'
+
+export const REPORT_TYPES: { id: ReportType; label: string; hint: string }[] = [
+  { id: 'daily', label: 'Daily Summary', hint: 'Today at a glance — KPIs, outlets, payment mix, top items' },
+  { id: 'bill-wise', label: 'Bill Wise', hint: 'Every bill with subtotal, discount, service charge, tax and total' },
+  { id: 'item-wise', label: 'Item Wise', hint: 'Quantity and revenue per menu item' },
+  { id: 'category-wise', label: 'Category Wise', hint: 'Sales grouped by menu category and outlet' },
+  { id: 'settlement', label: 'Settlement Report', hint: 'Every payment record by method with references' },
+  { id: 'complementary', label: 'Complementary', hint: 'Comped bills and items with approval trail' },
+  { id: 'discounted', label: 'Discounted Bills', hint: 'Bills with discounts and their effect' },
+  { id: 'cancel', label: 'Cancel Report', hint: 'Cancelled items and cancelled orders with reasons' },
+  { id: 'void', label: 'Void Report', hint: 'Voided tickets with value and reason' },
+  { id: 'staff-sales', label: 'Staff Sales', hint: 'Server performance — orders, guests, revenue' },
+  { id: 'day-book', label: 'Day Book Summary', hint: 'Day-by-day totals with payment method break-up' },
+  { id: 'sales-register', label: 'Sales Register (Nepali Standard)', hint: 'VAT register with Bikram Sambat dates' },
+]
+
+export interface ReportMeta {
+  from: string
+  to: string
+  outletId: string
+  bsFrom?: string
+  bsTo?: string
+  generatedAt: string
+}
+
+export interface BillWiseRow {
+  id: string
+  billNo: string | null
+  createdAt: string
+  settledAt: string | null
+  outletName: string | null
+  orderType: PosOrderType
+  tableNumber: number | null
+  guestName: string | null
+  serverName: string | null
+  status: string
+  paymentStatus: string
+  subtotal: number
+  discount: number
+  serviceCharge: number
+  tax: number
+  total: number
+}
+
+export interface ItemWiseRow {
+  name: string
+  outletName: string | null
+  category: string
+  quantity: number
+  compQuantity: number
+  cancelledQuantity: number
+  gross: number
+  netRevenue: number
+}
+
+export interface CategoryWiseRow {
+  outletName: string | null
+  category: string
+  quantity: number
+  revenue: number
+}
+
+export interface SettlementRow {
+  id: string
+  createdAt: string
+  billNo: string | null
+  outletName: string | null
+  method: PaymentMethod
+  amount: number
+  tenderedAmount: number | null
+  changeAmount: number | null
+  reference: string | null
+  customerName: string | null
+  receivedBy: string | null
+  status: string
+}
+
+export interface ComplementaryRow {
+  id: string
+  billNo: string | null
+  createdAt: string
+  outletName: string | null
+  guestName: string | null
+  compBy: string | null
+  reason: string | null
+  value: number
+}
+
+export interface DiscountedRow {
+  id: string
+  billNo: string | null
+  createdAt: string
+  outletName: string | null
+  guestName: string | null
+  serverName: string | null
+  subtotal: number
+  discount: number
+  afterDiscount: number
+}
+
+export interface CancelRow {
+  type: 'item' | 'order'
+  id: string
+  createdAt: string
+  outletName: string | null
+  tableNumber: number | null
+  billNo: string | null
+  name: string
+  quantity: number
+  value: number
+  reason: string | null
+  userName: string | null
+}
+
+export interface VoidRow {
+  id: string
+  createdAt: string
+  voidedAt: string | null
+  outletName: string | null
+  tableNumber: number | null
+  billNo: string | null
+  value: number
+  reason: string | null
+  serverName: string | null
+}
+
+export interface StaffSalesRow {
+  serverName: string
+  orders: number
+  guests: number
+  gross: number
+  discount: number
+  net: number
+  avgTicket: number
+}
+
+export interface DayBookRow {
+  date: string
+  bsDate: string
+  orders: number
+  gross: number
+  discount: number
+  serviceCharge: number
+  tax: number
+  net: number
+  cash: number
+  card: number
+  wallet_bank: number
+  credit: number
+  room_charge: number
+}
+
+export interface SalesRegisterRow {
+  sn: number
+  bsDate: string
+  billNo: string | null
+  outletName: string | null
+  party: string
+  taxableAmount: number
+  tax: number
+  total: number
+  method: string
+}
+
+export interface ReportResponse {
+  type: ReportType
+  meta: ReportMeta
+  rows:
+    | BillWiseRow[]
+    | ItemWiseRow[]
+    | CategoryWiseRow[]
+    | SettlementRow[]
+    | ComplementaryRow[]
+    | DiscountedRow[]
+    | CancelRow[]
+    | VoidRow[]
+    | StaffSalesRow[]
+    | DayBookRow[]
+    | SalesRegisterRow[]
+  totals: Record<string, number>
+}
+
 // ─── Formatting ───────────────────────────────────────────────────
 
 export function fmt(n: number): string {
@@ -227,11 +560,56 @@ export function elapsedMinutes(iso: string): number {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
 }
 
+export function minutesBetween(fromIso: string | null | undefined, toIso: string | null | undefined): number | null {
+  if (!fromIso || !toIso) return null
+  const ms = new Date(toIso).getTime() - new Date(fromIso).getTime()
+  return ms >= 0 ? Math.round(ms / 60000) : null
+}
+
+export function fmtTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+}
+
+export function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleString('en-GB', {
+    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+  })
+}
+
+export function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
 export const ORDER_TYPE_LABEL: Record<string, string> = {
   dine_in: 'Dine-In',
   room_service: 'Room Service',
   take_away: 'Take-Away',
   appointment: 'Appointment',
+}
+
+export const ORDER_STATUS_LABEL: Record<string, string> = {
+  open: 'Open',
+  in_progress: 'In Progress',
+  ready: 'Ready',
+  served: 'Served',
+  closed: 'Settled',
+  cancelled: 'Cancelled',
+  voided: 'Voided',
+  refunded: 'Refunded',
+}
+
+export const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  unpaid: 'Unpaid',
+  paid_cash: 'Paid · Cash',
+  paid_card: 'Paid · Card',
+  paid_wallet: 'Paid · Wallet',
+  paid_credit: 'Paid · Credit',
+  paid_split: 'Paid · Split',
+  room_charge: 'Charged to Room',
+  complimentary: 'Complimentary',
 }
 
 // ─── Ticket math (client-side preview; server recomputes authoritatively) ──
@@ -245,18 +623,24 @@ export interface CartLine {
   notes?: string
 }
 
-export function cartTotals(cart: CartLine[], discount = 0) {
+export function cartTotals(cart: CartLine[], discount = 0, settings?: { enableServiceCharge?: boolean; serviceChargeRate?: number; roundTo?: number } | null) {
   const subtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0)
   const rawTax = cart.reduce((s, l) => s + l.price * l.quantity * l.taxRate, 0)
   const cappedDiscount = Math.min(Math.max(0, discount), subtotal)
   const factor = subtotal > 0 ? (subtotal - cappedDiscount) / subtotal : 0
   const tax = rawTax * factor
+  const serviceCharge = settings?.enableServiceCharge
+    ? (subtotal - cappedDiscount) * (settings.serviceChargeRate ?? 0) / 100
+    : 0
+  let total = subtotal - cappedDiscount + serviceCharge + tax
+  if (settings?.roundTo && settings.roundTo > 0) total = Math.round(total / settings.roundTo) * settings.roundTo
   return {
     subtotal,
     discount: cappedDiscount,
     tax,
+    serviceCharge,
     net: subtotal - cappedDiscount,
-    total: subtotal - cappedDiscount + tax,
+    total,
   }
 }
 
@@ -318,6 +702,27 @@ export function usePaymentsData(pid: string | undefined, filters: PaymentFilters
   })
 }
 
+/** Settled bills for the Settlement tab (reprint / unsettle / resettle). */
+export function useBillsData(pid: string | undefined, range: 'today' | '7d' | '30d' | 'all', q: string) {
+  const params = new URLSearchParams({ view: 'bills', range, q })
+  return useQuery({
+    queryKey: ['pos', pid, 'bills', range, q],
+    queryFn: () => apiFetch<{ bills: PosOrder[] }>(`/api/pos?${params.toString()}`),
+    enabled: !!pid,
+    refetchInterval: 30000,
+  })
+}
+
+/** Ticket Analyzer — timing and server performance for live + recent tickets. */
+export function useAnalyzerData(pid: string | undefined, range: 'today' | '7d' = 'today') {
+  return useQuery({
+    queryKey: ['pos', pid, 'analyzer', range],
+    queryFn: () => apiFetch<AnalyzerData>(`/api/pos?view=analyzer&range=${range}`),
+    enabled: !!pid,
+    refetchInterval: 30000,
+  })
+}
+
 export function useDailySales(pid: string | undefined, date: string) {
   return useQuery({
     queryKey: ['pos', pid, 'daily-sales', date],
@@ -334,6 +739,42 @@ export function useTaxConfigs(pid: string | undefined) {
   })
 }
 
+export interface SettingsData {
+  settings: PosSettings
+  tables: PosTable[]
+  outlets: PosOutlet[]
+}
+
+export function usePosSettings(pid: string | undefined) {
+  return useQuery({
+    queryKey: ['pos', pid, 'settings'],
+    queryFn: () => apiFetch<SettingsData>('/api/pos/settings'),
+    enabled: !!pid,
+  })
+}
+
+export interface ReportFilters {
+  type: ReportType
+  from: string
+  to: string
+  outletId: string
+}
+
+export function useReportData(pid: string | undefined, filters: ReportFilters) {
+  const params = new URLSearchParams({
+    type: filters.type,
+    from: filters.from,
+    to: filters.to,
+    outletId: filters.outletId,
+  })
+  return useQuery({
+    queryKey: ['pos', pid, 'reports', filters],
+    queryFn: () => apiFetch<ReportResponse>(`/api/pos/reports?${params.toString()}`),
+    enabled: !!pid && filters.type !== 'daily',
+    staleTime: 30000,
+  })
+}
+
 /**
  * POS mutation — every action goes through POST /api/pos with an `action`
  * field. On success we invalidate POS views plus the connected modules
@@ -343,7 +784,7 @@ export function usePosAction(pid: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      apiFetch<{ order?: PosOrder }>('/api/pos', {
+      apiFetch<{ order?: PosOrder; ok?: boolean; billNo?: string | null }>('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -354,12 +795,30 @@ export function usePosAction(pid: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: ['folios'] })
       void queryClient.invalidateQueries({ queryKey: ['front-desk-dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['guest-ledger'] })
-      void queryClient.invalidateQueries({ queryKey: ['pos-payments'] })
     },
   })
 }
 
-/** CSV export helper shared by Payments + Reports views. */
+/**
+ * Settings mutation — POST /api/pos/settings with an action field
+ * (save_settings | add_table | update_table | delete_table).
+ */
+export function useSettingsAction(pid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      apiFetch<{ ok?: boolean }>('/api/pos/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+    },
+  })
+}
+
+/** CSV export helper shared by Settlement + Reports views. */
 export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]): void {
   const escapeCell = (v: string | number | null | undefined) => {
     const s = v == null ? '' : String(v)

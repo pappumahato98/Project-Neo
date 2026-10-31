@@ -1,23 +1,23 @@
 'use client'
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Percent, Wallet } from 'lucide-react'
+import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Settings2, Wallet } from 'lucide-react'
 import { useNavigationStore, useAuthStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
 import { KitchenView } from './KitchenView'
 import { OrdersView } from './OrdersView'
-import { PaymentsView } from './PaymentsView'
-import { SalesReportView } from './SalesReportView'
-import { TaxConfigView } from './TaxConfigView'
+import { SettlementView } from './SettlementView'
+import { ReportsView } from './ReportsView'
+import { SettingsView } from './SettingsView'
 
 const POS_TABS = [
   { id: 'terminal', label: 'Sales Terminal', icon: UtensilsCrossed },
   { id: 'kitchen', label: 'Kitchen Display', icon: ChefHat },
   { id: 'orders', label: 'Orders', icon: ReceiptText },
-  { id: 'payments', label: 'Payments', icon: Wallet },
-  { id: 'sales-report', label: 'Reports', icon: BarChart3 },
-  { id: 'tax-config', label: 'Tax Setup', icon: Percent },
+  { id: 'settlement', label: 'Settlement', icon: Wallet },
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
+  { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
 
 export function PosModule() {
@@ -27,7 +27,7 @@ export function PosModule() {
   const serverName = user ? `${user.firstName} ${user.lastName}`.trim() : undefined
 
   return (
-    <div className="flex flex-1 flex-col gap-3 p-4 md:p-6 overflow-hidden">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 md:p-6">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Point of Sale</h1>
@@ -55,16 +55,16 @@ export function PosModule() {
           <KitchenView />
         </TabsContent>
         <TabsContent value="orders" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'orders' && 'hidden')}>
-          <OrdersView />
+          <OrdersView serverName={serverName} />
         </TabsContent>
-        <TabsContent value="payments" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'payments' && 'hidden')}>
-          <PaymentsView />
+        <TabsContent value="settlement" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'settlement' && 'hidden')}>
+          <SettlementView serverName={serverName} />
         </TabsContent>
-        <TabsContent value="sales-report" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'sales-report' && 'hidden')}>
-          <SalesReportView />
+        <TabsContent value="reports" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'reports' && 'hidden')}>
+          <ReportsView />
         </TabsContent>
-        <TabsContent value="tax-config" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'tax-config' && 'hidden')}>
-          <TaxConfigView />
+        <TabsContent value="settings" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'settings' && 'hidden')}>
+          <SettingsView />
         </TabsContent>
       </Tabs>
     </div>

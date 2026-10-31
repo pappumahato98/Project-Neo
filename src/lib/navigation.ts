@@ -104,9 +104,9 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'terminal', label: 'Sales Terminal' },
       { id: 'kitchen', label: 'Kitchen Display' },
       { id: 'orders', label: 'Orders' },
-      { id: 'payments', label: 'Payments' },
-      { id: 'sales-report', label: 'Reports' },
-      { id: 'tax-config', label: 'Tax Setup' },
+      { id: 'settlement', label: 'Settlement' },
+      { id: 'reports', label: 'Reports' },
+      { id: 'settings', label: 'Settings' },
     ],
   },
   {

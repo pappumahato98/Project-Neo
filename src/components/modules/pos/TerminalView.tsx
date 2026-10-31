@@ -1,33 +1,63 @@
 'use client'
 
+/**
+ * TerminalView — the sales terminal.
+ *
+ * Layout:  header (outlets · stats · order type · reservations · menu)
+ *        → context strip (table map / in-house guests / walk-in name)
+ *        → workspace (menu grid | ticket panel)
+ *        → open-tickets rail (badged chips, bill reprint)
+ *
+ * Flows kept from the previous terminal: outlet + order-type selection,
+ * table picking, room-service guest picker, walk-in name, guest count,
+ * category/search menu grid, cart with qty ± and notes, discount,
+ * send-order (create_order / add_items), PaymentSheet settlement and the
+ * menu manager. New: full ticket operations (guest, KOT, bill, split,
+ * merge, transfer, comp, cancel), the reservations book and bill printing.
+ *
+ * Every ticket operation runs through usePosAction with a sonner toast on
+ * success/error; the dialogs in TicketDialogs stay presentational and just
+ * report back through their callbacks. KOT / Bill open the shared
+ * BillPrintDialog and the print_kot / print_bill action fires once from its
+ * onPrinted callback.
+ */
+
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
-  Banknote, NotebookPen, Send, X, Loader2, BookOpen,
-  Users, StickyNote, Clock, ConciergeBell,
+  Banknote, Send, Loader2, BookOpen, Users, StickyNote, Clock, ConciergeBell,
+  CalendarClock, UserRound, ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft,
+  Gift, XCircle, NotebookPen,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { apiFetch } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
-import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  useTerminalData, usePosAction, cartTotals, fmt, elapsedMinutes,
-  ORDER_TYPE_LABEL, type CartLine, type PosOrder, type InHouseGuest, type PosMenuItem, type PosOutlet,
+  useTerminalData, usePosAction, cartTotals, fmt, fmtTime, elapsedMinutes,
+  ORDER_TYPE_LABEL,
+  type CartLine, type PosOrder, type PosOrderItem, type InHouseGuest,
+  type PosMenuItem, type PosOutlet, type PosReservation, type PosTable,
 } from './pos-data'
 import { PaymentSheet } from './PaymentSheet'
+import { BillPrintDialog } from './BillPrint'
+import {
+  CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
+  MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
+  groupByZone,
+  type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
+} from './TicketDialogs'
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
-
-const TABLES = Array.from({ length: 12 }, (_, i) => i + 1)
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -40,10 +70,65 @@ const OUTLET_ICONS: Record<string, React.ElementType> = {
   business_center: Briefcase,
 }
 
-function tableColor(order: PosOrder | undefined): string {
-  if (!order) return 'border-border bg-card hover:border-primary/60'
-  if (order.status === 'ready') return 'border-sky-300 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
-  return 'border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+/** Table chip colour by live state. */
+function tableStyle(occ: PosOrder | undefined, reserved: boolean, status: string): string {
+  if (occ) {
+    if (occ.status === 'ready') {
+      return 'border-rose-300 bg-rose-50 text-rose-700 hover:border-rose-400 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300'
+    }
+    return 'border-amber-300 bg-amber-50 text-amber-700 hover:border-amber-400 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300'
+  }
+  if (reserved) {
+    return 'border-violet-300 bg-violet-50 text-violet-700 hover:border-violet-400 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300'
+  }
+  if (status === 'dirty') return 'border-border bg-muted/60 text-muted-foreground hover:bg-muted'
+  return 'border-border bg-card text-foreground hover:border-orange-400'
+}
+
+/** Left accent for an open-ticket chip. */
+function statusEdge(status: string): string {
+  if (status === 'ready') return 'border-l-2 border-l-rose-400'
+  if (status === 'served') return 'border-l-2 border-l-emerald-400'
+  if (status === 'in_progress') return 'border-l-2 border-l-sky-400'
+  return 'border-l-2 border-l-amber-300'
+}
+
+/**
+ * Annotate the outlet's PosTable rows with live occupancy (open orders) and
+ * today's bookings; when the outlet has no PosTable rows, derive numbers
+ * 1–12 plus any occupied table so the map always renders.
+ */
+function buildLiveTables(
+  allTables: PosTable[],
+  outletId: string | undefined,
+  occupiedByTable: Map<number, PosOrder>,
+  todayBookedByTable: Map<number, PosReservation>,
+): PosTable[] {
+  const rows = allTables.filter((t) => t.outletId === outletId)
+  if (rows.length > 0) {
+    return rows
+      .map((t) => {
+        let status = t.status
+        if (occupiedByTable.has(t.number)) status = 'occupied'
+        else if (todayBookedByTable.has(t.number)) status = 'reserved'
+        else if (status === 'occupied' || status === 'reserved') status = 'available'
+        return { ...t, status }
+      })
+      .sort((a, b) => a.number - b.number)
+  }
+  const nums = new Set<number>(Array.from({ length: 12 }, (_, i) => i + 1))
+  for (const n of occupiedByTable.keys()) nums.add(n)
+  return Array.from(nums)
+    .sort((a, b) => a - b)
+    .map((n) => ({
+      id: `derived-${outletId ?? 'outlet'}-${n}`,
+      outletId: outletId ?? '',
+      number: n,
+      seats: 4,
+      zone: null,
+      status: occupiedByTable.has(n) ? 'occupied' : todayBookedByTable.has(n) ? 'reserved' : 'available',
+      notes: null,
+    }))
 }
 
 export function TerminalView({ serverName }: { serverName?: string }) {
@@ -58,6 +143,9 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   const menuItems = data?.menuItems ?? []
   const openOrders = React.useMemo(() => data?.openOrders ?? [], [data])
   const inHouseGuests = data?.inHouseGuests ?? []
+  const allTables = data?.tables ?? []
+  const allReservations = data?.reservations ?? []
+  const settings = data?.settings
 
   // ── terminal state ──
   const [outletId, setOutletId] = React.useState<string>('')
@@ -74,6 +162,26 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   // PaymentSheet can show its success receipt after the terminal resets
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
+  // pre-order guest details captured when an available table is clicked
+  const [preGuestDetails, setPreGuestDetails] = React.useState<GuestDetailsValues | null>(null)
+
+  // ── dialog state ──
+  const [guestDlg, setGuestDlg] = React.useState(false)
+  const [transferDlg, setTransferDlg] = React.useState(false)
+  const [splitDlg, setSplitDlg] = React.useState(false)
+  const [mergeDlg, setMergeDlg] = React.useState(false)
+  const [compDlg, setCompDlg] = React.useState(false)
+  const [compMode, setCompMode] = React.useState<'order' | 'item'>('order')
+  const [compItem, setCompItem] = React.useState<PosOrderItem | null>(null)
+  const [cancelOrderDlg, setCancelOrderDlg] = React.useState(false)
+  const [cancelItem, setCancelItem] = React.useState<PosOrderItem | null>(null)
+  const [resvDlg, setResvDlg] = React.useState(false)
+  const [billPrint, setBillPrint] = React.useState<{
+    open: boolean
+    mode: 'bill' | 'kot'
+    orderId: string | null
+    snapshot: PosOrder | null
+  }>({ open: false, mode: 'bill', orderId: null, snapshot: null })
 
   const outlet: PosOutlet | undefined = outlets.find((o) => o.id === outletId) ?? outlets[0]
   const outletMenu = menuItems.filter((m) => m.outletId === outlet?.id)
@@ -95,12 +203,44 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   // cache is still stale (the created order isn't in `openOrders` yet), so
   // without this grace window the effect would immediately clear the ticket.
   const resetGuardRef = React.useRef(0)
+
+  // ── live outlet context ──
+  const outletOrders = openOrders.filter((o) => o.outletId === outlet?.id)
   const occupiedByTable = new Map<number, PosOrder>()
   const roomServiceByReservation = new Map<string, PosOrder>()
-  for (const o of openOrders) {
+  for (const o of outletOrders) {
     if (o.orderType === 'dine_in' && o.tableNumber != null) occupiedByTable.set(o.tableNumber, o)
     if (o.reservationId) roomServiceByReservation.set(o.reservationId, o)
   }
+
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  const startOfTodayMs = startOfToday.getTime()
+  const outletReservations = allReservations.filter((r) => r.outletId === outlet?.id)
+  const todayBookedByTable = new Map<number, PosReservation>()
+  for (const r of outletReservations) {
+    if (
+      r.status === 'booked' &&
+      r.tableNumber != null &&
+      new Date(r.reservedAt).getTime() >= startOfTodayMs
+    ) {
+      todayBookedByTable.set(r.tableNumber, r)
+    }
+  }
+  const todayBookedCount = outletReservations.filter(
+    (r) => r.status === 'booked' && new Date(r.reservedAt).getTime() >= startOfTodayMs,
+  ).length
+
+  /**
+   * Live table map for the outlet — PosTable rows annotated with live
+   * occupancy from open orders and today's bookings. Falls back to numbers
+   * 1–12 plus any occupied table when the outlet has no PosTable rows.
+   * (Plain render computation — cheap, and stable for the React Compiler.)
+   */
+  const liveTables = buildLiveTables(allTables, outlet?.id, occupiedByTable, todayBookedByTable)
+
+  const tableZones = groupByZone(liveTables)
+  const mergeCandidates = outletOrders.filter((o) => o.id !== activeOrder?.id)
 
   // reset when data reloads and the active order closed
   React.useEffect(() => {
@@ -115,14 +255,26 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       setTableNumber(null)
       setGuest(null)
       setWalkInName('')
+      setPreGuestDetails(null)
     }
   }, [openOrders, activeOrderId])
 
   const serverItems = activeOrder?.items.filter((i) => i.status !== 'voided') ?? []
   const serverSubtotal = serverItems.reduce((s, i) => s + i.totalPrice, 0)
-  const totals = cartTotals(cart, discount)
+  const totals = cartTotals(cart, discount, settings)
   // activeOrder.totalAmount is the authoritative grand total (net + VAT after discount)
   const grandTotal = (activeOrder?.totalAmount ?? 0) + totals.total
+  const busy = action.isPending
+
+  // bill print resolves live from openOrders while the order is still open,
+  // falling back to the snapshot taken when the dialog was opened
+  const billPrintOrder = billPrint.orderId
+    ? openOrders.find((o) => o.id === billPrint.orderId) ?? billPrint.snapshot
+    : billPrint.snapshot
+  // BillPrint needs the outlet type of the ORDER being printed (bar → BOT),
+  // which can differ from the currently selected outlet
+  const billPrintOutletType =
+    outlets.find((o) => o.id === billPrintOrder?.outletId)?.type ?? outlet?.type
 
   // ── handlers ──
   function addToCart(item: PosMenuItem) {
@@ -141,28 +293,41 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     )
   }
 
+  function loadTicket(order: PosOrder) {
+    setActiveOrderId(order.id)
+    setCart([])
+    setDiscount(0)
+    setPreGuestDetails(null)
+    if (order.tableNumber != null) setTableNumber(order.tableNumber)
+    if (order.orderType === 'room_service' && order.reservationId) {
+      const g = inHouseGuests.find((x) => x.reservationId === order.reservationId)
+      if (g) setGuest(g)
+    }
+  }
+
   function selectTable(n: number) {
     const existing = occupiedByTable.get(n)
     if (existing) {
-      setActiveOrderId(existing.id)
-      setCart([])
-      setDiscount(0)
+      loadTicket(existing)
       toast.info(`Table ${n} — opened existing ticket`)
-    } else {
-      setTableNumber(n)
-      setActiveOrderId(null)
-      setCart([])
-      setDiscount(0)
-      toast.info(`Table ${n} — new ticket`)
+      return
     }
+    // new ticket at this table — capture guest details first
+    setTableNumber(n)
+    setActiveOrderId(null)
+    setCart([])
+    setDiscount(0)
+    setGuest(null)
+    setPreGuestDetails(null)
+    setGuestDlg(true)
+    toast.info(`Table ${n} — new ticket`)
   }
 
   function selectGuestForRoomService(g: InHouseGuest) {
     const existing = roomServiceByReservation.get(g.reservationId)
     setGuest(g)
     if (existing) {
-      setActiveOrderId(existing.id)
-      setCart([])
+      loadTicket(existing)
       toast.info(`Room ${g.roomNumber} — opened existing ticket`)
     } else {
       setActiveOrderId(null)
@@ -171,9 +336,39 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     }
   }
 
+  function onPreGuestSaved(values: GuestDetailsValues) {
+    setPreGuestDetails(values)
+    setGuestCount(values.guestCount)
+    toast.success(values.guestName ? `Guest details captured — ${values.guestName}` : 'Guest details captured')
+  }
+
+  /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
+   *  captures the values for the create_order payload. */
+  function handleGuestSaved(values: GuestDetailsValues) {
+    if (activeOrder) {
+      action.mutate(
+        {
+          action: 'update_guest',
+          orderId: activeOrder.id,
+          guestName: values.guestName || undefined,
+          guestPhone: values.guestPhone || undefined,
+          guestCount: values.guestCount,
+          notes: values.notes || undefined,
+        },
+        {
+          onSuccess: () => { toast.success('Guest details updated'); setGuestDlg(false) },
+          onError: (e: Error) => toast.error(e.message || 'Could not update guest details'),
+        },
+      )
+    } else {
+      onPreGuestSaved(values)
+    }
+  }
+
   function resetTicket() {
     setCart([]); setDiscount(0); setActiveOrderId(null)
     setTableNumber(null); setGuest(null); setWalkInName(''); setGuestCount(2)
+    setPreGuestDetails(null)
   }
 
   const ticketReady =
@@ -199,18 +394,23 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         tableNumber: orderType === 'dine_in' ? tableNumber : null,
         reservationId: orderType === 'room_service' ? guest?.reservationId : null,
         folioId: orderType === 'room_service' ? guest?.folioId : null,
-        guestName: orderType === 'room_service' ? guest?.guestName : walkInName || null,
-        guestCount: orderType === 'dine_in' ? guestCount : 1,
+        guestName: orderType === 'room_service'
+          ? guest?.guestName
+          : preGuestDetails?.guestName || walkInName || null,
+        guestPhone: orderType === 'room_service' ? undefined : preGuestDetails?.guestPhone || undefined,
+        guestCount: orderType === 'dine_in' ? (preGuestDetails?.guestCount ?? guestCount) : 1,
+        notes: preGuestDetails?.notes || undefined,
         serverName,
       })
     }
     action.mutate(payload, {
       onSuccess: (res) => {
-        const created = (res as { order?: PosOrder }).order
+        const created = res.order
         if (created) setActiveOrderId(created.id)
         resetGuardRef.current = Date.now() + 5000 // grace window for refetch
         setCart([])
         setDiscount(0)
+        setPreGuestDetails(null)
         toast.success(activeOrder ? 'Items added to ticket' : 'Order sent — ticket opened')
       },
       onError: (e: Error) => toast.error(e.message || 'Could not send order'),
@@ -235,18 +435,165 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     )
   }
 
-  function voidOrder() {
+  // ── ticket operations ──
+  function handleTransfer(toTableNumber: number, reason?: string) {
     if (!activeOrder) return
     action.mutate(
-      { action: 'void_order', orderId: activeOrder.id, reason: 'Voided from terminal' },
+      { action: 'transfer_table', orderId: activeOrder.id, toTableNumber, reason: reason || undefined },
       {
-        onSuccess: () => { toast.success('Ticket voided'); resetTicket() },
-        onError: (e: Error) => toast.error(e.message || 'Could not void ticket'),
+        onSuccess: () => {
+          toast.success(`Ticket moved to Table ${toTableNumber}`)
+          setTableNumber(toTableNumber)
+          setTransferDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not transfer table'),
       },
     )
   }
 
-  const busy = action.isPending
+  function handleSplit(itemIds: string[], guestName?: string) {
+    if (!activeOrder) return
+    action.mutate(
+      { action: 'split_order', orderId: activeOrder.id, itemIds, guestName: guestName || undefined },
+      {
+        onSuccess: () => {
+          toast.success('Bill split — new ticket created')
+          setSplitDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not split bill'),
+      },
+    )
+  }
+
+  function handleMerge(sourceOrderIds: string[]) {
+    if (!activeOrder) return
+    action.mutate(
+      { action: 'merge_orders', targetOrderId: activeOrder.id, sourceOrderIds },
+      {
+        onSuccess: () => {
+          toast.success(
+            sourceOrderIds.length === 1
+              ? '1 ticket merged into this bill'
+              : `${sourceOrderIds.length} tickets merged into this bill`,
+          )
+          setMergeDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not merge bills'),
+      },
+    )
+  }
+
+  function handleComp(payload: { reason: string; approvedBy: string }) {
+    if (compMode === 'item') {
+      if (!compItem) return
+      action.mutate(
+        { action: 'comp_item', itemId: compItem.id, reason: payload.reason },
+        {
+          onSuccess: () => { toast.success('Item comped'); setCompDlg(false); setCompItem(null) },
+          onError: (e: Error) => toast.error(e.message || 'Could not comp item'),
+        },
+      )
+    } else {
+      if (!activeOrder) return
+      action.mutate(
+        { action: 'comp_order', orderId: activeOrder.id, reason: payload.reason, approvedBy: payload.approvedBy },
+        {
+          onSuccess: () => { toast.success('Bill marked complimentary'); setCompDlg(false) },
+          onError: (e: Error) => toast.error(e.message || 'Could not comp ticket'),
+        },
+      )
+    }
+  }
+
+  function handleCancelOrder(reason: string) {
+    if (!activeOrder) return
+    action.mutate(
+      { action: 'cancel_order', orderId: activeOrder.id, reason },
+      {
+        onSuccess: () => { toast.success('Ticket cancelled'); setCancelOrderDlg(false); resetTicket() },
+        onError: (e: Error) => toast.error(e.message || 'Could not cancel ticket'),
+      },
+    )
+  }
+
+  function handleCancelItem(reason: string) {
+    if (!cancelItem) return
+    action.mutate(
+      { action: 'cancel_item', itemId: cancelItem.id, reason },
+      {
+        onSuccess: () => { toast.success('Item cancelled'); setCancelItem(null) },
+        onError: (e: Error) => toast.error(e.message || 'Could not cancel item'),
+      },
+    )
+  }
+
+  // ── printing ──
+  function openBillPrint(order: PosOrder, mode: 'bill' | 'kot') {
+    setBillPrint({ open: true, mode, orderId: order.id, snapshot: order })
+  }
+
+  /** Print / reprint from inside the BillPrintDialog → logs print_bill / print_kot. */
+  function handlePrinted() {
+    if (!billPrint.orderId) return
+    action.mutate(
+      { action: billPrint.mode === 'kot' ? 'print_kot' : 'print_bill', orderId: billPrint.orderId },
+      {
+        onSuccess: () => toast.success(billPrint.mode === 'kot' ? 'Kitchen ticket printed' : 'Bill printed'),
+        onError: (e: Error) => toast.error(e.message || 'Could not log print'),
+      },
+    )
+  }
+
+  // ── reservations ──
+  function handleCreateReservation(payload: ReservationCreatePayload) {
+    action.mutate(
+      { action: 'create_reservation', ...payload },
+      {
+        onSuccess: () => toast.success(`Reservation created — ${payload.guestName}`),
+        onError: (e: Error) => toast.error(e.message || 'Could not create reservation'),
+      },
+    )
+  }
+
+  function handleUpdateReservationStatus(reservationId: string, status: ReservationStatus) {
+    action.mutate(
+      { action: 'update_reservation_status', reservationId, status },
+      {
+        onSuccess: () => {
+          if (status === 'cancelled') toast.success('Reservation cancelled')
+          else if (status === 'no_show') toast.success('Marked as no-show')
+          else toast.success(`Reservation ${status}`)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not update reservation'),
+      },
+    )
+  }
+
+  function handleSeatReservation(reservationId: string, tableNumber?: number) {
+    action.mutate(
+      {
+        action: 'seat_reservation',
+        reservationId,
+        ...(tableNumber != null ? { tableNumber } : {}),
+      },
+      {
+        onSuccess: (res) => {
+          toast.success('Guest seated — ticket opened')
+          setResvDlg(false)
+          const seated = res.order
+          if (seated) {
+            resetGuardRef.current = Date.now() + 5000 // grace window for refetch
+            setActiveOrderId(seated.id)
+            setCart([])
+            setDiscount(0)
+            setPreGuestDetails(null)
+            if (seated.tableNumber != null) setTableNumber(seated.tableNumber)
+          }
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not seat reservation'),
+      },
+    )
+  }
 
   // ── render ──
   if (isLoading) {
@@ -259,10 +606,11 @@ export function TerminalView({ serverName }: { serverName?: string }) {
 
   const kitchenLoad = openOrders.filter((o) => o.status === 'in_progress' || o.status === 'ready').length
   const openTotal = round2(openOrders.reduce((s, o) => s + o.totalAmount, 0))
+  const outletOpenTotal = round2(outletOrders.reduce((s, o) => s + o.totalAmount, 0))
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* ── top bar: outlets + order type + menu manager ── */}
+      {/* ── top bar: outlets + stats + order type + reservations + menu mgr ── */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5">
           {outlets.map((o) => {
@@ -285,13 +633,13 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             )
           })}
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* live stats strip */}
           <div className="hidden items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground md:flex">
             <NotebookPen className="size-3.5 text-orange-500" />
             <span className="font-semibold text-foreground">{openOrders.length}</span> open
             <span className="text-border">·</span>
-            <span className="font-semibold text-foreground">{fmt(openTotal).replace('Rs ', 'Rs')}</span>
+            <span className="font-semibold text-foreground">{fmt(openTotal)}</span>
             <span className="text-border">·</span>
             <Clock className="size-3.5 text-sky-500" />
             <span className="font-semibold text-foreground">{kitchenLoad}</span> in kitchen
@@ -313,110 +661,160 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               </button>
             ))}
           </div>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setResvDlg(true)}>
+            <CalendarClock className="size-3.5" />
+            Reservations
+            {todayBookedCount > 0 && (
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
+                {todayBookedCount}
+              </span>
+            )}
+          </Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setMenuMgrOpen(true)}>
             <BookOpen className="size-3.5" /> Menu
           </Button>
         </div>
       </div>
 
-      {/* ── 3-pane workspace ── */}
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[240px_1fr_320px]">
-        {/* Service panel */}
-        <Card title="Service">
-          <ScrollArea className="h-full">
-            {orderType === 'dine_in' && (
-              <div className="grid grid-cols-3 gap-2">
-                {TABLES.map((n) => {
-                  const occ = occupiedByTable.get(n)
-                  const selected = (activeOrder?.tableNumber ?? tableNumber) === n && (activeOrder || tableNumber != null)
-                  return (
-                    <button
-                      key={n}
-                      onClick={() => selectTable(n)}
-                      className={cn(
-                        'flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-semibold transition-all',
-                        tableColor(occ),
-                        selected && 'ring-2 ring-orange-400 ring-offset-1',
-                      )}
-                    >
-                      <span className="text-sm">T{n}</span>
-                      {occ ? (
-                        <>
-                          <span className="text-[9px] font-medium opacity-80">{fmt(occ.totalAmount).replace('Rs ', '')}</span>
-                          <span className="flex items-center gap-0.5 text-[8px] font-normal opacity-70">
-                            <Clock className="size-2.5" />{elapsedMinutes(occ.createdAt)}m
+      {/* ── context strip: table map / in-house guests / walk-in ── */}
+      {orderType === 'dine_in' && (
+        <section className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Table map">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Tables · {outlet?.name ?? 'Outlet'}
+            </h3>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <span className="size-2 rounded-sm border border-amber-300 bg-amber-100 dark:border-amber-700 dark:bg-amber-900" /> occupied
+              </span>
+              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <CalendarClock className="size-3 text-violet-500" /> reserved
+              </span>
+              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <span className="size-2 rounded-sm border border-border bg-muted" /> dirty
+              </span>
+              <div className="flex items-center gap-1">
+                <Button variant="outline" size="icon" className="size-6" onClick={() => setGuestCount((c) => Math.max(1, c - 1))} aria-label="Fewer guests">
+                  <Minus className="size-3" />
+                </Button>
+                <span className="flex items-center gap-1 text-xs font-semibold"><Users className="size-3.5" /> {guestCount}</span>
+                <Button variant="outline" size="icon" className="size-6" onClick={() => setGuestCount((c) => Math.min(20, c + 1))} aria-label="More guests">
+                  <Plus className="size-3" />
+                </Button>
+              </div>
+            </div>
+          </div>
+          <div className="flex max-h-[6.75rem] flex-wrap gap-x-5 gap-y-1.5 overflow-y-auto px-3 py-2.5">
+            {tableZones.map(({ zone, tables: zoneTables }) => (
+              <div key={zone} className="shrink-0">
+                <p className="mb-1 text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/70">{zone}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {zoneTables.map((t) => {
+                    const occ = occupiedByTable.get(t.number)
+                    const reserved = !occ && (todayBookedByTable.has(t.number) || t.status === 'reserved')
+                    const selected = (activeOrder?.tableNumber ?? tableNumber) === t.number && (activeOrder != null || tableNumber != null)
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => selectTable(t.number)}
+                        aria-label={`Table ${t.number}, ${t.seats} seats, ${occ ? 'occupied' : reserved ? 'reserved' : t.status}`}
+                        className={cn(
+                          'flex h-[4.5rem] w-16 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-semibold transition-all',
+                          tableStyle(occ, reserved, t.status),
+                          selected && 'ring-2 ring-orange-400 ring-offset-1 dark:ring-offset-card',
+                        )}
+                      >
+                        <span className="flex items-center gap-1 text-sm leading-none">
+                          T{t.number}
+                          {todayBookedByTable.has(t.number) && (
+                            <CalendarClock className="size-3" aria-label="Reserved today" />
+                          )}
+                        </span>
+                        <span className="flex items-center gap-0.5 text-[9px] font-normal leading-none opacity-60">
+                          <Users className="size-2.5" />{t.seats}
+                        </span>
+                        {occ ? (
+                          <span className="text-[8px] font-medium leading-none opacity-80">
+                            {fmt(occ.totalAmount).replace('Rs ', '')} · {elapsedMinutes(occ.createdAt)}m
                           </span>
-                        </>
-                      ) : (
-                        <span className="text-[9px] font-normal opacity-40">free</span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            {orderType === 'room_service' && (
-              <div className="space-y-2">
-                <p className="text-[11px] text-muted-foreground">In-house guests — charge posts to their folio</p>
-                {inHouseGuests.length === 0 && (
-                  <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
-                    No in-house guests right now
-                  </p>
-                )}
-                {inHouseGuests.map((g) => (
-                  <button
-                    key={g.reservationId}
-                    onClick={() => selectGuestForRoomService(g)}
-                    className={cn(
-                      'w-full rounded-lg border border-border bg-card p-2.5 text-left transition-colors hover:border-orange-300',
-                      guest?.reservationId === g.reservationId && 'border-orange-400 ring-1 ring-orange-300',
-                    )}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">Room {g.roomNumber}</span>
-                      {roomServiceByReservation.has(g.reservationId) && (
-                        <Badge className="bg-amber-100 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">open</Badge>
-                      )}
-                    </div>
-                    <p className="truncate text-[11px] text-muted-foreground">{g.guestName}</p>
-                    <p className="text-[10px] text-muted-foreground">Folio: {fmt(g.folioBalance)}</p>
-                  </button>
-                ))}
-              </div>
-            )}
-            {orderType === 'take_away' && (
-              <div className="space-y-3">
-                <div>
-                  <Label className="text-[11px]">Guest / caller name</Label>
-                  <Input
-                    value={walkInName}
-                    onChange={(e) => setWalkInName(e.target.value)}
-                    placeholder="e.g. Walk-in, Ramesh…"
-                    className="mt-1 h-8 text-xs"
-                  />
-                </div>
-                <p className="rounded-lg border border-dashed p-3 text-[11px] leading-relaxed text-muted-foreground">
-                  Take-away & counter sales. Paid at pickup — cash or card at close.
-                </p>
-              </div>
-            )}
-            {orderType === 'dine_in' && (
-              <div className="mt-3 border-t pt-3">
-                <Label className="text-[11px] text-muted-foreground">Guests at table</Label>
-                <div className="mt-1 flex items-center gap-1">
-                  <Button variant="outline" size="icon" className="size-7" onClick={() => setGuestCount((c) => Math.max(1, c - 1))}>
-                    <Minus className="size-3" />
-                  </Button>
-                  <span className="flex items-center gap-1 text-sm font-semibold"><Users className="size-3.5" /> {guestCount}</span>
-                  <Button variant="outline" size="icon" className="size-7" onClick={() => setGuestCount((c) => Math.min(20, c + 1))}>
-                    <Plus className="size-3" />
-                  </Button>
+                        ) : reserved ? (
+                          <span className="text-[8px] font-normal leading-none opacity-70">
+                            {fmtTime(todayBookedByTable.get(t.number)?.reservedAt)}
+                          </span>
+                        ) : t.status === 'dirty' ? (
+                          <span className="text-[8px] font-normal leading-none opacity-60">dirty</span>
+                        ) : (
+                          <span className="text-[8px] font-normal leading-none opacity-40">free</span>
+                        )}
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
-            )}
-          </ScrollArea>
-        </Card>
+            ))}
+          </div>
+        </section>
+      )}
 
+      {orderType === 'room_service' && (
+        <section className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="In-house guests">
+          <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              In-house guests · charge posts to folio
+            </h3>
+            <span className="text-[10px] text-muted-foreground">{inHouseGuests.length} rooms</span>
+          </div>
+          <div className="flex max-h-[6.75rem] flex-wrap gap-2 overflow-y-auto px-3 py-2.5">
+            {inHouseGuests.length === 0 && (
+              <p className="text-xs text-muted-foreground">No in-house guests right now</p>
+            )}
+            {inHouseGuests.map((g) => (
+              <button
+                key={g.reservationId}
+                onClick={() => selectGuestForRoomService(g)}
+                className={cn(
+                  'w-44 shrink-0 rounded-xl border p-2 text-left transition-colors hover:border-orange-300',
+                  guest?.reservationId === g.reservationId
+                    ? 'border-orange-400 bg-card ring-1 ring-orange-300'
+                    : 'border-border bg-card',
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">Room {g.roomNumber}</span>
+                  {roomServiceByReservation.has(g.reservationId) && (
+                    <Badge className="bg-amber-100 text-[9px] text-amber-700 dark:bg-amber-950 dark:text-amber-300">open</Badge>
+                  )}
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">{g.guestName}</p>
+                <p className="text-[10px] text-muted-foreground">Folio: {fmt(g.folioBalance)}</p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {orderType === 'take_away' && (
+        <section className="shrink-0 rounded-2xl border border-border bg-card shadow-sm" aria-label="Take-away details">
+          <div className="flex flex-wrap items-end gap-4 px-3 py-2.5">
+            <div className="w-64">
+              <Label className="text-[11px] text-muted-foreground" htmlFor="walkin-name">Guest / caller name</Label>
+              <Input
+                id="walkin-name"
+                value={walkInName}
+                onChange={(e) => setWalkInName(e.target.value)}
+                placeholder="e.g. Walk-in, Ramesh…"
+                className="mt-1 h-8 text-xs"
+              />
+            </div>
+            <p className="pb-1.5 text-[11px] leading-relaxed text-muted-foreground">
+              Take-away and counter sales — paid at pickup, cash or card at close.
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* ── workspace: menu | ticket ── */}
+      <div className="grid min-h-[340px] flex-1 gap-3 lg:grid-cols-[1fr_340px]">
         {/* Menu panel */}
         <Card title="Menu">
           <div className="flex h-full min-h-0 flex-col">
@@ -480,7 +878,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         <Card title="Ticket">
           <div className="flex h-full min-h-0 flex-col">
             {/* ticket header */}
-            <div className="flex items-center justify-between rounded-lg bg-muted/60 px-2.5 py-1.5">
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/60 px-2.5 py-1.5">
               <span className="truncate text-xs font-semibold">
                 {activeOrder
                   ? `${ORDER_TYPE_LABEL[activeOrder.orderType] ?? activeOrder.orderType}${activeOrder.tableNumber ? ` · T${activeOrder.tableNumber}` : ''}${activeOrder.guestName ? ` · ${activeOrder.guestName}` : ''}`
@@ -498,33 +896,65 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             <ScrollArea className="mt-2 min-h-0 flex-1 pr-2">
               {/* existing server-side items */}
               {serverItems.map((i) => (
-                <div key={i.id} className="flex items-center gap-2 border-b border-dashed py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className={cn('truncate text-xs font-medium', i.status === 'voided' && 'line-through opacity-50')}>{i.name}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {fmt(i.unitPrice)} × {i.quantity} {i.notes ? `· “${i.notes}”` : ''}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => changeItemQty(i.id, i.quantity - 1)}
-                      className="rounded-md border border-border p-0.5 hover:bg-muted disabled:opacity-40"
-                      disabled={busy || i.quantity <= 1}
-                      aria-label={`Reduce ${i.name}`}
+                <div key={i.id} className="border-b border-dashed py-2">
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1 text-xs font-medium">
+                        <span className={cn('truncate', i.isComplimentary && 'text-violet-600 dark:text-violet-400')}>
+                          {i.name ?? 'Item'}
+                        </span>
+                        {i.isComplimentary && (
+                          <Badge className="gap-0.5 bg-violet-100 px-1 text-[8px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                            <Gift className="size-2" />COMP
+                          </Badge>
+                        )}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {fmt(i.unitPrice)} × {i.quantity} {i.notes ? `· “${i.notes}”` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => changeItemQty(i.id, i.quantity - 1)}
+                        className="rounded-md border border-border p-0.5 hover:bg-muted disabled:opacity-40"
+                        disabled={busy || i.quantity <= 1}
+                        aria-label={`Reduce ${i.name ?? 'item'}`}
+                      >
+                        <Minus className="size-3" />
+                      </button>
+                      <span className="w-5 text-center text-xs font-semibold">{i.quantity}</span>
+                      <button
+                        onClick={() => changeItemQty(i.id, i.quantity + 1)}
+                        className="rounded-md border border-border p-0.5 hover:bg-muted disabled:opacity-40"
+                        disabled={busy}
+                        aria-label={`Add ${i.name ?? 'item'}`}
+                      >
+                        <Plus className="size-3" />
+                      </button>
+                    </div>
+                    <span
+                      className={cn('w-16 text-right text-xs font-semibold', i.isComplimentary && 'text-muted-foreground line-through')}
                     >
-                      <Minus className="size-3" />
-                    </button>
-                    <span className="w-5 text-center text-xs font-semibold">{i.quantity}</span>
+                      {fmt(i.totalPrice)}
+                    </span>
+                  </div>
+                  {/* per-item ops: comp + cancel with reason */}
+                  <div className="mt-1 flex items-center gap-1.5">
                     <button
-                      onClick={() => changeItemQty(i.id, i.quantity + 1)}
-                      className="rounded-md border border-border p-0.5 hover:bg-muted disabled:opacity-40"
+                      onClick={() => { setCompMode('item'); setCompItem(i); setCompDlg(true) }}
+                      disabled={busy || !!i.isComplimentary}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground transition-colors hover:border-violet-300 hover:text-violet-600 disabled:opacity-40 dark:hover:border-violet-700 dark:hover:text-violet-400"
+                    >
+                      <Gift className="size-2.5" /> Comp
+                    </button>
+                    <button
+                      onClick={() => setCancelItem(i)}
                       disabled={busy}
-                      aria-label={`Add ${i.name}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground transition-colors hover:border-rose-300 hover:text-rose-600 disabled:opacity-40 dark:hover:border-rose-800 dark:hover:text-rose-400"
                     >
-                      <Plus className="size-3" />
+                      <Trash2 className="size-2.5" /> Cancel
                     </button>
                   </div>
-                  <span className="w-16 text-right text-xs font-semibold">{fmt(i.totalPrice)}</span>
                 </div>
               ))}
 
@@ -586,7 +1016,14 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                     <Row label="Ticket discount" value={`− ${fmt(activeOrder.discountAmount)}`} muted />
                   )}
                   {totals.discount > 0 && <Row label="New discount" value={`− ${fmt(totals.discount)}`} muted />}
-                  <Row label="VAT (13%)" value={fmt(activeOrder ? activeOrder.taxAmount : totals.tax)} muted />
+                  {settings?.enableServiceCharge && (
+                    <Row
+                      label={`Service charge (${settings.serviceChargeRate}%)`}
+                      value={fmt((activeOrder?.serviceCharge ?? 0) + totals.serviceCharge)}
+                      muted
+                    />
+                  )}
+                  <Row label="VAT (13%)" value={fmt((activeOrder?.taxAmount ?? 0) + totals.tax)} muted />
                   <Separator className="my-1" />
                   <div className="flex items-center justify-between text-sm font-bold">
                     <span>Total</span>
@@ -598,7 +1035,40 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               )}
             </div>
 
-            {/* actions */}
+            {/* ticket action toolbar — only for a saved, active order */}
+            {activeOrder && (
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => setGuestDlg(true)} disabled={busy}>
+                  <UserRound className="size-3.5 shrink-0" /> Guest
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => openBillPrint(activeOrder, 'kot')} disabled={busy || serverItems.length === 0}>
+                  <ChefHat className="size-3.5 shrink-0" /> KOT
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => openBillPrint(activeOrder, 'bill')} disabled={serverItems.length === 0}>
+                  <ReceiptText className="size-3.5 shrink-0" /> Bill
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => setSplitDlg(true)} disabled={busy || serverItems.length === 0}>
+                  <Scissors className="size-3.5 shrink-0" /> Split
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => setMergeDlg(true)} disabled={busy || mergeCandidates.length === 0}>
+                  <Merge className="size-3.5 shrink-0" /> Merge
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => setTransferDlg(true)} disabled={busy}>
+                  <ArrowRightLeft className="size-3.5 shrink-0" /> Transfer
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px]" onClick={() => { setCompMode('order'); setCompDlg(true) }} disabled={busy || serverItems.length === 0}>
+                  <Gift className="size-3.5 shrink-0" /> Comp
+                </Button>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-1 text-[10px] text-rose-600 hover:text-rose-700 dark:text-rose-400" onClick={() => setCancelOrderDlg(true)} disabled={busy}>
+                  <XCircle className="size-3.5 shrink-0" /> Cancel
+                </Button>
+                <Button size="sm" className="h-8 gap-1 bg-emerald-600 px-1 text-[10px] text-white hover:bg-emerald-700" onClick={() => { setPayOrder(activeOrder); setPayOpen(true) }} disabled={busy || serverItems.length === 0}>
+                  <Banknote className="size-3.5 shrink-0" /> Pay
+                </Button>
+              </div>
+            )}
+
+            {/* send + discount */}
             <div className="mt-2 flex flex-col gap-1.5">
               {!activeOrder && (
                 <div className="flex items-center gap-1.5">
@@ -636,26 +1106,89 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
                 {activeOrder ? 'Add items to ticket' : 'Send order'}
               </Button>
-              {activeOrder && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <Button
-                    className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-                    disabled={busy || serverItems.length === 0}
-                    onClick={() => { setPayOrder(activeOrder); setPayOpen(true) }}
-                  >
-                    <Banknote className="size-4" /> Settle
-                  </Button>
-                  <Button variant="outline" className="gap-1.5 text-rose-600 hover:text-rose-700" disabled={busy} onClick={voidOrder}>
-                    <X className="size-4" /> Void
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
         </Card>
       </div>
 
-      {/* dialogs */}
+      {/* ── open tickets rail ── */}
+      <section className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Open tickets">
+        <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Open tickets · {outlet?.name ?? 'Outlet'}
+          </h3>
+          <span className="text-[11px] text-muted-foreground">
+            {outletOrders.length} ticket{outletOrders.length === 1 ? '' : 's'} · {fmt(outletOpenTotal)}
+          </span>
+        </div>
+        {outletOrders.length === 0 ? (
+          <p className="px-3 py-2.5 text-center text-xs text-muted-foreground">
+            No open tickets — everything is settled
+          </p>
+        ) : (
+          <div className="flex gap-2 overflow-x-auto p-2">
+            {outletOrders.map((o) => {
+              const active = o.id === activeOrderId
+              return (
+                <div
+                  key={o.id}
+                  className={cn(
+                    'flex w-52 shrink-0 overflow-hidden rounded-xl border transition-colors',
+                    active ? 'border-orange-400 ring-1 ring-orange-300' : 'border-border hover:border-orange-300',
+                    statusEdge(o.status),
+                  )}
+                >
+                  <button
+                    className="min-w-0 flex-1 p-2 text-left"
+                    onClick={() => {
+                      loadTicket(o)
+                      toast.info(o.tableNumber != null ? `Table ${o.tableNumber} — ticket loaded` : `${ORDER_TYPE_LABEL[o.orderType] ?? 'Ticket'} loaded`)
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate text-xs font-semibold">
+                        {o.tableNumber != null ? `Table ${o.tableNumber}` : (ORDER_TYPE_LABEL[o.orderType] ?? o.orderType)}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">
+                        <Clock className="size-2.5" />{elapsedMinutes(o.createdAt)}m
+                      </span>
+                    </div>
+                    <p className="truncate text-[11px] text-muted-foreground">{o.guestName ?? 'Walk-in'}</p>
+                    {o.guestPhone && <p className="truncate text-[10px] text-muted-foreground">{o.guestPhone}</p>}
+                    <div className="mt-1 flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold">{fmt(o.totalAmount)}</span>
+                      <span className="flex items-center gap-0.5">
+                        {o.billNo && (
+                          <Badge variant="outline" className="px-1 text-[8px]">
+                            {o.billNo}{o.resettleCount ? ` ×${o.resettleCount}` : ''}
+                          </Badge>
+                        )}
+                        {o.isComplimentary && (
+                          <Badge className="gap-0.5 bg-violet-100 px-1 text-[8px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                            <Gift className="size-2" />COMP
+                          </Badge>
+                        )}
+                        {o.splitFromId && <Badge variant="outline" className="px-1 text-[8px]">Split</Badge>}
+                        {o.mergedFrom && <Badge variant="outline" className="px-1 text-[8px]">Merged</Badge>}
+                      </span>
+                    </div>
+                  </button>
+                  <button
+                    className="w-8 shrink-0 border-l border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                    onClick={() => openBillPrint(o, 'bill')}
+                    disabled={busy}
+                    aria-label={`Print bill for ${o.guestName ?? (o.tableNumber != null ? `table ${o.tableNumber}` : 'ticket')}`}
+                  >
+                    <ReceiptText className="mx-auto size-3.5" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ── dialogs ── */}
       <PaymentSheet
         open={payOpen}
         onOpenChange={(v) => { setPayOpen(v); if (!v) setPayOrder(null) }}
@@ -664,14 +1197,100 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         presetGuest={guest}
         busy={busy}
         cashierName={serverName}
-        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
+        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'settlement') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
-            onSuccess: () => { onSuccess(); resetTicket() },
+            onSuccess: (res) => { onSuccess(res); resetTicket() },
             onError: (e: Error) => toast.error(e.message || 'Settlement failed'),
           })
         }
       />
+
+      {/* guest details — order mode edits the saved ticket via update_guest;
+          pre-order mode captures details for the create_order payload */}
+      <GuestDetailsDialog
+        open={guestDlg}
+        onOpenChange={setGuestDlg}
+        order={activeOrder}
+        initial={activeOrder ? undefined : { guestName: walkInName, guestCount }}
+        busy={busy}
+        onSaved={handleGuestSaved}
+      />
+
+      <TransferTableDialog
+        open={transferDlg}
+        onOpenChange={setTransferDlg}
+        order={activeOrder}
+        tables={liveTables}
+        busy={busy}
+        onTransfer={handleTransfer}
+      />
+
+      <SplitBillDialog
+        open={splitDlg}
+        onOpenChange={setSplitDlg}
+        order={activeOrder}
+        busy={busy}
+        onSplit={handleSplit}
+      />
+
+      <MergeBillsDialog
+        open={mergeDlg}
+        onOpenChange={setMergeDlg}
+        order={activeOrder}
+        openOrders={outletOrders}
+        busy={busy}
+        onMerge={handleMerge}
+      />
+
+      <CompDialog
+        open={compDlg}
+        onOpenChange={(v) => { setCompDlg(v); if (!v) setCompItem(null) }}
+        mode={compMode}
+        itemName={compItem?.name}
+        busy={busy}
+        onComp={handleComp}
+      />
+
+      <CancelOrderDialog
+        open={cancelOrderDlg}
+        onOpenChange={setCancelOrderDlg}
+        order={activeOrder}
+        busy={busy}
+        onCancel={handleCancelOrder}
+      />
+
+      <CancelItemDialog
+        open={cancelItem != null}
+        onOpenChange={(v) => { if (!v) setCancelItem(null) }}
+        itemName={cancelItem?.name ?? 'item'}
+        busy={busy}
+        onCancel={handleCancelItem}
+      />
+
+      <ReservationsDialog
+        open={resvDlg}
+        onOpenChange={setResvDlg}
+        outlets={outlets}
+        outletId={outlet?.id ?? ''}
+        tables={liveTables}
+        reservations={allReservations}
+        busy={busy}
+        onCreate={handleCreateReservation}
+        onUpdateStatus={handleUpdateReservationStatus}
+        onSeat={handleSeatReservation}
+      />
+
+      <BillPrintDialog
+        open={billPrint.open}
+        onOpenChange={(v) => setBillPrint((s) => ({ ...s, open: v }))}
+        order={billPrintOrder}
+        settings={settings}
+        outletType={billPrintOutletType}
+        mode={billPrint.mode}
+        onPrinted={handlePrinted}
+      />
+
       <MenuManagerDialog
         open={menuMgrOpen}
         onOpenChange={setMenuMgrOpen}
@@ -712,7 +1331,6 @@ function Card({ title, children, className }: { title: string; children: React.R
     </section>
   )
 }
-
 
 // ─── Menu manager dialog ──────────────────────────────────────────
 
@@ -838,8 +1456,7 @@ function MenuManagerDialog({
 }
 
 async function apiFetchMutate(url: string, body: Record<string, unknown>) {
-  const { apiFetch: f } = await import('@/lib/api')
-  return f(url, {
+  return apiFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

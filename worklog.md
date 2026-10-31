@@ -1275,3 +1275,42 @@ E2E verified in browser (local, seeded DB with 61-account chart):
 - Refund (room charge): payment refunded, folio negative txn + balance back to 0, reversal journal DR rev+VAT / CR AR — all balanced
 - Split: take-away Rs 395.50 = wallet eSewa Rs 200 (ref ESW-9F2K) + credit ABC Tours Rs 195.50 → paid_split + 2 PosPayment rows + one journal DR Bank 200 + DR AR 195.5 / CR rev 350 / CR VAT 45.5
 - Payments tab: 4 records with method badges/details, tendered→change column, refunded shown negative in method totals; Reports: payment mix from the ledger incl. refunded room charge −395.5; mobile 390px no horizontal overflow; ESLint on all touched files: 0 errors 0 warnings
+
+## 2026-10-31 — Task ID 11: NeoPOS full restaurant operations suite — table service, KOT/BOT, split/merge/transfer, comp, reservations, unsettle/resettle + Settlement/Reports/Settings tabs
+
+User request: (1) missing POS logical functions — resettle, view/reprint bill, split bill, merge bill, take order, transfer table, cancel order, guest details input, ticket analyzer, view KOT/BOT, bill preview, complementary, booked reservation; (2) merge settlement & payments tab with unsettle/resettle etc.; (3) reports tab with bill-wise, item-wise, complementary, discounted, settlement, category-wise, cancel, staff sales, day book summary, void, sales register (Nepali standard); (4) settings tab.
+
+Schema (db:push applied; 1307→~1360 columns, self-heal patches regenerated):
+- PosOrder +15 fields: guestPhone, notes, serviceCharge, billNo (INV-0001… assigned at first settle, survives unsettle/resettle), settledAt/settledBy, resettleCount, reprintCount, kotPrintedAt/billPrintedAt, isComplimentary/compReason/compBy, cancelledAt/cancelReason, splitFromId, mergedFrom (JSON)
+- OrderItem +3: voidReason, isComplimentary, compReason
+- NEW PosSetting (billPrefix/kotPrefix/billNextNo, enableServiceCharge+rate, roundTo, printHeader/printFooter — one per property), PosTable (outlet floor plan, unique outlet+number, status available/occupied/reserved/dirty), PosReservation (table bookings: party, reservedAt, booked|seated|completed|cancelled|no_show, orderId), PosActivity (full terminal action trail — powers analyzer + audit)
+- npm: nepali-date-converter (Bikram Sambat dates for receipts + Nepali-standard reports)
+
+Backend (src/app/api/pos/route.ts 855→1685 lines + NEW reports/ + settings/ + lib/pos-shared.ts):
+- Views: terminal now also returns tables/reservations/settings (auto-seeds 12/8/5/4 tables + settings row); NEW bills (settled+refunded, range/q/outlet) and analyzer (KOT/dine/settle timing + server/outlet performance KPIs)
+- 14 NEW actions: update_guest, transfer_table (occupancy validation + table status sync), merge_orders (moves items, voids sources, mergedFrom trail), split_order (new bill, splitFromId), cancel_item (reason → void), cancel_order (unpaid only), unsettle_order (reverses folio + postPosRefund journal, payments→'unsettled', reopens bill), comp_order (100% discount, zero-revenue close, stock consumed, no journal), comp_item (excluded from recompute), print_bill (reprintCount++), print_kot, create_reservation, update_reservation_status, seat_reservation (opens ticket)
+- close_order: billNo assignment + settledAt/settledBy + activity log; recomputeOrder: comp items excluded, service charge + rounding from PosSetting; payments view: 'unsettled' status handling (excluded from money totals)
+- NEW /api/pos/reports — 11 report types (bill-wise, item-wise, category-wise, settlement, complementary, discounted, cancel, void, staff-sales, day-book w/ BS dates + method break-up, sales-register w/ BS dates + VAT register format), uniform ReportResponse {type, meta(bsFrom/bsTo), rows, totals}
+- NEW /api/pos/settings — GET settings/tables/outlets + save_settings, reset_counter, add/update/delete_table
+
+Frontend (TerminalView rewritten 1465 lines + TicketDialogs 1098 + BillPrint shared + Settlement/Reports/Settings views):
+- Terminal: live table map by zone (occupied/ready/reserved/dirty), guest-details capture on table open, ticket toolbar (Guest/KOT/Bill/Split/Merge/Transfer/Comp/Cancel/Pay), per-line comp + reason-based item cancel, reservations book (book/seat/cancel/no-show), COMP/Split/Merged/billNo badges on open tickets
+- BillPrintDialog — 80mm thermal preview for Guest Bill (billNo, BS date, comp flags, resettle count) and KOT/BOT (bar outlets get BOT title); print via @media print isolation; print_bill/print_kot actions logged on print
+- SettlementView (replaces PaymentsView): KPI strip (open/settled/payments/refunds) + Pending (settle/bill/cancel) + Settled Bills (view bill, resettle w/ reason → auto PaymentSheet, refund) + Payment Records ledger (ported, +unsettled filter)
+- ReportsView: 13 types (12 + Ticket Analyzer w/ server/outlet performance + per-ticket KOT/dine/settle minutes), from/to/outlet filters, per-type tables w/ totals footers, CSV export, BS dates on day-book + sales-register
+- SettingsView: billing & receipts (prefixes, counter reset, service charge switch+rate, rounding, print header/footer), tables & floor CRUD w/ live-ticket badges, tax setup (ported TaxConfigView)
+- OrdersView: bill no + flag badges + Bill/KOT/Resettle/Cancel row actions + analyzer link; PosModule → 6 tabs; navigation/permissions updated (payments/tax-config → settlement/settings)
+
+Bugs fixed during integration E2E:
+- PaymentSheet quick-tender chips set payment AMOUNT = tendered (broke settle validation + zeroed change) → chips now set cash-received only, amount stays at remaining (verified: Rs 1,200 tendered on Rs 1,186.50 → change Rs 13.50)
+- Settle receipt showed internal order id → now surfaces sequential billNo (INV-0004) via SettleFn result pass-through (3 call sites)
+- Terminal workspace collapsed to 0px on short viewports (menu under open-tickets rail) → min-h-[340px] + PosModule root overflow fix → page scrolls gracefully
+- Dev-server stale-chunk caching during verification (non-hashed dev chunk URLs) — full browser restart needed to pick up PaymentSheet changes
+
+E2E verified in browser (desktop 1440×900 + mobile 390×844, zero console/page errors):
+- Table 1 → guest details (Ram Bahadur, pax 2) → 3× Chocolate Cake Rs 1,186.50 → KOT print (reprint badge) → bill preview (DRAFT + BS 2083 Kartik 14) → cash settle Rs 1,200 → change Rs 13.50 → bill INV-0003
+- Resettle INV-0003: reason → reopened unpaid → PaymentSheet auto-open → card settle (Visa ****4242) → ledger shows cash 'unsettled' + card 'completed'
+- Settlement: KPIs (10 open / Rs 26,867, settled today, payments Rs 3,503, 2 refunds), bills table (INV-0001 refunded + resettle×1, INV-0002 COMP Rs 0), payment records method totals incl. negative refunded room charge
+- Reports: Sales Register BS (2083 Kartik 14, 15 bills, VAT Rs 669.50), Ticket Analyzer (32 tickets, avg dine 132m, server/outlet tables), Day Book (AD+BS dates, method columns), Bill Wise (16 bills + totals)
+- Settings: service charge toggle → terminal immediately shows Service charge (10%) line in ticket math (350 → +35 +VAT → 430.50); bill counter INV-0004 next; tables & floor live badges
+- Lint: 0 errors (139 pre-existing warnings unchanged); tsc --noEmit clean

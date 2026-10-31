@@ -244,9 +244,9 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     terminal: 'Restaurant',
     kitchen: 'Kitchen Display',
     orders: 'Restaurant',
-    payments: 'Revenue Reports',
-    'sales-report': 'Revenue Reports',
-    'tax-config': 'Restaurant',
+    settlement: 'Revenue Reports',
+    reports: 'Revenue Reports',
+    settings: 'Restaurant',
   },
   housekeeping: {
     _self: 'Task Board',
