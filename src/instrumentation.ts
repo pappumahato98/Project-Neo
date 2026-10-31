@@ -90,6 +90,58 @@ export async function register() {
   if (!process.env.VERCEL) {
     startKeepAlive()
   }
+
+  // ─── Dev-only: Realtime Mini-Service Autostart ───────────────────────
+  // (merged from the former src/instrumentation/node.ts — single-file
+  // instrumentation avoids ambiguous hook resolution)
+  // Auto-starts the socket.io realtime mini-service (:3004) in development
+  // if it is not already running. Skipped in production: single-service
+  // hosts (e.g. Render) don't run the mini-service; the app falls back to
+  // polling there.
+  await maybeStartRealtimeService()
+}
+
+async function maybeStartRealtimeService() {
+  if (process.env.NODE_ENV === 'production') return
+
+  // Already running? (e.g. dev server restart while service survives)
+  try {
+    const res = await fetch('http://localhost:3004/health', {
+      signal: AbortSignal.timeout(1500),
+    })
+    if (res.ok) {
+      console.log('[instrumentation] realtime-service already running on :3004')
+      return
+    }
+  } catch {
+    // Not running — start it below.
+  }
+
+  try {
+    const { spawn } = await import('child_process')
+    const path = await import('path')
+    const fs = await import('fs')
+
+    const svcDir = path.join(process.cwd(), 'mini-services', 'realtime-service')
+    if (!fs.existsSync(path.join(svcDir, 'index.ts'))) {
+      console.warn('[instrumentation] realtime-service not found, skipping autostart')
+      return
+    }
+
+    // Detached + unref: the service runs independently of the server
+    // process lifecycle; logs append to /tmp/rt-svc.log.
+    const logFd = fs.openSync('/tmp/rt-svc.log', 'a')
+    const child = spawn('bun', ['run', 'dev'], {
+      cwd: svcDir,
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      env: { ...process.env },
+    })
+    child.unref()
+    console.log(`[instrumentation] realtime-service spawned on :3004 (pid ${child.pid})`)
+  } catch (err) {
+    console.warn('[instrumentation] failed to autostart realtime-service:', err)
+  }
 }
 
 // ─── Keep-Alive Implementation ────────────────────────────────────────

@@ -93,7 +93,7 @@ function main() {
   const candidates = []
 
   if (process.env.DATABASE_DIRECT_URL) {
-    candidates.push({ label: 'DATABASE_DIRECT_URL', url: process.env.DATABASE_DIRECT_URL, timeout: 180000 })
+    candidates.push({ label: 'DATABASE_DIRECT_URL', url: process.env.DATABASE_DIRECT_URL, timeout: 120000 })
   }
 
   // Supavisor session-mode fallback: pooled :6543 (transaction mode) → :5432
@@ -102,12 +102,12 @@ function main() {
   // db.<ref>.supabase.co hostname which many hosts (e.g. Render free tier)
   // cannot reach.
   if (/:6543/.test(dbUrl) && dbUrl.includes('pooler.supabase.com')) {
-    candidates.push({ label: 'Supavisor session-mode (:5432 on pooler host)', url: dbUrl.replace(':6543', ':5432'), timeout: 90000 })
+    candidates.push({ label: 'Supavisor session-mode (:5432 on pooler host)', url: dbUrl.replace(':6543', ':5432'), timeout: 60000 })
   }
 
   // Last resort: the pooled URL itself (works when the pooler is in session
   // mode already, or for non-pooled PostgreSQL)
-  candidates.push({ label: 'DATABASE_URL (pooled)', url: dbUrl, timeout: 90000 })
+  candidates.push({ label: 'DATABASE_URL (pooled)', url: dbUrl, timeout: 60000 })
 
   // ── Try prisma db push on each candidate ─────────────────────────────
   for (const { label, url, timeout } of candidates) {
@@ -140,7 +140,7 @@ function main() {
     if (process.env.DATABASE_DIRECT_URL) {
       env.DATABASE_URL = process.env.DATABASE_DIRECT_URL
     }
-    const out = runPrisma('prisma migrate deploy', env, 180000)
+    const out = runPrisma('prisma migrate deploy', env, 120000)
     logKeyLines('prisma migrate deploy', out)
     console.log('[db-push-force] ✅ prisma migrate deploy succeeded')
   } catch (err) {
