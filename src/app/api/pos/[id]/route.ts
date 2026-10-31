@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
-import { notifyPosChanged } from '@/lib/realtime-broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
@@ -121,7 +120,6 @@ export async function PATCH(
 
       afterMutation('pos')
       afterMutation('inventory')
-      notifyPosChanged(propertyId, 'void_order', { orderId: id, reason })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -220,7 +218,6 @@ export async function PATCH(
 
       afterMutation('pos')
       afterMutation('inventory')
-      notifyPosChanged(propertyId, 'refund_order', { orderId: id, reason })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -233,7 +230,6 @@ export async function PATCH(
         }),
       )
       afterMutation('pos')
-      notifyPosChanged(propertyId, 'update_order_status', { orderId: id, status: body.status })
       return NextResponse.json({ order: updated }, { headers: clearCacheHeaders() })
     }
 
@@ -274,7 +270,6 @@ export async function DELETE(
     await db.posOrder.delete({ where: { id } })
 
     afterMutation('pos')
-    notifyPosChanged(propertyId, 'delete_order', { orderId: id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
