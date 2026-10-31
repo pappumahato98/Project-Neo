@@ -1219,3 +1219,9 @@ Stage Summary:
 - 42703 fixed at the root: schema-patches.json now tracks every schema.prisma column, with a committed generator script (bun run db:schema-patches) to keep them in sync forever
 - 6-layer schema safety: prisma db push (connection ladder) → migrate deploy (idempotent migration) → instrumentation runtime self-heal (regenerated patches) → awaitSchemaSync request guards → fix-schema.js SQLite net → /api/admin/apply-schema
 - Bonus fixes: journal auto-posting propertyId FK bug (POS/accounting integration restored), 2FA columns added to self-heal list, dev-server-crashing stale middleware.ts removed
+
+Follow-up (Task ID 9, merge resolution):
+- Push rejected → discovered a PARALLEL session had pushed its own sibling rebuild commit 77fc354 (same parent dacba03, same commit message, identical shared files — 7-file POS + 4 API routes) to origin/main; that variant is what Render deployed and lacks instrumentation.ts (no self-heal), outlets API, and pos/[id] routes
+- Merged origin/main into local lineage (content identical except my fixes; add/add file-mode conflicts normalized 755→644; 4 route files auto-resolved to the awaitSchemaSync-guarded versions)
+- Removed 15 dead files accidentally re-added by the original local rebuild commit: 9 old 10-tab POS views (RestaurantView…DailySalesReportView), pos-types.ts, use-pos-realtime.ts, api-auth.ts, session-store.ts (security branch has its own copies), middleware.ts.bak/.bak2 — all verified zero importers
+- Post-merge E2E re-verified: POS terminal renders, T6 dine-in order → cash settle → closed/paid_cash + balanced "POS Revenue — Sky Lounge Bar" journal; 0 browser/console errors; lint 0 errors (139 warnings, pre-existing)
