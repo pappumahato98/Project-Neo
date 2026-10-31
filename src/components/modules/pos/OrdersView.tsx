@@ -26,6 +26,7 @@ import {
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { BillPrintDialog } from './BillPrint'
 import { PaymentSheet } from './PaymentSheet'
+import { EmptyState, ErrorState, NoSearchResultsState } from '@/components/states/ui-states'
 
 const RANGES = [
   { value: 'today', label: 'Today' },
@@ -76,12 +77,27 @@ export function OrdersView({ serverName }: { serverName?: string }) {
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
   const [payOpen, setPayOpen] = React.useState(false)
 
-  const { data, isLoading } = useOrdersData(pid, { range, outletId, status, payment })
+  const { data, isLoading, isError, error, refetch } = useOrdersData(pid, { range, outletId, status, payment })
   const terminal = useTerminalData(pid)
   const action = usePosAction(pid)
   const orders = data?.orders ?? []
   const outlets = terminal.data?.outlets ?? []
   const busy = action.isPending
+
+  // Error state — orders can't be fetched and nothing is cached
+  if (isError && !data) {
+    return (
+      <div className="flex h-full flex-col">
+        <ErrorState
+          size="page"
+          title="Couldn't load orders"
+          message={error instanceof Error ? error.message : 'The order history could not be fetched.'}
+          onRetry={() => refetch()}
+          code="POS · ORDERS"
+        />
+      </div>
+    )
+  }
 
   const openValue = orders
     .filter((o) => OPENISH.includes(o.status) && o.paymentStatus === 'unpaid')
@@ -216,8 +232,12 @@ export function OrdersView({ serverName }: { serverName?: string }) {
       </div>
 
       {/* list */}
-      {isLoading ? (
+      {isLoading && !data ? (
         <div className="space-y-2">
+          <div className="flex items-center gap-2 px-1 text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <span className="text-sm">Loading orders…</span>
+          </div>
           {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}
         </div>
       ) : (
@@ -382,9 +402,25 @@ export function OrdersView({ serverName }: { serverName?: string }) {
               )
             })}
             {orders.length === 0 && (
-              <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground">
-                <ReceiptText className="size-7 opacity-40" />
-                <p className="text-xs">No orders match these filters</p>
+              <div className="py-6">
+                {range !== 'today' || outletId !== 'all' || status !== 'all' || payment !== 'all' ? (
+                  <NoSearchResultsState
+                    size="panel"
+                    icon={Filter}
+                    query={[range !== 'today' ? range : null, outletId !== 'all' ? outlets.find((o) => o.id === outletId)?.name ?? outletId : null, status !== 'all' ? status.replace('_', ' ') : null, payment !== 'all' ? payment.replace('_', ' ') : null].filter(Boolean).join(' · ')}
+                    clearLabel="Clear filters"
+                    onClear={() => { setRange('today'); setOutletId('all'); setStatus('all'); setPayment('all') }}
+                    suggestions={['Widen the date range', 'Clear the status or payment filter', 'Switch outlet to All outlets']}
+                  />
+                ) : (
+                  <EmptyState
+                    size="panel"
+                    icon={ReceiptText}
+                    title="No orders yet today"
+                    description="Orders sent from the sales terminal land here with live status, bills and settlement actions."
+                    primary={{ label: 'Open Sales Terminal', onClick: () => navigateTo('pos', 'terminal') }}
+                  />
+                )}
               </div>
             )}
           </div>

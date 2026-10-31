@@ -36,6 +36,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { apiFetch } from '@/lib/api'
+import { EmptyState, ErrorState, NoSearchResultsState } from '@/components/states/ui-states'
 import {
   usePaymentsData, useBillsData, useTerminalData, usePosAction, downloadCsv, fmt,
   fmtDateTime, elapsedMinutes, PAYMENT_METHODS, PAYMENT_METHOD_MAP, ORDER_TYPE_LABEL,
@@ -291,9 +292,13 @@ export function SettlementView({ serverName }: { serverName?: string }) {
                     })}
                   {openBills.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                        <CheckCircle2 className="mx-auto mb-2 size-6 text-emerald-500 opacity-60" />
-                        <p className="text-xs">All bills settled — nothing pending</p>
+                      <td colSpan={6} className="p-6">
+                        <EmptyState
+                          size="panel"
+                          icon={CheckCircle2}
+                          title="All bills settled"
+                          description="Nothing pending — every open ticket has been paid. New unsettled tickets appear here the moment they're ready to collect."
+                        />
                       </td>
                     </tr>
                   )}
@@ -436,9 +441,14 @@ export function SettlementView({ serverName }: { serverName?: string }) {
                     )}
                     {!billsQry.isLoading && bills.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="py-12 text-center text-muted-foreground">
-                          <ReceiptText className="mx-auto mb-2 size-6 opacity-40" />
-                          <p className="text-xs">No settled bills in this range</p>
+                        <td colSpan={8} className="p-6">
+                          <EmptyState
+                            size="panel"
+                            icon={ReceiptText}
+                            title="No settled bills in this range"
+                            description="Settled bills land here for reprint, resettle and refund. Try a wider range or settle a ticket first."
+                            primary={billsRange !== 'today' ? { label: 'Show today', onClick: () => setBillsRange('today') } : undefined}
+                          />
                         </td>
                       </tr>
                     )}
@@ -510,10 +520,11 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
     return () => window.clearTimeout(t)
   }, [qInput])
 
-  const { data, isLoading } = usePaymentsData(pid, filters)
+  const { data, isLoading, isError, error, refetch } = usePaymentsData(pid, filters)
   const payments = data?.payments ?? []
   const outlets = data?.outlets ?? []
   const totals = data?.totals
+  const filtersActive = filters.range !== 'today' || filters.method !== 'all' || filters.outletId !== 'all' || filters.status !== 'all' || filters.q.trim() !== ''
 
   function exportCsv() {
     const rows: (string | number | null | undefined)[][] = [
@@ -649,7 +660,15 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
       )}
 
       {/* ── ledger table ── */}
-      {isLoading ? (
+      {isError && !data ? (
+        <ErrorState
+          title="Couldn't load payment records"
+          message={error instanceof Error ? error.message : 'The payment ledger could not be fetched.'}
+          onRetry={() => refetch()}
+          code="POS · PAYMENTS"
+          size="panel"
+        />
+      ) : isLoading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
           <Loader2 className="size-5 animate-spin" /> Loading payment records…
         </div>
@@ -733,9 +752,23 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
                 })}
                 {payments.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-muted-foreground">
-                      <ReceiptText className="mx-auto mb-2 size-6 opacity-40" />
-                      <p className="text-xs">No payment records for this filter — settle a ticket in the Pending tab first</p>
+                    <td colSpan={8} className="p-6">
+                      {filtersActive ? (
+                        <NoSearchResultsState
+                          size="panel"
+                          query={[filters.range, filters.method !== 'all' ? PAYMENT_METHOD_MAP[filters.method as keyof typeof PAYMENT_METHOD_MAP]?.label ?? filters.method : null, filters.outletId !== 'all' ? outlets.find((o) => o.id === filters.outletId)?.name ?? filters.outletId : null, filters.status !== 'all' ? filters.status : null, filters.q.trim() || null].filter(Boolean).join(' · ')}
+                          clearLabel="Clear filters"
+                          onClear={() => { setFilters((f) => ({ ...f, range: 'today', method: 'all', outletId: 'all', status: 'all', q: '' })); setQInput('') }}
+                          suggestions={['Widen the date range', 'Clear the method or outlet filter', filters.q.trim() ? 'Check the search spelling' : 'Switch status to All']}
+                        />
+                      ) : (
+                        <EmptyState
+                          size="panel"
+                          icon={Wallet}
+                          title="No payment records yet"
+                          description="Every cash, card, wallet, credit and room-charge payment is tracked here — settle a ticket first."
+                        />
+                      )}
                     </td>
                   </tr>
                 )}

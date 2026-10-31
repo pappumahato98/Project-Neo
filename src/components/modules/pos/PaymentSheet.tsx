@@ -22,7 +22,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Banknote, CreditCard, Wallet, NotebookPen, BedDouble, X, Plus, Loader2,
-  Printer, CheckCircle2, ArrowRight, Search,
+  Printer, ArrowRight, Search,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -41,6 +41,7 @@ import {
   fmt, ORDER_TYPE_LABEL, PAYMENT_METHODS,
   type PosOrder, type InHouseGuest, type PaymentMethod,
 } from './pos-data'
+import { SuccessState } from '@/components/states/ui-states'
 
 const METHOD_ICONS: Record<PaymentMethod, React.ElementType> = {
   cash: Banknote,
@@ -549,16 +550,26 @@ export function PaymentSheet({
           <div className="grid max-h-[80vh] min-h-0 sm:grid-cols-[1fr_260px]">
             <ScrollArea className="min-h-0">
               <div className="p-5">
-                <div className="mb-4 flex items-center gap-2.5">
-                  <span className="flex size-10 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950">
-                    <CheckCircle2 className="size-5 text-emerald-600" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold">Ticket settled</p>
-                    <p className="text-xs text-muted-foreground">
-                      {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded · journal posted · bill {settledBillNo ?? `#${order.id.slice(-8).toUpperCase()}`}
-                    </p>
-                  </div>
+                <div className="mb-4">
+                  <SuccessState
+                    size="panel"
+                    title="Ticket settled"
+                    description={
+                      <>
+                        {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded ·
+                        journal posted{order.orderType === 'room_charge' ? ' · folio charged' : ''} — every line is
+                        tracked in the Settlement tab.
+                      </>
+                    }
+                    details={[
+                      { label: 'Bill', value: settledBillNo ?? `#${order.id.slice(-8).toUpperCase()}` },
+                      { label: 'Total', value: fmt(order.totalAmount) },
+                      { label: 'Payments', value: `${settledDrafts.length} recorded` },
+                      ...(settledDrafts.reduce((s, d) => s + (d.changeAmount ?? 0), 0) > 0
+                        ? [{ label: 'Change given', value: fmt(settledDrafts.reduce((s, d) => s + (d.changeAmount ?? 0), 0)) }]
+                        : []),
+                    ]}
+                  />
                 </div>
 
                 {/* receipt preview */}

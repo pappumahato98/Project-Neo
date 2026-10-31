@@ -1,7 +1,7 @@
 'use client'
 
 import React, { Suspense, useState, useEffect, ComponentType } from 'react'
-import { AlertTriangle, LayoutDashboard, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, LayoutDashboard, Lock, RefreshCw, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
@@ -13,6 +13,9 @@ import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
 import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
 import { Button } from '@/components/ui/button'
+import { NetworkStatusBanner } from '@/components/shared/network-status-banner'
+import { SessionExpiredDialog } from '@/components/shared/session-expired-dialog'
+import { LoadingState } from '@/components/states/ui-states'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -42,16 +45,20 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
 // Module cache to avoid re-importing
 const moduleCache = new Map<string, ComponentType<any>>()
 
-// ─── Module Loading Spinner ──
+// ─── Module Loading State ──
 function ModuleLoader() {
   const { activeModule } = useNavigationStore()
   const navItem = NAV_ITEMS.find((item) => item.id === activeModule)
   const label = navItem?.label ?? activeModule
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-      <Loader2 className="size-8 animate-spin text-muted-foreground" />
-      <p className="text-sm text-muted-foreground">Loading {label}…</p>
-    </div>
+    <LoadingState
+      size="page"
+      variant="skeleton"
+      skeleton="cards"
+      label={`Loading ${label}…`}
+      hint="Preparing the module — this happens once per session"
+      className="p-6"
+    />
   )
 }
 
@@ -287,10 +294,15 @@ export function AppShell() {
           and let the wrapper scroll under the fixed sidebar. */}
       <SidebarInset className="min-h-0 min-w-0">
         <AppHeader />
+        {/* Global No-Internet / Slow-Network state (sticky, auto-hides) */}
+        <NetworkStatusBanner />
         <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
           <MainContent />
         </div>
       </SidebarInset>
+
+      {/* Global Session-Expired state — secure re-sign-in on 401 */}
+      <SessionExpiredDialog />
 
       {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue */}
       {showWelcomeOverlay && isAdminUser && (

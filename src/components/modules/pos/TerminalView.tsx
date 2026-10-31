@@ -39,7 +39,7 @@ import {
   Banknote, Send, Loader2, BookOpen, Users, StickyNote, Clock, ConciergeBell,
   CalendarClock, UserRound, ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft,
   Gift, XCircle, NotebookPen, Armchair, ListOrdered, ArrowLeft, ArrowRight,
-  CircleCheck, Phone, PenLine,
+  CircleCheck, Phone, PenLine, Store,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -66,6 +66,12 @@ import {
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
+import {
+  EmptyState, ErrorState, LoadingState, NoSearchResultsState, OfflineState,
+  FieldMessage, RefreshingChip, OfflineChip, ValidationSummary,
+} from '@/components/states/ui-states'
+import { useOnlineStatus } from '@/hooks/use-network-status'
+import { useDraft, useUnsavedDraftsCount } from '@/hooks/use-unsaved-drafts'
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -160,9 +166,11 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   const { activeProperty } = usePropertyStore()
   const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
-  const { data, isLoading } = useTerminalData(pid)
+  const { data, isLoading, isError, error, isFetching, refetch } = useTerminalData(pid)
   const action = usePosAction(pid)
   const queryClient = useQueryClient()
+  const online = useOnlineStatus()
+  const unsavedDrafts = useUnsavedDraftsCount()
 
   const outlets = data?.outlets ?? []
   const menuItems = data?.menuItems ?? []
@@ -224,6 +232,72 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       m.name.toLowerCase().includes(search.toLowerCase()),
   )
 
+  // ── unsaved-work protection (refresh / crash / offline safety) ──
+  // The in-progress ticket (cart + context) is mirrored to localStorage and
+  // restored on the next mount — the backbone of the No-Internet state.
+  // Guest is reduced to its reservation id so the memo stays stable across
+  // the 15s background polls (which recreate object identities).
+  const draftValue = React.useMemo(
+    () => ({
+      outletId, orderType, tableNumber,
+      guestReservationId: guest?.reservationId ?? null,
+      cart, discount, preGuestDetails, activeOrderId, step,
+    }),
+    [outletId, orderType, tableNumber, guest, cart, discount, preGuestDetails, activeOrderId, step],
+  )
+  const ticketDraft = useDraft(
+    `pos:terminal:${pid ?? 'default'}`,
+    draftValue,
+    { enabled: cart.length > 0 || activeOrderId != null },
+  )
+  const restoredRef = React.useRef(false)
+  React.useEffect(() => {
+    if (restoredRef.current || !pid) return
+    restoredRef.current = true
+    const snap = ticketDraft.restore()
+    if (!snap) return
+    const d = snap.data as {
+      outletId?: string
+      orderType?: 'dine_in' | 'room_service' | 'take_away'
+      tableNumber?: number | null
+      cart?: CartLine[]
+      discount?: number
+      preGuestDetails?: GuestDetailsValues | null
+      activeOrderId?: string | null
+    }
+    if (!d || (d.cart?.length ?? 0) === 0) return
+    if (d.outletId) setOutletId(d.outletId)
+    if (d.orderType) setOrderType(d.orderType)
+    if (d.cart) setCart(d.cart)
+    if (typeof d.discount === 'number') setDiscount(d.discount)
+    if (d.tableNumber != null) setTableNumber(d.tableNumber)
+    if (d.preGuestDetails) setPreGuestDetails(d.preGuestDetails)
+    if (d.activeOrderId) {
+      // grace window so the reset effect below doesn't clear the ticket
+      // before the terminal data (re)loads with the open order
+      resetGuardRef.current = Date.now() + 8000
+      setActiveOrderId(d.activeOrderId)
+      setStep('status')
+    } else {
+      setStep('items')
+    }
+    toast.info('Draft restored — your unsaved order was protected locally', {
+      description: `Saved at ${new Date(snap.at).toLocaleTimeString()}`,
+    })
+  }, [pid, ticketDraft])
+
+  // ── form validation (guest panel, page 1) ──
+  const [touched, setTouched] = React.useState<Record<string, boolean>>({})
+  const phoneValue = preGuestDetails?.guestPhone ?? ''
+  const phoneInvalid =
+    !!touched.phone && phoneValue.length > 0 && !/^[\d+][\d\s-]{6,17}$/.test(phoneValue)
+  const nameValue = preGuestDetails?.guestName ?? ''
+  const nameInvalid = !!touched.name && nameValue.trim().length > 60
+  const guestIssues = [
+    ...(phoneInvalid ? [{ fieldId: 'pg-phone', message: 'Phone must be 7–15 digits (spaces and dashes allowed)' }] : []),
+    ...(nameInvalid ? [{ fieldId: 'pg-name', message: 'Guest name must be 60 characters or fewer' }] : []),
+  ]
+
   const activeOrder = activeOrderId ? openOrders.find((o) => o.id === activeOrderId) ?? null : null
   // Guard the reset effect below: right after sendOrder() the React Query
   // cache is still stale (the created order isn't in `openOrders` yet), so
@@ -281,6 +355,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       setTableNumber(null)
       setGuest(null)
       setPreGuestDetails(null)
+      ticketDraft.markSaved()
     }
   }, [openOrders, activeOrderId])
 
@@ -290,6 +365,9 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   // activeOrder.totalAmount is the authoritative grand total (net + VAT after discount)
   const grandTotal = (activeOrder?.totalAmount ?? 0) + totals.total
   const busy = action.isPending
+  // discount validation — can't exceed the (subtotal) it applies to
+  const orderSubtotal = round2(serverSubtotal + totals.subtotal)
+  const discountInvalid = discount < 0 || discount > orderSubtotal
 
   // bill print resolves live from openOrders while the order is still open,
   // falling back to the snapshot taken when the dialog was opened
@@ -373,13 +451,14 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     })
   }
 
-  /** Can we leave page 1 for the menu? */
+  /** Can we leave page 1 for the menu? (blocked by invalid guest input) */
   const canProceedToItems =
-    orderType === 'dine_in'
+    guestIssues.length === 0 &&
+    (orderType === 'dine_in'
       ? tableNumber != null || activeOrder != null
       : orderType === 'room_service'
         ? guest != null || activeOrder != null
-        : true
+        : true)
 
   /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
    *  captures the values for the create_order payload. */
@@ -410,6 +489,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     setCart([]); setDiscount(0); setActiveOrderId(null)
     setTableNumber(null); setGuest(null); setGuestCount(2)
     setPreGuestDetails(null)
+    ticketDraft.markSaved()
   }
 
   const ticketReady =
@@ -423,6 +503,10 @@ export function TerminalView({ serverName }: { serverName?: string }) {
 
   function sendOrder() {
     if (!ticketReady) return
+    if (discountInvalid) {
+      toast.error(`Discount can't exceed the subtotal (${fmt(orderSubtotal)})`)
+      return
+    }
     const payload: Record<string, unknown> = {
       action: activeOrder ? 'add_items' : 'create_order',
       items: cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined })),
@@ -452,6 +536,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         setCart([])
         setDiscount(0)
         setPreGuestDetails(null)
+        ticketDraft.markSaved() // order committed — clear the protected draft
         toast.success(activeOrder ? 'Items added to ticket' : 'Order sent — ticket opened')
         setStep('status')
       },
@@ -650,11 +735,50 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   }
 
   // ── render ──
-  if (isLoading) {
+  // Loading state — only when there is truly nothing to paint (first ever
+  // visit). With a local snapshot the terminal renders instantly while the
+  // fresh data arrives in the background (stale-while-revalidate), so the
+  // “Loading terminal…” flash after a refresh is gone.
+  if (!data && isLoading) {
     return (
-      <div className="flex h-full items-center justify-center text-muted-foreground gap-2">
-        <Loader2 className="size-5 animate-spin" /> Loading terminal…
-      </div>
+      <LoadingState
+        size="page"
+        variant="skeleton"
+        skeleton="terminal"
+        label="Loading terminal…"
+        hint="outlets · menu · tables · open tickets"
+        className="p-2"
+      />
+    )
+  }
+  // Error / offline states — when nothing could be loaded at all
+  if (!data && isError) {
+    if (!online) {
+      return <OfflineState size="page" unsavedCount={unsavedDrafts} onRetry={() => refetch()} />
+    }
+    return (
+      <ErrorState
+        size="page"
+        title="Couldn't load the terminal"
+        message={(error instanceof Error ? error.message : undefined) ??
+          'The outlets, menu and open tickets could not be fetched. Retrying is safe — nothing is lost.'}
+        onRetry={() => refetch()}
+        code="POS · TERMINAL"
+        secondary={{ label: 'Reload page', onClick: () => window.location.reload() }}
+      />
+    )
+  }
+  // Empty state — no outlets configured yet: guide straight to Settings
+  if (data && outlets.length === 0) {
+    return (
+      <EmptyState
+        size="page"
+        icon={Store}
+        title="No outlets yet"
+        description="Create your first revenue center — restaurant, bar, café, spa or gift shop — to start taking orders. Outlets power the terminal, kitchen and reports."
+        primary={{ label: 'Open POS Settings', onClick: () => navigateTo('pos', 'settings') }}
+        secondary={{ label: 'Go to Dashboard', onClick: () => navigateTo('dashboard') }}
+      />
     )
   }
 
@@ -690,6 +814,9 @@ export function TerminalView({ serverName }: { serverName?: string }) {
           })}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* live connection + background-sync states */}
+          {!online && <OfflineChip unsavedCount={unsavedDrafts} />}
+          {online && isFetching && <RefreshingChip label="Syncing…" />}
           {/* live stats strip */}
           <div className="hidden items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground md:flex">
             <NotebookPen className="size-3.5 text-orange-500" />
@@ -854,7 +981,12 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 {inHouseGuests.length === 0 && (
-                  <p className="py-10 text-center text-xs text-muted-foreground">No in-house guests right now</p>
+                  <EmptyState
+                    size="inline"
+                    icon={ConciergeBell}
+                    title="No in-house guests"
+                    description="Check a guest in at Front Desk to open room-service tickets that charge straight to their folio."
+                  />
                 )}
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2">
                   {inHouseGuests.map((g) => (
@@ -962,9 +1094,15 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                       id="pg-name"
                       value={preGuestDetails?.guestName ?? ''}
                       onChange={(e) => updatePreGuest({ guestName: e.target.value })}
+                      onBlur={() => setTouched((t) => ({ ...t, name: true }))}
                       placeholder={orderType === 'dine_in' ? 'e.g. Sharma party, walk-in…' : 'e.g. Ramesh (pickup)…'}
-                      className="h-9 text-xs"
+                      className={cn('h-9 text-xs', nameInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                      aria-invalid={nameInvalid || undefined}
                       disabled={!!activeOrder}
+                    />
+                    <FieldMessage
+                      error={nameInvalid ? 'Guest name must be 60 characters or fewer' : undefined}
+                      hint="Optional — helps the kitchen and cashier identify the ticket"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -975,11 +1113,18 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                         id="pg-phone"
                         value={preGuestDetails?.guestPhone ?? ''}
                         onChange={(e) => updatePreGuest({ guestPhone: e.target.value })}
+                        onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
                         placeholder="98XXXXXXXX"
-                        className="h-9 pl-8 text-xs"
+                        className={cn('h-9 pl-8 text-xs', phoneInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                        aria-invalid={phoneInvalid || undefined}
+                        inputMode="tel"
                         disabled={!!activeOrder}
                       />
                     </div>
+                    <FieldMessage
+                      error={phoneInvalid ? 'Enter a valid phone number — 7–15 digits' : undefined}
+                      valid={!phoneInvalid && phoneValue.length > 6 ? 'Phone looks good' : undefined}
+                    />
                   </div>
                   {orderType === 'dine_in' && (
                     <div className="space-y-1.5">
@@ -1053,7 +1198,10 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             </div>
 
             {/* continue CTA */}
-            <div className="border-t border-border p-3">
+            <div className="space-y-1.5 border-t border-border p-3">
+              {guestIssues.length > 0 && (
+                <ValidationSummary issues={guestIssues} title="Fix the highlighted fields to continue" />
+              )}
               <Button
                 className="w-full gap-1.5 bg-orange-500 text-white hover:bg-orange-600"
                 disabled={!canProceedToItems}
@@ -1061,7 +1209,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               >
                 Continue to items <ArrowRight className="size-4" />
               </Button>
-              {!canProceedToItems && (
+              {!canProceedToItems && guestIssues.length === 0 && (
                 <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
                   {orderType === 'dine_in' ? 'Select a table first' : orderType === 'room_service' ? 'Select a guest first' : 'Ready'}
                 </p>
@@ -1148,9 +1296,35 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   </button>
                 ))}
                 {visibleMenu.length === 0 && (
-                  <p className="col-span-full rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
-                    No items in this category — add some via the Menu manager
-                  </p>
+                  <div className="col-span-full">
+                    {search.trim() ? (
+                      <NoSearchResultsState
+                        size="inline"
+                        query={search}
+                        onClear={() => setSearch('')}
+                        suggestions={[
+                          'Check the spelling',
+                          'Clear the search to browse the full category',
+                          ...(categories.length > 1 ? ['Switch category — the search only covers the selected one'] : []),
+                        ]}
+                      />
+                    ) : outletMenu.length === 0 ? (
+                      <EmptyState
+                        size="inline"
+                        icon={BookOpen}
+                        title="No menu items yet"
+                        description="Add the first item to this outlet's menu to start taking orders."
+                        primary={{ label: 'Open Menu manager', onClick: () => setMenuMgrOpen(true) }}
+                      />
+                    ) : (
+                      <EmptyState
+                        size="inline"
+                        title={`Nothing in “${activeCategory}”`}
+                        description="This category is empty — add items via the Menu manager."
+                        primary={{ label: 'Open Menu manager', onClick: () => setMenuMgrOpen(true) }}
+                      />
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -1200,10 +1374,12 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               ))}
 
               {serverItems.length === 0 && cart.length === 0 && (
-                <div className="flex h-full flex-col items-center justify-center gap-1 py-10 text-center text-muted-foreground">
-                  <NotebookPen className="size-6 opacity-40" />
-                  <p className="text-xs">Tap menu items to build the order</p>
-                </div>
+                <EmptyState
+                  size="inline"
+                  icon={NotebookPen}
+                  title="Order is empty"
+                  description="Tap menu items to build the order — your cart is protected locally, even offline."
+                />
               )}
 
               {/* add a note to next cart line */}
@@ -1254,14 +1430,21 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               )}
 
               {!activeOrder && (
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    type="number"
-                    min={0}
-                    value={discount || ''}
-                    placeholder="Discount"
-                    onChange={(e) => setDiscount(Number(e.target.value) || 0)}
-                    className="h-8 text-xs"
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={0}
+                      value={discount || ''}
+                      placeholder="Discount"
+                      onChange={(e) => setDiscount(Number(e.target.value) || 0)}
+                      aria-invalid={discountInvalid || undefined}
+                      className={cn('h-8 text-xs', discountInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                    />
+                  </div>
+                  <FieldMessage
+                    error={discountInvalid ? `Can't exceed the subtotal (${fmt(orderSubtotal)})` : undefined}
+                    hint={discount > 0 && !discountInvalid ? `New discount ${fmt(discount)} applies before VAT` : 'Optional — amount off before VAT'}
                   />
                 </div>
               )}
@@ -1309,8 +1492,14 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               </span>
             </div>
             {outletOrders.length === 0 ? (
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                <p className="text-xs text-muted-foreground">No open tickets — everything is settled</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <EmptyState
+                  size="inline"
+                  icon={NotebookPen}
+                  title="No open tickets"
+                  description="Everything is settled — start the next one below."
+                  className="flex-1"
+                />
                 <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => { resetTicket(); setStep('tables') }}>
                   <Plus className="size-3" /> New ticket
                 </Button>
@@ -1497,13 +1686,13 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                     )
                   })}
                   {serverItems.length === 0 && (
-                    <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center text-muted-foreground">
-                      <ReceiptText className="size-7 opacity-40" />
-                      <p className="text-xs">No items on this ticket yet</p>
-                      <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => setStep('items')}>
-                        <ListOrdered className="size-3" /> Add items
-                      </Button>
-                    </div>
+                    <EmptyState
+                      size="inline"
+                      icon={ReceiptText}
+                      title="No items on this ticket yet"
+                      description="Add the first round of items — the KOT fires as soon as they're sent."
+                      primary={{ label: 'Add items', onClick: () => setStep('items'), icon: ListOrdered }}
+                    />
                   )}
                 </div>
               </section>
@@ -1562,19 +1751,32 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   </div>
 
                   {/* extra discount */}
-                  <div className="mt-3 flex items-center gap-1.5">
-                    <Input
-                      type="number"
-                      min={0}
-                      value={discount || ''}
-                      placeholder="Extra discount"
-                      onChange={(e) => setDiscount(Number(e.target.value) || 0)}
-                      className="h-8 text-xs"
-                      disabled={busy}
+                  <div className="mt-3 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={discount || ''}
+                        placeholder="Extra discount"
+                        onChange={(e) => setDiscount(Number(e.target.value) || 0)}
+                        aria-invalid={discountInvalid || undefined}
+                        className={cn('h-8 text-xs', discountInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                        disabled={busy}
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 shrink-0 text-xs"
+                        onClick={applyDiscount}
+                        disabled={busy || !discount || discountInvalid}
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                    <FieldMessage
+                      error={discountInvalid ? `Can't exceed the subtotal (${fmt(activeOrder.subtotal)})` : undefined}
+                      hint={discount > 0 && !discountInvalid ? 'Applies to the ticket before VAT — reason is logged' : 'Optional extra discount on this ticket'}
                     />
-                    <Button variant="outline" size="sm" className="h-8 shrink-0 text-xs" onClick={applyDiscount} disabled={busy || !discount}>
-                      Apply
-                    </Button>
                   </div>
 
                   <Button variant="outline" size="sm" className="mt-2 w-full gap-1 text-[11px]" onClick={() => setStep('items')}>
@@ -1584,23 +1786,15 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               </aside>
             </div>
           ) : (
-            <section className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-              <ReceiptText className="size-10 text-muted-foreground/40" />
-              <div>
-                <h3 className="text-sm font-semibold">No active ticket</h3>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                  Pick a ticket from the rail above, or start a new one — choose a table, add items,
-                  and the live order status lands here.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setStep('tables')}>
-                  <Armchair className="size-3.5" /> New ticket
-                </Button>
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setStep('items')}>
-                  <ListOrdered className="size-3.5" /> Menu
-                </Button>
-              </div>
+            <section className="flex min-h-0 flex-1 flex-col rounded-2xl border border-dashed border-border bg-card">
+              <EmptyState
+                size="page"
+                icon={ReceiptText}
+                title="No active ticket"
+                description="Pick a ticket from the rail above, or start a new one — choose a table, add items, and the live order status lands here."
+                primary={{ label: 'New ticket', onClick: () => setStep('tables'), icon: Armchair }}
+                secondary={{ label: 'Browse menu', onClick: () => setStep('items'), icon: ListOrdered, variant: 'outline' }}
+              />
             </section>
           )}
         </div>

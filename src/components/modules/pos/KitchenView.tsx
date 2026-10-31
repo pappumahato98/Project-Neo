@@ -11,6 +11,8 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { useKitchenData, usePosAction, fmt, elapsedMinutes, ORDER_TYPE_LABEL, type PosOrder } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, OfflineState } from '@/components/states/ui-states'
+import { useOnlineStatus } from '@/hooks/use-network-status'
 
 const NEXT_ITEM_STATUS: Record<string, string> = {
   pending: 'preparing',
@@ -27,8 +29,9 @@ const NEXT_ORDER_STATUS: Record<string, string> = {
 export function KitchenView() {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
-  const { data, isLoading } = useKitchenData(pid)
+  const { data, isLoading, isError, error, refetch } = useKitchenData(pid)
   const action = usePosAction(pid)
+  const online = useOnlineStatus()
 
   const orders = data?.orders ?? []
 
@@ -64,11 +67,31 @@ export function KitchenView() {
     )
   }
 
-  if (isLoading) {
+  // Loading state — shaped like the 3-column kitchen board
+  if (isLoading && !data) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" /> Loading kitchen board…
-      </div>
+      <LoadingState
+        size="page"
+        variant="skeleton"
+        skeleton="cards"
+        label="Loading kitchen board…"
+        hint="live tickets across all outlets"
+        className="p-2"
+      />
+    )
+  }
+
+  // Error / offline states
+  if (isError && !data) {
+    if (!online) return <OfflineState size="page" onRetry={() => refetch()} />
+    return (
+      <ErrorState
+        size="page"
+        title="Couldn't load the kitchen board"
+        message={error instanceof Error ? error.message : 'Live tickets could not be fetched.'}
+        onRetry={() => refetch()}
+        code="POS · KITCHEN"
+      />
     )
   }
 
@@ -93,29 +116,42 @@ export function KitchenView() {
         </Badge>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-3">
-        {columns.map((col) => (
-          <section key={col.key} className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label={col.title}>
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-semibold">
-                <col.icon className={cn('size-4', col.accent)} /> {col.title}
-              </h3>
-              <Badge variant="secondary" className="text-[10px]">{col.orders.length}</Badge>
-            </div>
-            <ScrollArea className="min-h-0 flex-1 p-2.5">
-              <div className="space-y-2">
-                {col.orders.map((o) => (
-                  <TicketCard key={o.id} order={o} onAdvanceItem={advanceItem} onAdvanceOrder={advanceOrder} busy={action.isPending} />
-                ))}
-                {col.orders.length === 0 && (
-                  <p className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
-                    Nothing here
-                  </p>
-                )}
-              </div>
-            </ScrollArea>
-          </section>
-        ))}
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        {orders.length === 0 ? (
+          <EmptyState
+            size="page"
+            icon={ChefHat}
+            title="Kitchen is all clear"
+            description="No open tickets right now — new orders land here the moment they're sent from the terminal."
+          />
+        ) : (
+          <div className="grid min-h-0 w-full flex-1 gap-3 md:grid-cols-3">
+            {columns.map((col) => (
+              <section key={col.key} className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label={col.title}>
+                <div className="flex items-center justify-between border-b border-border px-3 py-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold">
+                    <col.icon className={cn('size-4', col.accent)} /> {col.title}
+                  </h3>
+                  <Badge variant="secondary" className="text-[10px]">{col.orders.length}</Badge>
+                </div>
+                <ScrollArea className="min-h-0 flex-1 p-2.5">
+                  <div className="space-y-2">
+                    {col.orders.map((o) => (
+                      <TicketCard key={o.id} order={o} onAdvanceItem={advanceItem} onAdvanceOrder={advanceOrder} busy={action.isPending} />
+                    ))}
+                    {col.orders.length === 0 && (
+                      <EmptyState
+                        size="inline"
+                        title="Nothing here"
+                        description={col.key === 'new' ? 'Sent orders queue here first' : col.key === 'preparing' ? 'Tickets being cooked appear here' : 'Food waiting for pickup shows here'}
+                      />
+                    )}
+                  </div>
+                </ScrollArea>
+              </section>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -9,6 +9,11 @@
  *     and open-ticket markers
  *   • Tax Setup         — tax rates applied to new orders (ported
  *     from TaxConfigView)
+ *
+ * State coverage: permission-denied gate (staff get read-onlyPOS —
+ * managers+ configure), loading skeleton, error-with-retry, inline
+ * form validation (FieldMessage + ValidationSummary) and empty
+ * states for tables/outlets/taxes.
  */
 
 import * as React from 'react'
@@ -39,7 +44,12 @@ import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
   type PosOutlet, type PosTable, type TaxConfig,
 } from './pos-data'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
+import { usePermissions } from '@/hooks/use-permissions'
+import {
+  EmptyState, ErrorState, FieldMessage, PermissionDeniedState, ValidationSummary,
+  type FieldIssue,
+} from '@/components/states/ui-states'
 
 const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
   { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
@@ -55,10 +65,16 @@ function nextBillNo(prefix: string, n: number): string {
 
 export function SettingsView() {
   const { activeProperty } = usePropertyStore()
+  const { navigateTo } = useNavigationStore()
+  const { getPermissionLevelForSubModule, role } = usePermissions()
   const pid = activeProperty?.id
   const settingsQ = usePosSettings(pid)
   const terminal = useTerminalData(pid)
   const mutation = useSettingsAction(pid)
+
+  // Permission gate — staff have view-only POS; configuration needs a
+  // manager-level (full) permission on the Restaurant feature.
+  const canConfigure = getPermissionLevelForSubModule('pos', 'settings') === 'full'
 
   const settings = settingsQ.data?.settings
   const tables = settingsQ.data?.tables ?? []
@@ -105,6 +121,29 @@ export function SettingsView() {
   const [newTable, setNewTable] = React.useState({ number: '', seats: '', zone: '' })
   const [deleteTable, setDeleteTable] = React.useState<PosTable | null>(null)
 
+  // ── form validation (billing + add-table + counter) ──
+  const [showBillingIssues, setShowBillingIssues] = React.useState(false)
+  const billingIssues: FieldIssue[] = []
+  if (form) {
+    if (form.billPrefix.trim().length < 1 || form.billPrefix.trim().length > 12)
+      billingIssues.push({ fieldId: 'set-bill-prefix', message: 'Bill prefix must be 1–12 characters' })
+    if (form.kotPrefix.trim().length < 1 || form.kotPrefix.trim().length > 12)
+      billingIssues.push({ fieldId: 'set-kot-prefix', message: 'KOT prefix must be 1–12 characters' })
+    if (form.enableServiceCharge) {
+      const rate = Number(form.serviceChargeRate)
+      if (!Number.isFinite(rate) || rate < 0 || rate > 100)
+        billingIssues.push({ fieldId: 'set-service-charge', message: 'Service charge must be between 0 and 100%' })
+    }
+    if ((form.printHeader ?? '').length > 300 || (form.printFooter ?? '').length > 300)
+      billingIssues.push({ fieldId: 'set-print-header', message: 'Receipt header/footer must be 300 characters or fewer' })
+  }
+  const tableNum = Number(newTable.number)
+  const tableSeats = Number(newTable.seats)
+  const tableNumInvalid = newTable.number !== '' && (!Number.isInteger(tableNum) || tableNum < 1)
+  const tableSeatsInvalid = newTable.seats !== '' && (!Number.isInteger(tableSeats) || tableSeats < 1 || tableSeats > 99)
+  const counterNum = Number(counterInput)
+  const counterInvalid = counterInput !== '' && (!Number.isInteger(counterNum) || counterNum < 1)
+
   const outletTables = tables.filter((t) => t.outletId === tableOutlet)
   const openTickets = terminal.data?.openOrders ?? []
   const hasOpenTicket = (t: PosTable) =>
@@ -114,6 +153,11 @@ export function SettingsView() {
 
   function saveSettings() {
     if (!form) return
+    setShowBillingIssues(true)
+    if (billingIssues.length > 0) {
+      toast.error(`Fix ${billingIssues.length} field${billingIssues.length > 1 ? 's' : ''} before saving`)
+      return
+    }
     mutation.mutate(
       {
         action: 'save_settings',
@@ -126,7 +170,7 @@ export function SettingsView() {
         printFooter: form.printFooter || null,
       },
       {
-        onSuccess: () => toast.success('Billing settings saved'),
+        onSuccess: () => { toast.success('Billing settings saved'); setShowBillingIssues(false) },
         onError: (e: Error) => toast.error(e.message || 'Save failed'),
       },
     )
@@ -134,7 +178,10 @@ export function SettingsView() {
 
   function resetCounter() {
     const n = Number(counterInput)
-    if (!Number.isInteger(n) || n < 1) { toast.error('Enter a positive whole number'); return }
+    if (!Number.isInteger(n) || n < 1) {
+      toast.error('Enter a positive whole number')
+      return
+    }
     mutation.mutate(
       { action: 'reset_counter', billNextNo: n },
       {
@@ -152,6 +199,7 @@ export function SettingsView() {
     const n = Number(newTable.number)
     if (!tableOutlet) { toast.error('Select an outlet first'); return }
     if (!Number.isInteger(n) || n < 1) { toast.error('Table number must be a positive whole number'); return }
+    if (tableSeatsInvalid) { toast.error('Seats must be between 1 and 99'); return }
     mutation.mutate(
       {
         action: 'add_table',
@@ -191,6 +239,21 @@ export function SettingsView() {
     )
   }
 
+  // ── render ──
+  // Permission-denied state — staff can sell, managers configure
+  if (!canConfigure) {
+    return (
+      <PermissionDeniedState
+        size="page"
+        module="POS Settings"
+        requires="a manager role or above"
+        onNavigateHome={() => navigateTo('dashboard')}
+        description={`Signed in as ${role} — view-only POS access. Outlets, floor plans, taxes and billing are configured by managers.`}
+      />
+    )
+  }
+
+  // Loading state — shaped skeleton matching the settings grid
   if (settingsQ.isLoading) {
     return (
       <div className="h-full space-y-4">
@@ -200,6 +263,19 @@ export function SettingsView() {
           <Skeleton className="h-80 rounded-2xl" />
         </div>
       </div>
+    )
+  }
+
+  // Error state — settings couldn't be fetched; retry keeps the page usable
+  if (settingsQ.isError && !settingsQ.data) {
+    return (
+      <ErrorState
+        size="page"
+        title="Couldn't load POS settings"
+        message={settingsQ.error instanceof Error ? settingsQ.error.message : 'The settings, floor plan and outlets could not be fetched.'}
+        onRetry={() => settingsQ.refetch()}
+        code="POS · SETTINGS"
+      />
     )
   }
 
@@ -214,26 +290,33 @@ export function SettingsView() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {showBillingIssues && billingIssues.length > 0 && (
+              <ValidationSummary issues={billingIssues} title="Fix these fields to save the billing settings" />
+            )}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1.5">
-                <Label className="text-xs">Bill prefix</Label>
+                <Label className="text-xs" htmlFor="set-bill-prefix">Bill prefix</Label>
                 <Input
+                  id="set-bill-prefix"
                   value={form?.billPrefix ?? ''}
                   onChange={(e) => form && setForm({ ...form, billPrefix: e.target.value.toUpperCase() })}
                   placeholder="INV"
-                  className="h-9 font-mono text-xs uppercase"
+                  className={cn('h-9 font-mono text-xs uppercase', showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-bill-prefix') && 'border-red-400 focus-visible:ring-red-300')}
                   disabled={!form}
                 />
+                <FieldMessage error={showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-bill-prefix') ? '1–12 characters' : undefined} hint="Printed on every settled bill" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">KOT prefix</Label>
+                <Label className="text-xs" htmlFor="set-kot-prefix">KOT prefix</Label>
                 <Input
+                  id="set-kot-prefix"
                   value={form?.kotPrefix ?? ''}
                   onChange={(e) => form && setForm({ ...form, kotPrefix: e.target.value.toUpperCase() })}
                   placeholder="KOT"
-                  className="h-9 font-mono text-xs uppercase"
+                  className={cn('h-9 font-mono text-xs uppercase', showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-kot-prefix') && 'border-red-400 focus-visible:ring-red-300')}
                   disabled={!form}
                 />
+                <FieldMessage error={showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-kot-prefix') ? '1–12 characters' : undefined} hint="Kitchen order tickets" />
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label className="text-xs">Bill counter — next number</Label>
@@ -264,16 +347,21 @@ export function SettingsView() {
                   />
                 </div>
                 <Input
+                  id="set-service-charge"
                   type="number"
                   min={0}
                   step="0.5"
                   value={form?.serviceChargeRate ?? ''}
                   onChange={(e) => form && setForm({ ...form, serviceChargeRate: e.target.value })}
                   placeholder="10"
-                  className="h-9 text-xs"
+                  aria-invalid={showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-service-charge') || undefined}
+                  className={cn('h-9 text-xs', showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-service-charge') && 'border-red-400 focus-visible:ring-red-300')}
                   disabled={!form || !form.enableServiceCharge}
                 />
-                <p className="text-[10px] text-muted-foreground">% on (subtotal − discount), added before VAT</p>
+                <FieldMessage
+                  error={showBillingIssues && billingIssues.some((i) => i.fieldId === 'set-service-charge') ? 'Must be between 0 and 100%' : undefined}
+                  hint="% on (subtotal − discount), added before VAT"
+                />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Rounding</Label>
@@ -400,10 +488,12 @@ export function SettingsView() {
                 )
               })}
               {outletTables.length === 0 && (
-                <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
-                  <Armchair className="size-7 opacity-40" />
-                  <p className="text-xs">No tables for this outlet — add the first one below</p>
-                </div>
+                <EmptyState
+                  size="inline"
+                  icon={Armchair}
+                  title="No tables for this outlet"
+                  description="Add the first table below — it appears on the terminal floor plan instantly."
+                />
               )}
             </div>
 
@@ -413,31 +503,51 @@ export function SettingsView() {
                 <Plus className="size-3.5" /> Add table
               </p>
               <div className="grid grid-cols-3 gap-2">
-                <Input
-                  type="number" min={1}
-                  value={newTable.number}
-                  onChange={(e) => setNewTable((f) => ({ ...f, number: e.target.value }))}
-                  placeholder="No."
-                  className="h-8 text-xs"
-                  aria-label="Table number"
-                />
-                <Input
-                  type="number" min={1}
-                  value={newTable.seats}
-                  onChange={(e) => setNewTable((f) => ({ ...f, seats: e.target.value }))}
-                  placeholder="Seats"
-                  className="h-8 text-xs"
-                  aria-label="Seats"
-                />
-                <Input
-                  value={newTable.zone}
-                  onChange={(e) => setNewTable((f) => ({ ...f, zone: e.target.value }))}
-                  placeholder="Zone"
-                  className="h-8 text-xs"
-                  aria-label="Zone"
-                />
+                <div className="space-y-1">
+                  <Input
+                    id="set-table-number"
+                    type="number" min={1}
+                    value={newTable.number}
+                    onChange={(e) => setNewTable((f) => ({ ...f, number: e.target.value }))}
+                    placeholder="No."
+                    aria-invalid={tableNumInvalid || undefined}
+                    className={cn('h-8 text-xs', tableNumInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                    aria-label="Table number"
+                  />
+                  <FieldMessage error={tableNumInvalid ? 'Whole number ≥ 1' : undefined} />
+                </div>
+                <div className="space-y-1">
+                  <Input
+                    id="set-table-seats"
+                    type="number" min={1}
+                    value={newTable.seats}
+                    onChange={(e) => setNewTable((f) => ({ ...f, seats: e.target.value }))}
+                    placeholder="Seats"
+                    aria-invalid={tableSeatsInvalid || undefined}
+                    className={cn('h-8 text-xs', tableSeatsInvalid && 'border-red-400 focus-visible:ring-red-300')}
+                    aria-label="Seats"
+                  />
+                  <FieldMessage error={tableSeatsInvalid ? '1–99' : undefined} hint={newTable.seats === '' ? 'Default 4' : undefined} />
+                </div>
+                <div className="space-y-1">
+                  <Input
+                    id="set-table-zone"
+                    value={newTable.zone}
+                    onChange={(e) => setNewTable((f) => ({ ...f, zone: e.target.value }))}
+                    placeholder="Zone"
+                    className="h-8 text-xs"
+                    aria-label="Zone"
+                  />
+                  <FieldMessage hint="e.g. Terrace" />
+                </div>
               </div>
-              <Button size="sm" variant="outline" className="mt-2 w-full gap-1.5" onClick={addTable} disabled={busy || !tableOutlet}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2 w-full gap-1.5"
+                onClick={addTable}
+                disabled={busy || !tableOutlet || newTable.number === '' || tableNumInvalid || tableSeatsInvalid}
+              >
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add table
               </Button>
             </div>
@@ -461,18 +571,20 @@ export function SettingsView() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label className="text-xs">Next number</Label>
+            <Label className="text-xs" htmlFor="set-counter">Next number</Label>
             <Input
+              id="set-counter"
               type="number" min={1}
               value={counterInput}
               onChange={(e) => setCounterInput(e.target.value)}
               placeholder="e.g. 100"
-              className="text-xs"
+              aria-invalid={counterInvalid || undefined}
+              className={cn('text-xs', counterInvalid && 'border-red-400 focus-visible:ring-red-300')}
             />
-            <p className="text-[10px] text-muted-foreground">
-              The next settled bill will be numbered{' '}
-              <span className="font-mono">{nextBillNo(form?.billPrefix ?? settings?.billPrefix ?? 'INV', Number(counterInput) || 0)}</span>
-            </p>
+            <FieldMessage
+              error={counterInvalid ? 'Enter a positive whole number' : undefined}
+              hint={`The next settled bill will be numbered ${nextBillNo(form?.billPrefix ?? settings?.billPrefix ?? 'INV', Number(counterInput) || 0)}`}
+            />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setResetOpen(false)} disabled={busy}>Cancel</Button>
@@ -590,10 +702,12 @@ function OutletsCard({
             )
           })}
           {outlets.length === 0 && (
-            <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
-              <Store className="size-7 opacity-40" />
-              <p className="text-xs">No outlets — create the first revenue center</p>
-            </div>
+            <EmptyState
+              size="inline"
+              icon={Store}
+              title="No outlets yet"
+              description="Create the first revenue center — it powers the sales terminal, kitchen and reports."
+            />
           )}
         </div>
       </CardContent>
@@ -810,10 +924,12 @@ function TaxSetupCard({ pid }: { pid: string | undefined }) {
               </div>
             ))}
             {configs.length === 0 && (
-              <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
-                <Percent className="size-7 opacity-40" />
-                <p className="text-xs">No taxes configured — orders will be created with each item&apos;s saved VAT rate</p>
-              </div>
+              <EmptyState
+                size="inline"
+                icon={Percent}
+                title="No taxes configured"
+                description="Orders use each item's saved VAT rate until a tax is added here."
+              />
             )}
           </div>
         )}

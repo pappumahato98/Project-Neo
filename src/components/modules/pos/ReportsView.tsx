@@ -39,6 +39,7 @@ import {
   type StaffSalesRow, type DayBookRow, type SalesRegisterRow,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState } from '@/components/states/ui-states'
 
 const ANALYZER_ENTRY = { id: 'analyzer' as const, label: 'Ticket Analyzer', hint: 'Ticket timing & server performance' }
 
@@ -171,7 +172,16 @@ export function ReportsView() {
       </div>
 
       {/* ── content ── */}
-      {typeId === 'daily' ? (
+      {typeId !== 'daily' && typeId !== 'analyzer' && reportQ.isError && !reportQ.data ? (
+        <ErrorState
+          size="page"
+          title="Couldn't load the report"
+          message={reportQ.error instanceof Error ? reportQ.error.message : 'The report data could not be fetched for this range.'}
+          onRetry={() => reportQ.refetch()}
+          code="POS · REPORTS"
+          secondary={{ label: 'Back to Daily Summary', onClick: () => setTypeId('daily') }}
+        />
+      ) : typeId === 'daily' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           <DailyPanel pid={pid} />
         </div>
@@ -1145,10 +1155,12 @@ function ReportTablePanel({ type, data, isLoading, outletName }: {
 
     default:
       return shell(
-        <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground">
-          <Search className="size-7 opacity-40" />
-          <p className="text-xs">No records for this range</p>
-        </div>,
+        <EmptyState
+          size="panel"
+          icon={Search}
+          title="No records for this range"
+          description="Nothing matched the selected dates and outlet — widen the range or switch outlet above."
+        />,
       )
   }
 }
@@ -1269,9 +1281,13 @@ function StatusBadge({ status }: { status: string }) {
 function EmptyRow({ colSpan }: { colSpan: number }) {
   return (
     <tr>
-      <td colSpan={colSpan} className="py-12 text-center text-muted-foreground">
-        <Receipt className="mx-auto mb-2 size-6 opacity-40" />
-        <p className="text-xs">No records for this range</p>
+      <td colSpan={colSpan} className="p-6">
+        <EmptyState
+          size="panel"
+          icon={Receipt}
+          title="No records for this range"
+          description="Nothing matched the selected dates and outlet — widen the range or switch outlet above."
+        />
       </td>
     </tr>
   )

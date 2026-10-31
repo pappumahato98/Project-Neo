@@ -1336,3 +1336,41 @@ E2E verified in browser (desktop 1440×900 + mobile 390×844, zero console/page 
 - Cash settle Rs 2,767.50 → receipt → terminal resets to page 1; payments ledger shows cash record received-by Rajesh Sharma w/ method totals
 - Settings: Outlets card — created "Rooftop Bar", toggled inactive (badge), deleted it; terminal outlet switcher shows only active outlets; Billing & Receipts / Tables & Floor / Tax Setup cards intact
 - Lint: 0 errors (139 pre-existing warnings unchanged)
+
+---
+Task ID: 10
+Agent: Main Agent
+Task: Implement the 10 canonical UI states across the project (priority request) + fix POS runtime blockers
+
+Work Log:
+- BUILT the UI States library `src/components/states/ui-states.tsx` — one cohesive family for all 10 states sharing a StateShell primitive (icon · title · description · actions, page/panel/inline sizes):
+  1. EmptyState, 2. LoadingState (spinner/skeleton/inline + shaped skeletons: terminal/cards/table/list/form/stats + RefreshingChip), 3. ErrorState (retry + code + secondary), 4. OfflineState (unsaved-draft count + check-connection), 5. SlowNetworkState, 6. NoSearchResultsState (query echo + suggestions + clear), 7. PermissionDeniedState (module/action/requires + request-access), 8. SessionExpiredState, 9. FormValidation (ValidationSummary with click-to-focus + FieldMessage error/warning/valid/hint), 10. SuccessState (details table + next actions)
+- ADDED `src/hooks/use-network-status.ts` — useOnlineStatus (online/offline events) + useNetworkSpeed (module-level shared store listening to api:timing events; >4s single or 2×>1.8s → slow, 2×<1.2s → recovered, 90s idle auto-recover)
+- ADDED `src/hooks/use-unsaved-drafts.ts` — draft persistence backbone: localStorage-backed writeDraft/readDraft/clearDraft + subscribable dirty-registry + useDraft(key, value, {enabled, debounceMs}) with unmount flush; powers "unsaved work protected" messaging
+- EXTENDED `src/lib/api.ts` — every apiFetch now dispatches `api:timing` {url, ms, ok} for slow-network detection; 401-after-refresh-failure dispatches cancelable `session-expired` event (dialog claims it via preventDefault; unclaimed falls back to legacy silent logout)
+- ADDED `src/components/shared/network-status-banner.tsx` — global sticky banner: red No-Internet (unsaved-draft count + Check-now probe) and amber Slow-Network (dismissible, 60s re-arm); plus NetworkStatusDot header badge
+- ADDED `src/components/shared/session-expired-dialog.tsx` — non-dismissible secure re-auth dialog (SessionExpiredState inside) that claims the session-expired event, reports protected drafts, and on "Sign in again" clears auth + lands on login
+- INTEGRATED globally in AppShell: NetworkStatusBanner under the header + SessionExpiredDialog; ModuleLoader upgraded to skeleton LoadingState
+- TerminalView: killed the after-refresh "Loading terminal…" flash — loading gate now `!data && isLoading` (snapshot stale-while-revalidate paints instantly; measured 646-973ms paint, no loading state), OfflineState when offline+no data, ErrorState with retry when fetch fails, EmptyState when no outlets (CTA → POS Settings), in-house-guests/menu/category empty states, NoSearchResultsState for menu search (query echo + suggestions), guest-panel form validation (phone 7-15 digits + name ≤60 chars: FieldMessage + ValidationSummary + blocked Continue), discount validation (≤ subtotal, blocked Send/Apply), empty-cart/no-items/no-active-ticket/no-open-tickets states, ticket DRAFT PROTECTION (cart + context mirrored to localStorage, one-shot restore with 8s reset-guard, markSaved on send/reset/settle — verified surviving reload AND full offline), OfflineChip + RefreshingChip in the top bar
+- PaymentSheet: settled view now renders SuccessState with details (Bill / Total / Payments / Change given) above the receipt preview
+- SettingsView: FIXED "settings not working" root cause (see below), added permission gate (staff view-only → PermissionDeniedState; managers+ configure), ErrorState with retry, ValidationSummary + FieldMessage on billing form (prefix 1-12, service charge 0-100) and add-table form (number/seats ranges) and counter reset, EmptyStates for tables/outlets/taxes lists
+- KitchenView: skeleton loading, ErrorState/OfflineState, board-level "Kitchen is all clear" + per-column contextual empty states
+- OrdersView: ErrorState with retry, labelled skeleton loading, NoSearchResultsState (active-filter aware with Clear-filters) vs EmptyState with Open-Sales-Terminal CTA
+- SettlementView: EmptyState for all-settled pending tab and settled-bills tab (range-aware), Payment Records ErrorState + NoSearchResultsState (filter-aware, clears all filters) vs EmptyState
+- ReportsView: ErrorState with retry + back-to-daily for report queries, EmptyState for no-records ranges (both table + register shells)
+- ROOT-CAUSE FIX for POS 500s: the local DB had been reset with an EMPTY Property table while Outlet/MenuItem/PosSetting carry required FKs — ensureDefaults seeding + getOrCreatePosSetting failed → terminal/settings/tax-config 500 → stuck disabled Settings form. Seeded the 3 default properties (prop-1/2/3 matching the client store) and recreated the admin user (admin@meridian.com / admin123, bcrypt)
+- Fixed duplicate-import compile error in ReportsView that briefly broke the POS chunk; restarted the dev server with a clean .next and dev.log capture
+
+Verification (agent-browser E2E, lint 0 errors):
+- Login → property select → POS: terminal instant (no Loading-terminal flash)
+- Full golden path: Table 1 → guest "Sharma party" → menu → searched "pizza" (No-search-results + Clear) → added Lassi+Tea → RELOAD → draft restored automatically → Send order (Rs 293.80) → Pay → Cash Rs 300 → Settle → SuccessState (Bill INV-0001 · Rs 293.8 · 1 payment · Change Rs 6.2) → Settlement KPIs + Settled Bills + Payment Records all show the record
+- Offline mode: banner appears, terminal stays usable, added item while offline → "Offline · 1 draft saved" chip → back online → banner gone, cart intact
+- Kitchen Display shows the live ticket + contextual empty columns
+- Form validation: invalid phone (error + summary + Continue blocked), invalid service charge 150% (error + summary + Save blocked) → fixed to 10% → "Billing settings saved"
+- Reports Daily Summary reflects the settled order (Gross Rs 293.8 / Net Rs 260 / VAT Rs 33.8)
+- Session-expired dialog verified via simulated event (title, draft notice, Sign in again → secure re-entry; server silently re-validates a still-valid refresh cookie)
+
+Stage Summary:
+- All 10 canonical UI states are implemented as a reusable library AND wired into real flows: global (offline/slow/session-expired banners+dialog), POS terminal (loading/error/empty/search/validation/success/draft), settings (permission/validation/empty/error), kitchen/orders/settlement/reports (loading/error/empty/no-results)
+- The refresh "loading terminal" flash is gone (snapshot + corrected loading gate)
+- Settings tab fully functional again; POS APIs healthy after the property-seed fix

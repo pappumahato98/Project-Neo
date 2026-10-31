@@ -50,6 +50,37 @@ function reset503Circuit() {
   if (_503Count > 0) _503Count = 0
 }
 
+// ─── UI-state observability ────────────────────────────────────────
+// apiFetch reports every request's latency via a DOM event so the
+// slow-network detection (hooks/use-network-status.ts) can react to
+// real traffic without wrapping every call site.
+function reportTiming(url: string, ms: number, ok: boolean) {
+  if (typeof window === 'undefined') return
+  try {
+    window.dispatchEvent(new CustomEvent('api:timing', { detail: { url, ms: Math.round(ms), ok } }))
+  } catch {}
+}
+
+/**
+ * Announce that the session has expired (401 after a failed silent
+ * refresh). The global SessionExpiredDialog claims the event via
+ * preventDefault() and guides a secure re-sign-in. If nobody claims
+ * it (dialog not mounted — e.g. the login screen), we return false so
+ * the caller falls back to the legacy auto-logout.
+ */
+function announceSessionExpired(reason: string): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const event = new CustomEvent('session-expired', {
+      detail: { reason },
+      cancelable: true,
+    })
+    return !window.dispatchEvent(event) // false → someone claimed it
+  } catch {
+    return false
+  }
+}
+
 /** Call once from client to register the token, user-id, CSRF, and property getters */
 export function initAuthFetch(
   getToken: () => string | null,
@@ -185,11 +216,14 @@ export async function apiFetch<T = unknown>(
   }
 
   let res: Response
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
   try {
     res = await fetch(url, options)
   } catch {
+    reportTiming(url, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt, false)
     throw new Error('Server unavailable. Please try again.')
   }
+  reportTiming(url, (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt, res.ok)
 
   // Reset circuit breaker on any non-503 response
   if (res.status !== 503) {
@@ -226,16 +260,22 @@ export async function apiFetch<T = unknown>(
       }
     }
 
-    // Clear auth state without hard redirect — let the UI handle the transition
-    try {
-      const { useAuthStore } = await import('@/lib/store')
-      const store = useAuthStore.getState()
-      if (store.isAuthenticated) store.logout()
-      const { setAccessToken, setCsrfToken } = await import('@/lib/supabase/client')
-      setAccessToken(null)
-      setCsrfToken(null)
-    } catch {
-      // Import failed
+    // Session expired — let the global dialog claim a secure re-sign-in.
+    // If no dialog is mounted (login page, error boundary…), fall back
+    // to the legacy silent logout so the app never stays stuck.
+    const claimed = announceSessionExpired('Your session expired or was signed out on another device.')
+    if (!claimed) {
+      // Clear auth state without hard redirect — let the UI handle the transition
+      try {
+        const { useAuthStore } = await import('@/lib/store')
+        const store = useAuthStore.getState()
+        if (store.isAuthenticated) store.logout()
+        const { setAccessToken, setCsrfToken } = await import('@/lib/supabase/client')
+        setAccessToken(null)
+        setCsrfToken(null)
+      } catch {
+        // Import failed
+      }
     }
     throw new Error('Session expired. Please log in again.')
   }
