@@ -1,13 +1,13 @@
 'use client'
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Percent } from 'lucide-react'
-import { useNavigationStore } from '@/lib/store'
-import { useAuthStore } from '@/lib/store'
+import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Percent, Wallet } from 'lucide-react'
+import { useNavigationStore, useAuthStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
 import { KitchenView } from './KitchenView'
 import { OrdersView } from './OrdersView'
+import { PaymentsView } from './PaymentsView'
 import { SalesReportView } from './SalesReportView'
 import { TaxConfigView } from './TaxConfigView'
 
@@ -15,7 +15,8 @@ const POS_TABS = [
   { id: 'terminal', label: 'Sales Terminal', icon: UtensilsCrossed },
   { id: 'kitchen', label: 'Kitchen Display', icon: ChefHat },
   { id: 'orders', label: 'Orders', icon: ReceiptText },
-  { id: 'sales-report', label: 'Daily Sales', icon: BarChart3 },
+  { id: 'payments', label: 'Payments', icon: Wallet },
+  { id: 'sales-report', label: 'Reports', icon: BarChart3 },
   { id: 'tax-config', label: 'Tax Setup', icon: Percent },
 ]
 
@@ -31,13 +32,13 @@ export function PosModule() {
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Point of Sale</h1>
           <p className="text-xs text-muted-foreground">
-            Take orders across outlets, run the kitchen, and settle bills — cash, card or charged to the guest folio
+            Take orders across outlets, settle by cash · card · wallet · credit · room charge — every payment is tracked and reported
           </p>
         </div>
       </div>
 
       <Tabs value={activeTab} onValueChange={(v) => navigateTo('pos', v)} className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="grid w-full grid-cols-5 sm:w-auto sm:inline-grid">
+        <TabsList className="grid w-full grid-cols-6 sm:w-auto sm:inline-grid">
           {POS_TABS.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 px-2 sm:px-3">
               <tab.icon className="h-4 w-4 shrink-0" />
@@ -55,6 +56,9 @@ export function PosModule() {
         </TabsContent>
         <TabsContent value="orders" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'orders' && 'hidden')}>
           <OrdersView />
+        </TabsContent>
+        <TabsContent value="payments" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'payments' && 'hidden')}>
+          <PaymentsView />
         </TabsContent>
         <TabsContent value="sales-report" forceMount className={cn('mt-3 min-h-0 flex-1', activeTab !== 'sales-report' && 'hidden')}>
           <SalesReportView />

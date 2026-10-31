@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { postPosRevenue, postPosRoomCharge } from '@/lib/accounting/auto-post'
+import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -10,15 +10,28 @@ import { postPosRevenue, postPosRoomCharge } from '@/lib/accounting/auto-post'
  *   terminal — outlets, menu, open orders, in-house guests (for room service)
  *   kitchen  — live tickets (open / in_progress / ready)
  *   orders   — order history with filters
+ *   payments — payment ledger: every cash / card / wallet-bank / credit /
+ *              room-charge record with method details + method totals
  *
  * Actions (POST /api/pos { action: … }):
  *   create_order · add_items · update_item_qty · set_item_status
  *   update_order_status · apply_discount · close_order · void_order · refund_order
  *
+ * close_order takes a payments[] array (split settlements supported):
+ *   { action: 'close_order', orderId, payments: [
+ *       { method: 'cash', amount, tenderedAmount, changeAmount },
+ *       { method: 'card', amount, cardType, cardLast4, authCode },
+ *       { method: 'wallet_bank', amount, provider, referenceNo },
+ *       { method: 'credit', amount, customerName, customerPhone, dueDate },
+ *       { method: 'room_charge', amount, reservationId, folioId },
+ *   ]}
+ *   (room_charge must be the only payment — it posts to the guest folio)
+ *
  * Cross-module integrations on close_order:
- *   cash / card  → postPosRevenue()      → Journal (DR Cash, CR Revenue, CR VAT)
+ *   cash / card / wallet / credit → postPosSettlement() → Journal
+ *       (DR Cash · Card Receivable · Bank · AR / CR Revenue, CR VAT)
  *   room_charge  → FolioTransaction on the guest folio + balance update
- *                → postPosRoomCharge()   → Journal (DR AR, CR Revenue, CR VAT)
+ *                → postPosRoomCharge() → Journal (DR AR, CR Revenue, CR VAT)
  *   any close    → recipe-linked items decrement Inventory stock + StockMovement
  */
 
@@ -40,6 +53,28 @@ function serializeOrder<T extends { outlet?: { name: string } | null; items: { m
     ...o,
     outletName: o.outlet?.name ?? null,
     items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
+  }
+}
+
+/** Flatten a PosPayment + nested order into the client-friendly shape. */
+function serializePayment<
+  T extends {
+    order?: {
+      outlet?: { name: string } | null
+      items: { menuItem?: { name: string } | null }[]
+    } | null
+  },
+>(p: T) {
+  const { order, ...payment } = p
+  return {
+    ...payment,
+    order: order
+      ? {
+          ...order,
+          outletName: order.outlet?.name ?? null,
+          items: order.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
+        }
+      : null,
   }
 }
 
@@ -162,6 +197,37 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
   }
 }
 
+/** Restore recipe-linked stock when a settled order is refunded. */
+async function restoreInventoryForOrder(orderId: string): Promise<void> {
+  try {
+    const items = await db.orderItem.findMany({
+      where: { orderId, status: { not: 'voided' } },
+      include: { menuItem: { include: { recipe: { include: { ingredients: true } } } } },
+    })
+    for (const item of items) {
+      const recipe = item.menuItem.recipe
+      if (!recipe) continue
+      for (const ing of recipe.ingredients) {
+        await db.inventoryItem.update({
+          where: { id: ing.inventoryItemId },
+          data: { currentStock: { increment: ing.quantity * item.quantity } },
+        })
+        await db.stockMovement.create({
+          data: {
+            inventoryItemId: ing.inventoryItemId,
+            type: 'return',
+            quantity: Math.round(ing.quantity * item.quantity),
+            reference: `POS-RF-${orderId.slice(0, 8)}`,
+            notes: `Refund — ${item.menuItem.name} × ${item.quantity} restored`,
+          },
+        })
+      }
+    }
+  } catch (err) {
+    console.warn('[pos] inventory restore skipped:', err instanceof Error ? err.message : String(err))
+  }
+}
+
 // ─── GET views ──────────────────────────────────────────────────────
 
 export async function GET(request: NextRequest) {
@@ -262,7 +328,91 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
     }
 
-    return bad('Unknown view. Use terminal | kitchen | orders.')
+    // ── payments ledger — every recorded settlement, with method details ──
+    if (view === 'payments') {
+      const range = searchParams.get('range') ?? 'today'
+      const method = searchParams.get('method') ?? 'all'
+      const outletId = searchParams.get('outletId') ?? 'all'
+      const status = searchParams.get('status') ?? 'all'
+      const orderId = searchParams.get('orderId')
+      const q = (searchParams.get('q') ?? '').trim().toLowerCase()
+
+      const where: Record<string, unknown> = { propertyId }
+      if (method !== 'all') where.method = method
+      if (status !== 'all') where.status = status
+      if (orderId) where.orderId = orderId
+      if (outletId !== 'all') where.order = { outletId }
+
+      const now = new Date()
+      if (range === 'today') {
+        where.createdAt = { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) }
+      } else if (range === '7d') {
+        where.createdAt = { gte: new Date(now.getTime() - 7 * 86400000) }
+      } else if (range === '30d') {
+        where.createdAt = { gte: new Date(now.getTime() - 30 * 86400000) }
+      }
+
+      if (q) {
+        where.OR = [
+          { customerName: { contains: q } },
+          { referenceNo: { contains: q } },
+          { provider: { contains: q } },
+          { cardLast4: { contains: q } },
+          { receivedBy: { contains: q } },
+          { order: { guestName: { contains: q } } },
+          { order: { outlet: { name: { contains: q } } } },
+        ]
+      }
+
+      const [payments, outlets] = await Promise.all([
+        db.posPayment.findMany({
+          where: where as Parameters<typeof db.posPayment.findMany>[0]['where'],
+          include: {
+            order: {
+              select: {
+                id: true, orderType: true, tableNumber: true, guestName: true,
+                status: true, paymentStatus: true, totalAmount: true, taxAmount: true,
+                discountAmount: true, serverName: true,
+                outlet: { select: { name: true } },
+                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true } } } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 500,
+        }),
+        orderId ? Promise.resolve([]) : db.outlet.findMany({
+          where: { propertyId, active: true },
+          select: { id: true, name: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ])
+
+      const byMethod = new Map<string, { count: number; amount: number }>()
+      for (const p of payments) {
+        const cur = byMethod.get(p.method) ?? { count: 0, amount: 0 }
+        cur.count += 1
+        cur.amount += p.status === 'refunded' ? -p.amount : p.amount
+        byMethod.set(p.method, cur)
+      }
+
+      return NextResponse.json(
+        {
+          payments: payments.map(serializePayment),
+          outlets: outlets.map((o) => ({ id: o.id, name: o.name })),
+          totals: {
+            count: payments.length,
+            amount: round2(payments.reduce((s, p) => s + (p.status === 'refunded' ? -p.amount : p.amount), 0)),
+            byMethod: Array.from(byMethod.entries())
+              .map(([m, v]) => ({ method: m, count: v.count, amount: round2(v.amount) }))
+              .sort((a, b) => b.amount - a.amount),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    return bad('Unknown view. Use terminal | kitchen | orders | payments.')
   } catch (err) {
     console.error('[pos:GET]', err)
     return bad('Could not load POS data', 500)
@@ -402,11 +552,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
 
-    // ── close_order (payment + integrations) ──
+    // ── close_order (multi-method payment + integrations) ──
     if (action === 'close_order') {
       const orderId = String(body.orderId ?? '')
-      const paymentMethod = String(body.paymentMethod ?? 'cash')
-      if (!['cash', 'card', 'room_charge'].includes(paymentMethod)) return bad('Invalid payment method')
 
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
@@ -419,16 +567,67 @@ export async function POST(request: NextRequest) {
       const activeItems = order.items.filter((i) => i.status !== 'voided')
       if (activeItems.length === 0) return bad('Nothing to settle — all items were removed')
 
+      // ── normalize payments[] (split-capable; legacy paymentMethod accepted) ──
+      interface PaymentInput {
+        method: string
+        amount: number
+        tenderedAmount?: number
+        changeAmount?: number
+        cardType?: string
+        cardLast4?: string
+        authCode?: string
+        provider?: string
+        referenceNo?: string
+        customerName?: string
+        customerPhone?: string
+        dueDate?: string
+        reservationId?: string
+        folioId?: string
+        notes?: string
+      }
+      let payments: PaymentInput[]
+      if (Array.isArray(body.payments)) {
+        payments = (body.payments as PaymentInput[]).map((p) => ({
+          ...p,
+          method: String(p.method ?? ''),
+          amount: round2(Number(p.amount ?? 0)),
+        }))
+      } else if (body.paymentMethod) {
+        payments = [{
+          method: String(body.paymentMethod),
+          amount: order.totalAmount,
+          tenderedAmount: body.tenderedAmount != null ? Number(body.tenderedAmount) : undefined,
+        }]
+      } else {
+        payments = []
+      }
+      payments = payments.filter((p) => p.method && p.amount > 0)
+      if (payments.length === 0) return bad('At least one payment (method + amount) is required')
+
       const grandTotal = order.totalAmount
+      const paidSum = round2(payments.reduce((s, p) => s + p.amount, 0))
+      if (Math.abs(paidSum - grandTotal) > 0.011) {
+        return bad(`Payments total ${paidSum.toFixed(2)} must equal the amount due ${grandTotal.toFixed(2)}`)
+      }
+      const hasRoomCharge = payments.some((p) => p.method === 'room_charge')
+      if (hasRoomCharge && payments.length > 1) {
+        return bad('Charge-to-room must be the only payment method on a ticket')
+      }
+      if (payments.filter((p) => p.method === 'credit').length > 1) {
+        return bad('Only one credit (city-ledger) payment per ticket')
+      }
+
       const net = round2(grandTotal - order.taxAmount)
       const outletName = order.outlet?.name ?? 'Outlet'
       const outletCode = order.outlet?.code
 
       // ── Charge to room: folio transaction + AR journal ──
-      if (paymentMethod === 'room_charge') {
-        const reservationId = String(body.reservationId ?? order.reservationId ?? '')
+      let roomCharge: { folioId: string; reservationId: string } | null = null
+      if (hasRoomCharge) {
+        const p = payments.find((x) => x.method === 'room_charge')!
+        const reservationId = String(p.reservationId ?? body.reservationId ?? order.reservationId ?? '')
         if (!reservationId) return bad('Select the in-house guest to charge')
-        const folioId = String(body.folioId ?? order.folioId ?? '') || null
+        const folioId = String(p.folioId ?? body.folioId ?? order.folioId ?? '') || null
         const folio =
           (folioId ? await db.folio.findFirst({ where: { id: folioId, propertyId } }) : null) ??
           (await db.folio.findFirst({ where: { reservationId, propertyId, status: 'open' } }))
@@ -455,23 +654,74 @@ export async function POST(request: NextRequest) {
           },
         })
         await db.folio.update({ where: { id: folio.id }, data: { balance: { increment: grandTotal } } })
+        roomCharge = { folioId: folio.id, reservationId }
+        p.folioId = folio.id
+        p.reservationId = reservationId
+      }
 
-        await db.posOrder.update({
-          where: { id: order.id },
-          data: { status: 'closed', paymentStatus: 'room_charge', folioId: folio.id, reservationId },
-        })
+      // ── Record EVERY payment in the PosPayment ledger ──
+      await db.posPayment.createMany({
+        data: payments.map((p) => ({
+          orderId: order.id,
+          method: p.method,
+          amount: p.amount,
+          tenderedAmount: p.tenderedAmount != null ? round2(p.tenderedAmount) : null,
+          changeAmount: p.changeAmount != null ? round2(p.changeAmount) : null,
+          cardType: p.cardType || null,
+          cardLast4: p.cardLast4 ? p.cardLast4.replace(/\D/g, '').slice(-4) : null,
+          authCode: p.authCode || null,
+          provider: p.provider || null,
+          referenceNo: p.referenceNo || null,
+          customerName: p.customerName || null,
+          customerPhone: p.customerPhone || null,
+          dueDate: p.dueDate ? new Date(p.dueDate) : null,
+          reservationId: p.reservationId || null,
+          folioId: p.folioId || null,
+          status: 'completed',
+          receivedBy: postedBy,
+          notes: p.notes || null,
+          propertyId,
+        })),
+      })
+
+      const paymentStatus =
+        payments.length > 1 ? 'paid_split'
+        : payments[0].method === 'cash' ? 'paid_cash'
+        : payments[0].method === 'card' ? 'paid_card'
+        : payments[0].method === 'wallet_bank' ? 'paid_wallet'
+        : payments[0].method === 'credit' ? 'paid_credit'
+        : 'room_charge'
+
+      await db.posOrder.update({
+        where: { id: order.id },
+        data: {
+          status: 'closed',
+          paymentStatus,
+          folioId: roomCharge?.folioId ?? order.folioId,
+          reservationId: roomCharge?.reservationId ?? order.reservationId,
+        },
+      })
+
+      // ── Accounting: one journal per order, DR lines per method ──
+      if (roomCharge) {
         await postPosRoomCharge({
-          orderId: order.id, folioId: folio.id, outletName, outletCode,
+          orderId: order.id, folioId: roomCharge.folioId, outletName, outletCode,
           amount: net, taxAmount: order.taxAmount, postedBy,
         })
-      } else {
-        // ── Cash / card: DR Cash, CR Revenue + VAT ──
-        await db.posOrder.update({
-          where: { id: order.id },
-          data: { status: 'closed', paymentStatus: paymentMethod === 'card' ? 'paid_card' : 'paid_cash' },
-        })
-        await postPosRevenue({
+      }
+      const directPayments = payments.filter((p) => p.method !== 'room_charge')
+      if (directPayments.length > 0) {
+        await postPosSettlement({
           orderId: order.id, outletName, outletCode,
+          payments: directPayments.map((p) => ({
+            method: p.method,
+            amount: p.amount,
+            reference:
+              p.method === 'card' ? [p.cardType, p.cardLast4].filter(Boolean).join(' • ')
+              : p.method === 'wallet_bank' ? p.provider
+              : p.method === 'credit' ? p.customerName
+              : undefined,
+          })),
           amount: net, taxAmount: order.taxAmount, postedBy,
         })
       }
@@ -479,7 +729,10 @@ export async function POST(request: NextRequest) {
       // ── Inventory: decrement recipe-linked stock ──
       await decrementInventoryForOrder(order.id)
 
-      return NextResponse.json({ ok: true, orderId: order.id }, { headers: NO_STORE })
+      return NextResponse.json(
+        { ok: true, orderId: order.id, paymentStatus, paymentsCreated: payments.length },
+        { headers: NO_STORE },
+      )
     }
 
     // ── void_order ──
@@ -499,21 +752,66 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
-    // ── refund_order ──
+    // ── refund_order (any method; reverses payments, folio & journal) ──
     if (action === 'refund_order') {
       const orderId = String(body.orderId ?? '')
       const reason = String(body.reason ?? '')
       if (!reason) return bad('A refund reason is required')
-      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { outlet: true, payments: true },
+      })
       if (!order) return bad('Order not found', 404)
-      if (!['paid_cash', 'paid_card'].includes(order.paymentStatus)) {
-        return bad('Only cash or card payments can be refunded here')
+      if (order.status !== 'closed') return bad('Only settled orders can be refunded')
+      if (order.payments.length === 0) return bad('No payment records found for this order')
+
+      const grandTotal = order.totalAmount
+      const net = round2(grandTotal - order.taxAmount)
+      const outletName = order.outlet?.name ?? 'Outlet'
+      const outletCode = order.outlet?.code
+
+      // reverse the folio transaction for room-charge settlements
+      const roomPayment = order.payments.find((p) => p.method === 'room_charge' && p.folioId)
+      if (roomPayment?.folioId) {
+        const folio = await db.folio.findFirst({ where: { id: roomPayment.folioId, propertyId } })
+        if (folio) {
+          await db.folioTransaction.create({
+            data: {
+              folioId: folio.id,
+              transactionType: 'miscellaneous',
+              description: `POS refund — ${outletName} (${reason.slice(0, 48)})`,
+              amount: -net,
+              taxAmount: -order.taxAmount,
+              totalAmount: -grandTotal,
+              reference: `POS-RF-${order.id.slice(0, 8)}`,
+              outlet: outletName,
+              postedBy,
+              propertyId,
+            },
+          })
+          await db.folio.update({ where: { id: folio.id }, data: { balance: { decrement: grandTotal } } })
+        }
       }
 
+      await db.posPayment.updateMany({ where: { orderId: order.id }, data: { status: 'refunded' } })
       await db.posOrder.update({
         where: { id: orderId },
         data: { status: 'refunded', refundedAt: new Date(), refundReason: reason },
       })
+
+      // reversal journal: DR Revenue + DR VAT, CR each original method account
+      await postPosRefund({
+        orderId: order.id, outletName, outletCode,
+        payments: order.payments.map((p) => ({
+          method: p.method, amount: p.amount,
+          reference: p.customerName ?? p.provider ?? undefined,
+        })),
+        amount: net, taxAmount: order.taxAmount, reason, postedBy,
+      })
+
+      // restore recipe-linked inventory stock
+      await restoreInventoryForOrder(order.id)
+
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 

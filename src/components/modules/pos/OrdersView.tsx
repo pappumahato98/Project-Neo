@@ -44,6 +44,9 @@ const PAYMENT_BADGE: Record<string, string> = {
   unpaid: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
   paid_cash: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   paid_card: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+  paid_wallet: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300',
+  paid_credit: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  paid_split: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
   room_charge: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
   refunded: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
 }
@@ -105,7 +108,7 @@ export function OrdersView() {
             <SelectTrigger className="mt-0.5 h-8 w-[130px] text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Any payment</SelectItem>
-              {['unpaid', 'paid_cash', 'paid_card', 'room_charge', 'refunded'].map((p) => (
+              {['unpaid', 'paid_cash', 'paid_card', 'paid_wallet', 'paid_credit', 'paid_split', 'room_charge', 'refunded'].map((p) => (
                 <SelectItem key={p} value={p} className="capitalize">{p.replace('_', ' ')}</SelectItem>
               ))}
             </SelectContent>
@@ -127,7 +130,7 @@ export function OrdersView() {
             {orders.map((o) => {
               const isOpen = expanded === o.id
               const canVoid = o.paymentStatus === 'unpaid' && !['closed', 'voided', 'refunded'].includes(o.status)
-              const canRefund = ['paid_cash', 'paid_card'].includes(o.paymentStatus) && o.status === 'closed'
+              const canRefund = o.status === 'closed' && o.paymentStatus !== 'unpaid'
               return (
                 <div key={o.id}>
                   <div className="flex items-center gap-2 px-3 py-2.5 hover:bg-muted/40">

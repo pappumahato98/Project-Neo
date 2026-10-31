@@ -85,7 +85,7 @@ async function main() {
       db.ledgerAccount.upsert({
         where: { id: a.id },
         update: {},
-        create: a,
+        create: { ...a, propertyId: process.env.SEED_PROPERTY_ID || "prop-001" },
       })
     )
   );

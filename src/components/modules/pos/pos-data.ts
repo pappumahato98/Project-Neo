@@ -7,12 +7,14 @@
  *  ┌──────────┐   order    ┌───────────┐  charge-to-room  ┌────────────┐
  *  │ Terminal │ ─────────► │  PosOrder │ ───────────────► │ Guest Folio│
  *  └──────────┘            └─────┬─────┘                  └─────┬──────┘
- *                                │ cash / card close            │
- *                                ▼                              ▼
+ *                                │ cash / card / wallet / credit      │
+ *                                ▼ (PosPayment ledger)               ▼
  *                        ┌──────────────┐   auto-post   ┌────────────┐
  *                        │ Journal (GL) │ ◄──────────── │  Accounting│
  *                        └──────────────┘               └────────────┘
- *  Menu items linked to recipes also decrement Inventory stock on close.
+ *  Every settlement method writes a PosPayment record — the Payments tab
+ *  tracks them all. Menu items linked to recipes also decrement/restore
+ *  Inventory stock on close/refund.
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -78,6 +80,108 @@ export interface InHouseGuest {
   roomNumber: string
   guestName: string
   folioBalance: number
+}
+
+// ─── Payments ─────────────────────────────────────────────────────
+
+export type PaymentMethod = 'cash' | 'card' | 'wallet_bank' | 'credit' | 'room_charge'
+
+/** One payment record from the PosPayment ledger. */
+export interface PosPayment {
+  id: string
+  orderId: string
+  method: PaymentMethod
+  amount: number
+  tenderedAmount: number | null
+  changeAmount: number | null
+  cardType: string | null
+  cardLast4: string | null
+  authCode: string | null
+  provider: string | null
+  referenceNo: string | null
+  customerName: string | null
+  customerPhone: string | null
+  dueDate: string | null
+  reservationId: string | null
+  folioId: string | null
+  status: string // completed | refunded
+  receivedBy: string | null
+  notes: string | null
+  createdAt: string
+  order: {
+    id: string
+    orderType: PosOrderType
+    tableNumber: number | null
+    guestName: string | null
+    status: string
+    paymentStatus: string
+    totalAmount: number
+    taxAmount: number
+    discountAmount: number
+    serverName: string | null
+    outletName: string | null
+    items: { name?: string | null; quantity: number; totalPrice: number }[]
+  } | null
+}
+
+export interface PaymentsLedgerData {
+  payments: PosPayment[]
+  outlets: { id: string; name: string }[]
+  totals: {
+    count: number
+    amount: number
+    byMethod: { method: PaymentMethod; count: number; amount: number }[]
+  }
+}
+
+/** Canonical method metadata shared by the payment sheet, ledger and reports. */
+export const PAYMENT_METHODS: {
+  id: PaymentMethod
+  label: string
+  short: string
+  icon: string // lucide icon name mapped in components
+  hint: string
+  color: string // tailwind accent for badges/bars
+  badge: string // badge classes
+}[] = [
+  {
+    id: 'cash', label: 'Cash', short: 'Cash', icon: 'banknote',
+    hint: 'DR Cash · CR Revenue + VAT', color: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  },
+  {
+    id: 'card', label: 'Card', short: 'Card', icon: 'credit-card',
+    hint: 'DR Card Receivable · CR Revenue + VAT', color: 'bg-teal-500', badge: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+  },
+  {
+    id: 'wallet_bank', label: 'Wallet / Bank', short: 'Wallet', icon: 'wallet',
+    hint: 'DR Bank · CR Revenue + VAT', color: 'bg-cyan-500', badge: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300',
+  },
+  {
+    id: 'credit', label: 'Credit', short: 'Credit', icon: 'notebook-pen',
+    hint: 'DR Accounts Receivable · CR Revenue + VAT', color: 'bg-amber-500', badge: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  },
+  {
+    id: 'room_charge', label: 'Charge to Room', short: 'Room', icon: 'bed',
+    hint: 'Guest folio · DR AR · CR Revenue + VAT', color: 'bg-violet-500', badge: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+  },
+]
+
+export const PAYMENT_METHOD_MAP: Record<string, (typeof PAYMENT_METHODS)[number]> =
+  Object.fromEntries(PAYMENT_METHODS.map((m) => [m.id, m]))
+
+/** paymentStatus → method (for order badges on legacy rows). */
+export const STATUS_TO_METHOD: Record<string, PaymentMethod> = {
+  paid_cash: 'cash',
+  paid_card: 'card',
+  paid_wallet: 'wallet_bank',
+  paid_credit: 'credit',
+  room_charge: 'room_charge',
+  paid_split: 'cash', // split orders show a combined badge in context
+}
+
+export function paymentMethodOf(statusOrMethod: string): PaymentMethod {
+  if (PAYMENT_METHOD_MAP[statusOrMethod]) return statusOrMethod as PaymentMethod
+  return STATUS_TO_METHOD[statusOrMethod] ?? 'cash'
 }
 
 export interface TerminalData {
@@ -189,6 +293,31 @@ export function useOrdersData(
   })
 }
 
+export interface PaymentFilters {
+  range: 'today' | '7d' | '30d' | 'all'
+  method: string
+  outletId: string
+  status: string
+  q: string
+}
+
+export function usePaymentsData(pid: string | undefined, filters: PaymentFilters) {
+  const params = new URLSearchParams({
+    view: 'payments',
+    range: filters.range,
+    method: filters.method,
+    outletId: filters.outletId,
+    status: filters.status,
+    q: filters.q,
+  })
+  return useQuery({
+    queryKey: ['pos', pid, 'payments', filters],
+    queryFn: () => apiFetch<PaymentsLedgerData>(`/api/pos?${params.toString()}`),
+    enabled: !!pid,
+    refetchInterval: 30000,
+  })
+}
+
 export function useDailySales(pid: string | undefined, date: string) {
   return useQuery({
     queryKey: ['pos', pid, 'daily-sales', date],
@@ -225,6 +354,23 @@ export function usePosAction(pid: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: ['folios'] })
       void queryClient.invalidateQueries({ queryKey: ['front-desk-dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['guest-ledger'] })
+      void queryClient.invalidateQueries({ queryKey: ['pos-payments'] })
     },
   })
+}
+
+/** CSV export helper shared by Payments + Reports views. */
+export function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]): void {
+  const escapeCell = (v: string | number | null | undefined) => {
+    const s = v == null ? '' : String(v)
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const csv = rows.map((r) => r.map(escapeCell).join(',')).join('\n')
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }

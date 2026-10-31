@@ -119,6 +119,7 @@ model Property {
   menuItems              MenuItem[]
   posOrders              PosOrder[]
   orderItems             OrderItem[]
+  posPayments            PosPayment[]
   taxConfigurations      TaxConfiguration[]
   hkTasks                HkTask[]
   hkInspectionAudits     HkInspectionAudit[]
@@ -583,6 +584,7 @@ model PosOrder {
   property   Property    @relation(fields: [propertyId], references: [id])
   outlet     Outlet?     @relation(fields: [outletId], references: [id])
   items      OrderItem[]
+  payments   PosPayment[]
   reservation Reservation? @relation(fields: [reservationId], references: [id])
   folio      Folio?       @relation(fields: [folioId], references: [id])
 
@@ -593,6 +595,52 @@ model PosOrder {
   @@index([folioId])
   @@index([propertyId, status])
   @@index([propertyId, createdAt])
+}
+
+// ─── POS PAYMENTS ─────────────────────────────────────────────
+// Every settlement method (cash / card / wallet-bank / credit / room
+// charge) writes one row here — the Payments tab, reports and refunds all
+// read from this ledger. Split settlements produce multiple rows per order.
+model PosPayment {
+  id             String    @id @default(cuid())
+  orderId        String
+  method         String // cash | card | wallet_bank | credit | room_charge
+  amount         Float // applied to the order total
+  tenderedAmount Float? // cash received (>= amount)
+  changeAmount   Float? // cash returned
+
+  // card details
+  cardType       String? // visa | mastercard | unionpay | amex | other
+  cardLast4      String?
+  authCode       String?
+
+  // wallet / bank transfer details
+  provider       String? // eSewa | Khalti | IME Pay | ConnectIPS | bank name…
+  referenceNo    String? // wallet txn id / bank reference
+
+  // credit (city ledger) details
+  customerName   String?
+  customerPhone  String?
+  dueDate        DateTime?
+
+  // room charge details
+  reservationId  String?
+  folioId        String?
+
+  status         String    @default("completed") // completed | refunded
+  receivedBy     String? // cashier who took the payment
+  notes          String?
+  createdAt      DateTime  @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  order      PosOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([method])
+  @@index([status])
+  @@index([propertyId, createdAt])
+  @@index([propertyId, method, createdAt])
 }
 
 model OrderItem {

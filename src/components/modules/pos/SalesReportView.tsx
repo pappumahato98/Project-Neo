@@ -1,22 +1,30 @@
 'use client'
 
 import * as React from 'react'
+import { toast } from 'sonner'
 import {
   Loader2, Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
-  CreditCard, BedDouble,
+  CreditCard, BedDouble, NotebookPen, Download,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useDailySales, fmt, type DailySalesData } from './pos-data'
+import { useDailySales, downloadCsv, fmt, type DailySalesData } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
 const PAYMENT_META: Record<string, { label: string; icon: React.ElementType; color: string }> = {
+  cash: { label: 'Cash', icon: Banknote, color: 'bg-emerald-500' },
+  card: { label: 'Card', icon: CreditCard, color: 'bg-teal-500' },
+  wallet_bank: { label: 'Wallet / Bank', icon: Wallet, color: 'bg-cyan-500' },
+  credit: { label: 'Credit', icon: NotebookPen, color: 'bg-amber-500' },
+  room_charge: { label: 'Room Charge', icon: BedDouble, color: 'bg-violet-500' },
+  other: { label: 'Other', icon: Receipt, color: 'bg-slate-400' },
+  // legacy paymentStatus keys (pre-payment-ledger orders)
   paid_cash: { label: 'Cash', icon: Banknote, color: 'bg-emerald-500' },
   paid_card: { label: 'Card', icon: CreditCard, color: 'bg-teal-500' },
-  room_charge: { label: 'Room Charge', icon: BedDouble, color: 'bg-violet-500' },
   refunded: { label: 'Refunded', icon: Receipt, color: 'bg-fuchsia-500' },
   unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-slate-400' },
 }
@@ -31,6 +39,31 @@ export function SalesReportView() {
   const pid = activeProperty?.id
   const [date, setDate] = React.useState(today())
   const { data, isLoading } = useDailySales(pid, date)
+
+  function exportReport() {
+    if (!data) return
+    const rows: (string | number | null | undefined)[][] = [
+      ['Daily Sales Report', data.date],
+      [],
+      ['Gross sales', data.kpis.grossSales],
+      ['Net revenue', data.kpis.netRevenue],
+      ['VAT collected', data.kpis.vatCollected],
+      ['Discounts', data.kpis.discounts],
+      ['Orders', data.kpis.orderCount],
+      ['Average ticket', data.kpis.averageTicket],
+      [],
+      ['Outlet', 'Orders', 'Revenue'],
+      ...data.byOutlet.map((o) => [o.outletName, o.orders, o.revenue]),
+      [],
+      ['Payment method', 'Count', 'Amount'],
+      ...data.byPayment.map((p) => [PAYMENT_META[p.method]?.label ?? p.method, p.count, p.amount]),
+      [],
+      ['Top item', 'Quantity', 'Revenue'],
+      ...data.topItems.map((t) => [t.name, t.quantity, t.revenue]),
+    ]
+    downloadCsv(`pos-daily-sales-${data.date}.csv`, rows)
+    toast.success(`Report for ${data.date} exported`)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -64,6 +97,9 @@ export function SalesReportView() {
             )
           })}
         </div>
+        <Button variant="outline" size="sm" className="ml-auto gap-1.5" onClick={exportReport} disabled={!data}>
+          <Download className="size-3.5" /> Export CSV
+        </Button>
       </div>
 
       {isLoading || !data ? (
@@ -187,7 +223,7 @@ export function SalesReportView() {
             </div>
 
             <p className="text-center text-[10px] text-muted-foreground">
-              Report date {data.date} · closed & refunded orders only · feeds Dashboard revenue and Night Audit
+              Report date {data.date} · closed &amp; refunded orders only · payment mix from the PosPayment ledger · feeds Dashboard revenue and Night Audit
             </p>
           </div>
         </ScrollArea>

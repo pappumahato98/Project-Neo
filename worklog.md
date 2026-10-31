@@ -1235,3 +1235,43 @@ Follow-up 2 (Task ID 9, deploy unblocking + production verification):
   - Full lifecycle via API: create_order (orderType=take_away, guestName written) → add_items (Rs 1,017) → close_order (closed/paid_cash, VAT 117) → visible in orders view → DELETE cleanup (user's 38 orders intact)
   - The exact user-reported error "42703 column PosOrder.orderType does not exist" is GONE — new columns live on Supabase
 - Note for user: production chart of accounts (56 codes, older set: 4100/4110/4120...) lacks the codes the POS auto-poster targets (4030 F&B Bar, 2020 VAT Payable) — POS sale journals gracefully skip until those codes are added via Accounting setup; verified posting works with the full 60-code chart (balanced DR Cash/CR Revenue/CR VAT)
+
+## 2026-10-31 — Task ID 10: NeoPOS payment engine — 5 settlement methods, split payments, payment records tracking & reports
+
+User request: (1) enhance POS logic + cleaner UI, (2) every payment method (cash / card / wallet-bank / credit / charge-to-room) opens a proper payment page and all payment records are tracked, (3) POS reporting/tracking functions.
+
+Schema (production-safe via self-heal):
+- NEW PosPayment model — one row per payment record: method, amount, tendered/change (cash), cardType/cardLast4/authCode (card), provider/referenceNo (wallet/bank), customerName/phone/dueDate (credit), reservationId/folioId (room charge), status (completed|refunded), receivedBy; indexed by order, method, status, property+date
+- PosOrder.payments relation; `bun run db:push` (local) + `bun run db:schema-patches` regenerated (100 models / 1307 columns — Render instrumentation self-heal will create PosPayment on next deploy)
+- seed-accounting.ts: SEED_PROPERTY_ID env override (local re-seed of 61-account chart on prop-1 so auto-post journals resolve)
+
+Accounting (auto-post.ts):
+- postPosSettlement — ONE journal per order with a DR line per payment method: cash→1000 Cash, card→1210 Card Receivable, wallet_bank→1100 Bank, credit→1200 AR / CR outlet revenue + CR VAT; room-charge excluded (posted via existing postPosRoomCharge DR AR against the guest folio)
+- postPosRefund — full reversal: DR Revenue + DR VAT / CR each original method account; used by the new refund flow
+- shared posRevenueCodeFor() helper deduplicates the outlet→revenue-account mapping
+
+API (/api/pos):
+- close_order now takes payments[] (split-capable; legacy paymentMethod still accepted): validates sum==total ±0.01, room_charge must stand alone, one credit per ticket; creates PosPayment rows; paymentStatus maps to paid_cash/paid_card/paid_wallet/paid_credit/room_charge/paid_split; folio transaction + AR journal for room charges; postPosSettlement for direct payments; inventory decrement preserved
+- refund_order: any settlement method — marks all PosPayment rows refunded, posts negative folio transaction + decrements folio balance for room charges, postPosRefund reversal journal, restores recipe-linked inventory (StockMovement type 'return')
+- NEW view=payments — payment ledger with range/method/outlet/status/search filters + per-method totals + orderId filter (detail dialog fetches split siblings); outlets list included
+- daily-sales byPayment now aggregates from the PosPayment ledger (legacy paymentStatus fallback for pre-ledger orders)
+
+UI:
+- NEW PaymentSheet — full payment page from Settle: order summary pane, big amount-due header, 5 method tiles with accounting hints, per-method forms (cash quick-chips + tendered/change; card type/last-4/auth; wallet provider (eSewa/Khalti/IME/ConnectIPS/bank) + reference; credit customer/phone/due-date; room in-house guest search), SPLIT payments (record lines until balance covered, remove lines), printable 72mm receipt via hidden iframe (window.print), success step with New sale / Print / View payments
+- NEW PaymentsView tab — payment records tracker: filter bar (range/method/outlet/search), collected + per-method totals strip, ledger table (time, receipt#, outlet, method badge + details, amount, tendered→change, cashier, status), detail dialog with full payment + order + split breakdown and Refund action (reason required), CSV export
+- TerminalView polish: live stats strip (open tickets Rs total / kitchen load / in-house guests), table tiles show amount + elapsed minutes + 'free' state, PaymentSheet replaces the old 3-method dialog
+- OrdersView: badges for paid_wallet/paid_credit/paid_split; refund allowed for any settled order; SalesReportView: payment mix labels for the new methods + full report CSV export; PosModule 6th tab + navigation/permissions entries
+
+Bugs fixed during E2E (all browser-verified):
+- PaymentSheet empty amount field now defaults to the remaining balance (label "Settle Rs …" vs "Add payment")
+- Receipt step survived: TerminalView snapshots the order (payOrder) so resetTicket() no longer unmounts the success receipt
+- presetGuest moved to a ref — the open/reset effect no longer wipes the room-charge receipt when the terminal guest clears
+- Fixed 2 operator-precedence bugs in the cash quick-chip / settle-disabled logic
+
+E2E verified in browser (local, seeded DB with 61-account chart):
+- Cash: T1 Rs 2,542.50 tendered Rs 3,000 → change Rs 457.50 recorded on the payment
+- Card: T2 Rs 791 (Visa ****4242, auth) → receipt + journal DR 1210 791 / CR 4020 700 / CR 2020 91
+- Charge to Room: room service Rs 395.50 → John Smith folio transaction + balance 395.50 + AR journal DR 1200 395.5 / CR rev 350 / CR VAT 45.5
+- Refund (room charge): payment refunded, folio negative txn + balance back to 0, reversal journal DR rev+VAT / CR AR — all balanced
+- Split: take-away Rs 395.50 = wallet eSewa Rs 200 (ref ESW-9F2K) + credit ABC Tours Rs 195.50 → paid_split + 2 PosPayment rows + one journal DR Bank 200 + DR AR 195.5 / CR rev 350 / CR VAT 45.5
+- Payments tab: 4 records with method badges/details, tendered→change column, refunded shown negative in method totals; Reports: payment mix from the ledger incl. refunded room charge −395.5; mobile 390px no horizontal overflow; ESLint on all touched files: 0 errors 0 warnings

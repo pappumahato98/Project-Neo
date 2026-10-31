@@ -15,14 +15,6 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-const PAYMENT_LABEL: Record<string, string> = {
-  paid_cash: 'paid_cash',
-  paid_card: 'paid_card',
-  room_charge: 'room_charge',
-  refunded: 'refunded',
-  unpaid: 'unpaid',
-}
-
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
@@ -49,6 +41,7 @@ export async function GET(request: NextRequest) {
       include: {
         outlet: { select: { name: true } },
         items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true } } } },
+        payments: true,
       },
     })
 
@@ -71,14 +64,32 @@ export async function GET(request: NextRequest) {
       outletMap.set(key, cur)
     }
 
-    // ── By payment method ──
+    // ── By payment method (PosPayment ledger; legacy paymentStatus fallback) ──
+    const LEGACY_METHOD: Record<string, string> = {
+      paid_cash: 'cash',
+      paid_card: 'card',
+      paid_wallet: 'wallet_bank',
+      paid_credit: 'credit',
+      room_charge: 'room_charge',
+    }
     const payMap = new Map<string, { count: number; amount: number }>()
     for (const o of orders) {
-      const key = PAYMENT_LABEL[o.paymentStatus] ?? 'unpaid'
-      const cur = payMap.get(key) ?? { count: 0, amount: 0 }
-      cur.count += 1
-      cur.amount += sign(o.status) * o.totalAmount
-      payMap.set(key, cur)
+      const dir = o.status === 'refunded' ? -1 : 1
+      if (o.payments.length > 0) {
+        for (const p of o.payments) {
+          const cur = payMap.get(p.method) ?? { count: 0, amount: 0 }
+          cur.count += 1
+          cur.amount += dir * p.amount
+          payMap.set(p.method, cur)
+        }
+      } else {
+        // orders settled before the PosPayment ledger existed
+        const key = LEGACY_METHOD[o.paymentStatus] ?? 'other'
+        const cur = payMap.get(key) ?? { count: 0, amount: 0 }
+        cur.count += 1
+        cur.amount += dir * o.totalAmount
+        payMap.set(key, cur)
+      }
     }
 
     // ── Top items ──

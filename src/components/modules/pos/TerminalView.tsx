@@ -5,8 +5,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
-  Banknote, CreditCard, BedDouble, NotebookPen, Send, X, Loader2, BookOpen,
-  Users, MoreHorizontal, StickyNote,
+  Banknote, NotebookPen, Send, X, Loader2, BookOpen,
+  Users, StickyNote, Clock, ConciergeBell,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -18,15 +18,20 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  useTerminalData, usePosAction, cartTotals, fmt,
+  useTerminalData, usePosAction, cartTotals, fmt, elapsedMinutes,
   ORDER_TYPE_LABEL, type CartLine, type PosOrder, type InHouseGuest, type PosMenuItem, type PosOutlet,
 } from './pos-data'
-import { usePropertyStore } from '@/lib/store'
+import { PaymentSheet } from './PaymentSheet'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 
 const TABLES = Array.from({ length: 12 }, (_, i) => i + 1)
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
 
 const OUTLET_ICONS: Record<string, React.ElementType> = {
   restaurant: UtensilsCrossed,
@@ -43,6 +48,7 @@ function tableColor(order: PosOrder | undefined): string {
 
 export function TerminalView({ serverName }: { serverName?: string }) {
   const { activeProperty } = usePropertyStore()
+  const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
   const { data, isLoading } = useTerminalData(pid)
   const action = usePosAction(pid)
@@ -64,6 +70,9 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   const [discount, setDiscount] = React.useState(0)
   const [activeOrderId, setActiveOrderId] = React.useState<string | null>(null)
   const [payOpen, setPayOpen] = React.useState(false)
+  // snapshot of the order being settled — survives resetTicket() so the
+  // PaymentSheet can show its success receipt after the terminal resets
+  const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
 
   const outlet: PosOutlet | undefined = outlets.find((o) => o.id === outletId) ?? outlets[0]
@@ -248,6 +257,9 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     )
   }
 
+  const kitchenLoad = openOrders.filter((o) => o.status === 'in_progress' || o.status === 'ready').length
+  const openTotal = round2(openOrders.reduce((s, o) => s + o.totalAmount, 0))
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* ── top bar: outlets + order type + menu manager ── */}
@@ -261,7 +273,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                 key={o.id}
                 onClick={() => { setOutletId(o.id); setCategory(''); resetTicket() }}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all',
                   active
                     ? 'border-orange-400 bg-orange-500 text-white shadow-sm'
                     : 'border-border bg-card text-muted-foreground hover:border-orange-300 hover:text-foreground',
@@ -274,6 +286,19 @@ export function TerminalView({ serverName }: { serverName?: string }) {
           })}
         </div>
         <div className="ml-auto flex items-center gap-2">
+          {/* live stats strip */}
+          <div className="hidden items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground md:flex">
+            <NotebookPen className="size-3.5 text-orange-500" />
+            <span className="font-semibold text-foreground">{openOrders.length}</span> open
+            <span className="text-border">·</span>
+            <span className="font-semibold text-foreground">{fmt(openTotal).replace('Rs ', 'Rs')}</span>
+            <span className="text-border">·</span>
+            <Clock className="size-3.5 text-sky-500" />
+            <span className="font-semibold text-foreground">{kitchenLoad}</span> in kitchen
+            <span className="text-border">·</span>
+            <ConciergeBell className="size-3.5 text-violet-500" />
+            <span className="font-semibold text-foreground">{inHouseGuests.length}</span> in-house
+          </div>
           <div className="inline-flex overflow-hidden rounded-lg border border-border">
             {(['dine_in', 'room_service', 'take_away'] as const).map((t) => (
               <button
@@ -309,13 +334,22 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                       key={n}
                       onClick={() => selectTable(n)}
                       className={cn(
-                        'flex aspect-square flex-col items-center justify-center rounded-xl border text-xs font-semibold transition-all',
+                        'flex aspect-square flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-semibold transition-all',
                         tableColor(occ),
                         selected && 'ring-2 ring-orange-400 ring-offset-1',
                       )}
                     >
                       <span className="text-sm">T{n}</span>
-                      {occ && <span className="text-[9px] font-medium opacity-80">{fmt(occ.totalAmount).replace('Rs ', '')}</span>}
+                      {occ ? (
+                        <>
+                          <span className="text-[9px] font-medium opacity-80">{fmt(occ.totalAmount).replace('Rs ', '')}</span>
+                          <span className="flex items-center gap-0.5 text-[8px] font-normal opacity-70">
+                            <Clock className="size-2.5" />{elapsedMinutes(occ.createdAt)}m
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[9px] font-normal opacity-40">free</span>
+                      )}
                     </button>
                   )
                 })}
@@ -607,7 +641,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   <Button
                     className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
                     disabled={busy || serverItems.length === 0}
-                    onClick={() => setPayOpen(true)}
+                    onClick={() => { setPayOrder(activeOrder); setPayOpen(true) }}
                   >
                     <Banknote className="size-4" /> Settle
                   </Button>
@@ -622,13 +656,15 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       </div>
 
       {/* dialogs */}
-      <PaymentDialog
+      <PaymentSheet
         open={payOpen}
-        onOpenChange={setPayOpen}
-        order={activeOrder}
+        onOpenChange={(v) => { setPayOpen(v); if (!v) setPayOrder(null) }}
+        order={payOrder}
         inHouseGuests={inHouseGuests}
         presetGuest={guest}
         busy={busy}
+        cashierName={serverName}
+        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: () => { onSuccess(); resetTicket() },
@@ -670,201 +706,13 @@ function Card({ title, children, className }: { title: string; children: React.R
     >
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-        <MoreHorizontal className="size-3.5 text-muted-foreground/40" />
+        <span className="size-1.5 rounded-full bg-border" aria-hidden />
       </div>
       <div className="min-h-0 flex-1 overflow-hidden p-3">{children}</div>
     </section>
   )
 }
 
-// ─── Payment dialog ───────────────────────────────────────────────
-
-type SettleFn = (
-  payload: Record<string, unknown>,
-  onSuccess: () => void,
-) => void
-
-function PaymentDialog({
-  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle,
-}: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
-  order: PosOrder | null
-  inHouseGuests: InHouseGuest[]
-  presetGuest: InHouseGuest | null
-  busy: boolean
-  onSettle: SettleFn
-}) {
-  const [method, setMethod] = React.useState<'cash' | 'card' | 'room_charge'>('cash')
-  const [tendered, setTendered] = React.useState('')
-  const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
-
-  React.useEffect(() => {
-    if (open) {
-      setMethod('cash')
-      setTendered('')
-      setRoomGuest(presetGuest)
-    }
-  }, [open, presetGuest])
-
-  if (!order) return null
-  const total = order.totalAmount
-  const change = Math.max(0, (Number(tendered) || 0) - total)
-  const guest = roomGuest ?? presetGuest
-
-  const methods: { id: 'cash' | 'card' | 'room_charge'; label: string; icon: React.ElementType; hint: string }[] = [
-    { id: 'cash', label: 'Cash', icon: Banknote, hint: 'DR Cash · CR Revenue + VAT' },
-    { id: 'card', label: 'Card', icon: CreditCard, hint: 'DR Cash (card) · CR Revenue + VAT' },
-    { id: 'room_charge', label: 'Charge to Room', icon: BedDouble, hint: 'Guest folio · DR AR · CR Revenue' },
-  ]
-
-  function confirm() {
-    const payload: Record<string, unknown> = {
-      action: 'close_order',
-      orderId: order!.id,
-      paymentMethod: method,
-      tenderedAmount: method === 'cash' ? Number(tendered) || total : undefined,
-    }
-    if (method === 'room_charge') {
-      if (!guest) { toast.error('Select the in-house guest to charge'); return }
-      payload.reservationId = guest.reservationId
-      payload.folioId = guest.folioId
-    }
-    onSettle(payload, () => {
-      toast.success(
-        method === 'room_charge'
-          ? `Charged to Room ${guest?.roomNumber} — posted to folio & journal`
-          : `Settled by ${method} — journal entry posted`,
-      )
-    })
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Settle ticket</DialogTitle>
-          <DialogDescription>
-            {ORDER_TYPE_LABEL[order.orderType]}
-            {order.tableNumber ? ` · Table ${order.tableNumber}` : ''}
-            {order.guestName ? ` · ${order.guestName}` : ''} — {order.items.length} item(s)
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="rounded-xl bg-orange-50 p-4 text-center dark:bg-orange-950/40">
-          <p className="text-[11px] uppercase tracking-wider text-orange-700/70 dark:text-orange-300/70">Amount due</p>
-          <p className="text-3xl font-bold text-orange-700 dark:text-orange-300">{fmt(total)}</p>
-          <p className="mt-0.5 text-[11px] text-orange-700/70 dark:text-orange-300/70">
-            incl. VAT {fmt(order.taxAmount)} · net {fmt(total - order.taxAmount)}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          {methods.map((m) => {
-            const disabled = m.id === 'room_charge' && inHouseGuests.length === 0
-            return (
-              <button
-                key={m.id}
-                disabled={disabled}
-                onClick={() => setMethod(m.id)}
-                className={cn(
-                  'flex flex-col items-center gap-1 rounded-xl border p-3 text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-40',
-                  method === m.id
-                    ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
-                    : 'border-border hover:border-orange-300',
-                )}
-              >
-                <m.icon className="size-5" />
-                {m.label}
-              </button>
-            )
-          })}
-        </div>
-        <p className="text-center text-[10px] text-muted-foreground">
-          {methods.find((m) => m.id === method)?.hint}
-        </p>
-
-        {method === 'cash' && (
-          <div className="space-y-2">
-            <Label className="text-xs">Cash received</Label>
-            <div className="flex gap-1.5">
-              {[total, Math.ceil(total / 100) * 100, Math.ceil(total / 500) * 500, Math.ceil(total / 1000) * 1000].map((v, i) => (
-                <button
-                  key={i}
-                  onClick={() => setTendered(String(v))}
-                  className="flex-1 rounded-lg border border-border py-1.5 text-[11px] font-medium hover:border-orange-400"
-                >
-                  {Math.round(v) === Math.round(total) ? 'Exact' : fmt(v)}
-                </button>
-              ))}
-            </div>
-            <Input
-              type="number"
-              value={tendered}
-              onChange={(e) => setTendered(e.target.value)}
-              placeholder="Amount received…"
-              className="h-9"
-            />
-            {Number(tendered) > 0 && (
-              <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
-                <span className="text-muted-foreground">Change</span>
-                <span className="font-bold text-emerald-600">{fmt(change)}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {method === 'room_charge' && (
-          <div className="space-y-2">
-            <Label className="text-xs">Charge to which room?</Label>
-            {inHouseGuests.length === 0 ? (
-              <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
-                No in-house guests — guests must be checked in first
-              </p>
-            ) : (
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
-                {inHouseGuests.map((g) => (
-                  <button
-                    key={g.reservationId}
-                    onClick={() => setRoomGuest(g)}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-lg border p-2.5 text-left text-xs transition-colors',
-                      guest?.reservationId === g.reservationId
-                        ? 'border-orange-400 bg-orange-50 dark:bg-orange-950'
-                        : 'border-border hover:border-orange-300',
-                    )}
-                  >
-                    <div>
-                      <span className="font-semibold">Room {g.roomNumber}</span>
-                      <span className="ml-2 text-muted-foreground">{g.guestName}</span>
-                    </div>
-                    <span className="text-[10px] text-muted-foreground">Folio {fmt(g.folioBalance)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <p className="text-[10px] leading-relaxed text-muted-foreground">
-              Creates a folio transaction for the guest, links this order to the reservation, and posts the
-              accounting entry (DR Accounts Receivable · CR Outlet Revenue · CR VAT Payable).
-            </p>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button
-            className="bg-emerald-600 text-white hover:bg-emerald-700"
-            onClick={confirm}
-            disabled={busy || (method === 'room_charge' && !guest)}
-          >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            Confirm {method === 'room_charge' ? 'room charge' : method} — {fmt(total)}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
 
 // ─── Menu manager dialog ──────────────────────────────────────────
 

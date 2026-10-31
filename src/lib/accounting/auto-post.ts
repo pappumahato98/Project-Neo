@@ -597,6 +597,176 @@ export async function postPosRoomCharge(params: {
   }
 }
 
+// ─── POS multi-method settlement ─────────────────────────────────
+
+/** Resolve the outlet revenue account code (shared by POS posts). */
+function posRevenueCodeFor(outletName: string, outletCode?: string): string {
+  const code = (outletCode || outletName || '').toLowerCase()
+  if (code.includes('bar') || code.includes('lounge')) return ACCT.FB_BAR
+  if (code.includes('spa')) return ACCT.SPA_REVENUE
+  if (code.includes('laundry')) return ACCT.LAUNDRY_REVENUE
+  if (code.includes('business') || code.includes('bc')) return ACCT.BUSINESS_CENTER_REVENUE
+  if (code.includes('gift') || code.includes('shop')) return ACCT.GIFT_SHOP_REVENUE
+  return ACCT.FB_RESTAURANT
+}
+
+/** One payment record of a POS settlement (method + amount applied). */
+export interface PosPaymentLine {
+  method: string // cash | card | wallet_bank | credit | room_charge
+  amount: number
+  reference?: string // provider / card type / customer name — narration only
+}
+
+/** Debit account code per payment method (where the money lands). */
+function debitCodeForMethod(method: string): string {
+  switch (method) {
+    case 'card': return ACCT.CARD_RECEIVABLE // 1210 — settled by the acquirer later
+    case 'wallet_bank': return ACCT.BANK_NABIL // 1100 — wallet/bank transfers clear to bank
+    case 'credit': return ACCT.ACCOUNTS_RECEIVABLE // 1200 — city ledger customer credit
+    case 'room_charge': return ACCT.ACCOUNTS_RECEIVABLE // 1200 — guest folio
+    default: return ACCT.CASH // 1000
+  }
+}
+
+/**
+ * Auto-post a POS settlement with one or more payment methods (split
+ * payments supported). One journal entry per order:
+ *   DR Cash / Card Receivable / Bank / AR  (one line per payment method)
+ *   CR Revenue (by outlet) + CR VAT Payable
+ * Room-charge payments are excluded here — the folio flow posts them via
+ * postPosRoomCharge (DR AR against the guest folio).
+ */
+export async function postPosSettlement(params: {
+  orderId: string
+  outletName: string
+  outletCode?: string
+  payments: PosPaymentLine[]
+  amount: number // net revenue (excl. VAT)
+  taxAmount: number
+  postedBy: string
+}): Promise<void> {
+  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy } = params
+  const netAmount = round2(amount)
+  const tax = round2(taxAmount)
+
+  try {
+    // aggregate non-room payments by method → one DR line per method
+    const byMethod = new Map<string, number>()
+    for (const p of payments) {
+      if (p.method === 'room_charge') continue // posted via folio flow
+      byMethod.set(p.method, round2((byMethod.get(p.method) ?? 0) + p.amount))
+    }
+    const drLines = Array.from(byMethod.entries())
+    if (drLines.length === 0) return // room-charge-only settlement
+
+    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode))
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    if (!revAcct) {
+      console.warn('[AutoPost] Missing revenue account for POS settlement, skipping')
+      return
+    }
+
+    const lines: JournalLineInput[] = []
+    const accountCache = new Map<string, Awaited<ReturnType<typeof findAccountByCode>>>()
+    for (const [method, amt] of drLines) {
+      const code = debitCodeForMethod(method)
+      let acct = accountCache.get(code)
+      if (!acct) {
+        acct = await findAccountByCode(code)
+        accountCache.set(code, acct)
+      }
+      if (!acct) {
+        console.warn(`[AutoPost] Missing ${code} account for ${method} payment, skipping line`)
+        continue
+      }
+      const ref = payments.find((p) => p.method === method)?.reference
+      lines.push({
+        accountId: acct.id,
+        debit: round2(amt),
+        credit: 0,
+        narration: `POS ${method.replace('_', '/')} payment${ref ? ` — ${ref}` : ''} — ${outletName}`,
+      })
+    }
+    lines.push({ accountId: revAcct.id, debit: 0, credit: netAmount, narration: `Revenue — ${outletName}` })
+    if (tax > 0 && vatAcct) {
+      lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: `VAT — ${outletName}` })
+    }
+
+    await createJournalEntry({
+      description: `POS Settlement — ${outletName}`,
+      reference: `POS-${orderId.slice(0, 8)}`,
+      sourceModule: 'pos',
+      sourceId: orderId,
+      createdBy: postedBy,
+      lines,
+    })
+  } catch (error) {
+    console.error('[AutoPost] postPosSettlement error:', error)
+  }
+}
+
+/**
+ * Auto-post a POS refund — reverses a settled order.
+ *   DR Revenue + DR VAT Payable, CR Cash / Card Receivable / Bank / AR
+ * (one CR line per original payment method; room charges credit AR).
+ */
+export async function postPosRefund(params: {
+  orderId: string
+  outletName: string
+  outletCode?: string
+  payments: PosPaymentLine[]
+  amount: number // net revenue (excl. VAT)
+  taxAmount: number
+  reason: string
+  postedBy: string
+}): Promise<void> {
+  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy } = params
+  const netAmount = round2(amount)
+  const tax = round2(taxAmount)
+
+  try {
+    const byMethod = new Map<string, number>()
+    for (const p of payments) byMethod.set(p.method, round2((byMethod.get(p.method) ?? 0) + p.amount))
+    if (byMethod.size === 0) return
+
+    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode))
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    if (!revAcct) {
+      console.warn('[AutoPost] Missing revenue account for POS refund, skipping')
+      return
+    }
+
+    const lines: JournalLineInput[] = [
+      { accountId: revAcct.id, debit: netAmount, credit: 0, narration: `Refund reversal — ${outletName}` },
+    ]
+    if (tax > 0 && vatAcct) {
+      lines.push({ accountId: vatAcct.id, debit: tax, credit: 0, narration: `VAT reversal — ${outletName}` })
+    }
+    const accountCache = new Map<string, Awaited<ReturnType<typeof findAccountByCode>>>()
+    for (const [method, amt] of byMethod) {
+      const code = debitCodeForMethod(method)
+      let acct = accountCache.get(code)
+      if (!acct) {
+        acct = await findAccountByCode(code)
+        accountCache.set(code, acct)
+      }
+      if (!acct) continue
+      lines.push({ accountId: acct.id, debit: 0, credit: round2(amt), narration: `Refund via ${method.replace('_', '/')} — ${outletName}` })
+    }
+
+    await createJournalEntry({
+      description: `POS Refund — ${outletName} (${params.reason.slice(0, 60)})`,
+      reference: `POS-REFUND-${orderId.slice(0, 8)}`,
+      sourceModule: 'pos',
+      sourceId: orderId,
+      createdBy: postedBy,
+      lines,
+    })
+  } catch (error) {
+    console.error('[AutoPost] postPosRefund error:', error)
+  }
+}
+
 /**
  * Auto-post void reversal entry.
  * When a FolioTransaction is voided, create a reversal journal entry
