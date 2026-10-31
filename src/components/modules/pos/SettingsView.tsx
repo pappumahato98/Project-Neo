@@ -15,7 +15,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash,
+  Armchair, Hash, Store,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -37,7 +37,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
-  type PosTable, type TaxConfig,
+  type PosOutlet, type PosTable, type TaxConfig,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
@@ -324,6 +324,18 @@ export function SettingsView() {
           </CardContent>
         </Card>
 
+        {/* ── Outlets ── */}
+        <OutletsCard
+          outlets={outlets}
+          busy={busy}
+          onAction={(payload, opts) =>
+            mutation.mutate(payload, {
+              onSuccess: () => toast.success(opts.success),
+              onError: (e: Error) => toast.error(e.message || opts.error),
+            })
+          }
+        />
+
         {/* ── Tables & Floor ── */}
         <Card>
           <CardHeader className="pb-3">
@@ -335,7 +347,11 @@ export function SettingsView() {
             <Select value={tableOutlet} onValueChange={setTableOutlet}>
               <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Outlet" /></SelectTrigger>
               <SelectContent>
-                {outlets.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+                {outlets.map((o) => (
+                  <SelectItem key={o.id} value={o.id} disabled={o.active === false}>
+                    {o.name}{o.active === false ? ' (inactive)' : ''}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
 
@@ -485,6 +501,221 @@ export function SettingsView() {
         </DialogContent>
       </Dialog>
     </ScrollArea>
+  )
+}
+
+// ─── Outlets card ───────────────────────────────────────────────
+
+const OUTLET_TYPES = [
+  { value: 'restaurant', label: 'Restaurant' },
+  { value: 'bar', label: 'Bar' },
+  { value: 'cafe', label: 'Café' },
+  { value: 'spa', label: 'Spa' },
+  { value: 'laundry', label: 'Laundry' },
+  { value: 'business_center', label: 'Business Center' },
+  { value: 'gift_shop', label: 'Gift Shop' },
+  { value: 'other', label: 'Other' },
+]
+
+function OutletsCard({
+  outlets, busy, onAction,
+}: {
+  outlets: PosOutlet[]
+  busy: boolean
+  onAction: (
+    payload: Record<string, unknown>,
+    opts: { success: string; error: string },
+  ) => void
+}) {
+  const [dialog, setDialog] = React.useState<{ outlet: PosOutlet | null } | null>(null)
+  const [deleteOutlet, setDeleteOutlet] = React.useState<PosOutlet | null>(null)
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <Store className="size-4 text-orange-600" /> Outlets
+        </CardTitle>
+        <Button size="sm" className="gap-1.5 bg-orange-500 text-xs text-white hover:bg-orange-600" onClick={() => setDialog({ outlet: null })}>
+          <Plus className="size-3.5" /> New outlet
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <p className="mb-3 text-[11px] text-muted-foreground">
+          Revenue centers that appear in the terminal — deactivate to hide an outlet without losing its history.
+        </p>
+        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+          {outlets.map((o) => {
+            const typeMeta = OUTLET_TYPES.find((t) => t.value === o.type)
+            return (
+              <div key={o.id} className={cn('flex items-center gap-2 rounded-xl border border-border px-3 py-2', o.active === false && 'opacity-60')}>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold">
+                    {o.name}
+                    <Badge variant="outline" className="font-mono text-[9px]">{o.code}</Badge>
+                    {o.active === false && <Badge variant="secondary" className="text-[9px]">inactive</Badge>}
+                  </p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    {typeMeta?.label ?? o.type}{o.location ? ` · ${o.location}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Switch
+                    checked={o.active !== false}
+                    onCheckedChange={(v) =>
+                      onAction(
+                        { action: 'toggle_outlet', outletId: o.id, active: v },
+                        { success: `${o.name} ${v ? 'activated' : 'deactivated'}`, error: 'Could not update outlet' },
+                      )
+                    }
+                    aria-label={`Toggle ${o.name}`}
+                    disabled={busy}
+                  />
+                  <button
+                    onClick={() => setDialog({ outlet: o })}
+                    className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                    aria-label={`Edit ${o.name}`}
+                  >
+                    <Pencil className="size-3" />
+                  </button>
+                  <button
+                    onClick={() => setDeleteOutlet(o)}
+                    className="rounded-md border border-border p-1.5 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
+                    aria-label={`Delete ${o.name}`}
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+          {outlets.length === 0 && (
+            <div className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
+              <Store className="size-7 opacity-40" />
+              <p className="text-xs">No outlets — create the first revenue center</p>
+            </div>
+          )}
+        </div>
+      </CardContent>
+
+      {dialog && (
+        <OutletDialog
+          initial={dialog.outlet}
+          busy={busy}
+          onClose={() => setDialog(null)}
+          onSave={(payload, opts) => { onAction(payload, opts); setDialog(null) }}
+        />
+      )}
+
+      <Dialog open={!!deleteOutlet} onOpenChange={(v) => !v && setDeleteOutlet(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete {deleteOutlet?.name}?</DialogTitle>
+            <DialogDescription>
+              This removes the outlet, its floor plan and its menu items. Historical orders keep their records —
+              the outlet cannot be deleted while orders reference it (deactivate instead).
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteOutlet(null)} disabled={busy}>Cancel</Button>
+            <Button
+              className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700"
+              disabled={busy}
+              onClick={() => {
+                if (!deleteOutlet) return
+                onAction(
+                  { action: 'delete_outlet', outletId: deleteOutlet.id },
+                  { success: `${deleteOutlet.name} deleted`, error: 'Could not delete outlet' },
+                )
+                setDeleteOutlet(null)
+              }}
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
+}
+
+function OutletDialog({
+  initial, busy, onClose, onSave,
+}: {
+  initial: PosOutlet | null
+  busy: boolean
+  onClose: () => void
+  onSave: (payload: Record<string, unknown>, opts: { success: string; error: string }) => void
+}) {
+  const [name, setName] = React.useState(initial?.name ?? '')
+  const [code, setCode] = React.useState(initial?.code ?? '')
+  const [type, setType] = React.useState(initial?.type ?? 'restaurant')
+  const [description, setDescription] = React.useState(initial?.description ?? '')
+  const [location, setLocation] = React.useState(initial?.location ?? '')
+
+  function save() {
+    if (!name.trim() || !code.trim()) {
+      toast.error('Name and code are required')
+      return
+    }
+    onSave(
+      {
+        action: 'save_outlet',
+        outletId: initial?.id,
+        name: name.trim(),
+        code: code.trim().toUpperCase(),
+        type,
+        description: description.trim() || undefined,
+        location: location.trim() || undefined,
+      },
+      { success: initial ? `${name} updated` : `${name} created`, error: 'Could not save outlet' },
+    )
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{initial ? 'Edit outlet' : 'New outlet'}</DialogTitle>
+          <DialogDescription>Revenue centers appear in the sales terminal outlet switcher</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Name</Label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Rooftop Bar" className="h-9 text-xs" />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Code</Label>
+              <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="RTB" className="h-9 font-mono text-xs uppercase" />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Type</Label>
+              <Select value={type} onValueChange={setType}>
+                <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {OUTLET_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Location (optional)</Label>
+            <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Rooftop, 5th floor" className="h-9 text-xs" />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Description (optional)</Label>
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description" className="h-9 text-xs" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={save} disabled={busy}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

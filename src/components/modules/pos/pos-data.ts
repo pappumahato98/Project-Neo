@@ -41,6 +41,7 @@
  *  POST /api/pos/settings { action: save_settings | add_table | update_table | delete_table }
  */
 
+import * as React from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 
@@ -51,6 +52,9 @@ export interface PosOutlet {
   name: string
   code: string
   type: string // restaurant | bar | spa | business_center | …
+  description?: string | null
+  location?: string | null
+  active?: boolean
 }
 
 export interface PosMenuItem {
@@ -646,13 +650,69 @@ export function cartTotals(cart: CartLine[], discount = 0, settings?: { enableSe
 
 // ─── Query hooks ──────────────────────────────────────────────────
 
+/**
+ * Local snapshot hydration — kills the "Loading terminal…" flash on refresh.
+ * The last successful response is persisted to localStorage (per property);
+ * on the next mount it seeds the query via initialData + initialDataUpdatedAt
+ * so the terminal renders instantly while React Query revalidates in the
+ * background (stale-while-revalidate). Snapshots expire after 24h.
+ */
+const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000
+
+interface Snapshot<T> {
+  at: number
+  data: T
+}
+
+function readSnapshot<T>(key: string): Snapshot<T> | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Snapshot<T>
+    if (!parsed || typeof parsed.at !== 'number' || !parsed.data) return null
+    if (Date.now() - parsed.at > SNAPSHOT_TTL_MS) {
+      window.localStorage.removeItem(key)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function writeSnapshot<T>(key: string, data: T): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ at: Date.now(), data } satisfies Snapshot<T>))
+  } catch {
+    // quota exceeded / private mode — snapshot is best-effort only
+  }
+}
+
 export function useTerminalData(pid: string | undefined) {
-  return useQuery({
+  const snapshot = React.useMemo(
+    () => (pid ? readSnapshot<TerminalData>(`neopos:snap:${pid}:terminal`) : null),
+    [pid],
+  )
+
+  const query = useQuery({
     queryKey: ['pos', pid, 'terminal'],
     queryFn: () => apiFetch<TerminalData>('/api/pos?view=terminal'),
     enabled: !!pid,
     refetchInterval: 15000,
+    // Instant render from the persisted snapshot (if any) while a fresh
+    // response arrives in the background — no "Loading terminal…" state.
+    ...(snapshot
+      ? { initialData: snapshot.data, initialDataUpdatedAt: snapshot.at }
+      : {}),
   })
+
+  React.useEffect(() => {
+    if (query.data && pid) writeSnapshot(`neopos:snap:${pid}:terminal`, query.data)
+  }, [query.data, pid])
+
+  return query
 }
 
 export function useKitchenData(pid: string | undefined) {
@@ -746,11 +806,22 @@ export interface SettingsData {
 }
 
 export function usePosSettings(pid: string | undefined) {
-  return useQuery({
+  const snapshot = React.useMemo(
+    () => (pid ? readSnapshot<SettingsData>(`neopos:snap:${pid}:settings`) : null),
+    [pid],
+  )
+  const query = useQuery({
     queryKey: ['pos', pid, 'settings'],
     queryFn: () => apiFetch<SettingsData>('/api/pos/settings'),
     enabled: !!pid,
+    ...(snapshot
+      ? { initialData: snapshot.data, initialDataUpdatedAt: snapshot.at }
+      : {}),
   })
+  React.useEffect(() => {
+    if (query.data && pid) writeSnapshot(`neopos:snap:${pid}:settings`, query.data)
+  }, [query.data, pid])
+  return query
 }
 
 export interface ReportFilters {

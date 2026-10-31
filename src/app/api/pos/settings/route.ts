@@ -4,10 +4,11 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
 
 /**
- * POS settings + floor-plan management — /api/pos/settings
+ * POS settings + floor-plan + outlet management — /api/pos/settings
  *
  * GET → { settings: PosSetting, tables: PosTable[], outlets: PosOutlet[] }
- *   (creates the settings row and seeds the default floor plan on first use)
+ *   (creates the settings row and seeds the default floor plan on first use;
+ *    returns ALL outlets incl. inactive so Settings can re-activate them)
  *
  * POST { action: … }:
  *   save_settings { billPrefix?, kotPrefix?, enableServiceCharge?,
@@ -18,11 +19,17 @@ import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
  *   update_table      { tableId, seats?, zone?, status?, notes? }
  *                       status ∈ available | occupied | reserved | dirty
  *   delete_table      { tableId }
+ *   save_outlet       { outletId?, name, code, type, description?, location?, active? }
+ *                       — creates when outletId is omitted, updates otherwise
+ *   toggle_outlet     { outletId, active }  — quick activate/deactivate
+ *   delete_outlet     { outletId }          — blocked while orders or tables exist
  */
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
 const TABLE_STATUSES = ['available', 'occupied', 'reserved', 'dirty']
+
+const OUTLET_TYPES = ['restaurant', 'bar', 'cafe', 'spa', 'laundry', 'business_center', 'gift_shop', 'other']
 
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE })
@@ -49,8 +56,8 @@ export async function GET(request: NextRequest) {
         orderBy: [{ outletId: 'asc' }, { number: 'asc' }],
       }),
       db.outlet.findMany({
-        where: { propertyId, active: true },
-        select: { id: true, name: true, code: true, type: true },
+        where: { propertyId },
+        select: { id: true, name: true, code: true, type: true, description: true, location: true, active: true },
         orderBy: { createdAt: 'asc' },
       }),
     ])
@@ -198,7 +205,83 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
-    return bad('Unknown action. Use save_settings | reset_counter | add_table | update_table | delete_table')
+    // ── save_outlet (create or update) ──
+    if (action === 'save_outlet') {
+      const name = String(body.name ?? '').trim()
+      const code = String(body.code ?? '').trim().toUpperCase()
+      const type = String(body.type ?? '').trim()
+      if (!name) return bad('Outlet name is required')
+      if (!code) return bad('Outlet code is required')
+      if (!OUTLET_TYPES.includes(type)) {
+        return bad(`type must be one of: ${OUTLET_TYPES.join(', ')}`)
+      }
+
+      const data: Record<string, unknown> = {
+        name,
+        code,
+        type,
+        description: body.description ? String(body.description).trim().slice(0, 200) : null,
+        location: body.location ? String(body.location).trim().slice(0, 120) : null,
+      }
+      if (body.active !== undefined) data.active = Boolean(body.active)
+
+      const outletId = body.outletId ? String(body.outletId) : null
+      if (outletId) {
+        const existing = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
+        if (!existing) return bad('Outlet not found', 404)
+        await db.outlet.update({
+          where: { id: outletId },
+          data: data as Parameters<typeof db.outlet.update>[0]['data'],
+        })
+        return NextResponse.json({ ok: true }, { headers: NO_STORE })
+      }
+
+      const clash = await db.outlet.findFirst({ where: { propertyId, code } })
+      if (clash) return bad(`An outlet with code ${code} already exists`)
+      await db.outlet.create({
+        data: {
+          propertyId,
+          ...(data as Parameters<typeof db.outlet.create>[0]['data']),
+        },
+      })
+      return NextResponse.json({ ok: true }, { headers: NO_STORE })
+    }
+
+    // ── toggle_outlet ──
+    if (action === 'toggle_outlet') {
+      const outletId = String(body.outletId ?? '')
+      if (!outletId) return bad('outletId is required')
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
+      if (!outlet) return bad('Outlet not found', 404)
+      if (typeof body.active !== 'boolean') return bad('active (boolean) is required')
+      await db.outlet.update({ where: { id: outletId }, data: { active: body.active } })
+      return NextResponse.json({ ok: true }, { headers: NO_STORE })
+    }
+
+    // ── delete_outlet ──
+    if (action === 'delete_outlet') {
+      const outletId = String(body.outletId ?? '')
+      if (!outletId) return bad('outletId is required')
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
+      if (!outlet) return bad('Outlet not found', 404)
+
+      const [orderCount, tableCount, menuCount] = await Promise.all([
+        db.posOrder.count({ where: { outletId } }),
+        db.posTable.count({ where: { outletId } }),
+        db.menuItem.count({ where: { outletId } }),
+      ])
+      if (orderCount > 0) {
+        return bad(`Cannot delete — ${orderCount} order(s) reference this outlet. Deactivate it instead.`)
+      }
+      if (tableCount > 0 || menuCount > 0) {
+        await db.posTable.deleteMany({ where: { outletId } })
+        await db.menuItem.deleteMany({ where: { outletId } })
+      }
+      await db.outlet.delete({ where: { id: outletId } })
+      return NextResponse.json({ ok: true }, { headers: NO_STORE })
+    }
+
+    return bad('Unknown action. Use save_settings | reset_counter | add_table | update_table | delete_table | save_outlet | toggle_outlet | delete_outlet')
   } catch (err) {
     console.error('[pos-settings:POST]', err)
     return bad('POS settings action failed', 500)

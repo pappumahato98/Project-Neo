@@ -1314,3 +1314,25 @@ E2E verified in browser (desktop 1440×900 + mobile 390×844, zero console/page 
 - Reports: Sales Register BS (2083 Kartik 14, 15 bills, VAT Rs 669.50), Ticket Analyzer (32 tickets, avg dine 132m, server/outlet tables), Day Book (AD+BS dates, method columns), Bill Wise (16 bills + totals)
 - Settings: service charge toggle → terminal immediately shows Service charge (10%) line in ticket math (350 → +35 +VAT → 430.50); bill counter INV-0004 next; tables & floor live badges
 - Lint: 0 errors (139 pre-existing warnings unchanged); tsc --noEmit clean
+
+## 2026-10-31 — Task ID 12: Terminal 3-page flow + instant-load snapshots + Settings outlets & production drift fix
+
+User request: (1) fix "Loading terminal…" showing a few seconds after every page refresh; (2) restore the previous 3-page sales terminal layout — page 1 tables + guest input, page 2 menu/items, page 3 order status (bigger than the others); (3) settings page not working with features missing.
+
+Root causes found:
+- Loading flash: React Query cache is in-memory only → cold cache on every refresh while /api/pos?view=terminal refetched (~220ms local, seconds on cold Render dyno)
+- Settings "not working": src/lib/schema-patches.json (production runtime self-heal source) was stale — missing PosTable/PosReservation/PosActivity tables and printHeader/printFooter/billNo/resettleCount/isComplimentary/etc. columns → /api/pos/settings 500s on the drifted production DB; local sandbox DB was also found wiped (0 users) → re-seeded via prisma/seed.js
+- Settings "features missing": no outlet management
+
+Fixes:
+- pos-data.ts: localStorage snapshot hydration (stale-while-revalidate) for useTerminalData + usePosSettings — last response persisted per property (24h TTL, keyed neopos:snap:{pid}:…), seeded via initialData/initialDataUpdatedAt → terminal renders instantly on refresh (verified: full table map at ~0.3s after nav, no loading state), background refetch keeps 15s freshness
+- TerminalView rebuilt as a 3-page stepper flow (1 Tables & Guest → 2 Menu & Items → 3 Order Status): page 1 = full-height zone table map (occupied/ready/reserved/dirty) + guest side panel (name/phone/pax stepper/note, today's reservations quick-seat, room-service in-house guest grid, take-away panel); page 2 = menu grid w/ target strip + order panel (cart + saved items, totals, Send order → auto-advance); page 3 = THE BIG workspace — open-tickets rail, ticket detail w/ per-item kitchen status chips + Start/Ready/Served progression (set_item_status), qty ±, per-item comp/cancel, bill panel w/ 9-action toolbar (Guest/KOT/Bill/Split/Merge/Transfer/Comp/Cancel/Pay), extra discount; stepper free-navigation w/ done checkmarks; settle/cancel reset to page 1
+- /api/pos/settings: GET returns ALL outlets incl. inactive w/ description/location/active; NEW actions save_outlet (create/update, code-clash check), toggle_outlet, delete_outlet (blocked while orders reference; cleans tables+menu); SettingsView: NEW Outlets card (list w/ active switches, edit/delete, new/edit outlet dialog) + inactive outlets excluded from Tables & Floor picker
+- Regenerated schema-patches.json (1362 columns / 104 models) → production instrumentation self-heal will CREATE the missing POS tables/columns on next deploy boot
+
+E2E verified in browser (desktop 1440×900 + mobile 390×844, zero console/page errors):
+- Flow: Table 1 → "Sharma Party" guest panel → Continue → Dal Bhat ×2 + Fish Curry → Send order → page 3 shows ticket (Rs 2,767.50 w/ 10% SC + VAT) in rail; item Start → Preparing; rail click loads ticket
+- Refresh → POS nav → terminal fully rendered at 0.3s (no "Loading terminal…" — snapshot 31.5KB in localStorage)
+- Cash settle Rs 2,767.50 → receipt → terminal resets to page 1; payments ledger shows cash record received-by Rajesh Sharma w/ method totals
+- Settings: Outlets card — created "Rooftop Bar", toggled inactive (badge), deleted it; terminal outlet switcher shows only active outlets; Billing & Receipts / Tables & Floor / Tax Setup cards intact
+- Lint: 0 errors (139 pre-existing warnings unchanged)
