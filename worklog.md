@@ -1382,3 +1382,25 @@ The remote had a parallel session's independent 10-states implementation (ad5701
 - ProfileModule: re-added missing FieldError import lost in the auto-merge
 
 Dev-environment notes: Turbopack's watcher died across the bulk git operations (stale "module not found" despite valid files) — resolved by full server restart + .next wipe + fresh browser context; agent-browser error list was stale across reloads (verify with curl). Final E2E on fresh stack: dashboard KPIs, staff module (with DateTime fix), POS 3-page terminal + T1 ticket reopen, offline banner on/off transitions, 0 page errors, lint 0 errors.
+
+---
+
+## Session 15 — Post-merge production verification (continuation)
+
+Context: session continued after context exhaustion; all prior work (10-state system across all modules + parallel-merge 9fc8457) was already committed and pushed. This session performed the mandatory end-to-end verification of the merged codebase.
+
+Environment repair:
+- Local sandbox DB was wiped again (0 users/properties/orders — recurring sandbox reset): re-seeded via `node prisma/seed.js` (22 users, 1 property, 81 rooms, 25 reservations, 4 outlets, 17 menu items, folios, HK tasks) — login admin@meridian.com/admin123 restored
+- Dev server :3000 + realtime service :3004 confirmed running
+
+Verification results (agent-browser, desktop 1440×900 + mobile 390×844, zero page errors / zero console errors throughout):
+- Auth: login → property select → dashboard; full 18-module navigation renders
+- 10-state spot checks: ① Empty (staff "No upcoming shifts"/"No staff alerts" w/ role=status, waitlist, inventory stock, accounting budget/transactions) ④ Offline (banner appears on `set offline on`, auto-clears on reconnect) ⑥ No-results (staff directory "ZZXQ999" → "No staff members match…" + Clear filters CTA) ⑨ Form validation (waitlist empty submit → ValidationSummary w/ jump-links + 3 inline FieldErrors) ⑩ Success (POS cash settle receipt w/ change) — Loading/Error/Permission/Session-expired wired globally from prior sessions
+- POS golden path: T2 → guest "Sita Karki" → Draft Beer ×2 (Rs 900 + VAT = Rs 1,017) → Send order → page-3 ticket rail (3 open tickets) → Pay → 5-method sheet → Rs 1,100 quick-tender → settle → receipt "Cash 1017.00 / Change 83.00 / Cashier: Rajesh Sharma"
+- POS Settlement tab: KPIs (Rs 26,050 outstanding / Rs 1,017 collected / no refunds), Pending 9 bills, Payment Records shows the tracked cash payment
+- POS Reports: 13 report types incl. Sales Register (Nepali Standard) — renders "2083 Kartik 15 → 2083 Kartik 15 · VAT register per Nepali standard" w/ BS date column + Export CSV
+- POS Settings tab (previously broken): Billing & Receipts (bill prefix INV → INV-0002 preview), Outlets CRUD w/ active switches (Sky Lounge Bar, The Terrace Restaurant), Tables & Floor, Service Charge 10%
+- Terminal instant-load after merge: cold-cache navigation (post-refresh, empty React Query memory) → full table map in 159ms, zero "Loading terminal…" occurrences (localStorage snapshot 26KB terminal + 7KB settings per property)
+- Mobile 390px: no horizontal overflow (scrollWidth=390), sidebar collapses to hamburger; no footer element in app shell (sticky-footer rule N/A)
+- Lint: 0 errors (105 warnings — pre-existing baseline incl. upload/ folder)
+- Git: working tree clean (only environment-managed skills/ deletions, untouched), origin/main up to date
