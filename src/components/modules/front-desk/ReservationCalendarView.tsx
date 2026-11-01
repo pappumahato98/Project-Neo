@@ -46,6 +46,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate, formatCurrency } from '@/lib/format'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
+import { EmptyState, ErrorState } from '@/components/shared/states'
 import { cn } from '@/lib/utils'
 import { useEnterSubmit } from '@/hooks/use-enter-submit'
 import { toast } from 'sonner'
@@ -234,7 +235,7 @@ export function ReservationCalendarView() {
   )
 
   // ─── Data fetching ──────────────────────────────────────────────
-  const { data: roomsData, isLoading: roomsLoading } = useQuery({
+  const { data: roomsData, isLoading: roomsLoading, error: roomsError, refetch: refetchRooms } = useQuery({
     queryKey: ['rooms-calendar', pid],
     queryFn: async () => {
       const res = await fetch('/api/rooms')
@@ -838,7 +839,16 @@ export function ReservationCalendarView() {
     )
   }
 
-  // ─── Loading State ──────────────────────────────────────────────
+  // ─── Error State ──────────────────────────────────────────────
+  if (roomsError) {
+    return (
+      <ErrorState
+        message={(roomsError as Error)?.message ?? 'Failed to load rooms'}
+        onRetry={() => void refetchRooms()}
+      />
+    )
+  }
+
   if (roomsLoading || reservationsLoading) {
     return (
       <div className="flex flex-col gap-4">
@@ -928,12 +938,13 @@ export function ReservationCalendarView() {
 
           {/* Room rows */}
           {rooms.length === 0 ? (
-            <div className="flex items-center justify-center py-16 text-muted-foreground">
-              <div className="flex flex-col items-center gap-2">
-                <CalendarDays className="size-8 opacity-50" />
-                <span>No rooms configured</span>
-              </div>
-            </div>
+            <EmptyState
+              size="sm"
+              icon={CalendarDays}
+              title="No rooms configured"
+              description="Add rooms in Settings to start building the reservation calendar."
+              className="py-16"
+            />
           ) : (
             rooms.map((room) => renderRoomRow(room))
           )}

@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -21,6 +20,7 @@ import {
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, FieldError, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Announcement {
@@ -75,12 +75,14 @@ export function StaffCommunicationView() {
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [newTitle, setNewTitle] = useState('')
   const [newMessage, setNewMessage] = useState('')
+  const [titleTouched, setTitleTouched] = useState(false)
+  const [messageTouched, setMessageTouched] = useState(false)
   const [newCategory, setNewCategory] = useState('general')
   const [newDepartment, setNewDepartment] = useState('')
 
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['staff-announcements', pid, deptFilter, categoryFilter],
     queryFn: () => apiFetch<AnnouncementsResponse>('/api/staff/announcements'),
     retry: 1,
@@ -104,6 +106,11 @@ export function StaffCommunicationView() {
 
   const announcements = data?.announcements ?? mockAnnouncements
 
+  const titleError = !newTitle.trim() ? 'Title is required' : undefined
+  const messageError = !newMessage.trim() ? 'Message is required' : undefined
+  const formValid = !titleError && !messageError
+  const filtersActive = deptFilter !== 'All Departments' || categoryFilter !== 'all'
+
   const filtered = announcements.filter((a) => {
     const matchesDept = deptFilter === 'All Departments' || a.department === deptFilter || a.department === null
     const matchesCat = categoryFilter === 'all' || a.category === categoryFilter
@@ -117,13 +124,22 @@ export function StaffCommunicationView() {
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   })
 
+  if (isError) {
+    return (
+      <div className="p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+        />
+      </div>
+    )
+  }
+
+  // ② Loading State — announcements query in flight (single-column feed)
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
-        <Skeleton className="h-10 w-64" />
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-xl" />)}
-        </div>
+      <div className="p-6">
+        <LoadingState variant="cards" count={3} className="sm:grid-cols-1 lg:grid-cols-1" label="Loading announcements…" />
       </div>
     )
   }
@@ -172,6 +188,24 @@ export function StaffCommunicationView() {
       </div>
 
       {/* Announcements Board */}
+      {sorted.length === 0 ? (
+        filtersActive ? (
+          <NoResultsState
+            searchLabel="announcements"
+            filterNote={[
+              deptFilter !== 'All Departments' ? `Department: ${deptFilter}` : null,
+              categoryFilter !== 'all' ? `Category: ${categoryFilter === 'shift_update' ? 'Shift Update' : categoryFilter}` : null,
+            ].filter(Boolean).join(' · ')}
+            onClear={() => { setDeptFilter('All Departments'); setCategoryFilter('all') }}
+          />
+        ) : (
+          <EmptyState
+            icon={Megaphone}
+            title="No announcements yet"
+            description="Publish the first announcement to keep your team informed."
+          />
+        )
+      ) : (
       <ScrollArea className="max-h-[600px]">
         <div className="space-y-4">
           {sorted.map((announcement) => {
@@ -237,6 +271,7 @@ export function StaffCommunicationView() {
           })}
         </div>
       </ScrollArea>
+      )}
 
       {/* Message Templates */}
       <Separator />
@@ -270,11 +305,26 @@ export function StaffCommunicationView() {
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Title</label>
-              <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Announcement title..." />
+              <Input
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                onBlur={() => setTitleTouched(true)}
+                placeholder="Announcement title..."
+                aria-invalid={(titleTouched && !!titleError) || undefined}
+              />
+              {titleTouched && titleError && <FieldError>{titleError}</FieldError>}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Message</label>
-              <Textarea value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Write your announcement..." rows={4} />
+              <Textarea
+                value={newMessage}
+                onChange={(e) => setNewMessage(e.target.value)}
+                onBlur={() => setMessageTouched(true)}
+                placeholder="Write your announcement..."
+                rows={4}
+                aria-invalid={(messageTouched && !!messageError) || undefined}
+              />
+              {messageTouched && messageError && <FieldError>{messageError}</FieldError>}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -311,6 +361,9 @@ export function StaffCommunicationView() {
             <Button
               className="bg-sky-600 hover:bg-sky-700"
               onClick={() => {
+                setTitleTouched(true)
+                setMessageTouched(true)
+                if (!formValid) return
                 createMutation.mutate({
                   title: newTitle,
                   message: newMessage,
@@ -318,7 +371,7 @@ export function StaffCommunicationView() {
                   department: newDepartment === 'all' ? null : newDepartment || null,
                 })
               }}
-              disabled={!newTitle.trim() || !newMessage.trim()}
+              disabled={!formValid || createMutation.isPending}
             >
               <Send className="size-4 mr-2" /> Publish
             </Button>

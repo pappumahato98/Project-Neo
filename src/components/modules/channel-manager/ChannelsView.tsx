@@ -1,15 +1,17 @@
 'use client'
 
+import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Globe, Wifi, WifiOff, DollarSign, RefreshCw } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 import { formatNPR } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
@@ -34,10 +36,20 @@ function fetchChannels() {
 export function ChannelsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['channels', pid],
     queryFn: fetchChannels,
   })
+
+  // The view is read-only (no mutations) — surface feedback on sync/refresh instead
+  const handleRefresh = async () => {
+    const result = await refetch()
+    if (result.error) {
+      toast.error((result.error as Error)?.message || 'Failed to refresh channels')
+    } else {
+      toast.success('Channels synced')
+    }
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
@@ -47,6 +59,16 @@ export function ChannelsView() {
           <p className="text-xs text-muted-foreground">Distribution channel management and connectivity</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            onClick={() => void handleRefresh()}
+            disabled={isFetching}
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isFetching && 'animate-spin')} />
+            {isFetching ? 'Syncing…' : 'Sync Now'}
+          </Button>
           <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950">
             <Wifi className="h-3 w-3 mr-1" />
             {data?.connected ?? 0} connected
@@ -98,15 +120,25 @@ export function ChannelsView() {
       </div>
 
       {/* Channel Cards (Visual Overview) */}
+      {isError ? (
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void handleRefresh()}
+          retryLabel="Retry"
+        />
+      ) : (
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {isLoading
-          ? Array.from({ length: 10 }).map((_, i) => (
-              <Card key={i} className="p-4">
-                <Skeleton className="h-4 w-[100px]" />
-                <Skeleton className="h-8 w-8 mt-2 rounded-full" />
-              </Card>
-            ))
-          : data?.channels?.map((channel: Channel) => (
+          ? <LoadingState variant="cards" count={10} className="gap-2 p-0 xl:grid-cols-5" />
+          : data?.channels?.length === 0 ? (
+            <div className="sm:col-span-2 lg:col-span-3 xl:col-span-5">
+              <EmptyState
+                icon={Globe}
+                title="No channels connected"
+                description="Connect OTAs and direct booking channels to start receiving reservations from multiple sources."
+              />
+            </div>
+          ) : data?.channels?.map((channel: Channel) => (
               <Card key={channel.id} className={cn(
                 'p-4 transition-all hover:shadow-md',
                 channel.status === 'connected' && 'border-green-200 dark:border-green-900',
@@ -152,8 +184,10 @@ export function ChannelsView() {
             ))
         }
       </div>
+      )}
 
       {/* Detailed Table */}
+      {!isError && (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm">Channel Details</CardTitle>
@@ -172,7 +206,24 @@ export function ChannelsView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data?.channels?.map((channel: Channel) => (
+                {isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="py-4">
+                      <LoadingState variant="table" rows={6} columns={5} />
+                    </TableCell>
+                  </TableRow>
+                ) : data?.channels?.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="p-0">
+                      <EmptyState
+                        size="sm"
+                        icon={Globe}
+                        title="No channels connected"
+                        description="Connect OTAs and direct booking channels to start receiving reservations from multiple sources."
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : data?.channels?.map((channel: Channel) => (
                   <TableRow key={channel.id}>
                     <TableCell className="font-medium">{channel.name}</TableCell>
                     <TableCell>
@@ -207,6 +258,7 @@ export function ChannelsView() {
           </ScrollArea>
         </CardContent>
       </Card>
+      )}
     </div>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import {
@@ -43,6 +43,7 @@ import { formatDate, formatCurrency, formatDateTime } from '@/lib/format'
 import { nightsBetween } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import { EmptyState, ErrorState, SuccessDialog } from '@/components/shared/states'
 import {
   generateSummaryReportPDF,
   generateArrivalsReportPDF,
@@ -280,18 +281,7 @@ function TableSkeleton({ cols = 5, rows = 6 }: { cols?: number; rows?: number })
   )
 }
 
-function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message: string }) {
-  return (
-    <Card>
-      <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-        <Icon className="size-8 mb-2 opacity-40" />
-        <p className="text-sm">{message}</p>
-      </CardContent>
-    </Card>
-  )
-}
-
-// ─── Stat Card ────────────────────────────────────────────────────────
+// ─── Stat Card ────────────────────────────────────────────────────────────
 
 interface StatCardProps {
   label: string
@@ -370,7 +360,7 @@ function SummaryReport({ date }: { date?: string }) {
   const { data, isLoading, error, refetch, isFetching } = useReportQuery<SummaryData>('summary', date)
 
   if (isLoading) return <StatsCardSkeleton />
-  if (error) return <EmptyState icon={FileText} message="Failed to load daily summary" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const summary = data as SummaryData
 
@@ -475,16 +465,16 @@ function SummaryReport({ date }: { date?: string }) {
 
 // 2. Arrivals Report
 function ArrivalsReport({ date }: { date?: string }) {
-  const { data, isLoading, error } = useReportQuery<ArrivalsData>('arrivals', date)
+  const { data, isLoading, error, refetch } = useReportQuery<ArrivalsData>('arrivals', date)
 
   if (isLoading) return <TableSkeleton cols={6} rows={6} />
-  if (error) return <EmptyState icon={ArrowDownToLine} message="Failed to load arrivals report" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const arrivalsData = data as ArrivalsData
   const arrivals = arrivalsData.reservations || []
 
   if (arrivals.length === 0) {
-    return <EmptyState icon={ArrowDownToLine} message="No arrivals scheduled for this date" />
+    return <EmptyState icon={ArrowDownToLine} title="No arrivals scheduled for this date" description="Expected check-ins for the selected date will appear here." />
   }
 
   return (
@@ -586,16 +576,16 @@ function ArrivalsReport({ date }: { date?: string }) {
 
 // 3. Departures Report
 function DeparturesReport({ date }: { date?: string }) {
-  const { data, isLoading, error } = useReportQuery<DeparturesData>('departures', date)
+  const { data, isLoading, error, refetch } = useReportQuery<DeparturesData>('departures', date)
 
   if (isLoading) return <TableSkeleton cols={5} rows={6} />
-  if (error) return <EmptyState icon={ArrowUpFromLine} message="Failed to load departures report" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const departuresData = data as DeparturesData
   const departures = departuresData.reservations || []
 
   if (departures.length === 0) {
-    return <EmptyState icon={ArrowUpFromLine} message="No departures scheduled for this date" />
+    return <EmptyState icon={ArrowUpFromLine} title="No departures scheduled for this date" description="Expected check-outs for the selected date will appear here." />
   }
 
   return (
@@ -691,16 +681,16 @@ function DeparturesReport({ date }: { date?: string }) {
 
 // 4. In-House Report
 function InHouseReport() {
-  const { data, isLoading, error } = useReportQuery<InHouseData>('inhouse')
+  const { data, isLoading, error, refetch } = useReportQuery<InHouseData>('inhouse')
 
   if (isLoading) return <TableSkeleton cols={6} rows={8} />
-  if (error) return <EmptyState icon={Users} message="Failed to load in-house report" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const inHouseData = data as InHouseData
   const guests = inHouseData.reservations || []
 
   if (guests.length === 0) {
-    return <EmptyState icon={Users} message="No guests currently in-house" />
+    return <EmptyState icon={Users} title="No guests currently in-house" description="Checked-in guests and their folio status will appear here." />
   }
 
   return (
@@ -791,16 +781,16 @@ function InHouseReport() {
 
 // 5. Room Move Log
 function RoomMovesReport() {
-  const { data, isLoading, error } = useReportQuery<RoomMovesData>('room-moves')
+  const { data, isLoading, error, refetch } = useReportQuery<RoomMovesData>('room-moves')
 
   if (isLoading) return <TableSkeleton cols={6} rows={6} />
-  if (error) return <EmptyState icon={ArrowRightLeft} message="Failed to load room moves" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const movesData = data as RoomMovesData
   const moves = movesData.moves || []
 
   if (moves.length === 0) {
-    return <EmptyState icon={ArrowRightLeft} message="No room moves recorded" />
+    return <EmptyState icon={ArrowRightLeft} title="No room moves recorded" description="Room changes made via the calendar will appear here." />
   }
 
   return (
@@ -875,16 +865,16 @@ function RoomMovesReport() {
 
 // 6. Occupancy Report (7-day trend)
 function OccupancyReport() {
-  const { data, isLoading, error } = useReportQuery<OccupancyData>('occupancy')
+  const { data, isLoading, error, refetch } = useReportQuery<OccupancyData>('occupancy')
 
   if (isLoading) return <TableSkeleton cols={6} rows={7} />
-  if (error) return <EmptyState icon={Activity} message="Failed to load occupancy report" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const occupancyData = data as OccupancyData
   const days = occupancyData.days || []
 
   if (days.length === 0) {
-    return <EmptyState icon={Activity} message="No occupancy data available" />
+    return <EmptyState icon={Activity} title="No occupancy data available" description="Occupancy figures will appear here once data is available." />
   }
 
   return (
@@ -1025,10 +1015,10 @@ function OccupancyReport() {
 
 // 7. Revenue Summary
 function RevenueReport() {
-  const { data, isLoading, error } = useReportQuery<RevenueData>('revenue')
+  const { data, isLoading, error, refetch } = useReportQuery<RevenueData>('revenue')
 
   if (isLoading) return <StatsCardSkeleton />
-  if (error) return <EmptyState icon={DollarSign} message="Failed to load revenue report" />
+  if (error) return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} />
 
   const revenue = data as RevenueData
 
@@ -1140,6 +1130,11 @@ function RevenueReport() {
 export function ReportsView() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<ReportType>('summary')
+  const [exportSuccess, setExportSuccess] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: ReactNode }[]
+  } | null>(null)
 
   const activeTabConfig = REPORT_TABS.find((t) => t.value === activeTab)
   const ActiveIcon = activeTabConfig?.icon || BarChart3
@@ -1185,7 +1180,16 @@ export function ReportsView() {
     }))
     const today = new Date().toISOString().split('T')[0]
     await exportToExcel(headers, dataRows, `front-desk-${activeTab}-${today}`)
-    toast.success(`${activeTab.replace(/-/g, ' ')} report exported as Excel`)
+    setExportSuccess({
+      title: 'Report exported',
+      description: 'The Excel file has been generated and downloaded.',
+      details: [
+        { label: 'Report', value: activeTab.replace(/-/g, ' ') },
+        { label: 'Format', value: 'Excel (XLSX)' },
+        { label: 'Rows', value: dataRows.length },
+        { label: 'Date', value: today },
+      ],
+    })
   }
 
   const handleExportPDF = () => {
@@ -1223,7 +1227,15 @@ export function ReportsView() {
           toast.error('PDF export not supported for this report type')
           return
       }
-      toast.success(`${activeTab.replace(/-/g, ' ')} report ready for PDF`)
+      setExportSuccess({
+        title: 'Report ready',
+        description: 'The PDF report has been generated and opened for printing.',
+        details: [
+          { label: 'Report', value: activeTab.replace(/-/g, ' ') },
+          { label: 'Format', value: 'PDF' },
+          { label: 'Date', value: new Date().toISOString().split('T')[0] },
+        ],
+      })
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to generate PDF'
       toast.error(msg)
@@ -1319,6 +1331,15 @@ export function ReportsView() {
           </TabsContent>
         ))}
       </Tabs>
+
+      {/* Export confirmation */}
+      <SuccessDialog
+        open={!!exportSuccess}
+        onOpenChange={(o) => !o && setExportSuccess(null)}
+        title={exportSuccess?.title ?? ''}
+        description={exportSuccess?.description}
+        details={exportSuccess?.details}
+      />
     </div>
   )
 }

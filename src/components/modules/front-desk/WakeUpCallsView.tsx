@@ -7,7 +7,7 @@ import { qk } from '@/lib/queryKeys'
 import { usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
 import {
-  Bell, BellRing, Clock, Plus, Search, CheckCircle2, AlertTriangle,
+  Bell, BellRing, Clock, Plus, Search, CheckCircle2,
   RefreshCw, AlarmClock, XCircle, Phone, BedDouble, User, Loader2,
 } from 'lucide-react'
 
@@ -17,7 +17,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -26,6 +25,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -310,27 +310,15 @@ export function WakeUpCallsView() {
 
   // ─── Loading / Error states ─────────────────────────────────
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-2">
-        <Skeleton className="h-6 w-48" />
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-40 rounded-lg" />)}
-        </div>
-      </div>
-    )
+    return <LoadingState variant="cards" count={4} className="gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" />
   }
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-          <AlertTriangle className="size-8 mb-2" />
-          <p className="text-sm font-medium">Failed to load wake-up calls</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
-            <RefreshCw className="size-3.5 mr-1.5" />Retry
-          </Button>
-        </CardContent>
-      </Card>
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+      />
     )
   }
 
@@ -379,12 +367,29 @@ export function WakeUpCallsView() {
 
       {/* Call Cards Grid */}
       {filteredCalls.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-            <Bell className="size-8 mb-2 opacity-40" />
-            <p className="text-sm">No wake-up calls match your filter</p>
-          </CardContent>
-        </Card>
+        calls.length === 0 ? (
+          <EmptyState
+            icon={Bell}
+            title="No wake-up calls scheduled"
+            description="Schedule a wake-up call for an in-house guest and it will appear here."
+            action={
+              <Button size="sm" onClick={() => { setFormRoomId(''); setFormTime(''); setFormNotes(''); setAddDialogOpen(true) }}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                New Wake-up Call
+              </Button>
+            }
+          />
+        ) : (
+          <NoResultsState
+            query={searchQuery}
+            searchLabel="wake-up calls"
+            filterNote={filterTab !== 'all' ? `Status: ${filterTab}` : undefined}
+            onClear={() => {
+              setSearchQuery('')
+              setFilterTab('all')
+            }}
+          />
+        )
       ) : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filteredCalls.map((call) => {

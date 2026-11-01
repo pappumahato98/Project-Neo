@@ -16,6 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { toast } from 'sonner'
 import { Building2, Trash2, Plus, BedDouble, Home, Sparkles, Ban, AlertTriangle, CheckCircle2, Users, LayoutGrid } from 'lucide-react'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, FieldError, LoadingState } from '@/components/shared/states'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface RoomType {
@@ -232,14 +233,27 @@ export function FloorsView() {
   const [addFloorOpen, setAddFloorOpen] = useState(false)
   const [newFloorNumber, setNewFloorNumber] = useState('')
   const [adding, setAdding] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
 
   const queryClient = useQueryClient()
 
-  const { data, isLoading, refetch } = useQuery<FloorsApiResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<FloorsApiResponse>({
     queryKey: ['rooms', pid, 'floors'],
     queryFn: () => apiFetch('/api/rooms'),
     staleTime: 30_000,
   })
+
+  // ── Add-floor dialog inline validation ──
+  const parsedFloor = parseInt(newFloorNumber)
+  const floorError = submitted
+    ? (!newFloorNumber.trim()
+        ? 'Floor number is required'
+        : isNaN(parsedFloor) || parsedFloor < 1
+          ? 'Floor number must be 1 or higher'
+          : data?.floors.includes(parsedFloor)
+            ? `Floor ${parsedFloor} already exists`
+            : undefined)
+    : undefined
 
   // Group rooms by floor
   const roomsByFloor = useMemo(() => {
@@ -278,15 +292,10 @@ export function FloorsView() {
   }
 
   const handleAddFloor = async () => {
+    setSubmitted(true)
     const floorNum = parseInt(newFloorNumber)
-    if (isNaN(floorNum) || floorNum < 1) {
-      toast.error('Please enter a valid floor number')
-      return
-    }
-    if (data?.floors.includes(floorNum)) {
-      toast.error(`Floor ${floorNum} already exists`)
-      return
-    }
+    if (isNaN(floorNum) || floorNum < 1) return
+    if (data?.floors.includes(floorNum)) return
     setAdding(true)
     try {
       // Create a placeholder room on the new floor so the floor appears
@@ -325,24 +334,23 @@ export function FloorsView() {
   if (isLoading) {
     return (
       <div className="p-4 sm:p-6 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2" aria-hidden="true">
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-20 rounded-lg" />
           ))}
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-48 rounded-lg" />
-          ))}
-        </div>
+        <LoadingState variant="cards" count={6} className="p-0" />
       </div>
     )
   }
 
-  if (!data) {
+  if (isError || !data) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <p className="text-sm text-destructive">Failed to load floor data</p>
+        <ErrorState
+          message={(error as Error)?.message ?? 'Failed to load floor data'}
+          onRetry={() => void refetch()}
+        />
       </div>
     )
   }
@@ -412,18 +420,17 @@ export function FloorsView() {
         </div>
 
         {data.floors.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <Building2 className="size-10 text-muted-foreground/30 mb-3" />
-            <p className="text-sm text-muted-foreground">No floors configured yet</p>
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => setAddFloorOpen(true)}
-              className="mt-1 text-teal-600"
-            >
-              Add your first floor
-            </Button>
-          </div>
+          <EmptyState
+            icon={Building2}
+            title="No floors configured yet"
+            description="Floors appear here as soon as they have rooms. Add a floor to get started."
+            action={
+              <Button size="sm" onClick={() => setAddFloorOpen(true)}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                Add your first floor
+              </Button>
+            }
+          />
         )}
       </div>
 
@@ -445,11 +452,10 @@ export function FloorsView() {
                 placeholder="e.g., 5"
                 value={newFloorNumber}
                 onChange={(e) => setNewFloorNumber(e.target.value)}
+                aria-invalid={!!floorError || undefined}
               />
+              <FieldError>{floorError}</FieldError>
             </div>
-            {newFloorNumber && data?.floors.includes(parseInt(newFloorNumber)) && (
-              <p className="text-xs text-destructive">Floor {newFloorNumber} already exists</p>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddFloorOpen(false)} disabled={adding}>

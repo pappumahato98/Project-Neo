@@ -16,7 +16,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -25,6 +24,7 @@ import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface RecAccount {
@@ -240,9 +240,7 @@ export function ReconciliationView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-3 gap-2">
-          {Array.from({ length: 3 }).map((_, i) => <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>)}
-        </div>
+        <LoadingState variant="cards" count={3} className="grid-cols-3 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-3" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load reconciliations" />
       ) : (
@@ -275,15 +273,31 @@ export function ReconciliationView() {
       {/* Reconciliations Table */}
       <Card className="p-3">
         {isLoading ? (
-          <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+          <LoadingState variant="table" rows={5} columns={5} />
         ) : !data?.reconciliations.length ? (
-          <div className="text-center py-8">
-            <Landmark className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-            <p className="text-xs text-muted-foreground">No reconciliations found</p>
-            <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-3 w-3 mr-1" />Create First Reconciliation
-            </Button>
-          </div>
+          (statusFilter || accountIdFilter) ? (
+            // ⑥ No Results — status/account filters matched nothing
+            <NoResultsState
+              searchLabel="reconciliations"
+              filterNote={[
+                statusFilter ? `Status: ${statusFilter}` : null,
+                accountIdFilter ? `Account: ${bankLikeAccounts.find(a => a.id === accountIdFilter)?.name ?? accountIdFilter}` : null,
+              ].filter(Boolean).join(' · ') || undefined}
+              onClear={() => { setStatusFilter(''); setAccountIdFilter('') }}
+            />
+          ) : (
+            // ① Empty — no reconciliations at all
+            <EmptyState
+              icon={Landmark}
+              title="No reconciliations yet"
+              description="Match bank statements against book balances to reconcile accounts."
+              action={
+                <Button size="sm" className="gap-1" onClick={() => setCreateOpen(true)}>
+                  <Plus className="h-3 w-3" />Create First Reconciliation
+                </Button>
+              }
+            />
+          )
         ) : (
           <div className="max-h-96 overflow-y-auto">
             <Table>

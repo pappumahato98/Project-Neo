@@ -7,7 +7,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -25,6 +24,7 @@ import { Plus, Users, Clock, BookOpen, Calendar, Eye } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface Enrollment {
   id: string
@@ -95,7 +95,7 @@ export function TrainingView() {
   const [formDescription, setFormDescription] = useState('')
   const [formLocation, setFormLocation] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['training', pid, statusFilter, catFilter],
     queryFn: () =>
       apiFetch<{ sessions: Session[]; stats: Record<string, number> }>(
@@ -165,26 +165,24 @@ export function TrainingView() {
     setEnrollDialogOpen(true)
   }
 
+  // ② Loading State — training query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div>
-            <Skeleton className="h-5 w-48" />
-            <Skeleton className="h-3 w-64 mt-1" />
-          </div>
-          <Skeleton className="h-9 w-36" />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Card key={i} className="p-2.5"><Skeleton className="h-12 w-full" /></Card>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i}><Skeleton className="h-40 w-full" /></Card>
-          ))}
-        </div>
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="cards" count={6} label="Loading training sessions…" />
+      </div>
+    )
+  }
+
+  // ③ Error State — training query failed
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload sessions"
+        />
       </div>
     )
   }
@@ -347,9 +345,38 @@ export function TrainingView() {
       {/* Training Cards Grid */}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {sessions.length === 0 ? (
-          <Card className="col-span-full">
-            <CardContent className="py-8 text-center text-xs text-muted-foreground">No training sessions found</CardContent>
-          </Card>
+          (statusFilter !== 'All Statuses' || catFilter !== 'All Categories') ? (
+            // ⑥ No Results — server-side status/category filters matched nothing
+            <Card className="col-span-full">
+              <CardContent className="p-4">
+                <NoResultsState
+                  searchLabel="training sessions"
+                  filterNote={[
+                    statusFilter !== 'All Statuses' ? `Status: ${statusFilter}` : null,
+                    catFilter !== 'All Categories' ? `Category: ${catFilter}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={() => { setStatusFilter('All Statuses'); setCatFilter('All Categories') }}
+                />
+              </CardContent>
+            </Card>
+          ) : (
+            // ① Empty — no training sessions at all
+            <Card className="col-span-full">
+              <CardContent className="p-4">
+                <EmptyState
+                  icon={BookOpen}
+                  title="No training sessions yet"
+                  description="Schedule a training session to start developing your team."
+                  action={
+                    <Button size="sm" onClick={() => setDialogOpen(true)}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Schedule Training
+                    </Button>
+                  }
+                />
+              </CardContent>
+            </Card>
+          )
         ) : (
           sessions.map((session) => {
             const capacityPercent = session.maxCapacity > 0 ? Math.round((session.enrolled / session.maxCapacity) * 100) : 0
@@ -459,7 +486,14 @@ export function TrainingView() {
                 ))}
                 {(!selectedSession?.enrollments || selectedSession.enrollments.length === 0) && (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-6 text-xs text-muted-foreground">No enrollments yet</TableCell>
+                    <TableCell colSpan={4}>
+                      <EmptyState
+                        size="sm"
+                        icon={Users}
+                        title="No enrollments yet"
+                        description="Employees enrolled in this session will appear here."
+                      />
+                    </TableCell>
                   </TableRow>
                 )}
               </TableBody>

@@ -9,7 +9,6 @@ import { AccountingError } from './AccountingErrorBoundary'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import { Input } from '@/components/ui/input'
 import {
@@ -42,6 +41,7 @@ import {
   ArrowDownRight,
   Search,
 } from 'lucide-react'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -236,24 +236,8 @@ function VarianceIndicator({ value, label }: { value?: number; label?: string })
 function ReportSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-24 rounded-lg" />
-        ))}
-      </div>
-      <Skeleton className="h-[300px] rounded-lg" />
-      <Skeleton className="h-[200px] rounded-lg" />
-    </div>
-  )
-}
-
-function TableSkeleton({ rows = 6 }: { rows?: number }) {
-  return (
-    <div className="space-y-2">
-      <Skeleton className="h-8 w-full" />
-      {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-10 w-full" />
-      ))}
+      <LoadingState variant="cards" count={4} className="p-0" />
+      <LoadingState variant="detail" className="p-4 pb-6" />
     </div>
   )
 }
@@ -1120,29 +1104,27 @@ export function FinancialReportsView() {
 
       {/* Report Display Area */}
       {!generated ? (
-        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-muted mb-4">
-            <FileBarChart className="h-8 w-8 opacity-40" />
-          </div>
-          <p className="text-sm font-medium">Select a report type and click Generate</p>
-          <p className="text-xs mt-1">Choose your parameters above to generate a financial report</p>
-        </div>
+        <EmptyState
+          icon={FileBarChart}
+          title="Select a report type and click Generate"
+          description="Choose your parameters above to generate a financial report"
+        />
       ) : needsAccount ? (
-        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <ScrollText className="h-10 w-10 mb-3 opacity-40" />
-          <p className="text-sm font-medium">Please select an account</p>
-          <p className="text-xs mt-1">Choose an account from the dropdown to view its statement</p>
-        </div>
+        <EmptyState
+          icon={ScrollText}
+          title="Please select an account"
+          description="Choose an account from the dropdown to view its statement"
+        />
       ) : isLoading ? (
         <ReportSkeleton />
       ) : isError ? (
         <AccountingError error={error} onRetry={handleGenerate} title="Failed to load report" />
       ) : !reportData ? (
-        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <FileText className="h-10 w-10 mb-3 opacity-40" />
-          <p className="text-sm font-medium">No data available</p>
-          <p className="text-xs mt-1">Try adjusting your date range or filters</p>
-        </div>
+        <EmptyState
+          icon={FileText}
+          title="No data available"
+          description="Try adjusting your date range or filters"
+        />
       ) : (
         <div>
           {selectedReport === 'profit-loss' && <ProfitLossReport data={reportData as PLResponse} />}

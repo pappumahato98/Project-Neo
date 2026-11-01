@@ -1,12 +1,11 @@
 'use client'
-import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import { BarChart3, Globe, Building2, TrendingUp, AlertCircle } from 'lucide-react'
+import { BarChart3, Globe, Building2, TrendingUp, Loader2 } from 'lucide-react'
+import { ErrorState, LoadingState } from '@/components/shared/states'
 import { formatNPR } from '@/lib/nepal-standards'
 import { usePropertyStore } from '@/lib/store'
 
@@ -107,7 +106,7 @@ function buildMarketInsights(data: CompetitorsResponse) {
 export function RateIntelligenceView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const { data, isLoading, isError } = useQuery<CompetitorsResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<CompetitorsResponse>({
     queryKey: ['competitors', pid],
     queryFn: () => apiFetch('/api/competitors'),
     staleTime: 2 * 60 * 1000,
@@ -146,44 +145,38 @@ export function RateIntelligenceView() {
         </div>
         <Badge variant="outline" className="text-[11px]">
           <BarChart3 className="h-3 w-3 mr-1" />
-          {isLoading ? 'Loading…' : isError ? 'Error' : isLiveData ? 'Live Data' : 'Static Data'}
+          {isLoading ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" />Loading…</> : isError ? 'Error' : isLiveData ? 'Live Data' : 'Static Data'}
         </Badge>
       </div>
 
-      {/* Error banner */}
+      {/* Error banner — keeps static fallback data, offers retry for live rates */}
       {isError && (
-        <Card className="border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30">
-          <CardContent className="p-2.5 flex items-center gap-2 text-sm text-red-700 dark:text-red-400">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>Could not load live competitor data. Showing static fallback.</span>
-          </CardContent>
-        </Card>
+        <ErrorState
+          variant="inline"
+          message={`${(error as Error)?.message || 'Could not load live competitor data.'} Showing static fallback rates.`}
+          onRetry={() => void refetch()}
+        />
       )}
 
       {/* Market Insights */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {isLoading
-          ? Array.from({ length: 4 }).map((_, i) => (
-              <Card key={i} className="p-2.5">
-                <Skeleton className="h-3 w-24 mb-1.5" />
-                <Skeleton className="h-4 w-20 mb-1" />
-                <Skeleton className="h-3 w-16" />
-              </Card>
-            ))
-          : marketInsights.map((insight) => (
-              <Card key={insight.metric} className="p-2.5">
-                <p className="text-xs text-muted-foreground">{insight.metric}</p>
-                <p className="text-sm font-bold mt-0.5">{insight.value}</p>
-                <div className="flex items-center gap-1 mt-1">
-                  <TrendingUp className={`h-3 w-3 ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`} />
-                  <span className={`text-xs ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`}>
-                    {insight.trend === 'up' ? 'Trending Up' : insight.trend === 'down' ? 'Below Average' : 'Stable'}
-                  </span>
-                </div>
-              </Card>
-            ))
-        }
-      </div>
+      {isLoading ? (
+        <LoadingState variant="cards" count={4} className="gap-2 p-0 lg:grid-cols-4" />
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {marketInsights.map((insight) => (
+            <Card key={insight.metric} className="p-2.5">
+              <p className="text-xs text-muted-foreground">{insight.metric}</p>
+              <p className="text-sm font-bold mt-0.5">{insight.value}</p>
+              <div className="flex items-center gap-1 mt-1">
+                <TrendingUp className={`h-3 w-3 ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`} />
+                <span className={`text-xs ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`}>
+                  {insight.trend === 'up' ? 'Trending Up' : insight.trend === 'down' ? 'Below Average' : 'Stable'}
+                </span>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {/* Competitor Rate Table */}
       <Card className="py-0">
@@ -193,10 +186,8 @@ export function RateIntelligenceView() {
             <h2 className="text-sm font-semibold">Competitor Rate Comparison</h2>
           </div>
           {isLoading ? (
-            <div className="p-2.5 space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-6 w-full" />
-              ))}
+            <div className="p-2.5">
+              <LoadingState variant="table" rows={5} columns={4} />
             </div>
           ) : (
             <div className="overflow-x-auto">

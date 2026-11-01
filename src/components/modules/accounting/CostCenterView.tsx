@@ -19,7 +19,6 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Progress } from '@/components/ui/progress'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -29,6 +28,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface CostCenter {
@@ -355,11 +355,7 @@ export function CostCenterView() {
 
       {/* Summary Cards */}
       {(ccLoading) ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
       ) : ccError ? (
         <AccountingError error={ccError} onRetry={() => refetchCc()} title="Failed to load cost centers" />
       ) : (
@@ -449,20 +445,31 @@ export function CostCenterView() {
           {/* Table */}
           <Card className="p-3">
             {ccLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={6} columns={5} />
             ) : !filteredCenters.length ? (
-              <div className="text-center py-8">
-                <Building2 className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No cost centers found</p>
-                <Button
-                  variant="outline" size="sm" className="h-7 text-xs mt-2"
-                  onClick={() => { resetCcForm(); setCcDialogOpen(true) }}
-                >
-                  <Plus className="h-3 w-3 mr-1" />Create First Center
-                </Button>
-              </div>
+              (typeFilter || activeFilter) ? (
+                // ⑥ No Results — type/status filters matched nothing
+                <NoResultsState
+                  searchLabel="cost centers"
+                  filterNote={[
+                    typeFilter ? `Type: ${typeFilter}` : null,
+                    activeFilter ? `Status: ${activeFilter === 'true' ? 'Active' : 'Inactive'}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={() => { setTypeFilter(''); setActiveFilter('') }}
+                />
+              ) : (
+                // ① Empty — no cost centers at all
+                <EmptyState
+                  icon={Building2}
+                  title="No cost centers yet"
+                  description="Group expenses by department, project or activity."
+                  action={
+                    <Button size="sm" className="gap-1" onClick={() => { resetCcForm(); setCcDialogOpen(true) }}>
+                      <Plus className="h-3 w-3" />Create First Center
+                    </Button>
+                  }
+                />
+              )
             ) : (
               <div className="max-h-96 overflow-y-auto">
                 <Table>
@@ -559,20 +566,19 @@ export function CostCenterView() {
           {/* Table */}
           <Card className="p-3">
             {allocLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={6} columns={5} />
             ) : !filteredAllocations.length ? (
-              <div className="text-center py-8">
-                <ArrowRightLeft className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No allocations found</p>
-                <Button
-                  variant="outline" size="sm" className="h-7 text-xs mt-2"
-                  onClick={() => { resetAllocForm(); setAllocDialogOpen(true) }}
-                >
-                  <Plus className="h-3 w-3 mr-1" />Add First Allocation
-                </Button>
-              </div>
+              // ① Empty — no allocations recorded
+              <EmptyState
+                icon={ArrowRightLeft}
+                title="No allocations yet"
+                description="Allocate shared expenses across cost centers."
+                action={
+                  <Button size="sm" className="gap-1" onClick={() => { resetAllocForm(); setAllocDialogOpen(true) }}>
+                    <Plus className="h-3 w-3" />Add First Allocation
+                  </Button>
+                }
+              />
             ) : (
               <div className="max-h-96 overflow-y-auto">
                 <Table>

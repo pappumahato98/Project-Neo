@@ -9,15 +9,15 @@ import { Progress } from '@/components/ui/progress'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Package, DollarSign, AlertTriangle, ClipboardList, FileText, Truck,
-  Star, Plus, ArrowUpDown, TrendingUp, Clock, CalendarClock,
+  Star, Plus, ArrowUpDown, TrendingUp, CalendarClock,
   UtensilsCrossed, BedDouble, Sparkles, Wrench, ShoppingCart, CircleDot, PackageCheck,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -83,24 +83,25 @@ export function InventoryDashboardView() {
   const [navigateToTab, setNavigateToTab] = useState<string | null>(null)
 
   // ── Queries ─────────────────────────────────────────────────
-  const { data: inventoryData, isLoading: invLoading } = useQuery({
+  const { data: inventoryData, isLoading: invLoading, isError: invIsError, error: invError, refetch: refetchInventory } = useQuery({
     queryKey: ['inventory', pid],
     queryFn: fetchInventory,
   })
 
-  const { data: vendorsData, isLoading: vendorsLoading } = useQuery({
+  const { data: vendorsData, isLoading: vendorsLoading, isError: vendorsIsError, error: vendorsError, refetch: refetchVendors } = useQuery({
     queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
 
+  // Requisitions feed the KPI counts — a failure degrades gracefully to 0.
   const { data: requisitionsData, isLoading: reqsLoading } = useQuery({
     queryKey: ['requisitions', pid],
     queryFn: fetchRequisitions,
   })
 
-  const items: InventoryItem[] = inventoryData?.items || []
-  const vendors: Vendor[] = vendorsData?.vendors || []
-  const requisitions = requisitionsData?.requisitions || []
+  const items: InventoryItem[] = useMemo(() => inventoryData?.items ?? [], [inventoryData])
+  const vendors: Vendor[] = useMemo(() => vendorsData?.vendors ?? [], [vendorsData])
+  const requisitions = useMemo(() => requisitionsData?.requisitions ?? [], [requisitionsData])
 
   // ── Derived KPIs ────────────────────────────────────────────
   const kpis = useMemo(() => {
@@ -150,19 +151,20 @@ export function InventoryDashboardView() {
   if (invLoading || vendorsLoading || reqsLoading) {
     return (
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-4 w-64 mt-2" />
-          </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-24" />
-          ))}
-        </div>
-        <Skeleton className="h-64" />
+        <LoadingState variant="cards" count={6} className="gap-2 p-0" />
+        <LoadingState variant="detail" className="p-4 pb-6" />
       </div>
+    )
+  }
+
+  // ③ Error State — the inventory query is fatal for this dashboard
+  if (invIsError) {
+    return (
+      <ErrorState
+        message={(invError as Error)?.message}
+        onRetry={() => void refetchInventory()}
+        retryLabel="Reload dashboard"
+      />
     )
   }
 
@@ -275,7 +277,18 @@ export function InventoryDashboardView() {
           <CardContent className="p-2 pt-0">
             <div className="space-y-2">
               {categoryDistribution.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-6">No items in inventory yet.</p>
+                <EmptyState
+                  size="sm"
+                  icon={Package}
+                  title="No items in inventory yet"
+                  description="Categories appear here once stock items are added."
+                  action={
+                    <Button size="sm" variant="outline" className="gap-1" onClick={() => setNavigateToTab('stock')}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Item
+                    </Button>
+                  }
+                />
               ) : (
                 categoryDistribution.map((cat) => {
                   const meta = CATEGORY_META[cat.name] || DEFAULT_CATEGORY_META
@@ -314,7 +327,12 @@ export function InventoryDashboardView() {
           <CardContent className="p-2 pt-0">
             <ScrollArea className="max-h-[260px]">
               {lowStockItems.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-6">All items are above reorder level.</p>
+                <EmptyState
+                  size="sm"
+                  icon={PackageCheck}
+                  title="All items are above reorder level"
+                  description="Low stock alerts will appear here when items fall to their reorder point."
+                />
               ) : (
                 <div className="space-y-2">
                   {lowStockItems.map((item) => {
@@ -357,11 +375,12 @@ export function InventoryDashboardView() {
           </CardHeader>
           <CardContent className="p-2 pt-0">
             <ScrollArea className="max-h-[300px]">
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <PackageCheck className="h-8 w-8 text-muted-foreground/40 mb-2" />
-                <p className="text-xs text-muted-foreground">No recent inventory activity to display.</p>
-                <p className="text-[10px] text-muted-foreground/70 mt-1">Activity will appear here as stock is received, adjusted, or transferred.</p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={PackageCheck}
+                title="No recent inventory activity"
+                description="Activity will appear here as stock is received, adjusted, or transferred."
+              />
             </ScrollArea>
           </CardContent>
         </Card>
@@ -383,10 +402,32 @@ export function InventoryDashboardView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {topVendors.length === 0 ? (
+                  {vendorsIsError ? (
+                    // ③ Error State (inline) — vendors query failed, dashboard degrades gracefully
                     <TableRow>
-                      <TableCell colSpan={4} className="h-16 text-center text-xs text-muted-foreground">
-                        No active vendors yet.
+                      <TableCell colSpan={4}>
+                        <ErrorState
+                          variant="inline"
+                          message={(vendorsError as Error)?.message}
+                          onRetry={() => void refetchVendors()}
+                          retryLabel="Reload vendors"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : topVendors.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4}>
+                        <EmptyState
+                          size="sm"
+                          icon={Truck}
+                          title="No active vendors yet"
+                          description="Add vendors to see your top suppliers here."
+                          action={
+                            <Button size="sm" variant="outline" onClick={() => setNavigateToTab('vendors')}>
+                              Add Vendor
+                            </Button>
+                          }
+                        />
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -424,11 +465,12 @@ export function InventoryDashboardView() {
           </CardHeader>
           <CardContent className="p-2 pt-0">
             <ScrollArea className="max-h-[300px]">
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <Clock className="h-8 w-8 text-muted-foreground/40 mb-2" />
-                <p className="text-xs text-muted-foreground">No expiring items to display.</p>
-                <p className="text-[10px] text-muted-foreground/70 mt-1">Items nearing their expiry date will appear here.</p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={CalendarClock}
+                title="No expiring items"
+                description="Items nearing their expiry date will appear here."
+              />
             </ScrollArea>
           </CardContent>
         </Card>

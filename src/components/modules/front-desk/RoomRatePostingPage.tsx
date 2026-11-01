@@ -27,7 +27,6 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -42,6 +41,7 @@ import {
 } from '@/components/ui/dialog'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Calendar } from '@/components/ui/calendar'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -146,26 +146,33 @@ export function RoomRatePostingPage() {
   const [voidReason, setVoidReason] = useState('')
 
   // ── Fetch pending reservations ───────────────────────────────────
-  const { data: pendingData, isLoading: pendingLoading, refetch: refetchPending } = useQuery({
+  const { data: pendingData, isLoading: pendingLoading, error: pendingError, refetch: refetchPending } = useQuery({
     queryKey: ['rate-posting-pending', pid],
     queryFn: () => apiFetch<PendingResponse>('/api/room-rate-posting/pending'),
   })
 
   // ── Fetch posted rate postings (for All & Posted tabs) ──────────
-  const { data: postedData, isLoading: postedLoading, refetch: refetchPosted } = useQuery({
+  const { data: postedData, isLoading: postedLoading, error: postedError, refetch: refetchPosted } = useQuery({
     queryKey: ['rate-posting-list', pid, 'posted'],
     queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=posted&limit=200'),
     enabled: activeTab === 'posted' || activeTab === 'all',
   })
 
   // ── Fetch voided postings ────────────────────────────────────────
-  const { data: voidedData, isLoading: voidedLoading } = useQuery({
+  const { data: voidedData, isLoading: voidedLoading, error: voidedError } = useQuery({
     queryKey: ['rate-posting-list', pid, 'voided'],
     queryFn: () => apiFetch<PostedListResponse>('/api/room-rate-posting/list?status=voided&limit=100'),
     enabled: activeTab === 'all',
   })
 
   const isLoading = pendingLoading || (activeTab === 'posted' && postedLoading) || (activeTab === 'all' && (postedLoading || voidedLoading))
+
+  const activeQueryError: Error | null =
+    activeTab === 'posted'
+      ? postedError
+      : activeTab === 'all'
+        ? (postedError || voidedError)
+        : pendingError
 
   const refetch = useCallback(() => {
     refetchPending()
@@ -770,16 +777,29 @@ export function RoomRatePostingPage() {
       )}
 
       {/* ═══════════════ CONTENT AREA ═══════════════ */}
-      {activeTab === 'posted' ? (
+      {activeQueryError ? (
+        <ErrorState
+          message={activeQueryError.message}
+          onRetry={() => void refetch()}
+        />
+      ) : activeTab === 'posted' ? (
         // ─── POSTED TAB ─────────────────────────────────────
         isLoading ? (
-          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          <LoadingState variant="table" rows={5} columns={8} />
         ) : filteredPostedRecords.filter((r) => r.roomRate > 0).length === 0 ? (
-          <EmptyState
-            icon={<CheckCircle className="size-12 text-emerald-400" />}
-            title={hasActiveFilters ? 'No Matches Found' : 'No Posted Records'}
-            description={hasActiveFilters ? 'No posted rate postings match your filters.' : 'No room rate postings have been recorded yet.'}
-          />
+          hasActiveFilters ? (
+            <NoResultsState
+              query={search}
+              searchLabel="records"
+              onClear={() => { setSearchInput(''); setSearch(''); setDateFilter('') }}
+            />
+          ) : (
+            <EmptyState
+              icon={CheckCircle}
+              title="No posted records"
+              description="No room rate postings have been recorded yet."
+            />
+          )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
             <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
@@ -815,13 +835,21 @@ export function RoomRatePostingPage() {
       ) : activeTab === 'all' ? (
         // ─── ALL TAB ────────────────────────────────────────
         isLoading ? (
-          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          <LoadingState variant="table" rows={5} columns={8} />
         ) : allTabData.length === 0 ? (
-          <EmptyState
-            icon={<BarChart3 className="size-12 text-muted-300" />}
-            title={hasActiveFilters ? 'No Matches Found' : 'No Rate Posting Data'}
-            description={hasActiveFilters ? 'No records match your filters.' : 'No pending or posted rate postings found.'}
-          />
+          hasActiveFilters ? (
+            <NoResultsState
+              query={search}
+              searchLabel="records"
+              onClear={() => { setSearchInput(''); setSearch(''); setDateFilter('') }}
+            />
+          ) : (
+            <EmptyState
+              icon={BarChart3}
+              title="No rate posting data"
+              description="No pending or posted rate postings found."
+            />
+          )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
             <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
@@ -866,13 +894,21 @@ export function RoomRatePostingPage() {
       ) : (
         // ─── PENDING / URGENT TAB ──────────────────────────
         isLoading ? (
-          <div className="space-y-2 p-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+          <LoadingState variant="table" rows={5} columns={8} />
         ) : filteredPendingReservations.length === 0 ? (
-          <EmptyState
-            icon={<CheckCircle className="size-12 text-emerald-400" />}
-            title={hasActiveFilters ? 'No Matches Found' : activeTab === 'force' ? 'No Future Unposted Dates' : 'All Caught Up!'}
-            description={hasActiveFilters ? 'No pending room charges match your current filters.' : activeTab === 'force' ? 'No reservations with future unposted nights to force-post.' : 'No pending room charges to post. All in-house guests are up to date.'}
-          />
+          hasActiveFilters ? (
+            <NoResultsState
+              query={search}
+              searchLabel="reservations"
+              onClear={() => { setSearchInput(''); setSearch(''); setDateFilter('') }}
+            />
+          ) : (
+            <EmptyState
+              icon={CheckCircle}
+              title={activeTab === 'force' ? 'No future unposted dates' : 'All caught up'}
+              description={activeTab === 'force' ? 'No reservations with future unposted nights to force-post.' : 'No pending room charges to post. All in-house guests are up to date.'}
+            />
+          )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
             <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
@@ -1071,14 +1107,6 @@ function DetailItem({ label, value, className }: { label: string; value: string;
       <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wider">{label}</span>
       <span className={cn('text-xs font-medium mt-0.5', className)}>{value}</span>
     </div>
-  )
-}
-
-function EmptyState({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) {
-  return (
-    <Card className="py-12">
-      <CardContent className="px-6 text-center space-y-3">{icon}<div><p className="font-medium text-sm">{title}</p><p className="text-xs text-muted-foreground mt-1">{description}</p></div></CardContent>
-    </Card>
   )
 }
 

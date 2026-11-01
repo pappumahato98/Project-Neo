@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { MoreHorizontal } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
+import { EmptyState, ErrorState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 import { formatDate, formatTime, formatDateTime, formatCurrency, getTodayString, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore, usePropertyStore } from '@/lib/store'
@@ -179,6 +180,13 @@ export function DepartureSettlementView() {
   // Selected
   const [selectedDeparture, setSelectedDeparture] = useState<SettlementDeparture | null>(null)
 
+  // Checkout success dialog
+  const [checkoutSuccess, setCheckoutSuccess] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: string }[]
+  } | null>(null)
+
   // Payment
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -220,7 +228,7 @@ export function DepartureSettlementView() {
 
   // ─── Query ────────────────────────────────────────────────────────────
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: departuresError, refetch } = useQuery({
     queryKey: ['departure-settlement', pid, today],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -342,10 +350,21 @@ export function DepartureSettlementView() {
     },
     onSuccess: () => {
       invalidate.afterCheckout(queryClient, pid)
+      const guest = selectedDeparture ? guestName(selectedDeparture) : ''
+      const room = selectedDeparture ? roomNumber(selectedDeparture) : '—'
+      const confirmationNo = selectedDeparture?.confirmationNo ?? '—'
       setSettlementDialogOpen(false)
       setCheckoutConfirmOpen(false)
       setSelectedDeparture(null)
-      toast.success('Checkout complete')
+      setCheckoutSuccess({
+        title: 'Check-out complete',
+        description: 'The guest has been checked out and the folio closed.',
+        details: [
+          { label: 'Guest', value: guest },
+          { label: 'Room', value: room },
+          { label: 'Confirmation', value: confirmationNo },
+        ],
+      })
     },
   })
 
@@ -761,7 +780,16 @@ export function DepartureSettlementView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
+                {departuresError ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="p-0">
+                      <ErrorState
+                        message={(departuresError as Error)?.message}
+                        onRetry={() => void refetch()}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : isLoading ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i}>
                       {Array.from({ length: 8 }).map((_, j) => (
@@ -772,12 +800,39 @@ export function DepartureSettlementView() {
                     </TableRow>
                   ))
                 ) : filtered.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                      <PlaneTakeoff className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                      No departures match the current filters
-                    </TableCell>
-                  </TableRow>
+                  departures.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <EmptyState
+                          icon={PlaneTakeoff}
+                          title="No departures to settle"
+                          description="Checked-in guests due to check out today will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <NoResultsState
+                          query={search}
+                          searchLabel="departures"
+                          filterNote={
+                            [
+                              balanceFilter !== 'all' ? `Balance: ${balanceFilter.replace(/_/g, ' ')}` : null,
+                              floorFilter !== 'all' ? `Floor: ${floorFilter}` : null,
+                              vipOnlyFilter ? 'VIP only' : null,
+                            ].filter(Boolean).join(' · ') || undefined
+                          }
+                          onClear={() => {
+                            setSearch('')
+                            setBalanceFilter('all')
+                            setFloorFilter('all')
+                            setVipOnlyFilter(false)
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filtered.map((dep) => {
                     const balance = getBalance(dep)
@@ -1457,6 +1512,15 @@ export function DepartureSettlementView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ─── Checkout Success Dialog ─────────────────────────── */}
+      <SuccessDialog
+        open={!!checkoutSuccess}
+        onOpenChange={(o) => !o && setCheckoutSuccess(null)}
+        title={checkoutSuccess?.title ?? ''}
+        description={checkoutSuccess?.description}
+        details={checkoutSuccess?.details}
+      />
     </div>
   )
 }

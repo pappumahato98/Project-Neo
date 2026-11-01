@@ -6,15 +6,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Users, UserCheck, UserX, Clock, AlertTriangle,
   CalendarDays, ArrowRight, Megaphone, RefreshCw,
-  TrendingUp, Briefcase, Moon,
+  TrendingUp, Briefcase, Moon, CalendarClock, BellRing,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
@@ -86,7 +86,7 @@ export function StaffDashboardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['staff-dashboard', pid],
     queryFn: () => apiFetch<DashboardData>('/api/staff/dashboard'),
     retry: 1,
@@ -94,18 +94,22 @@ export function StaffDashboardView() {
 
   const dashboard = data ?? mockDashboard
 
+  if (isError) {
+    return (
+      <div className="p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+        />
+      </div>
+    )
+  }
+
+  // ② Loading State — dashboard query in flight (KPI cards + panels)
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <Skeleton className="h-80 rounded-xl" />
-          <Skeleton className="h-80 rounded-xl" />
-        </div>
+      <div className="p-6">
+        <LoadingState variant="cards" count={4} label="Loading staff dashboard…" />
       </div>
     )
   }
@@ -128,7 +132,7 @@ export function StaffDashboardView() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
             <RefreshCw className="size-4 mr-2" />
             Refresh
           </Button>
@@ -264,6 +268,14 @@ export function StaffDashboardView() {
             </div>
           </CardHeader>
           <CardContent>
+            {dashboard.upcomingShifts.length === 0 ? (
+              <EmptyState
+                icon={CalendarClock}
+                title="No upcoming shifts"
+                description="Scheduled shifts for the coming days will appear here."
+                size="sm"
+              />
+            ) : (
             <ScrollArea className="max-h-52">
               <div className="space-y-3">
                 {dashboard.upcomingShifts.map((shift) => (
@@ -287,6 +299,7 @@ export function StaffDashboardView() {
                 ))}
               </div>
             </ScrollArea>
+            )}
           </CardContent>
         </Card>
 
@@ -299,6 +312,14 @@ export function StaffDashboardView() {
             </CardTitle>
           </CardHeader>
           <CardContent>
+            {dashboard.alerts.length === 0 ? (
+              <EmptyState
+                icon={BellRing}
+                title="No staff alerts"
+                description="Late arrivals, no-shows and overtime warnings will appear here."
+                size="sm"
+              />
+            ) : (
             <ScrollArea className="max-h-52">
               <div className="space-y-2">
                 {dashboard.alerts.map((alert) => (
@@ -317,6 +338,7 @@ export function StaffDashboardView() {
                 ))}
               </div>
             </ScrollArea>
+            )}
           </CardContent>
         </Card>
       </div>

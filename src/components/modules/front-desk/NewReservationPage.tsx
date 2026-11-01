@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback, type ComponentType } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
@@ -27,7 +27,6 @@ import { Calendar } from '@/components/ui/calendar'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogClose,
@@ -36,6 +35,7 @@ import { formatDate, formatDateShort, formatCurrency, nightsBetween, getTodayStr
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
+import { EmptyState, FieldError, LoadingState, NoResultsInline, ValidationSummary } from '@/components/shared/states'
 import type { DateRange } from 'react-day-picker'
 
 // ─── Types ────────────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ import type { DateRange } from 'react-day-picker'
 interface NewReservationDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onCreated?: (reservation: any) => void
+  onCreated?: (reservation: Record<string, unknown>) => void
 }
 
 interface RoomData {
@@ -188,7 +188,7 @@ const REQUEST_CHIPS = [
 
 // ─── Amenity Icon Mapping ─────────────────────────────────────────────────
 
-const AMENITY_ICONS: Record<string, any> = {
+const AMENITY_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   'wi-fi': Wifi, wifi: Wifi, internet: Wifi,
   'smart tv': Tv, tv: Tv, television: Tv,
   gym: Dumbbell, 'fitness center': Dumbbell, 'fitness': Dumbbell,
@@ -635,16 +635,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   // ── Submit Handler ──
   const handleSubmit = useCallback(() => {
-    // Guest name validation
-    const fullName = `${guestFields.firstName} ${guestFields.lastName}`.trim()
-    if (!fullName) {
-      toast.error('Guest name is required')
-      return
-    }
-    if (!validate()) {
-      toast.error('Validation Error', { description: 'Please fill in all required fields.' })
-      return
-    }
+    if (!validate()) return
     setIsSubmitting(true)
 
     const bookingContactPayload: Record<string, unknown> = {
@@ -699,7 +690,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     validate, selectedGuest, selectedRoom, selectedRoomTypeId, selectedRatePlanId,
     reservationType, source, checkInDate, checkOutDate, adults, children, roomRate,
     specialRequests, addCompany, poNumber, guaranteed, notes, user,
-    bookingContactType, bookingContact, guestFields, createReservation,
+    bookingContactType, bookingContact, createReservation,
   ])
 
   // ── Update guest field helper ──
@@ -746,15 +737,19 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   const handleNext = useCallback(() => {
     if (step === 1 && (!checkInDate || !checkOutDate)) {
-      toast.error('Please select both check-in and check-out dates')
+      setErrors((prev) => ({
+        ...prev,
+        ...(checkInDate ? {} : { checkIn: 'Please select both check-in and check-out dates' }),
+        ...(checkOutDate ? {} : { checkOut: 'Please select both check-in and check-out dates' }),
+      }))
       return
     }
     if (step === 2 && !selectedRoom) {
-      toast.error('Please select a room')
+      setErrors((prev) => ({ ...prev, room: 'Please select a room' }))
       return
     }
     if (step === 2 && roomRate <= 0) {
-      toast.error('Please enter a rate per night')
+      setErrors((prev) => ({ ...prev, rate: 'Please enter a rate per night' }))
       return
     }
     setStep((s) => Math.min(s + 1, TOTAL_STEPS))
@@ -845,6 +840,9 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
             {formatDateShort(checkInDate)} → {formatDateShort(checkOutDate)}, {new Date(checkOutDate).getFullYear()}
             <span className="ml-2 font-medium text-primary">({nights} night{nights !== 1 ? 's' : ''})</span>
           </div>
+        )}
+        {(errors.checkIn || errors.checkOut) && (
+          <FieldError>{errors.checkIn || errors.checkOut}</FieldError>
         )}
 
         {/* Adults & Children row */}
@@ -940,15 +938,14 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
         {/* Room grid */}
         {roomsLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[...Array(6)].map((_, i) => (
-              <Skeleton key={i} className="h-36 rounded-xl" />
-            ))}
-          </div>
+          <LoadingState variant="cards" count={6} className="gap-3 p-0" />
         ) : filteredRooms.length === 0 ? (
-          <div className="py-12 text-center">
-            <p className="text-sm text-muted-foreground">No available rooms found.</p>
-          </div>
+          <EmptyState
+            size="sm"
+            icon={BedDouble}
+            title="No available rooms found"
+            description="Try different dates, or clear the type and floor filters above."
+          />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-1">
             {filteredRooms.map((room) => {
@@ -1051,12 +1048,23 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 type="number"
                 min={0}
                 value={roomRate || ''}
-                onChange={(e) => setRoomRate(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setRoomRate(Number(e.target.value) || 0)
+                  if (Number(e.target.value) > 0) {
+                    setErrors((prev) => {
+                      const next = { ...prev }
+                      delete next.rate
+                      return next
+                    })
+                  }
+                }}
                 className="h-9 text-sm w-[120px]"
                 placeholder="Rate"
+                aria-invalid={!!errors.rate || undefined}
               />
               <span className="text-xs text-muted-foreground whitespace-nowrap">/night</span>
             </div>
+            <FieldError>{errors.rate}</FieldError>
             {roomRate > 0 && (
               <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
                 <span>{nights} night{nights !== 1 ? 's' : ''} × {formatCurrency(roomRate)}</span>
@@ -1267,8 +1275,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 {/* Search dropdown */}
                 {guestSearchOpen && guestsLoading && (
                   <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg p-3 flex items-center justify-center">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary mr-2" />
-                    <span className="text-xs text-muted-foreground">Searching guests…</span>
+                    <LoadingState variant="inline" label="Searching guests…" />
                   </div>
                 )}
                 {guestSearchOpen && !guestsLoading && guestSearchResults.length > 0 && (
@@ -1296,8 +1303,12 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                   </div>
                 )}
                 {guestSearchOpen && !guestsLoading && debouncedSearch.length >= 2 && guestSearchResults.length === 0 && (
-                  <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg p-3 text-center">
-                    <p className="text-xs text-muted-foreground">No guests found.</p>
+                  <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg overflow-hidden">
+                    <NoResultsInline
+                      query={debouncedSearch}
+                      searchLabel="guests"
+                      onClear={() => setGuestSearchQuery('')}
+                    />
                   </div>
                 )}
               </div>
@@ -1336,6 +1347,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                       (errors.guestFirstName || errors.guestLastName) && 'border-destructive',
                     )}
                     placeholder="Full name"
+                    aria-invalid={!!(errors.guestFirstName || errors.guestLastName) || undefined}
                     value={`${guestFields.firstName} ${guestFields.lastName}`.trim()}
                     onChange={(e) => {
                       const parts = e.target.value.trim().split(/\s+/)
@@ -1353,10 +1365,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                     }}
                   />
                   {(errors.guestFirstName || errors.guestLastName) && (
-                    <p className="text-[10px] text-destructive flex items-center gap-1">
-                      <AlertCircle className="h-3 w-3" />
-                      Guest name is required
-                    </p>
+                    <FieldError>Guest name is required</FieldError>
                   )}
                 </div>
                 <div className="space-y-1.5">
@@ -1628,6 +1637,12 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
         {/* Step Indicator */}
         {renderStepIndicator()}
 
+        {/* Validation summary — shown when the wizard has active errors */}
+        <ValidationSummary
+          errors={errors}
+          title="Please fix the following before continuing:"
+        />
+
         {/* Step Content */}
         <div className="min-h-[300px]">
           {step === 1 && renderDatesStep()}
@@ -1645,7 +1660,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
 // ─── Backward-Compatible Wrapper ────────────────────────────────────────
 
-export function NewReservationPage({ onBack, onCreated }: { onBack?: () => void; onCreated?: (reservation: any) => void }) {
+export function NewReservationPage({ onBack, onCreated }: { onBack?: () => void; onCreated?: (reservation: Record<string, unknown>) => void }) {
   const [open, setOpen] = useState(true)
   return (
     <NewReservationDialog

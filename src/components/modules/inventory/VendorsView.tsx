@@ -23,9 +23,9 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, Star, Truck, Plus, Pencil, Trash2, X } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -116,18 +116,24 @@ export function VendorsView() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null)
   const [form, setForm] = useState<VendorForm>(EMPTY_VENDOR_FORM)
+  // ⑨ live form validation — vendor name is the only required field
+  const [nameTouched, setNameTouched] = useState(false)
 
   // ── Query ──────────────────────────────────────────────────
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
 
   const filteredVendors = data?.vendors?.filter((v: Vendor) => {
+    if (filterCategory && v.category !== filterCategory) return false
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     return v.name.toLowerCase().includes(q) || v.category.toLowerCase().includes(q) || v.contact?.toLowerCase().includes(q)
   })
+
+  // ⑨ computed field error for the vendor form
+  const vendorNameError = !form.name.trim() ? 'Vendor name is required' : undefined
 
   // ── Mutations ───────────────────────────────────────────────
   const createMutation = useMutation({
@@ -186,6 +192,7 @@ export function VendorsView() {
   // ── Helpers ─────────────────────────────────────────────────
   const openCreate = () => {
     setForm(EMPTY_VENDOR_FORM)
+    setNameTouched(false)
     setCreateOpen(true)
   }
 
@@ -337,22 +344,54 @@ export function VendorsView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 8 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredVendors?.length === 0 ? (
+                {isError ? (
+                  // ③ Error State — vendors query failed
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                      No vendors found.
+                    <TableCell colSpan={8}>
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload vendors"
+                      />
                     </TableCell>
                   </TableRow>
+                ) : isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-4">
+                      <LoadingState variant="table" rows={8} columns={6} />
+                    </TableCell>
+                  </TableRow>
+                ) : filteredVendors?.length === 0 ? (
+                  (searchQuery || filterCategory) ? (
+                    // ⑥ No Results — search/category filter matched nothing
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <NoResultsState
+                          query={searchQuery || undefined}
+                          searchLabel="vendors"
+                          filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
+                          onClear={() => { setSearchQuery(''); setFilterCategory('') }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no vendors at all
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <EmptyState
+                          icon={Truck}
+                          title="No vendors yet"
+                          description="Add suppliers to the directory to start raising purchase orders."
+                          action={
+                            <Button size="sm" className="gap-1" onClick={openCreate}>
+                              <Plus className="h-3.5 w-3.5" />
+                              Add Vendor
+                            </Button>
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredVendors?.map((vendor: Vendor) => (
                     <TableRow key={vendor.id}>
@@ -414,7 +453,14 @@ export function VendorsView() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label>Vendor Name *</Label>
-                <Input placeholder="e.g., ABC Supplies" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+                <Input
+                  placeholder="e.g., ABC Supplies"
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  onBlur={() => setNameTouched(true)}
+                  aria-invalid={(nameTouched && !!vendorNameError) || undefined}
+                />
+                {nameTouched && <FieldError>{vendorNameError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Contact Person</Label>
@@ -459,7 +505,7 @@ export function VendorsView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={() => createMutation.mutate(form)} disabled={!form.name || createMutation.isPending}>
+            <Button onClick={() => createMutation.mutate(form)} disabled={!form.name.trim() || createMutation.isPending}>
               {createMutation.isPending ? 'Creating...' : 'Add Vendor'}
             </Button>
           </DialogFooter>
@@ -477,7 +523,13 @@ export function VendorsView() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label>Vendor Name *</Label>
-                <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  onBlur={() => setNameTouched(true)}
+                  aria-invalid={(nameTouched && !!vendorNameError) || undefined}
+                />
+                {nameTouched && <FieldError>{vendorNameError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Contact Person</Label>
@@ -522,7 +574,7 @@ export function VendorsView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => selectedVendor && updateMutation.mutate({ id: selectedVendor.id, ...form })} disabled={!form.name || updateMutation.isPending}>
+            <Button onClick={() => selectedVendor && updateMutation.mutate({ id: selectedVendor.id, ...form })} disabled={!form.name.trim() || updateMutation.isPending}>
               {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </DialogFooter>

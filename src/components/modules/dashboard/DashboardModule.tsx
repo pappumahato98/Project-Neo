@@ -11,8 +11,8 @@ import {
   Building2, TrendingUp, TrendingDown, BedDouble, DollarSign,
   CalendarCheck, CalendarX, ShoppingCart, ClipboardList,
   AlertTriangle, Star, Clock, ArrowRight, UserCheck, CreditCard,
-  Wrench, UtensilsCrossed, FileText, Moon, Coffee, AlertCircle,
-  ChevronUp, ChevronDown, LogOut, WifiOff, RefreshCw,
+  Wrench, UtensilsCrossed, FileText, Moon, Coffee,
+  ChevronUp, ChevronDown, LogOut, RefreshCw,
   Radio, Plus, Calendar, Bed, Bell, Cloud, Sun, CloudRain,
   Users, ShieldCheck, Thermometer, FileDown, ExternalLink,
   Droplets, CheckCircle2, XCircle, X as XIcon, Eye,
@@ -32,6 +32,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { IntegrationFlowView } from '@/components/modules/dashboard/IntegrationFlowView'
+import { EmptyState, ErrorState } from '@/components/shared/states'
 
 // ─── Types (split endpoint responses) ────────────────────────────────────
 interface KpisData {
@@ -801,7 +802,12 @@ function OccupancyChart({ data }: { data: DashboardData }) {
           <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>30-day room occupancy breakdown</p>
         </div>
         <div className="flex h-48 items-center justify-center">
-          <p className="text-sm" style={{ color: '#9CA3AF' }}>No occupancy data available yet.</p>
+          <EmptyState
+            size="sm"
+            icon={TrendingUp}
+            title="No occupancy data yet"
+            description="Occupancy trends will appear once rooms are occupied."
+          />
         </div>
       </div>
     )
@@ -989,7 +995,12 @@ function RevenueOverview({ data }: { data: DashboardData }) {
       <div className="h-48">
         {revenueChart.length === 0 ? (
           <div className="flex h-full items-center justify-center">
-            <p className="text-sm" style={{ color: '#9CA3AF' }}>No revenue data available.</p>
+            <EmptyState
+              size="sm"
+              icon={DollarSign}
+              title="No revenue data yet"
+              description="Revenue will appear here as charges are posted."
+            />
           </div>
         ) : chartType === 'area' ? (
           <ResponsiveContainer width="100%" height="100%">
@@ -1128,8 +1139,13 @@ function ReservationsTable({ data }: { data: DashboardData }) {
           <tbody>
             {reservations.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-6 py-12 text-center text-sm" style={{ color: '#9CA3AF' }}>
-                  No recent reservations found.
+                <td colSpan={6} className="px-6 py-6">
+                  <EmptyState
+                    size="sm"
+                    icon={CalendarX}
+                    title="No recent reservations"
+                    description="New reservations will appear here as they are booked."
+                  />
                 </td>
               </tr>
             ) : (
@@ -1298,7 +1314,12 @@ function ActivityTimeline({ data }: { data: DashboardData }) {
       <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Activity Feed</h3>
       <div className="max-h-64 space-y-0 overflow-y-auto custom-scrollbar">
         {displayActivity.length === 0 ? (
-          <p className="py-8 text-center text-sm" style={{ color: '#9CA3AF' }}>No recent activity.</p>
+          <EmptyState
+            size="sm"
+            icon={Bell}
+            title="No recent activity"
+            description="Check-ins, folio posts and other actions will show up here."
+          />
         ) : (
           displayActivity.map((activity, index) => {
             const config = typeConfig[activity.type] ?? typeConfig.folio
@@ -1486,45 +1507,6 @@ function RealtimeStatusCard() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Error State
-// ═══════════════════════════════════════════════════════════════════════════
-function DashboardError({ error, refetch }: { error: Error; refetch: () => void }) {
-  const isServerDown = error.message?.includes('Server unavailable') || error.message?.includes('Failed to fetch')
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gray-100 p-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <div
-          className="flex size-16 items-center justify-center rounded-2xl"
-          style={{ backgroundColor: '#FEF2F2' }}
-        >
-          {isServerDown ? (
-            <WifiOff className="size-7" style={{ color: '#9CA3AF' }} />
-          ) : (
-            <AlertCircle className="size-7" style={{ color: '#EF4444' }} />
-          )}
-        </div>
-        <h2 className="text-lg font-bold" style={{ color: '#111827' }}>
-          {isServerDown ? 'Connecting to server...' : 'Failed to load dashboard'}
-        </h2>
-        <p className="max-w-md text-sm" style={{ color: '#6B7280' }}>
-          {isServerDown
-            ? 'The server is starting up. This may take a moment.'
-            : error.message || 'An unexpected error occurred.'}
-        </p>
-      </div>
-      <button
-        onClick={() => refetch()}
-        className="mt-4 flex items-center gap-2 rounded-full border px-5 py-2 text-sm font-medium transition-colors hover:bg-gray-50"
-        style={{ borderColor: '#E5E7EB', color: '#111827' }}
-      >
-        <RefreshCw className="size-4" />
-        Retry
-      </button>
-    </div>
-  )
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
 // Main Dashboard Module
 // ═══════════════════════════════════════════════════════════════════════════
 export function DashboardModule() {
@@ -1640,7 +1622,15 @@ export function DashboardModule() {
 
   if (isLoading) return <DashboardSkeleton />
   if (isError) {
-    return <DashboardError error={error ?? new Error('Unknown error')} refetch={handleRefresh} />
+    // ③ Error State — standardized block (auto-detects offline / server-down)
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6" style={{ backgroundColor: '#F3F4F6' }}>
+        <ErrorState
+          message={(error as Error | null)?.message}
+          onRetry={handleRefresh}
+        />
+      </div>
+    )
   }
 
   return (

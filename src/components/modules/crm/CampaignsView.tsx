@@ -19,7 +19,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Plus, Megaphone, Users, BarChart3, Play, Pause,
   Mail, Target, TrendingUp, CalendarDays, Clock, Zap, Search,
@@ -30,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, FieldError, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Campaign {
@@ -85,9 +85,18 @@ export function CampaignsView() {
     budget: '',
     message: '',
   })
+  const [createSubmitted, setCreateSubmitted] = useState(false)
   const [selectedSegment, setSelectedSegment] = useState('all')
+  // ⑩ end-of-flow success dialog — campaign created
+  const [success, setSuccess] = useState<{ name: string; channel: string; segment: string; budget: string } | null>(null)
 
-  const { data, isLoading } = useQuery<{ campaigns: Campaign[]; stats: { totalCampaigns: number; activeCount: number; totalSent: number; totalOpen: number; totalConversion: number } }>({
+  const nameError = createSubmitted && !createForm.name.trim() ? 'Campaign name is required' : undefined
+  const budgetError =
+    createSubmitted && createForm.budget.trim() && (isNaN(Number(createForm.budget)) || Number(createForm.budget) < 0)
+      ? 'Budget must be a non-negative number'
+      : undefined
+
+  const { data, isLoading, isError, error, refetch } = useQuery<{ campaigns: Campaign[]; stats: { totalCampaigns: number; activeCount: number; totalSent: number; totalOpen: number; totalConversion: number } }>({
     queryKey: ['campaigns', pid],
     queryFn: async () => {
       const d = await apiFetch<{ campaigns: unknown[]; stats: Record<string, unknown> }>('/api/campaigns')
@@ -134,6 +143,8 @@ export function CampaignsView() {
     },
     onSuccess: () => {
       toast.success(`Campaign "${createForm.name}" created successfully`)
+      // ⑩ capture campaign summary for the success dialog
+      setSuccess({ name: createForm.name, channel: createForm.channel, segment: createForm.segment, budget: createForm.budget })
       queryClient.invalidateQueries({ queryKey: ['campaigns', pid] })
       setCreateOpen(false)
       setCreateForm({ name: '', type: 'promotional', channel: 'email', segment: 'all', startDate: '', endDate: '', budget: '', message: '' })
@@ -163,10 +174,9 @@ export function CampaignsView() {
     : 0
 
   const handleCreateCampaign = () => {
-    if (!createForm.name.trim()) {
-      toast.error('Campaign name is required')
-      return
-    }
+    setCreateSubmitted(true)
+    if (!createForm.name.trim()) return
+    if (createForm.budget.trim() && (isNaN(Number(createForm.budget)) || Number(createForm.budget) < 0)) return
     createMutation.mutate()
   }
 
@@ -243,12 +253,17 @@ export function CampaignsView() {
 
       {/* Campaigns Table */}
       <Card>
-        {isLoading ? (
-          <div className="p-8 space-y-3">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
+        {isError ? (
+          <div className="p-6">
+            <ErrorState
+              message={(error as Error)?.message}
+              onRetry={() => void refetch()}
+            />
+          </div>
+        ) : isLoading ? (
+          // ② Loading State — campaigns query in flight
+          <div className="p-4">
+            <LoadingState variant="table" rows={6} columns={5} label="Loading campaigns…" />
           </div>
         ) : (
           <ScrollArea className="max-h-[480px]">
@@ -266,11 +281,45 @@ export function CampaignsView() {
               </TableHeader>
               <TableBody>
                 {filteredCampaigns.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                      No campaigns found.
-                    </TableCell>
-                  </TableRow>
+                  campaigns.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="p-0">
+                        <EmptyState
+                          icon={Megaphone}
+                          title="No campaigns yet"
+                          description="Create your first campaign to reach guest segments with offers and news."
+                          action={
+                            <Button size="sm" onClick={() => setCreateOpen(true)}>
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              Create Campaign
+                            </Button>
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={7} className="p-0">
+                        <NoResultsState
+                          query={searchQuery}
+                          searchLabel="campaigns"
+                          filterNote={
+                            [
+                              statusFilter !== 'all' ? `Status: ${statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}` : null,
+                              typeFilter !== 'all' ? `Type: ${typeFilter.charAt(0).toUpperCase() + typeFilter.slice(1)}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || undefined
+                          }
+                          onClear={() => {
+                            setSearchQuery('')
+                            setStatusFilter('all')
+                            setTypeFilter('all')
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredCampaigns.map((campaign) => (
                     <TableRow key={campaign.id}>
@@ -344,7 +393,9 @@ export function CampaignsView() {
                 placeholder="e.g., Summer Splash Offer"
                 value={createForm.name}
                 onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                aria-invalid={!!nameError || undefined}
               />
+              <FieldError>{nameError}</FieldError>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="space-y-2">
@@ -400,7 +451,9 @@ export function CampaignsView() {
                 placeholder="e.g., 50000"
                 value={createForm.budget}
                 onChange={(e) => setCreateForm((f) => ({ ...f, budget: e.target.value }))}
+                aria-invalid={!!budgetError || undefined}
               />
+              <FieldError>{budgetError}</FieldError>
             </div>
             <div className="space-y-2">
               <Label>Message Preview</Label>
@@ -415,7 +468,7 @@ export function CampaignsView() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button
-              disabled={!createForm.name || createMutation.isPending}
+              disabled={!createForm.name || createMutation.isPending || (createSubmitted && (!!nameError || !!budgetError))}
               onClick={handleCreateCampaign}
             >
               {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -467,6 +520,20 @@ export function CampaignsView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ⑩ Success Dialog — campaign created */}
+      <SuccessDialog
+        open={!!success}
+        onOpenChange={(o) => !o && setSuccess(null)}
+        title="Campaign created"
+        description="Your campaign has been saved as a draft and is ready to launch."
+        details={[
+          { label: 'Name', value: success?.name ?? '' },
+          { label: 'Channel', value: (success?.channel ?? '').toUpperCase() },
+          { label: 'Segment', value: SEGMENT_OPTIONS.find((s) => s.value === success?.segment)?.label ?? success?.segment ?? '' },
+          ...(success?.budget ? [{ label: 'Budget', value: formatNPR(Number(success.budget)) }] : []),
+        ]}
+      />
     </div>
   )
 }

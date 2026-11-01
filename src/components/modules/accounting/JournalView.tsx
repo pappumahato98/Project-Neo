@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useCallback, Fragment, useRef, useEffect } from 'react'
+import { useState, useMemo, useCallback, Fragment, useRef, useEffect, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 
 import { AccountingError } from './AccountingErrorBoundary'
+import { EmptyState, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -231,6 +231,7 @@ export function JournalView() {
   const [showCreate, setShowCreate] = useState(false)
   const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null)
   const [viewingEntry, setViewingEntry] = useState<JournalEntry | null>(null)
+  const [postSuccess, setPostSuccess] = useState<{ title: string; description?: string; details?: { label: string; value: ReactNode }[] } | null>(null)
   const [autoPostOpen, setAutoPostOpen] = useState(false)
 
   // Form state (correction 2: no formDesc, no formRef)
@@ -471,7 +472,17 @@ export function JournalView() {
   const postMutation = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/accounting/${id}`, { method: 'POST' }),
     onSuccess: () => {
-      toast.success('Journal entry posted')
+      setPostSuccess({
+        title: 'Journal entry posted',
+        description: 'The entry has been posted to the ledger.',
+        details: viewingEntry
+          ? [
+              { label: 'Voucher', value: viewingEntry.voucherNo || '—' },
+              { label: 'Date', value: formatDateShort(viewingEntry.date) },
+              { label: 'Amount', value: formatNPR(viewingEntry.totalDebit ?? viewingEntry.lines.reduce((s, l) => s + l.debit, 0)) },
+            ]
+          : undefined,
+      })
       setViewingEntry(null)
       queryClient.invalidateQueries({ queryKey: ['journal-entries', pid] })
     },
@@ -860,13 +871,11 @@ export function JournalView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 8 }).map((_, j) => (
-                        <TableCell key={j}><Skeleton className="h-4 w-[70px]" /></TableCell>
-                      ))}
-                    </TableRow>
-                  ))
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-4">
+                      <LoadingState variant="table" rows={8} columns={6} />
+                    </TableCell>
+                  </TableRow>
                 ) : isError ? (
                   <TableRow>
                     <TableCell colSpan={8}>
@@ -874,15 +883,34 @@ export function JournalView() {
                     </TableCell>
                   </TableRow>
                 ) : entries.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="h-32 text-center">
-                      <FileText className="h-8 w-8 mx-auto text-muted-foreground/50 mb-2" />
-                      <p className="text-sm text-muted-foreground">No journal entries found</p>
-                      {hasActiveFilters && (
-                        <Button variant="link" size="sm" className="h-7 text-xs" onClick={clearFilters}>Clear filters</Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
+                  hasActiveFilters ? (
+                    // ⑥ No Results — filters matched nothing
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <NoResultsState
+                          query={search || undefined}
+                          searchLabel="journal entries"
+                          filterNote={[
+                            statusFilter !== 'all' ? `Status: ${statusFilter}` : null,
+                            sourceModule !== 'all' ? `Source: ${sourceModule}` : null,
+                            (startDate || endDate) ? `Period: ${startDate || '…'} → ${endDate || '…'}` : null,
+                          ].filter(Boolean).join(' · ') || undefined}
+                          onClear={clearFilters}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no journal entries at all
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <EmptyState
+                          icon={FileText}
+                          title="No journal entries yet"
+                          description="Manual and automatic journal entries will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   entries.map(entry => {
                     const isExpanded = expandedId === entry.id
@@ -1626,6 +1654,15 @@ export function JournalView() {
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Post success confirmation */}
+      <SuccessDialog
+        open={!!postSuccess}
+        onOpenChange={(o) => !o && setPostSuccess(null)}
+        title={postSuccess?.title ?? ''}
+        description={postSuccess?.description}
+        details={postSuccess?.details}
+      />
     </div>
     </TooltipProvider>
   )

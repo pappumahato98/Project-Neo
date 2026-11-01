@@ -15,15 +15,15 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   CalendarDays, Download, Sun, Moon, Coffee, Clock,
-  ChevronLeft, ChevronRight, AlertCircle, Save, CircleDot,
+  ChevronLeft, ChevronRight, Save, CircleDot, Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { toDateOnly, formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 type ShiftType = 'morning' | 'evening' | 'night' | 'off' | 'leave'
 
@@ -106,22 +106,6 @@ function fetchShiftAssignments(startDate: string, endDate: string, department?: 
   return apiFetch(`/api/schedules?${params.toString()}`)
 }
 
-function LoadingSkeleton() {
-  return (
-    <div className="space-y-3 p-6">
-      <Skeleton className="h-5 w-48" />
-      <Skeleton className="h-7 w-64" />
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Skeleton key={i} className="h-16 rounded-lg" />
-        ))}
-      </div>
-      <Skeleton className="h-8 w-full max-w-xs" />
-      <Skeleton className="h-96 w-full rounded-lg" />
-    </div>
-  )
-}
-
 function ShiftBadge({ shift, isDirty }: { shift: ShiftType; isDirty?: boolean }) {
   const config = SHIFT_CONFIG[shift]
   const Icon = config.icon
@@ -189,7 +173,7 @@ export function SchedulesView() {
   const mondayDate = weekInfo.monday
 
   // Fetch employees from API
-  const { data: empData, isLoading: empLoading, isError: empError } = useQuery({
+  const { data: empData, isLoading: empLoading, isError: empError, error: empQueryError, refetch: refetchEmployees } = useQuery({
     queryKey: ['employees', pid, 'schedules', filterDept],
     queryFn: () => fetchEmployees(filterDept || undefined),
   })
@@ -343,13 +327,24 @@ export function SchedulesView() {
     toast.success('Schedule exported as Excel')
   }
 
-  if (isLoading) return <LoadingSkeleton />
+  // ② Loading State — employees/schedules queries in flight (weekly grid)
+  if (isLoading) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="table" rows={8} columns={5} label="Loading schedules…" />
+      </div>
+    )
+  }
 
   if (empError) {
+    // ③ Error State — employees query failed (shared component with retry)
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6">
-        <AlertCircle className="h-8 w-8 text-destructive" />
-        <p className="text-sm text-muted-foreground">Failed to load schedule data</p>
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(empQueryError as Error)?.message}
+          onRetry={() => void refetchEmployees()}
+          retryLabel="Reload schedules"
+        />
       </div>
     )
   }
@@ -498,7 +493,21 @@ export function SchedulesView() {
               </div>
               {/* Rows */}
               {filteredSchedule.length === 0 ? (
-                <div className="p-12 text-center text-muted-foreground">No staff found for this department</div>
+                filterDept !== 'All Departments' ? (
+                  // ⑥ No Results — department filter matched nothing
+                  <NoResultsState
+                    searchLabel="staff"
+                    filterNote={`Department: ${filterDept}`}
+                    onClear={() => setFilterDept('All Departments')}
+                  />
+                ) : (
+                  // ① Empty — no active staff to schedule
+                  <EmptyState
+                    icon={Users}
+                    title="No active staff to schedule"
+                    description="Active employees appear here once added to the directory."
+                  />
+                )
               ) : (
                 filteredSchedule.map((entry) => (
                   <div key={entry.employeeId} className="grid grid-cols-[200px_repeat(7,1fr)] border-b last:border-b-0 hover:bg-muted/30 transition-colors">

@@ -15,7 +15,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, PermissionDeniedState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditEntry {
@@ -135,7 +135,7 @@ export function AuditTrailView() {
   params.set('page', String(page))
   params.set('pageSize', '25')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['audit-trail', pid, startDate, endDate, eventType, modFilter, levelFilter, userId, page],
     queryFn: () => apiFetch<{
       entries: AuditEntry[]
@@ -319,18 +319,44 @@ export function AuditTrailView() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-4 space-y-2">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-10 w-full" />
-              ))}
+          {isError ? (
+            // ③/⑦ audit trail is admin-sensitive — 403 renders PermissionDeniedState
+            /403|forbidden|permission/i.test((error as Error)?.message ?? '') ? (
+              <PermissionDeniedState moduleLabel="Audit Trail" />
+            ) : (
+              <div className="p-4">
+                <ErrorState
+                  message={(error as Error)?.message}
+                  onRetry={() => void refetch()}
+                  retryLabel="Reload audit trail"
+                />
+              </div>
+            )
+          ) : isLoading ? (
+            <div className="p-4">
+              <LoadingState variant="table" rows={8} columns={6} />
             </div>
           ) : entries.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground">
-              <Shield className="h-10 w-10 mx-auto mb-2 opacity-40" />
-              <p className="text-sm">No audit events found</p>
-              <p className="text-xs">Try adjusting your filters</p>
-            </div>
+            (startDate || endDate || eventType || modFilter || levelFilter || userId) ? (
+              // ⑥ No Results — filters matched nothing
+              <NoResultsState
+                searchLabel="audit events"
+                filterNote={[
+                  eventType ? `Type: ${eventType}` : null,
+                  modFilter ? `Module: ${modFilter}` : null,
+                  levelFilter ? `Level: ${levelFilter}` : null,
+                  (startDate || endDate) ? `Period: ${startDate || '…'} → ${endDate || '…'}` : null,
+                ].filter(Boolean).join(' · ') || undefined}
+                onClear={resetFilters}
+              />
+            ) : (
+              // ① Empty — no audit events recorded
+              <EmptyState
+                icon={Shield}
+                title="No audit events found"
+                description="Security events and activity logs will appear here."
+              />
+            )
           ) : (
             <ScrollArea className="max-h-[520px]">
               <div className="overflow-x-auto">

@@ -75,6 +75,7 @@ import { toast } from 'sonner'
 import { useNavigationStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 import { optimisticOptions } from '@/lib/optimistic'
+import { FieldError, LoadingState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types (same as RoomBoard) ───────────────────────────────
 interface RoomGuest {
@@ -222,6 +223,7 @@ interface RoomDetailDrawerProps {
 export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerProps) {
   const [oooOpen, setOooOpen] = useState(false)
   const [oooReason, setOooReason] = useState('')
+  const [oooSubmitted, setOooSubmitted] = useState(false)
   const [woOpen, setWoOpen] = useState(false)
   const [woForm, setWoForm] = useState({
     title: '',
@@ -229,9 +231,15 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
     category: 'general' as string,
     priority: 'normal' as string,
   })
+  const [woSuccess, setWoSuccess] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: React.ReactNode }[]
+  } | null>(null)
 
   // ── Edit mode state ──
   const [editMode, setEditMode] = useState(false)
+  const [editSubmitted, setEditSubmitted] = useState(false)
   const [editForm, setEditForm] = useState({
     number: '',
     typeId: '',
@@ -241,6 +249,14 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
     notes: '',
   })
   const [saving, setSaving] = useState(false)
+
+  // ── Inline validation ──
+  const oooReasonError =
+    oooSubmitted && !oooReason.trim() ? 'A reason is required to mark a room out of order' : undefined
+  const editNumberError = editSubmitted && !editForm.number.trim() ? 'Room number is required' : undefined
+  const editTypeError = editSubmitted && !editForm.typeId ? 'Room type is required' : undefined
+  const editFloorError =
+    editSubmitted && (!editForm.floor || editForm.floor < 1) ? 'Floor must be a positive number' : undefined
 
   const { navigateTo } = useNavigationStore()
   const queryClient = useQueryClient()
@@ -264,7 +280,16 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['work-orders', pid] })
-      toast.success(`Work order created for Room ${room.number}`)
+      setWoSuccess({
+        title: 'Work order created',
+        description: `A maintenance request for Room ${room.number} has been logged.`,
+        details: [
+          { label: 'Room', value: room.number },
+          { label: 'Title', value: woForm.title },
+          { label: 'Category', value: woForm.category.charAt(0).toUpperCase() + woForm.category.slice(1) },
+          { label: 'Priority', value: woForm.priority.charAt(0).toUpperCase() + woForm.priority.slice(1) },
+        ],
+      })
       setWoOpen(false)
       setWoForm({ title: '', description: '', category: 'general', priority: 'normal' })
     },
@@ -278,7 +303,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
   const amenities: string[] = room.type.amenities ? JSON.parse(room.type.amenities) : []
 
   // Fetch housekeeping workflow tasks for this room
-  const { data: workflowData } = useQuery({
+  const { data: workflowData, isLoading: workflowLoading } = useQuery({
     queryKey: ['room-workflow', pid, room.id],
     queryFn: () => apiFetch<{ items: WorkflowTask[]; summary: Record<string, number> }>(`/api/housekeeping/workflow?roomId=${room.id}`),
     enabled: open,
@@ -327,10 +352,8 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
   }
 
   const handleOOO = () => {
-    if (!oooReason.trim()) {
-      toast.error('Please provide a reason for marking room out of order')
-      return
-    }
+    setOooSubmitted(true)
+    if (!oooReason.trim()) return
     updateRoomMutation.mutate(
       { id: room.id, status: 'out_of_order', notes: oooReason },
       {
@@ -338,6 +361,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
           toast.success(`Room ${room.number} marked as Out of Order: ${oooReason}`)
           setOooOpen(false)
           setOooReason('')
+          setOooSubmitted(false)
           onOpenChange(false)
         },
       }
@@ -375,18 +399,15 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
 
   const handleCancelEdit = () => {
     setEditMode(false)
+    setEditSubmitted(false)
     setEditForm({ number: '', typeId: '', floor: 1, wing: '', view: '', notes: '' })
   }
 
   const handleSaveEdit = async () => {
-    if (!editForm.number.trim()) {
-      toast.error('Room number is required')
-      return
-    }
-    if (!editForm.typeId) {
-      toast.error('Room type is required')
-      return
-    }
+    setEditSubmitted(true)
+    if (!editForm.number.trim()) return
+    if (!editForm.typeId) return
+    if (!editForm.floor || editForm.floor < 1) return
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
@@ -487,12 +508,14 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                         value={editForm.number}
                         onChange={(e) => setEditForm(f => ({ ...f, number: e.target.value }))}
                         placeholder="e.g., 101"
+                        aria-invalid={!!editNumberError || undefined}
                       />
+                      <FieldError>{editNumberError}</FieldError>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="edit-type" className="text-xs">Room Type</Label>
                       <Select value={editForm.typeId} onValueChange={(v) => setEditForm(f => ({ ...f, typeId: v }))}>
-                        <SelectTrigger id="edit-type" className="h-9 text-xs">
+                        <SelectTrigger id="edit-type" className="h-9 text-xs" aria-invalid={!!editTypeError || undefined}>
                           <SelectValue placeholder="Select room type" />
                         </SelectTrigger>
                         <SelectContent>
@@ -503,6 +526,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                           ))}
                         </SelectContent>
                       </Select>
+                      <FieldError>{editTypeError}</FieldError>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-2">
@@ -514,7 +538,9 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                           className="h-9 text-xs"
                           value={editForm.floor}
                           onChange={(e) => setEditForm(f => ({ ...f, floor: parseInt(e.target.value) || 1 }))}
+                          aria-invalid={!!editFloorError || undefined}
                         />
+                        <FieldError>{editFloorError}</FieldError>
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="edit-wing" className="text-xs">Wing</Label>
@@ -926,12 +952,14 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                                 value={oooReason}
                                 onChange={(e) => setOooReason(e.target.value)}
                                 rows={3}
+                                aria-invalid={!!oooReasonError || undefined}
                               />
+                              <FieldError>{oooReasonError}</FieldError>
                             </div>
                           </div>
                           <DialogFooter>
                             <Button variant="outline" onClick={() => setOooOpen(false)}>Cancel</Button>
-                            <Button variant="destructive" onClick={handleOOO}>
+                            <Button variant="destructive" onClick={handleOOO} disabled={!oooReason.trim()}>
                               Confirm Out of Order
                             </Button>
                           </DialogFooter>
@@ -941,7 +969,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                   </section>
 
                   {/* ── Housekeeping Workflow Tasks ────────── */}
-                  {workflowTasks.length > 0 && (
+                  {(workflowLoading || workflowTasks.length > 0) && (
                     <>
                       <Separator />
                       <section>
@@ -951,31 +979,39 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                             Housekeeping Tasks
                           </div>
                         </h3>
-                        <div className="space-y-1.5">
-                          {workflowTasks.map((task) => {
-                            const wfStatus = WF_STATUS_CONFIG[task.status] || WF_STATUS_CONFIG.open
-                            return (
-                              <div key={task.id} className="flex items-start gap-2 rounded-md border bg-muted/30 p-2">
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-xs font-medium truncate">{task.title}</p>
-                                  <div className="flex items-center gap-1.5 mt-0.5">
-                                    <Badge variant="secondary" className={cn('text-[10px] px-1.5 py-0 h-4', wfStatus.color)}>
-                                      {wfStatus.label}
-                                    </Badge>
-                                    {task.assignedByName && (
-                                      <span className="text-[10px] text-muted-foreground truncate">
-                                        {task.assignedByName}
-                                      </span>
-                                    )}
+                        {workflowLoading ? (
+                          <LoadingState
+                            variant="inline"
+                            label="Loading housekeeping tasks…"
+                            className="py-2"
+                          />
+                        ) : (
+                          <div className="space-y-1.5">
+                            {workflowTasks.map((task) => {
+                              const wfStatus = WF_STATUS_CONFIG[task.status] || WF_STATUS_CONFIG.open
+                              return (
+                                <div key={task.id} className="flex items-start gap-2 rounded-md border bg-muted/30 p-2">
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-xs font-medium truncate">{task.title}</p>
+                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                      <Badge variant="secondary" className={cn('text-[10px] px-1.5 py-0 h-4', wfStatus.color)}>
+                                        {wfStatus.label}
+                                      </Badge>
+                                      {task.assignedByName && (
+                                        <span className="text-[10px] text-muted-foreground truncate">
+                                          {task.assignedByName}
+                                        </span>
+                                      )}
+                                    </div>
                                   </div>
+                                  {task.priority === 'high' && (
+                                    <AlertTriangle className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
+                                  )}
                                 </div>
-                                {task.priority === 'high' && (
-                                  <AlertTriangle className="size-3.5 text-amber-500 shrink-0 mt-0.5" />
-                                )}
-                              </div>
-                            )
-                          })}
-                        </div>
+                              )
+                            })}
+                          </div>
+                        )}
                       </section>
                     </>
                   )}
@@ -1028,6 +1064,15 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
           </ScrollArea>
         </SheetContent>
       </Sheet>
+
+      {/* Work Order Success Dialog */}
+      <SuccessDialog
+        open={!!woSuccess}
+        onOpenChange={(o) => !o && setWoSuccess(null)}
+        title={woSuccess?.title ?? ''}
+        description={woSuccess?.description}
+        details={woSuccess?.details}
+      />
     </>
   )
 }

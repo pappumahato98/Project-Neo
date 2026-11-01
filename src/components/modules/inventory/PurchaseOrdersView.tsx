@@ -1,7 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -25,7 +25,6 @@ import {
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@/components/ui/tabs'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -36,6 +35,7 @@ import {
 import { cn, formatNPR } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, NoResultsInline, SuccessDialog } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -198,6 +198,7 @@ export function PurchaseOrdersView() {
   const [grnViewOpen, setGrnViewOpen] = useState(false)
   const [selectedPO, setSelectedPO] = useState<PurchaseOrder | null>(null)
   const [selectedGRN, setSelectedGRN] = useState<GRN | null>(null)
+  const [statusSuccess, setStatusSuccess] = useState<{ title: string; description?: string; details?: { label: string; value: ReactNode }[] } | null>(null)
   const [nextStatus, setNextStatus] = useState('')
   const [form, setForm] = useState<POForm>(EMPTY_PO_FORM)
 
@@ -207,7 +208,7 @@ export function PurchaseOrdersView() {
   const [grnNotes, setGrnNotes] = useState('')
 
   // ── Queries ─────────────────────────────────────────────────
-  const { data: poData, isLoading: poLoading } = useQuery({
+  const { data: poData, isLoading: poLoading, isError: poIsError, error: poError, refetch: refetchPOs } = useQuery({
     queryKey: ['purchase-orders', pid],
     queryFn: fetchPurchaseOrders,
   })
@@ -222,7 +223,7 @@ export function PurchaseOrdersView() {
     queryFn: fetchInventoryItems,
   })
 
-  const { data: grnData, isLoading: grnLoading } = useQuery({
+  const { data: grnData, isLoading: grnLoading, isError: grnIsError, error: grnError, refetch: refetchGRNs } = useQuery({
     queryKey: ['grns', pid],
     queryFn: fetchGRNs,
   })
@@ -283,7 +284,22 @@ export function PurchaseOrdersView() {
       }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['purchase-orders', pid] })
-      toast.success(`PO updated to ${variables.status.charAt(0).toUpperCase() + variables.status.slice(1)}`)
+      if (variables.status === 'approved') {
+        const po = purchaseOrders.find((p) => p.id === variables.id)
+        setStatusSuccess({
+          title: 'Purchase order approved',
+          description: 'The purchase order is approved and ready for fulfillment.',
+          details: po
+            ? [
+                { label: 'PO Number', value: po.poNumber },
+                { label: 'Vendor', value: po.vendor },
+                { label: 'Total', value: formatNPR(po.totalAmount) },
+              ]
+            : undefined,
+        })
+      } else {
+        toast.success(`PO updated to ${variables.status.charAt(0).toUpperCase() + variables.status.slice(1)}`)
+      }
     },
     onError: (err: Error) => {
       toast.error(err.message || 'Failed to update purchase order')
@@ -452,48 +468,24 @@ export function PurchaseOrdersView() {
   if (poLoading) {
     return (
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-4 w-56 mt-1" />
-          </div>
-          <Skeleton className="h-9 w-32" />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-2.5">
-              <div className="flex items-center gap-2">
-                <Skeleton className="h-10 w-10 rounded-lg" />
-                <div className="space-y-1">
-                  <Skeleton className="h-3 w-20" />
-                  <Skeleton className="h-5 w-12" />
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <Skeleton className="h-7 flex-1 max-w-sm" />
-          <Skeleton className="h-7 w-[130px]" />
-          <Skeleton className="h-7 w-[160px]" />
-        </div>
+        <LoadingState variant="cards" count={4} className="gap-2 p-0 lg:grid-cols-4" />
         <Card className="py-0">
           <CardContent className="p-0">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 px-4 py-3 border-b last:border-0">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-4 w-20 hidden md:block" />
-                <Skeleton className="h-4 w-8" />
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-4 w-16 hidden sm:block" />
-                <Skeleton className="h-4 w-16" />
-                <Skeleton className="h-4 w-24 hidden lg:block" />
-              </div>
-            ))}
+            <LoadingState variant="table" rows={5} columns={7} />
           </CardContent>
         </Card>
       </div>
+    )
+  }
+
+  // ③ Error State — purchase orders query failed
+  if (poIsError) {
+    return (
+      <ErrorState
+        message={(poError as Error)?.message}
+        onRetry={() => void refetchPOs()}
+        retryLabel="Reload purchase orders"
+      />
     )
   }
 
@@ -636,11 +628,41 @@ export function PurchaseOrdersView() {
                   </TableHeader>
                   <TableBody>
                     {filteredPOs.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
-                          No purchase orders found.
-                        </TableCell>
-                      </TableRow>
+                      (searchQuery || statusFilter !== 'all' || vendorFilter !== 'all') ? (
+                        // ⑥ No Results — search/status/vendor filters matched nothing
+                        <TableRow>
+                          <TableCell colSpan={9}>
+                            <NoResultsState
+                              query={searchQuery || undefined}
+                              searchLabel="purchase orders"
+                              filterNote={[
+                                statusFilter !== 'all' ? `Status: ${statusFilter}` : null,
+                                vendorFilter !== 'all'
+                                  ? `Vendor: ${vendors.find((v) => v.id === vendorFilter)?.name ?? vendorFilter}`
+                                  : null,
+                              ].filter(Boolean).join(' · ') || undefined}
+                              onClear={() => { setSearchQuery(''); setStatusFilter('all'); setVendorFilter('all') }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        // ① Empty — no purchase orders at all
+                        <TableRow>
+                          <TableCell colSpan={9}>
+                            <EmptyState
+                              icon={FileText}
+                              title="No purchase orders yet"
+                              description="Create a purchase order to order stock from your vendors."
+                              action={
+                                <Button size="sm" className="gap-1" onClick={openCreate}>
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Create New PO
+                                </Button>
+                              }
+                            />
+                          </TableCell>
+                        </TableRow>
+                      )
                     ) : (
                       filteredPOs.map((po) => (
                         <TableRow key={po.id}>
@@ -731,15 +753,25 @@ export function PurchaseOrdersView() {
         <TabsContent value="grns" className="mt-2 space-y-2">
           {grnLoading ? (
             <Card className="p-3">
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={5} columns={5} />
+            </Card>
+          ) : grnIsError ? (
+            // ③ Error State — GRN query failed
+            <Card className="p-4">
+              <ErrorState
+                message={(grnError as Error)?.message}
+                onRetry={() => void refetchGRNs()}
+                retryLabel="Reload GRNs"
+              />
             </Card>
           ) : grns.length === 0 ? (
-            <Card className="p-6 text-center">
-              <Archive className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No Goods Received Notes yet</p>
-              <p className="text-xs text-muted-foreground mt-1">Receive goods against a purchase order to create a GRN</p>
+            <Card className="p-6">
+              <EmptyState
+                size="sm"
+                icon={Archive}
+                title="No Goods Received Notes yet"
+                description="Receive goods against a purchase order to create a GRN."
+              />
             </Card>
           ) : (
             <Card className="py-0">
@@ -804,7 +836,9 @@ export function PurchaseOrdersView() {
                     <SelectValue placeholder="Select vendor" />
                   </SelectTrigger>
                   <SelectContent>
-                    {vendors.map((v) => (
+                    {vendors.length === 0 ? (
+                      <NoResultsInline searchLabel="vendors" />
+                    ) : vendors.map((v) => (
                       <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -1356,6 +1390,15 @@ export function PurchaseOrdersView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Approval success confirmation */}
+      <SuccessDialog
+        open={!!statusSuccess}
+        onOpenChange={(o) => !o && setStatusSuccess(null)}
+        title={statusSuccess?.title ?? ''}
+        description={statusSuccess?.description}
+        details={statusSuccess?.details}
+      />
     </div>
   )
 }

@@ -7,7 +7,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -26,6 +25,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface Exchange {
   id: string
@@ -85,7 +85,7 @@ export function ShiftExchangeView() {
   const [formTargetId, setFormTargetId] = useState('')
   const [formReason, setFormReason] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['shift-exchange', pid, statusFilter],
     queryFn: () =>
       apiFetch<{ exchanges: Exchange[]; stats: Record<string, number> }>(
@@ -159,19 +159,24 @@ export function ShiftExchangeView() {
     })
   }
 
+  // ② Loading State — shift-exchange query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div><Skeleton className="h-5 w-36" /><Skeleton className="h-3 w-64 mt-1" /></div>
-          <Skeleton className="h-9 w-40" />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-2.5"><Skeleton className="h-10 w-full" /></Card>
-          ))}
-        </div>
-        <Card><Skeleton className="h-64 w-full" /></Card>
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="table" rows={6} columns={5} label="Loading exchange requests…" />
+      </div>
+    )
+  }
+
+  // ③ Error State — shift-exchange query failed
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload requests"
+        />
       </div>
     )
   }
@@ -350,11 +355,35 @@ export function ShiftExchangeView() {
               </TableHeader>
               <TableBody>
                 {exchanges.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="h-24 text-center text-xs text-muted-foreground">
-                      No exchange requests found.
-                    </TableCell>
-                  </TableRow>
+                  statusFilter !== 'all' ? (
+                    // ⑥ No Results — status filter matched nothing
+                    <TableRow>
+                      <TableCell colSpan={9}>
+                        <NoResultsState
+                          searchLabel="exchange requests"
+                          filterNote={`Status: ${statusFilter}`}
+                          onClear={() => setStatusFilter('all')}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no exchange requests at all
+                    <TableRow>
+                      <TableCell colSpan={9}>
+                        <EmptyState
+                          icon={ArrowRightLeft}
+                          title="No exchange requests yet"
+                          description="Shift exchange requests from staff will appear here for approval."
+                          action={
+                            <Button size="sm" onClick={() => setDialogOpen(true)}>
+                              <Plus className="h-3.5 w-3.5" />
+                              Request Exchange
+                            </Button>
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   exchanges.map((entry) => (
                     <TableRow key={entry.id}>

@@ -7,9 +7,9 @@ import { Badge } from '@/components/ui/badge'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Percent, Tag, Settings2 } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingState, PermissionDeniedState } from '@/components/shared/states'
 import { formatNPR } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 
@@ -42,10 +42,13 @@ function fetchRevenue() {
 export function PricingView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['revenue-pricing', pid],
     queryFn: fetchRevenue,
   })
+
+  const errorMsg = (error as Error)?.message ?? ''
+  const isForbidden = /403|forbidden|permission/i.test(errorMsg)
 
   return (
     <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
@@ -53,6 +56,21 @@ export function PricingView() {
         <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Pricing Rules</h1>
         <p className="text-xs text-muted-foreground">Rate plans and pricing configuration</p>
       </div>
+
+      {isError && (
+        isForbidden ? (
+          <PermissionDeniedState
+            moduleLabel="Pricing Rules"
+            message="Pricing and rate plan configuration is restricted to managers and administrators. Your changes would affect every channel, so only senior roles can view these rules."
+          />
+        ) : (
+          <ErrorState
+            message={errorMsg}
+            onRetry={() => void refetch()}
+            retryLabel="Retry"
+          />
+        )
+      )}
 
       {/* Rate Plans */}
       <Card>
@@ -77,15 +95,22 @@ export function PricingView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 6 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 6 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
+                  <TableRow>
+                    <TableCell colSpan={6} className="py-4">
+                      <LoadingState variant="table" rows={6} columns={5} />
+                    </TableCell>
+                  </TableRow>
+                ) : isError ? null : data?.ratePlans?.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="p-0">
+                      <EmptyState
+                        size="sm"
+                        icon={Tag}
+                        title="No rate plans yet"
+                        description="Rate plans created for your room types and channels will be listed here."
+                      />
+                    </TableCell>
+                  </TableRow>
                 ) : data?.ratePlans?.map((plan: RatePlan) => (
                   <TableRow key={plan.id}>
                     <TableCell className="font-medium">{plan.name}</TableCell>
@@ -125,12 +150,14 @@ export function PricingView() {
         <CardContent>
           <div className="space-y-2">
             {isLoading ? (
-              Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="rounded-lg border p-2.5">
-                  <Skeleton className="h-5 w-[200px]" />
-                  <Skeleton className="h-4 w-[300px] mt-2" />
-                </div>
-              ))
+              <LoadingState variant="table" rows={4} columns={3} />
+            ) : !isError && data?.pricingRules?.length === 0 ? (
+              <EmptyState
+                size="sm"
+                icon={Percent}
+                title="No pricing rules configured"
+                description="Seasonal adjustments, discounts, and surcharges will appear here once configured."
+              />
             ) : data?.pricingRules?.map((rule: PricingRule) => (
               <div key={rule.id} className="rounded-lg border p-2.5 flex items-center justify-between flex-wrap gap-2">
                 <div className="space-y-1">

@@ -1,8 +1,7 @@
 'use client'
 
-import React, { Suspense, useState, useEffect, ComponentType } from 'react'
-import { AlertTriangle, LayoutDashboard, Lock, RefreshCw, ShieldAlert } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import React, { useState, useEffect, ComponentType } from 'react'
+import { LayoutDashboard } from 'lucide-react'
 import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
@@ -12,10 +11,12 @@ import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
 import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
-import { Button } from '@/components/ui/button'
-import { NetworkStatusBanner } from '@/components/shared/network-status-banner'
-import { SessionExpiredDialog } from '@/components/shared/session-expired-dialog'
-import { LoadingState } from '@/components/states/ui-states'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PermissionDeniedState,
+} from '@/components/shared/states'
 
 // ─── Module import map — each module is loaded ON DEMAND when selected ──
 type ModuleImportFn = () => Promise<{ default: ComponentType<any> }>
@@ -45,82 +46,51 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
 // Module cache to avoid re-importing
 const moduleCache = new Map<string, ComponentType<any>>()
 
-// ─── Module Loading State ──
+// ─── Module Loading — unified ② LoadingState skeleton ──
 function ModuleLoader() {
   const { activeModule } = useNavigationStore()
   const navItem = NAV_ITEMS.find((item) => item.id === activeModule)
   const label = navItem?.label ?? activeModule
-  return (
-    <LoadingState
-      size="page"
-      variant="skeleton"
-      skeleton="cards"
-      label={`Loading ${label}…`}
-      hint="Preparing the module — this happens once per session"
-      className="p-6"
-    />
-  )
+  return <LoadingState variant="page" label={`Loading ${label}…`} />
 }
 
-// ─── Placeholder Content ──
+// ─── Placeholder Content — unified ① EmptyState ("coming soon") ──
 function ModulePlaceholder({ moduleId, subModuleId }: { moduleId: string; subModuleId: string | null }) {
   const navItem = NAV_ITEMS.find((item) => item.id === moduleId)
   const subItem = navItem?.children?.find((c) => c.id === subModuleId ?? '')
   const label = subItem ? subItem.label : navItem?.label ?? moduleId
   const Icon = navItem?.icon ?? LayoutDashboard
-  const color = navItem?.color ?? 'text-emerald-600'
 
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <div className={cn(
-          'flex size-16 items-center justify-center rounded-2xl bg-muted/50',
-          color.replace('text-', 'text-').replace('600', '100')
-        )}>
-          <Icon className={cn('size-8', color)} />
-        </div>
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{label}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {subItem ? `${navItem?.label} > ${subItem.label}` : `${navItem?.label} module`}
-          </p>
-        </div>
-        <p className="max-w-md text-sm text-muted-foreground">
-          This module is ready to be implemented. Navigate using the sidebar to explore different sections of the hotel management system.
-        </p>
-      </div>
+      <EmptyState
+        icon={Icon}
+        title={label}
+        size="lg"
+        description={
+          <>
+            {subItem ? `${navItem?.label} → ${subItem.label}` : `${navItem?.label ?? moduleId} module`}
+            <span className="mt-1 block">This section is ready to be implemented. Explore other modules using the sidebar.</span>
+          </>
+        }
+      />
     </div>
   )
 }
 
-// ─── Module Load Error — shown when a module chunk fails to load ──
-// (e.g. network failure or a stale tab that survived a redeploy)
+// ─── Module Load Error — unified ③ ErrorState (chunk load failure) ──
 function ModuleLoadError({ moduleId, onRetry }: { moduleId: string; onRetry: () => void }) {
   const navItem = NAV_ITEMS.find((item) => item.id === moduleId)
   const label = navItem?.label ?? moduleId
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <div className="flex size-16 items-center justify-center rounded-2xl bg-amber-50 dark:bg-amber-950/30">
-          <AlertTriangle className="size-8 text-amber-500" />
-        </div>
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{label} couldn&apos;t load</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            A new version of the app may have been deployed. Reload the page or retry below.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button onClick={() => window.location.reload()} variant="outline" size="sm">
-            <RefreshCw className="size-4" />
-            Reload Page
-          </Button>
-          <Button onClick={onRetry} size="sm">
-            <RefreshCw className="size-4" />
-            Try Again
-          </Button>
-        </div>
-      </div>
+      <ErrorState
+        title={`${label} couldn't load`}
+        message="A new version of the app may have been deployed. Reload the page or try again."
+        retryLabel="Try Again"
+        onRetry={onRetry}
+        className="w-full max-w-md"
+      />
     </div>
   )
 }
@@ -192,31 +162,14 @@ function DynamicModule({ moduleId, propertyId }: { moduleId: string; propertyId:
   )
 }
 
-// ─── Access Denied Component ──
+// ─── Access Denied — unified ⑦ PermissionDeniedState ──
 function AccessDenied({ moduleId }: { moduleId: string }) {
   const navItem = NAV_ITEMS.find((item) => item.id === moduleId)
   const label = navItem?.label ?? moduleId
 
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <div className="flex flex-col items-center gap-4 text-center">
-        <div className="flex size-16 items-center justify-center rounded-2xl bg-red-50 dark:bg-red-950/30">
-          <ShieldAlert className="size-8 text-red-500" />
-        </div>
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Access Denied</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {label} module
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-sm text-red-500">
-          <Lock className="size-4" />
-          <span>You don&apos;t have permission to access this module</span>
-        </div>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Contact your system administrator to request access, or navigate to a different module using the sidebar.
-        </p>
-      </div>
+      <PermissionDeniedState moduleLabel={label} showBackButton={false} className="w-full max-w-md" />
     </div>
   )
 }
@@ -294,15 +247,10 @@ export function AppShell() {
           and let the wrapper scroll under the fixed sidebar. */}
       <SidebarInset className="min-h-0 min-w-0">
         <AppHeader />
-        {/* Global No-Internet / Slow-Network state (sticky, auto-hides) */}
-        <NetworkStatusBanner />
         <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
           <MainContent />
         </div>
       </SidebarInset>
-
-      {/* Global Session-Expired state — secure re-sign-in on 401 */}
-      <SessionExpiredDialog />
 
       {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue */}
       {showWelcomeOverlay && isAdminUser && (

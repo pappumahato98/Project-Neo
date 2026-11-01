@@ -16,7 +16,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -25,6 +24,7 @@ import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface AccountingPeriod {
@@ -166,9 +166,7 @@ export function PeriodCloseView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>)}
-        </div>
+        <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load periods" />
       ) : (
@@ -206,15 +204,19 @@ export function PeriodCloseView() {
       {/* Period Calendar/List */}
       <Card className="p-3">
         {isLoading ? (
-          <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+          <LoadingState variant="table" rows={6} columns={5} />
         ) : !data?.periods.length ? (
-          <div className="text-center py-8">
-            <CalendarDays className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-            <p className="text-xs text-muted-foreground">No accounting periods defined</p>
-            <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-3 w-3 mr-1" />Open First Period
-            </Button>
-          </div>
+          <EmptyState
+            size="sm"
+            icon={CalendarDays}
+            title="No accounting periods defined"
+            description="Open an accounting period to start posting entries."
+            action={
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-3 w-3 mr-1" />Open First Period
+              </Button>
+            }
+          />
         ) : (
           <div className="max-h-96 overflow-y-auto">
             <Table>

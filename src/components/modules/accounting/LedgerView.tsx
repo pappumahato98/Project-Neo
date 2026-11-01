@@ -17,9 +17,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import {
   Search, X, Plus, MoreHorizontal, Pencil, Ban, CheckCircle2,
-  Download, Printer, FileText, ChevronDown, ChevronRight, ArrowUpDown,
+  Download, Printer, FileText, ChevronDown, ChevronRight, ArrowUpDown, Landmark,
 } from 'lucide-react'
 
 // ─── Types ───────────────────────────────────────────────────────
@@ -418,29 +418,24 @@ export function LedgerView() {
            ═══════════════════════════════════════════════════════════ */}
         <TabsContent value="chart" className="flex flex-col gap-2">
           {/* KPI Cards */}
-          <div className="grid gap-2 grid-cols-3 sm:grid-cols-6">
-            {isLoading
-              ? Array.from({ length: 6 }).map((_, i) => (
-                <Card key={i} className="p-3"><Skeleton className="h-4 w-12 mb-1" /><Skeleton className="h-6 w-8" /></Card>
-              ))
-              : (
-                <>
-                  <Card className="p-3">
-                    <p className="text-xs text-muted-foreground">Total</p>
-                    <p className="text-lg font-bold">{totalCount}</p>
-                  </Card>
-                  {ACCOUNT_TYPES.map((t) => (
-                    <Card key={t} className="p-3">
-                      <Badge variant="outline" className={cn('text-[10px] px-1.5 py-0', TYPE_BADGE_CLASSES[t])}>
-                        {TYPE_LABELS[t] ?? t}
-                      </Badge>
-                      <p className="text-lg font-bold mt-1">{typeBreakdown[t] ?? 0}</p>
-                    </Card>
-                  ))}
-                </>
-              )
-            }
-          </div>
+          {isLoading ? (
+            <LoadingState variant="cards" count={6} className="grid-cols-3 gap-2 p-0 sm:grid-cols-6 lg:grid-cols-6" />
+          ) : (
+            <div className="grid gap-2 grid-cols-3 sm:grid-cols-6">
+              <Card className="p-3">
+                <p className="text-xs text-muted-foreground">Total</p>
+                <p className="text-lg font-bold">{totalCount}</p>
+              </Card>
+              {ACCOUNT_TYPES.map((t) => (
+                <Card key={t} className="p-3">
+                  <Badge variant="outline" className={cn('text-[10px] px-1.5 py-0', TYPE_BADGE_CLASSES[t])}>
+                    {TYPE_LABELS[t] ?? t}
+                  </Badge>
+                  <p className="text-lg font-bold mt-1">{typeBreakdown[t] ?? 0}</p>
+                </Card>
+              ))}
+            </div>
+          )}
 
           {/* Filter Bar */}
           <div className="flex flex-wrap items-center gap-2">
@@ -527,23 +522,48 @@ export function LedgerView() {
                     </TableHeader>
                     <TableBody>
                       {isLoading
-                        ? Array.from({ length: 8 }).map((_, i) => (
-                          <TableRow key={i}>
-                            {Array.from({ length: 10 }).map((_, j) => (
-                              <TableCell key={j}><Skeleton className="h-4 w-[60px]" /></TableCell>
-                            ))}
+                        ? (
+                          <TableRow>
+                            <TableCell colSpan={10} className="py-4">
+                              <LoadingState variant="table" rows={8} columns={6} />
+                            </TableCell>
                           </TableRow>
-                        ))
+                        )
                         : filteredAccounts.length === 0
                           ? (
-                            <TableRow>
-                              <TableCell colSpan={10} className="h-32 text-center">
-                                <p className="text-sm text-muted-foreground">No accounts found</p>
-                                <Button variant="link" size="sm" className="text-xs" onClick={openAddDialog}>
-                                  Add your first account
-                                </Button>
-                              </TableCell>
-                            </TableRow>
+                            (filterType || searchQuery || filterStatus || filterDepartment) ? (
+                              // ⑥ No Results — search/type/status/department filters matched nothing
+                              <TableRow>
+                                <TableCell colSpan={10}>
+                                  <NoResultsState
+                                    query={searchQuery || undefined}
+                                    searchLabel="accounts"
+                                    filterNote={[
+                                      filterType ? `Type: ${filterType}` : null,
+                                      filterStatus ? `Status: ${filterStatus === 'true' ? 'Active' : 'Inactive'}` : null,
+                                      filterDepartment ? `Department: ${filterDepartment}` : null,
+                                    ].filter(Boolean).join(' · ') || undefined}
+                                    onClear={() => { setFilterType(''); setSearchQuery(''); setFilterStatus(''); setFilterDepartment('') }}
+                                  />
+                                </TableCell>
+                              </TableRow>
+                            ) : (
+                              // ① Empty — no accounts at all
+                              <TableRow>
+                                <TableCell colSpan={10}>
+                                  <EmptyState
+                                    icon={Landmark}
+                                    title="No accounts found"
+                                    description="Set up your chart of accounts to start posting transactions."
+                                    action={
+                                      <Button size="sm" className="gap-1" onClick={openAddDialog}>
+                                        <Plus className="size-3.5" /> Add your first account
+                                      </Button>
+                                    }
+                                  />
+                                </TableCell>
+                              </TableRow>
+                            )
                           )
                           : ACCOUNT_TYPES.map((type) => {
                             const group = groupedAccounts[type]
@@ -695,22 +715,19 @@ export function LedgerView() {
           {/* Statement Content */}
           {!statementAccountId
             ? (
-              <Card className="p-12 text-center">
-                <FileText className="size-10 mx-auto text-muted-foreground/40 mb-3" />
-                <p className="text-sm text-muted-foreground">Select an account to view its statement</p>
+              <Card className="p-3">
+                <EmptyState
+                  size="sm"
+                  icon={FileText}
+                  title="Select an account to view its statement"
+                  description="Pick an account above to load its transaction history and running balance."
+                />
               </Card>
             )
             : statementLoading
               ? (
-                <Card className="p-6 space-y-3">
-                  <Skeleton className="h-5 w-48" />
-                  <Skeleton className="h-4 w-64" />
-                  <Skeleton className="h-4 w-32" />
-                  <div className="space-y-2 mt-4">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Skeleton key={i} className="h-8 w-full" />
-                    ))}
-                  </div>
+                <Card className="p-6">
+                  <LoadingState variant="detail" />
                 </Card>
               )
               : statementError
@@ -759,9 +776,12 @@ export function LedgerView() {
                       {/* Lines Table */}
                       {statementData.lines.length === 0
                         ? (
-                          <div className="py-8 text-center">
-                            <p className="text-sm text-muted-foreground">No transactions found for this period</p>
-                          </div>
+                          <EmptyState
+                            size="sm"
+                            icon={FileText}
+                            title="No transactions in this period"
+                            description="Transactions posted to this account will appear here."
+                          />
                         )
                         : (
                           <div className="max-h-[400px] overflow-y-auto">

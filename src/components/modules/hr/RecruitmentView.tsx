@@ -7,7 +7,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
@@ -27,6 +26,7 @@ import { formatDateShort, toDateOnly } from '@/lib/format'
 import { formatNPR } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface Application {
   id: string
@@ -117,7 +117,7 @@ export function RecruitmentView() {
   const [formSalaryMax, setFormSalaryMax] = useState('')
   const [formDeadline, setFormDeadline] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['recruitment', pid, deptFilter, statusFilter],
     queryFn: () =>
       apiFetch<{ postings: Posting[]; stats: Record<string, number> }>(
@@ -125,16 +125,16 @@ export function RecruitmentView() {
       ),
   })
 
-  const { data: appData } = useQuery({
+  const { data: appData, isError: appIsError, error: appError, refetch: refetchApps } = useQuery({
     queryKey: ['recruitment-applications', pid, selectedPosting?.id],
     queryFn: () => apiFetch<{ applications: Application[] }>(`/api/recruitment/applications?postingId=${selectedPosting?.id}`),
     enabled: !!selectedPosting?.id && appDialogOpen,
   })
 
-  const postings = data?.postings ?? []
+  const postings = useMemo(() => data?.postings ?? [], [data])
   const stats = data?.stats ?? {}
 
-  const applications = appData?.applications ?? []
+  const applications = useMemo(() => appData?.applications ?? [], [appData])
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiFetch('/api/recruitment', { method: 'POST', body: JSON.stringify(body) }),
@@ -232,23 +232,24 @@ export function RecruitmentView() {
     toast.success('Postings exported as Excel')
   }
 
+  // ② Loading State — postings query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div><Skeleton className="h-5 w-32" /><Skeleton className="h-3 w-56 mt-1" /></div>
-          <Skeleton className="h-9 w-28" />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-2.5"><Skeleton className="h-12 w-full" /></Card>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i}><Skeleton className="h-44 w-full" /></Card>
-          ))}
-        </div>
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="cards" count={6} label="Loading postings…" />
+      </div>
+    )
+  }
+
+  // ③ Error State — recruitment query failed
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload postings"
+        />
       </div>
     )
   }
@@ -423,9 +424,39 @@ export function RecruitmentView() {
       {/* Job Cards Grid */}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {filteredPostings.length === 0 ? (
-          <Card className="col-span-full">
-            <CardContent className="py-8 text-center text-xs text-muted-foreground">No job postings found</CardContent>
-          </Card>
+          (searchQuery || deptFilter !== 'All Departments' || statusFilter !== 'All Statuses') ? (
+            // ⑥ No Results — search/department/status filters matched nothing
+            <Card className="col-span-full">
+              <CardContent className="p-4">
+                <NoResultsState
+                  query={searchQuery || undefined}
+                  searchLabel="job postings"
+                  filterNote={[
+                    deptFilter !== 'All Departments' ? `Department: ${deptFilter}` : null,
+                    statusFilter !== 'All Statuses' ? `Status: ${statusFilter}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={() => { setSearchQuery(''); setDeptFilter('All Departments'); setStatusFilter('All Statuses') }}
+                />
+              </CardContent>
+            </Card>
+          ) : (
+            // ① Empty — no job postings at all
+            <Card className="col-span-full">
+              <CardContent className="p-4">
+                <EmptyState
+                  icon={Briefcase}
+                  title="No job postings yet"
+                  description="Create a job posting to start recruiting candidates."
+                  action={
+                    <Button size="sm" onClick={() => setDialogOpen(true)}>
+                      <Plus className="h-3.5 w-3.5" />
+                      New Posting
+                    </Button>
+                  }
+                />
+              </CardContent>
+            </Card>
+          )
         ) : (
           filteredPostings.map((job) => {
             const maxPipeline = Math.max(job.appliedCount, job.screeningCount, job.interviewCount, job.offerCount)
@@ -556,7 +587,19 @@ export function RecruitmentView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {applications.map((app) => (
+                {appIsError ? (
+                  // ③ Error State — applications query failed
+                  <TableRow>
+                    <TableCell colSpan={4}>
+                      <ErrorState
+                        variant="inline"
+                        message={(appError as Error)?.message}
+                        onRetry={() => void refetchApps()}
+                        retryLabel="Reload applicants"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : applications.map((app) => (
                   <TableRow key={app.id}>
                     <TableCell className="text-xs font-medium">{app.applicantName}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">
@@ -583,9 +626,16 @@ export function RecruitmentView() {
                     <TableCell className="text-xs text-muted-foreground">{formatDateShort(app.appliedAt)}</TableCell>
                   </TableRow>
                 ))}
-                {applications.length === 0 && (
+                {applications.length === 0 && !appIsError && (
                   <TableRow>
-                    <TableCell colSpan={4} className="text-center py-6 text-xs text-muted-foreground">No applicants yet</TableCell>
+                    <TableCell colSpan={4}>
+                      <EmptyState
+                        size="sm"
+                        icon={Users}
+                        title="No applicants yet"
+                        description="Applications for this posting will appear here."
+                      />
+                    </TableCell>
                   </TableRow>
                 )}
               </TableBody>

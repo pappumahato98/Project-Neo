@@ -22,7 +22,6 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -32,6 +31,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface RequisitionItem {
@@ -93,9 +93,12 @@ export function RequisitionsView() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedReq, setSelectedReq] = useState<Requisition | null>(null)
   const [form, setForm] = useState<ReqForm>(EMPTY_REQ_FORM)
+  // ⑨ live form validation — requestor + at least one valid item line
+  const [requestorTouched, setRequestorTouched] = useState(false)
+  const [itemsTouched, setItemsTouched] = useState(false)
 
   // ── Query ──────────────────────────────────────────────────
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['requisitions', pid],
     queryFn: fetchRequisitions,
     // Defensive parse: ensure `items` is always an array, even if the API
@@ -123,6 +126,14 @@ export function RequisitionsView() {
       req.id.toLowerCase().includes(q)
     )
   })
+
+  // ⑨ computed form errors for the requisition form
+  const requestorError = !form.requestor.trim() ? 'Requestor is required' : undefined
+  const hasValidItems = form.items.some((i) => i.name.trim() && Number(i.quantity) > 0)
+  const itemsError = hasValidItems
+    ? undefined
+    : 'Add at least one item with a name and a positive quantity'
+  const formHasErrors = !!requestorError || !!itemsError
 
   // ── Mutations ───────────────────────────────────────────────
   const createMutation = useMutation({
@@ -202,6 +213,8 @@ export function RequisitionsView() {
   // ── Helpers ─────────────────────────────────────────────────
   const openCreate = () => {
     setForm(EMPTY_REQ_FORM)
+    setRequestorTouched(false)
+    setItemsTouched(false)
     setCreateOpen(true)
   }
 
@@ -374,22 +387,54 @@ export function RequisitionsView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
-                  Array.from({ length: 6 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 8 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredReqs?.length === 0 ? (
+                {isError ? (
+                  // ③ Error State — requisitions query failed
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                      No requisitions found.
+                    <TableCell colSpan={8}>
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload requisitions"
+                      />
                     </TableCell>
                   </TableRow>
+                ) : isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-4">
+                      <LoadingState variant="table" rows={6} columns={6} />
+                    </TableCell>
+                  </TableRow>
+                ) : filteredReqs?.length === 0 ? (
+                  (searchQuery || statusFilter !== 'all') ? (
+                    // ⑥ No Results — search/status filter matched nothing
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <NoResultsState
+                          query={searchQuery || undefined}
+                          searchLabel="requisitions"
+                          filterNote={statusFilter !== 'all' ? `Status: ${statusFilter}` : undefined}
+                          onClear={() => { setSearchQuery(''); setStatusFilter('all') }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no requisitions at all
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <EmptyState
+                          icon={ClipboardList}
+                          title="No requisitions yet"
+                          description="Departments raise requisitions here for supplies they need."
+                          action={
+                            <Button size="sm" className="gap-1" onClick={openCreate}>
+                              <Plus className="h-3.5 w-3.5" />
+                              New Requisition
+                            </Button>
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredReqs?.map((req: Requisition) => (
                     <TableRow key={req.id}>
@@ -480,7 +525,14 @@ export function RequisitionsView() {
               </div>
               <div className="space-y-2">
                 <Label>Requestor *</Label>
-                <Input placeholder="e.g., Chef Raj" value={form.requestor} onChange={(e) => setForm((f) => ({ ...f, requestor: e.target.value }))} />
+                <Input
+                  placeholder="e.g., Chef Raj"
+                  value={form.requestor}
+                  onChange={(e) => setForm((f) => ({ ...f, requestor: e.target.value }))}
+                  onBlur={() => setRequestorTouched(true)}
+                  aria-invalid={(requestorTouched && !!requestorError) || undefined}
+                />
+                {requestorTouched && <FieldError>{requestorError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Priority *</Label>
@@ -499,30 +551,46 @@ export function RequisitionsView() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-medium">Items *</Label>
-                <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => updateFormItems([...form.items, { ...EMPTY_REQ_ITEM }])}>
+                <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => { setItemsTouched(true); updateFormItems([...form.items, { ...EMPTY_REQ_ITEM }]) }}>
                   <PlusCircle className="h-3 w-3" /> Add Item
                 </Button>
               </div>
+              {itemsTouched && <FieldError>{itemsError}</FieldError>}
               {form.items.map((item, idx) => (
                 <div key={idx} className="flex items-start gap-2">
                   <div className="flex-1 space-y-2">
                     <div className="grid grid-cols-[1fr_70px_60px] gap-2">
-                      <Input placeholder="Item name" value={item.name} onChange={(e) => {
-                        const newItems = [...form.items]
-                        newItems[idx] = { ...newItems[idx], name: e.target.value }
-                        updateFormItems(newItems)
-                      }} />
-                      <Input placeholder="Qty" value={item.quantity} onChange={(e) => {
-                        const newItems = [...form.items]
-                        newItems[idx] = { ...newItems[idx], quantity: e.target.value }
-                        updateFormItems(newItems)
-                      }} />
+                      <Input
+                        placeholder="Item name"
+                        value={item.name}
+                        aria-invalid={(itemsTouched && !item.name.trim() && !!item.quantity.trim()) || undefined}
+                        onChange={(e) => {
+                          setItemsTouched(true)
+                          const newItems = [...form.items]
+                          newItems[idx] = { ...newItems[idx], name: e.target.value }
+                          updateFormItems(newItems)
+                        }}
+                      />
+                      <Input
+                        placeholder="Qty"
+                        value={item.quantity}
+                        aria-invalid={(itemsTouched && !!item.name.trim() && !(Number(item.quantity) > 0)) || undefined}
+                        onChange={(e) => {
+                          setItemsTouched(true)
+                          const newItems = [...form.items]
+                          newItems[idx] = { ...newItems[idx], quantity: e.target.value }
+                          updateFormItems(newItems)
+                        }}
+                      />
                       <Input placeholder="Unit" value={item.unit} onChange={(e) => {
                         const newItems = [...form.items]
                         newItems[idx] = { ...newItems[idx], unit: e.target.value }
                         updateFormItems(newItems)
                       }} />
                     </div>
+                    {itemsTouched && !!item.name.trim() && !(Number(item.quantity) > 0) && (
+                      <FieldError>Quantity must be a positive number</FieldError>
+                    )}
                   </div>
                   {form.items.length > 1 && (
                     <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 shrink-0 mt-1" onClick={() => {
@@ -542,7 +610,7 @@ export function RequisitionsView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={() => createMutation.mutate(form)} disabled={!form.requestor || !form.department || form.items.every((i) => !i.name) || createMutation.isPending}>
+            <Button onClick={() => createMutation.mutate(form)} disabled={formHasErrors || createMutation.isPending}>
               {createMutation.isPending ? 'Creating...' : 'Submit Requisition'}
             </Button>
           </DialogFooter>

@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -8,11 +10,10 @@ import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, Globe, DollarSign, Receipt, TrendingUp, X } from 'lucide-react'
-import { useState } from 'react'
 import { StatusBadge } from '@/components/shared/status-badge'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 
@@ -42,10 +43,20 @@ export function BookingsView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [filterChannel, setFilterChannel] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['channel-bookings', pid],
     queryFn: fetchChannelBookings,
   })
+
+  // Read-only view (no mutations) — surface feedback on retry/refresh instead
+  const handleRetry = async () => {
+    const result = await refetch()
+    if (result.error) {
+      toast.error((result.error as Error)?.message || 'Failed to load channel bookings')
+    } else {
+      toast.success('Bookings loaded')
+    }
+  }
 
   const channelNames = data?.bookings
     ? [...new Set(data.bookings.map((b: ChannelBooking) => b.channel))]
@@ -200,19 +211,40 @@ export function BookingsView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 11 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[60px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
+                  <TableRow>
+                    <TableCell colSpan={11} className="py-4">
+                      <LoadingState variant="table" rows={8} columns={6} />
+                    </TableCell>
+                  </TableRow>
+                ) : isError ? (
+                  <TableRow>
+                    <TableCell colSpan={11} className="p-0">
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void handleRetry()}
+                        retryLabel="Retry"
+                      />
+                    </TableCell>
+                  </TableRow>
                 ) : filteredBookings?.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={11} className="h-24 text-center text-muted-foreground">
-                      No bookings found.
+                    <TableCell colSpan={11} className="p-0">
+                      {(searchQuery || filterChannel) ? (
+                        <NoResultsState
+                          size="sm"
+                          query={searchQuery}
+                          searchLabel="bookings"
+                          filterNote={`Channel: ${filterChannel}`}
+                          onClear={() => { setSearchQuery(''); setFilterChannel('') }}
+                        />
+                      ) : (
+                        <EmptyState
+                          size="sm"
+                          icon={Globe}
+                          title="No channel bookings yet"
+                          description="Reservations arriving from OTAs and distribution channels will appear here."
+                        />
+                      )}
                     </TableCell>
                   </TableRow>
                 ) : (

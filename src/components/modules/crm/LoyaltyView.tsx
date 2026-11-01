@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Award, Crown, Star, Trophy, Gift, ArrowUpRight,
   Users, TrendingUp, Sparkles, BedDouble, UtensilsCrossed, Heart,
@@ -18,6 +17,7 @@ import {
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, SuccessDialog } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface LoyaltyGuest {
@@ -149,8 +149,10 @@ export function LoyaltyView() {
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [selectedGuestId, setSelectedGuestId] = useState<string>('')
+  // ⑩ end-of-flow success dialog — loyalty redemption confirmed
+  const [redeemSuccess, setRedeemSuccess] = useState<{ item: string; points: number; guest: string } | null>(null)
 
-  const { data, isLoading } = useQuery<LoyaltyApiResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<LoyaltyApiResponse>({
     queryKey: ['loyalty', pid],
     queryFn: () => apiFetch('/api/loyalty'),
   })
@@ -202,24 +204,32 @@ export function LoyaltyView() {
         }),
       })
       toast.success(`Redeemed "${itemName}" for ${points.toLocaleString()} points`)
+      // ⑩ capture redemption summary for the success dialog
+      setRedeemSuccess({
+        item: itemName,
+        points,
+        guest: selectedGuest ? `${selectedGuest.firstName} ${selectedGuest.lastName}` : 'Selected guest',
+      })
       queryClient.invalidateQueries({ queryKey: ['loyalty', pid] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Redemption failed')
     }
   }
 
+  if (isError) {
+    return (
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+      />
+    )
+  }
+
+  // ② Loading State — loyalty query in flight (stats + panels)
   if (isLoading) {
     return (
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-24 rounded-lg" />
-          ))}
-        </div>
-        <div className="grid gap-2 lg:grid-cols-2">
-          <Skeleton className="h-[400px] rounded-lg" />
-          <Skeleton className="h-[400px] rounded-lg" />
-        </div>
+      <div className="space-y-2 p-2">
+        <LoadingState variant="cards" count={4} label="Loading loyalty program…" />
       </div>
     )
   }
@@ -270,10 +280,12 @@ export function LoyaltyView() {
             <ScrollArea className="max-h-[400px]">
               <div className="divide-y">
                 {leaderboard.length === 0 ? (
-                  <div className="p-8 text-center text-muted-foreground">
-                    <Trophy className="h-6 w-6 mx-auto opacity-20" />
-                    <p className="mt-2 text-sm">No members with points yet</p>
-                  </div>
+                  <EmptyState
+                    size="sm"
+                    icon={Trophy}
+                    title="No members with points yet"
+                    description="Members appear here as soon as they earn loyalty points from stays."
+                  />
                 ) : (
                   leaderboard.map((guest, idx) => (
                     <div key={guest.id} className="flex items-center gap-2 px-3 py-2">
@@ -320,10 +332,12 @@ export function LoyaltyView() {
             <ScrollArea className="max-h-[400px]">
               <div className="divide-y">
                 {activity.length === 0 ? (
-                  <div className="p-8 text-center text-muted-foreground">
-                    <History className="h-6 w-6 mx-auto opacity-20" />
-                    <p className="mt-2 text-sm">No points activity yet</p>
-                  </div>
+                  <EmptyState
+                    size="sm"
+                    icon={History}
+                    title="No points activity yet"
+                    description="Earn and redeem transactions will show up here."
+                  />
                 ) : (
                   activity.map((act) => (
                     <div key={act.id} className="flex items-center gap-2 px-3 py-2">
@@ -414,6 +428,19 @@ export function LoyaltyView() {
           ))}
         </div>
       </section>
+
+      {/* ⑩ Success Dialog — loyalty redemption confirmed */}
+      <SuccessDialog
+        open={!!redeemSuccess}
+        onOpenChange={(o) => !o && setRedeemSuccess(null)}
+        title="Redemption confirmed"
+        description="The guest's loyalty points balance has been updated."
+        details={[
+          { label: 'Guest', value: redeemSuccess?.guest ?? '' },
+          { label: 'Reward', value: redeemSuccess?.item ?? '' },
+          { label: 'Points redeemed', value: (redeemSuccess?.points ?? 0).toLocaleString() },
+        ]}
+      />
     </div>
   )
 }

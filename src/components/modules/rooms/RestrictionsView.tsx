@@ -370,7 +370,12 @@ function EditRestrictionForm({
 // ─── Loading Skeleton ──────────────────────────────────────────
 function RestrictionsSkeleton() {
   return (
-    <div className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading restrictions"
+      className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto"
+    >
       <div className="flex items-center justify-between">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-8 w-32" />

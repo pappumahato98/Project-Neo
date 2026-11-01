@@ -17,7 +17,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -29,6 +28,9 @@ import {
 } from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import {
+  EmptyState, ErrorState, FieldError, LoadingState, NoResultsState, ValidationSummary,
+} from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -129,6 +131,7 @@ export function WaitlistView() {
   const [formPriority, setFormPriority] = useState<string>('Normal')
   const [formNotes, setFormNotes] = useState('')
   const [assignRoom, setAssignRoom] = useState('')
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
   // ─── Mutations ────────────────────────────────────────────────
   const createMutation = useMutation({
@@ -175,6 +178,7 @@ export function WaitlistView() {
     setFormRoomPref(''); setFormCheckIn(''); setFormCheckOut('')
     setFormAdults(2); setFormChildren(0); setFormPriority('Normal')
     setFormNotes('')
+    setFormErrors({})
   }
 
   function openAdd() { resetForm(); setAddOpen(true) }
@@ -206,10 +210,18 @@ export function WaitlistView() {
   }
 
   function handleCreate() {
-    if (!formGuestName || !formCheckIn || !formCheckOut) {
-      toast.error('Guest name, check-in, and check-out dates are required')
+    const errors: Record<string, string> = {}
+    if (!formGuestName.trim()) errors.guestName = 'Guest name is required'
+    if (!formCheckIn) errors.checkIn = 'Check-in date is required'
+    if (!formCheckOut) errors.checkOut = 'Check-out date is required'
+    if (formCheckIn && formCheckOut && formCheckOut <= formCheckIn) {
+      errors.checkOut = 'Check-out must be after check-in'
+    }
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors)
       return
     }
+    setFormErrors({})
     createMutation.mutate({
       guestName: formGuestName,
       contactPhone: formPhone || undefined,
@@ -289,30 +301,15 @@ export function WaitlistView() {
   // ─── Render ───────────────────────────────────────────────────
 
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-8 w-64" />
-        <div className="grid grid-cols-3 gap-3">
-          <Skeleton className="h-20 rounded-lg" />
-          <Skeleton className="h-20 rounded-lg" />
-          <Skeleton className="h-20 rounded-lg" />
-        </div>
-        <Skeleton className="h-64 rounded-lg" />
-      </div>
-    )
+    return <LoadingState variant="table" rows={6} columns={6} />
   }
 
   if (error) {
     return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-          <AlertTriangle className="size-8 mb-2" />
-          <p className="text-sm font-medium">Failed to load waitlist</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
-            <Users className="size-3.5 mr-1.5" />Retry
-          </Button>
-        </CardContent>
-      </Card>
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+      />
     )
   }
 
@@ -415,10 +412,35 @@ export function WaitlistView() {
       <Card>
         <CardContent className="p-0">
           {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-              <Users className="size-8 mb-2 opacity-40" />
-              <p className="text-sm">No waitlist entries found</p>
-            </div>
+            entries.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title="No waitlist entries"
+                description="Add a guest to the waitlist when no suitable rooms are available."
+                action={
+                  <Button size="sm" onClick={openAdd}>
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    Add to Waitlist
+                  </Button>
+                }
+              />
+            ) : (
+              <NoResultsState
+                query={searchQuery}
+                searchLabel="entries"
+                filterNote={
+                  [
+                    statusFilter !== 'all' ? `Status: ${statusFilter}` : null,
+                    priorityFilter !== 'all' ? `Priority: ${priorityFilter}` : null,
+                  ].filter(Boolean).join(' · ') || undefined
+                }
+                onClear={() => {
+                  setSearchQuery('')
+                  setStatusFilter('all')
+                  setPriorityFilter('all')
+                }}
+              />
+            )
           ) : (
             <Table>
               <TableHeader>
@@ -496,9 +518,11 @@ export function WaitlistView() {
             <DialogDescription>Add a guest to the room waitlist when no suitable rooms are available.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
+            <ValidationSummary errors={formErrors} />
             <div className="grid gap-1.5">
               <Label className="text-xs">Guest Name *</Label>
-              <Input value={formGuestName} onChange={(e) => setFormGuestName(e.target.value)} placeholder="Full name" className="h-8 text-sm" />
+              <Input value={formGuestName} onChange={(e) => setFormGuestName(e.target.value)} placeholder="Full name" className="h-8 text-sm" aria-invalid={!!formErrors.guestName} />
+              <FieldError>{formErrors.guestName}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
@@ -522,11 +546,13 @@ export function WaitlistView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-In *</Label>
-                <Input type="date" value={formCheckIn} onChange={(e) => setFormCheckIn(e.target.value)} className="h-8 text-sm" />
+                <Input type="date" value={formCheckIn} onChange={(e) => setFormCheckIn(e.target.value)} className="h-8 text-sm" aria-invalid={!!formErrors.checkIn} />
+                <FieldError>{formErrors.checkIn}</FieldError>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-Out *</Label>
-                <Input type="date" value={formCheckOut} onChange={(e) => setFormCheckOut(e.target.value)} className="h-8 text-sm" />
+                <Input type="date" value={formCheckOut} onChange={(e) => setFormCheckOut(e.target.value)} className="h-8 text-sm" aria-invalid={!!formErrors.checkOut} />
+                <FieldError>{formErrors.checkOut}</FieldError>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">

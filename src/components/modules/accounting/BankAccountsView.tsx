@@ -16,7 +16,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -33,6 +32,7 @@ import {
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -477,16 +477,8 @@ export function BankAccountsView() {
         <TabsContent value="accounts" className="mt-2 space-y-2">
           {isMainLoading ? (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Card key={i} className="p-3"><Skeleton className="h-36 w-full" /></Card>
-                ))}
-              </div>
+              <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
+              <LoadingState variant="cards" count={3} className="gap-2 p-0 md:grid-cols-2" />
             </>
           ) : mainError ? (
             <AccountingError error={mainError} onRetry={() => { refetchAccounts(); refetchRec() }} title="Failed to load bank accounts" />
@@ -545,14 +537,18 @@ export function BankAccountsView() {
               {/* Account Cards */}
               {accounts.length === 0 ? (
                 <Card className="p-3">
-                  <div className="text-center py-8">
-                    <Building2 className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                    <p className="text-xs text-muted-foreground">No bank accounts configured</p>
-                    <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => setAddDialogOpen(true)}>
-                      <Plus className="h-3 w-3 mr-1" />
-                      Add First Account
-                    </Button>
-                  </div>
+                  <EmptyState
+                    size="sm"
+                    icon={Building2}
+                    title="No bank accounts configured"
+                    description="Add your first bank account to record transactions and transfers."
+                    action={
+                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setAddDialogOpen(true)}>
+                        <Plus className="h-3 w-3 mr-1" />
+                        Add First Account
+                      </Button>
+                    }
+                  />
                 </Card>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -702,18 +698,29 @@ export function BankAccountsView() {
           {/* Transactions Table */}
           <Card className="p-3">
             {txnLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full" />
-                ))}
-              </div>
+              <LoadingState variant="table" rows={8} columns={5} />
             ) : txnError ? (
               <AccountingError error={txnError} onRetry={() => refetchTxn()} title="Failed to load transactions" />
             ) : transactionsWithRunning.length === 0 ? (
-              <div className="text-center py-8">
-                <CreditCard className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No transactions found</p>
-              </div>
+              (txnAccountFilter !== 'all' || txnDateFrom || txnDateTo || txnSearch) ? (
+                // ⑥ No Results — account/date/search filters matched nothing
+                <NoResultsState
+                  query={txnSearch || undefined}
+                  searchLabel="transactions"
+                  filterNote={[
+                    txnAccountFilter !== 'all' ? 'Account filtered' : null,
+                    (txnDateFrom || txnDateTo) ? `Period: ${txnDateFrom || '…'} → ${txnDateTo || '…'}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={() => { setTxnAccountFilter('all'); setTxnDateFrom(''); setTxnDateTo(''); setTxnSearch('') }}
+                />
+              ) : (
+                // ① Empty — no bank transactions yet
+                <EmptyState
+                  icon={CreditCard}
+                  title="No transactions yet"
+                  description="Bank transactions appear here as payments and receipts are recorded."
+                />
+              )
             ) : (
               <ScrollArea className="max-h-[420px]">
                 <Table>
@@ -935,18 +942,16 @@ export function BankAccountsView() {
             </CardHeader>
             <CardContent className="p-0 pt-2">
               {transfersLoading ? (
-                <div className="space-y-2">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Skeleton key={i} className="h-8 w-full" />
-                  ))}
-                </div>
+                <LoadingState variant="table" rows={5} columns={5} />
               ) : transfersError ? (
                 <AccountingError error={transfersError} onRetry={() => refetchTransfers()} title="Failed to load transfers" />
               ) : transfers.length === 0 ? (
-                <div className="text-center py-8">
-                  <ArrowRightLeft className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                  <p className="text-xs text-muted-foreground">No transfers recorded</p>
-                </div>
+                <EmptyState
+                  size="sm"
+                  icon={ArrowRightLeft}
+                  title="No transfers recorded"
+                  description="Inter-account transfers will appear here once recorded."
+                />
               ) : (
                 <ScrollArea className="max-h-[320px]">
                   <Table>

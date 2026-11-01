@@ -45,6 +45,7 @@ import {
   Search,
   Download,
 } from 'lucide-react'
+import { EmptyState, ErrorState, FieldError, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface RoomGuest {
@@ -562,7 +563,12 @@ function FloorSection({
 // ─── Loading Skeleton ──────────────────────────────────────────
 function RoomBoardSkeleton() {
   return (
-    <div className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading room board"
+      className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto"
+    >
       <Skeleton className="h-16 w-full rounded-lg" />
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
         {Array.from({ length: 6 }).map((_, i) => (
@@ -606,6 +612,12 @@ export function RoomBoard() {
   // Create room dialog state
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [createSubmitted, setCreateSubmitted] = useState(false)
+  const [createSuccess, setCreateSuccess] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: React.ReactNode }[]
+  } | null>(null)
   const [newRoom, setNewRoom] = useState({
     number: '',
     typeId: '',
@@ -669,9 +681,11 @@ export function RoomBoard() {
     return map
   }, [filteredRooms])
 
-  // Expand all floors by default
+  // Expand all floors by default (first data load only — manual collapses are respected)
+  const floorsInitialized = React.useRef(false)
   React.useEffect(() => {
-    if (data && expandedFloors.size === 0) {
+    if (data && !floorsInitialized.current) {
+      floorsInitialized.current = true
       setExpandedFloors(new Set(data.floors))
     }
   }, [data])
@@ -752,13 +766,20 @@ export function RoomBoard() {
     setFilters({ floor: 'all', wing: 'all', roomType: 'all', status: 'all' })
   }
 
+  // ── Create-room dialog inline validation ──
+  const newNumberError = createSubmitted && !newRoom.number.trim() ? 'Room number is required' : undefined
+  const newTypeError = createSubmitted && !newRoom.typeId ? 'Room type is required' : undefined
+  const newFloorError =
+    createSubmitted && newRoom.floor < 1 ? 'Floor must be a positive number' : undefined
+
   const handleRoomClick = (room: RoomData) => {
     setSelectedRoom(room)
     setDrawerOpen(true)
   }
 
   const handleCreateRoom = useCallback(async () => {
-    if (!newRoom.number || !newRoom.typeId) return
+    setCreateSubmitted(true)
+    if (!newRoom.number.trim() || !newRoom.typeId) return
     setCreating(true)
     try {
       await apiFetch('/api/rooms', {
@@ -776,8 +797,18 @@ export function RoomBoard() {
           extraBed: newRoom.extraBed !== '0' ? parseInt(newRoom.extraBed) : undefined,
         }),
       })
-      toast.success(`Room ${newRoom.number} created successfully`)
+      setCreateSuccess({
+        title: 'Room created',
+        description: `Room ${newRoom.number} has been added to the board.`,
+        details: [
+          { label: 'Room', value: newRoom.number },
+          { label: 'Floor', value: newRoom.floor },
+          { label: 'Type', value: data?.roomTypes.find(rt => rt.id === newRoom.typeId)?.name ?? '—' },
+          { label: 'Status', value: STATUS_CONFIG[newRoom.status]?.label ?? newRoom.status },
+        ],
+      })
       setCreateDialogOpen(false)
+      setCreateSubmitted(false)
       setNewRoom({ number: '', typeId: '', floor: 1, wing: '', status: 'vacant_clean', notes: '', view: '', maxOccupancy: 2, extraBed: '0' })
       setIsNewFloor(false)
       setNewFloorValue('')
@@ -787,7 +818,7 @@ export function RoomBoard() {
     } finally {
       setCreating(false)
     }
-  }, [newRoom, refetch])
+  }, [newRoom, data, refetch])
 
   // ── Bulk select handlers ──
   const toggleSelectMode = () => {
@@ -867,13 +898,10 @@ export function RoomBoard() {
   if (error || !data) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
-        <div className="text-center space-y-3">
-          <p className="text-sm text-destructive">Failed to load room data</p>
-          <Button variant="outline" size="sm" onClick={() => refetch()}>
-            <RefreshCw className="size-3.5 mr-1" />
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          message={(error as Error)?.message ?? 'Failed to load room data'}
+          onRetry={() => void refetch()}
+        />
       </div>
     )
   }
@@ -990,15 +1018,40 @@ export function RoomBoard() {
             })}
           </div>
 
-          {/* No results */}
-          {filteredRooms.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <BedDouble className="size-10 text-muted-foreground/30 mb-3" />
-              <p className="text-sm text-muted-foreground">No rooms match the current filters</p>
-              <Button variant="link" size="sm" onClick={resetFilters} className="mt-1">
-                Clear filters
-              </Button>
-            </div>
+          {/* Empty vs no-results */}
+          {data.rooms.length === 0 ? (
+            <EmptyState
+              icon={BedDouble}
+              title="No rooms yet"
+              description="Create your first room to start managing availability, status and assignments on the board."
+              action={
+                <Button size="sm" onClick={() => setCreateDialogOpen(true)}>
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  Add Room
+                </Button>
+              }
+            />
+          ) : (
+            filteredRooms.length === 0 && (
+              <NoResultsState
+                query={searchTerm}
+                searchLabel="rooms"
+                filterNote={
+                  [
+                    filters.floor !== 'all' ? `Floor: ${filters.floor}` : null,
+                    filters.wing !== 'all' ? `Wing: ${filters.wing}` : null,
+                    filters.roomType !== 'all' ? `Type: ${data.roomTypes.find(rt => rt.code === filters.roomType)?.name ?? filters.roomType}` : null,
+                    filters.status !== 'all' ? `Status: ${STATUS_CONFIG[filters.status]?.label ?? filters.status}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+                }
+                onClear={() => {
+                  resetFilters()
+                  setSearchTerm('')
+                }}
+              />
+            )
           )}
 
           {/* Bottom padding — extra space when select mode is active for floating bar */}
@@ -1093,6 +1146,7 @@ export function RoomBoard() {
         if (!open) {
           setIsNewFloor(false)
           setNewFloorValue('')
+          setCreateSubmitted(false)
         }
         setCreateDialogOpen(open)
       }}>
@@ -1108,7 +1162,9 @@ export function RoomBoard() {
                 placeholder="e.g., 101"
                 value={newRoom.number}
                 onChange={(e) => setNewRoom(prev => ({ ...prev, number: e.target.value }))}
+                aria-invalid={!!newNumberError || undefined}
               />
+              <FieldError>{newNumberError}</FieldError>
             </div>
             <div className="space-y-2">
               <Label>Room Type *</Label>
@@ -1120,7 +1176,7 @@ export function RoomBoard() {
                   maxOccupancy: selectedType?.maxOccupancy || prev.maxOccupancy,
                 }))
               }}>
-                <SelectTrigger>
+                <SelectTrigger aria-invalid={!!newTypeError || undefined}>
                   <SelectValue placeholder="Select room type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1129,6 +1185,7 @@ export function RoomBoard() {
                   ))}
                 </SelectContent>
               </Select>
+              <FieldError>{newTypeError}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
@@ -1145,7 +1202,7 @@ export function RoomBoard() {
                       }
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger aria-invalid={!!newFloorError || undefined}>
                       <SelectValue placeholder="Select floor" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1162,7 +1219,8 @@ export function RoomBoard() {
                     </SelectContent>
                   </Select>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
                     <Input
                       type="number"
                       min={1}
@@ -1173,6 +1231,7 @@ export function RoomBoard() {
                         setNewRoom(prev => ({ ...prev, floor: parseInt(e.target.value) || 1 }))
                       }}
                       className="flex-1"
+                      aria-invalid={!!newFloorError || undefined}
                     />
                     <Button
                       variant="ghost"
@@ -1185,6 +1244,7 @@ export function RoomBoard() {
                     >
                       <X className="size-3.5" />
                     </Button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1283,6 +1343,15 @@ export function RoomBoard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Create Room Success Dialog */}
+      <SuccessDialog
+        open={!!createSuccess}
+        onOpenChange={(o) => !o && setCreateSuccess(null)}
+        title={createSuccess?.title ?? ''}
+        description={createSuccess?.description}
+        details={createSuccess?.details}
+      />
     </div>
   )
 }

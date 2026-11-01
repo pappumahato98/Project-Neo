@@ -12,7 +12,6 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -21,6 +20,7 @@ import { Building2, Users, DollarSign, UserCircle, Plus, ChevronRight } from 'lu
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatCurrency } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 interface Employee {
   id: string
@@ -61,7 +61,7 @@ export function DepartmentsView() {
 
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery<{ employees: Employee[] }>({
+  const { data, isLoading, isError, error, refetch } = useQuery<{ employees: Employee[] }>({
     queryKey: ['employees', pid],
     queryFn: fetchEmployees,
   })
@@ -197,20 +197,32 @@ export function DepartmentsView() {
       </div>
 
       {/* Department Cards */}
-      {isLoading ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="p-4">
-              <Skeleton className="h-5 w-[100px] mb-3" />
-              <Skeleton className="h-4 w-[200px]" />
-            </Card>
-          ))}
-        </div>
+      {isError ? (
+        // ③ Error State — employees query failed
+        <Card className="p-4">
+          <ErrorState
+            message={(error as Error)?.message}
+            onRetry={() => void refetch()}
+            retryLabel="Reload departments"
+          />
+        </Card>
+      ) : isLoading ? (
+        // ② Loading State — employees query in flight (department cards)
+        <LoadingState variant="cards" count={6} label="Loading departments…" />
       ) : departments.length === 0 ? (
-        <Card className="p-8 text-center">
-          <Building2 className="h-12 w-12 mx-auto mb-2 text-muted-foreground" />
-          <p className="text-lg font-medium">No departments yet</p>
-          <p className="text-xs text-muted-foreground mt-1">Add a department to get started</p>
+        // ① Empty — no departments yet
+        <Card className="p-4">
+          <EmptyState
+            icon={Building2}
+            title="No departments yet"
+            description="Add a department to start organizing your staff."
+            action={
+              <Button size="sm" className="gap-1" onClick={() => setShowAddDialog(true)}>
+                <Plus className="h-3.5 w-3.5" />
+                Add Department
+              </Button>
+            }
+          />
         </Card>
       ) : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -299,8 +311,13 @@ export function DepartmentsView() {
                       <TableBody>
                         {selectedDept.employees.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                              No staff in this department
+                            <TableCell colSpan={5}>
+                              <EmptyState
+                                size="sm"
+                                icon={Users}
+                                title="No staff in this department"
+                                description="Assign employees to this department from the Staff Directory."
+                              />
                             </TableCell>
                           </TableRow>
                         ) : (

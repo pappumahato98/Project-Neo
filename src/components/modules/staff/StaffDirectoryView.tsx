@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -81,7 +81,7 @@ export function StaffDirectoryView() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['employees', pid],
     queryFn: () => apiFetch<EmployeesResponse>('/api/employees'),
     retry: 1,
@@ -101,15 +101,24 @@ export function StaffDirectoryView() {
     })
   }, [employees, search, deptFilter, statusFilter])
 
+  const hasActiveFilters = search !== '' || deptFilter !== 'All' || statusFilter !== 'All'
+
+  if (isError) {
+    return (
+      <div className="p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+        />
+      </div>
+    )
+  }
+
+  // ② Loading State — employees query in flight (staff card grid)
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
-        <Skeleton className="h-10 w-64" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 rounded-xl" />
-          ))}
-        </div>
+      <div className="p-6">
+        <LoadingState variant="cards" count={6} label="Loading staff directory…" />
       </div>
     )
   }
@@ -204,7 +213,25 @@ export function StaffDirectoryView() {
       </div>
 
       {/* Grid View */}
-      {viewMode === 'grid' ? (
+      {filtered.length === 0 ? (
+        hasActiveFilters ? (
+          <NoResultsState
+            query={search}
+            searchLabel="staff members"
+            filterNote={[
+              deptFilter !== 'All' ? `Department: ${deptFilter}` : null,
+              statusFilter !== 'All' ? `Status: ${statusLabels[statusFilter] ?? statusFilter}` : null,
+            ].filter(Boolean).join(' · ')}
+            onClear={() => { setSearch(''); setDeptFilter('All'); setStatusFilter('All') }}
+          />
+        ) : (
+          <EmptyState
+            icon={Users}
+            title="No staff members yet"
+            description="Add your first staff member to start building the directory."
+          />
+        )
+      ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {filtered.map((emp) => (
             <Card

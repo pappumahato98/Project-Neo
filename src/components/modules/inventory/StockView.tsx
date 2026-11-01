@@ -23,11 +23,11 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, History, ScanBarcode } from 'lucide-react'
+import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, History, ScanBarcode, Boxes } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -108,9 +108,11 @@ export function StockView() {
   const [historyItemName, setHistoryItemName] = useState<string>('')
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null)
   const [form, setForm] = useState<ItemForm>(EMPTY_FORM)
+  // ⑨ live form validation — track touched required fields (create/edit dialogs)
+  const [touchedFields, setTouchedFields] = useState<{ name?: boolean; category?: boolean }>({})
 
   // ── Queries ─────────────────────────────────────────────────
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['inventory', pid, filterCategory],
     queryFn: () => fetchInventory(filterCategory || undefined),
   })
@@ -173,6 +175,7 @@ export function StockView() {
   // ── Helpers ─────────────────────────────────────────────────
   const openCreate = () => {
     setForm(EMPTY_FORM)
+    setTouchedFields({})
     setCreateOpen(true)
   }
 
@@ -207,11 +210,16 @@ export function StockView() {
   }
 
   // ── Stock Movement History Query ─────────────────────────────
-  const { data: historyData, isLoading: historyLoading } = useQuery({
+  const { data: historyData, isLoading: historyLoading, isError: historyIsError, error: historyError, refetch: refetchHistory } = useQuery({
     queryKey: ['stock-movements', pid, historyItemId],
     queryFn: () => apiFetch<{ movements: StockMovement[]; total: number }>(`/api/inventory/movements?itemId=${historyItemId}&pageSize=50`),
     enabled: !!historyItemId && historyOpen,
   })
+
+  // ⑨ computed per-field errors for the item form (shown once touched)
+  const nameError = !form.name.trim() ? 'Item name is required' : undefined
+  const categoryError = !form.category.trim() ? 'Category is required' : undefined
+  const formHasErrors = !!nameError || !!categoryError
 
   const getStockPercentage = (item: InventoryItem) => {
     if (item.maxStock <= 0) return 0
@@ -412,22 +420,54 @@ export function StockView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
-                  Array.from({ length: 10 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 8 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredItems?.length === 0 ? (
+                {isError ? (
+                  // ③ Error State — inventory query failed
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                      No inventory items found.
+                    <TableCell colSpan={8}>
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload stock"
+                      />
                     </TableCell>
                   </TableRow>
+                ) : isLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="py-4">
+                      <LoadingState variant="table" rows={10} columns={6} />
+                    </TableCell>
+                  </TableRow>
+                ) : filteredItems?.length === 0 ? (
+                  (searchQuery || filterCategory) ? (
+                    // ⑥ No Results — search/category filter matched nothing
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <NoResultsState
+                          query={searchQuery || undefined}
+                          searchLabel="items"
+                          filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
+                          onClear={() => { setSearchQuery(''); setFilterCategory('') }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no inventory items at all
+                    <TableRow>
+                      <TableCell colSpan={8}>
+                        <EmptyState
+                          icon={Boxes}
+                          title="No stock items yet"
+                          description="Add your first inventory item to start tracking stock levels and reorder points."
+                          action={
+                            <Button size="sm" className="gap-1" onClick={openCreate}>
+                              <Plus className="h-3.5 w-3.5" />
+                              Add Item
+                            </Button>
+                          }
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredItems?.map((item: InventoryItem) => (
                     <TableRow key={item.id} className={cn(
@@ -509,11 +549,25 @@ export function StockView() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label>Item Name *</Label>
-                <Input placeholder="e.g., Bath Towel" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+                <Input
+                  placeholder="e.g., Bath Towel"
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  onBlur={() => setTouchedFields((t) => ({ ...t, name: true }))}
+                  aria-invalid={(touchedFields.name && !!nameError) || undefined}
+                />
+                {(touchedFields.name || createMutation.isError) && <FieldError>{nameError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Category *</Label>
-                <Input placeholder="e.g., Linen" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+                <Input
+                  placeholder="e.g., Linen"
+                  value={form.category}
+                  onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                  onBlur={() => setTouchedFields((t) => ({ ...t, category: true }))}
+                  aria-invalid={(touchedFields.category && !!categoryError) || undefined}
+                />
+               {(touchedFields.category || createMutation.isError) && <FieldError>{categoryError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Unit *</Label>
@@ -566,7 +620,7 @@ export function StockView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={() => createMutation.mutate(form)} disabled={!form.name || !form.category || createMutation.isPending}>
+            <Button onClick={() => createMutation.mutate(form)} disabled={formHasErrors || createMutation.isPending}>
               {createMutation.isPending ? 'Creating...' : 'Create Item'}
             </Button>
           </DialogFooter>
@@ -584,11 +638,23 @@ export function StockView() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label>Item Name *</Label>
-                <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+                <Input
+                  value={form.name}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  onBlur={() => setTouchedFields((t) => ({ ...t, name: true }))}
+                  aria-invalid={(touchedFields.name && !!nameError) || undefined}
+                />
+                {touchedFields.name && <FieldError>{nameError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Category *</Label>
-                <Input value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+                <Input
+                  value={form.category}
+                  onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                  onBlur={() => setTouchedFields((t) => ({ ...t, category: true }))}
+                  aria-invalid={(touchedFields.category && !!categoryError) || undefined}
+                />
+                {touchedFields.category && <FieldError>{categoryError}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label>Unit *</Label>
@@ -641,7 +707,7 @@ export function StockView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={() => selectedItem && updateMutation.mutate({ id: selectedItem.id, ...form })} disabled={!form.name || !form.category || updateMutation.isPending}>
+            <Button onClick={() => selectedItem && updateMutation.mutate({ id: selectedItem.id, ...form })} disabled={formHasErrors || updateMutation.isPending}>
               {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
             </Button>
           </DialogFooter>
@@ -683,18 +749,23 @@ export function StockView() {
             </DialogDescription>
           </DialogHeader>
           {historyLoading ? (
-            <div className="space-y-2 py-4">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-10" />
-              ))}
-            </div>
+            <LoadingState variant="table" rows={5} columns={3} />
+          ) : historyIsError ? (
+            // ③ Error State — movements query failed
+            <ErrorState
+              message={(historyError as Error)?.message}
+              onRetry={() => void refetchHistory()}
+              retryLabel="Reload history"
+            />
           ) : (
             <div className="space-y-2">
               {(!historyData?.movements || historyData.movements.length === 0) ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                  <p className="text-sm">No stock movements recorded for this item.</p>
-                </div>
+                <EmptyState
+                  size="sm"
+                  icon={History}
+                  title="No stock movements recorded"
+                  description="Movements will appear here as stock is received, sold or adjusted."
+                />
               ) : (
                 <Table>
                   <TableHeader>

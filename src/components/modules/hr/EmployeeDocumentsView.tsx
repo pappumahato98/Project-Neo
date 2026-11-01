@@ -10,6 +10,7 @@ import { apiFetch } from '@/lib/api'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -32,7 +33,6 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Skeleton } from '@/components/ui/skeleton'
 import { usePropertyStore } from '@/lib/store'
 
 // ── Types ─────────────────────────────────────────────────────
@@ -198,7 +198,7 @@ export function EmployeeDocumentsView() {
   }, [typeFilter, verifiedFilter, activeTab, expiringDays])
 
   // Fetch documents
-  const { data, isLoading } = useQuery<{ documents: EmployeeDocument[]; stats: DocumentStats }>({
+  const { data, isLoading, isError, error, refetch } = useQuery<{ documents: EmployeeDocument[]; stats: DocumentStats }>({
     queryKey: ['employee-documents', pid, queryParams],
     queryFn: () => apiFetch(`/api/employee-documents${queryParams ? '?' + queryParams : ''}`),
   })
@@ -337,17 +337,24 @@ export function EmployeeDocumentsView() {
     return ''
   }
 
-  // ── Loading Skeleton ──────────────────────────────────────
+  // ② Loading State — documents query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6">
-        <Skeleton className="h-8 w-64" />
-        <div className="grid gap-2 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-20" />
-          ))}
-        </div>
-        <Skeleton className="h-96" />
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="table" rows={6} columns={5} label="Loading documents…" />
+      </div>
+    )
+  }
+
+  // ③ Error State — documents query failed
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload documents"
+        />
       </div>
     )
   }
@@ -494,11 +501,40 @@ export function EmployeeDocumentsView() {
                 </TableHeader>
                 <TableBody>
                   {filteredDocuments.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-xs">
-                        No documents found
-                      </TableCell>
-                    </TableRow>
+                    (searchQuery || typeFilter !== 'all' || verifiedFilter !== 'all' || activeTab === 'expiring') ? (
+                      // ⑥ No Results — search/type/verified/expiring filters matched nothing
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <NoResultsState
+                            query={searchQuery || undefined}
+                            searchLabel="documents"
+                            filterNote={[
+                              typeFilter !== 'all' ? `Type: ${typeFilter}` : null,
+                              verifiedFilter !== 'all' ? `Status: ${verifiedFilter === 'true' ? 'Verified' : 'Pending'}` : null,
+                              activeTab === 'expiring' ? 'Expiring soon' : null,
+                            ].filter(Boolean).join(' · ') || undefined}
+                            onClear={() => { setSearchQuery(''); setTypeFilter('all'); setVerifiedFilter('all') }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      // ① Empty — no documents at all
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <EmptyState
+                            icon={FolderOpen}
+                            title="No documents yet"
+                            description="Employee contracts, IDs and certificates will appear here."
+                            action={
+                              <Button size="sm" className="gap-1" onClick={() => setShowCreateDialog(true)}>
+                                <Plus className="h-3.5 w-3.5" />
+                                Add Document
+                              </Button>
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )
                   ) : (
                     filteredDocuments.map(doc => (
                       <TableRow key={doc.id} className={cn(getRowHighlight(doc))}>

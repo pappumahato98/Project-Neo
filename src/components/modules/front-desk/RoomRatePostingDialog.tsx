@@ -20,11 +20,11 @@ import {
 } from '@/components/ui/table'
 import { Card, CardContent } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { Skeleton } from '@/components/ui/skeleton'
 import { formatDate, formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { invalidate } from '@/lib/queryKeys'
 import { usePropertyStore } from '@/lib/store'
+import { ErrorState, LoadingState } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -110,7 +110,7 @@ export function RoomRatePostingDialog({
   const pid = activeProperty?.id
 
   // ── Fetch reservation details ────────────────────────────────────────
-  const { data: reservation, isLoading: isLoadingReservation } = useQuery({
+  const { data: reservation, isLoading: isLoadingReservation, error: reservationError, refetch: refetchReservation } = useQuery({
     queryKey: ['reservation', pid, reservationId],
     queryFn: async () => {
       const raw = await apiFetch<{ reservation: ReservationDetail }>(`/api/reservations/${reservationId}`)
@@ -288,9 +288,12 @@ export function RoomRatePostingDialog({
         {/* ── Body (scrollable) ─────────────────────────────────────── */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
           {isLoading ? (
-            <LoadingSkeleton />
-          ) : !reservation?.id ? (
-            <ErrorState />
+            <LoadingState variant="detail" className="p-0" />
+          ) : reservationError || !reservation?.id ? (
+            <ErrorState
+              message={(reservationError as Error)?.message ?? 'Unable to fetch reservation details.'}
+              onRetry={() => void refetchReservation()}
+            />
           ) : (
             <>
               {/* Reservation Summary Card — Enhanced */}
@@ -616,69 +619,5 @@ function SummaryItem({ label, value, align = 'left' }: { label: string; value: s
         {value}
       </span>
     </div>
-  )
-}
-
-function LoadingSkeleton() {
-  return (
-    <div className="space-y-4">
-      {/* Summary card skeleton */}
-      <Card className="bg-muted/30 border-dashed">
-        <CardContent className="p-0">
-          <div className="grid grid-cols-3 divide-x divide-border/60">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="px-4 py-3 space-y-2">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-5 w-24" />
-              </div>
-            ))}
-          </div>
-          <div className="border-t border-border/60 grid grid-cols-3 divide-x divide-border/60">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <div key={i} className="px-4 py-2.5">
-                <Skeleton className="h-4 w-full" />
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Table skeleton */}
-      <div className="rounded-lg border overflow-hidden">
-        <div className="p-4 space-y-3">
-          <Skeleton className="h-4 w-full" />
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 w-full" />
-          ))}
-        </div>
-      </div>
-
-      {/* Summary skeleton */}
-      <Card className="py-3">
-        <CardContent className="px-4">
-          <div className="flex gap-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 flex-1" />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-function ErrorState() {
-  return (
-    <Card className="py-6">
-      <CardContent className="px-6 text-center space-y-3">
-        <AlertCircle className="size-10 text-destructive mx-auto" />
-        <div>
-          <p className="font-medium text-sm">Failed to Load Reservation</p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Unable to fetch reservation details. Please try again.
-          </p>
-        </div>
-      </CardContent>
-    </Card>
   )
 }

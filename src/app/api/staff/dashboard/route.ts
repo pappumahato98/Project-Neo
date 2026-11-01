@@ -13,14 +13,16 @@ export async function GET(req: NextRequest) {
     // Get staff on leave
     const onLeave = await db.employee.count({ where: { propertyId, status: 'on_leave' } })
 
-    // Get today's date
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const todayStr = today.toISOString().split('T')[0]
+    // Get today's date range (Attendance.date is a DateTime column — query
+    // with a gte/lte range, not a string, or Prisma throws a type error)
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
+    const todayEnd = new Date()
+    todayEnd.setHours(23, 59, 59, 999)
 
     // Get attendance for today
     const todayAttendance = await db.attendance.findMany({
-      where: { propertyId, date: todayStr },
+      where: { propertyId, date: { gte: todayStart, lte: todayEnd } },
     })
 
     const onDutyToday = todayAttendance.length
@@ -42,7 +44,7 @@ export async function GET(req: NextRequest) {
 
     // Shift coverage
     const shiftAssignments = await db.shiftAssignment.findMany({
-      where: { propertyId, date: todayStr },
+      where: { propertyId, date: { gte: todayStart, lte: todayEnd } },
     })
     const coverageMap = new Map<string, number>()
     shiftAssignments.forEach((s) => {

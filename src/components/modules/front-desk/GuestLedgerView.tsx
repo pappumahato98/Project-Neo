@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import { Progress } from '@/components/ui/progress'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { EmptyState, ErrorState } from '@/components/shared/states'
 
 // Icons
 import {
@@ -249,18 +250,14 @@ function SummarySkeleton() {
 }
 
 /** Empty state shown before any guest is selected */
-function EmptyState() {
+function GuestLedgerIntro() {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center">
-      <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center mb-4">
-        <BookOpen className="h-10 w-10 text-muted-foreground" />
-      </div>
-      <h3 className="text-lg font-semibold text-foreground mb-1">Guest Ledger</h3>
-      <p className="text-sm text-muted-foreground max-w-md">
-        Search for a guest by name, company, contact number, or room number
-        to view their complete financial transaction history across all stays.
-      </p>
-    </div>
+    <EmptyState
+      icon={BookOpen}
+      title="Guest Ledger"
+      description="Search for a guest by name, company, contact number, or room number to view their complete financial transaction history across all stays."
+      size="lg"
+    />
   )
 }
 
@@ -695,7 +692,7 @@ export function GuestLedgerView() {
   const folioOptions = folioData?.folios ?? []
 
   // Guest ledger data
-  const { data: ledger, isLoading: ledgerLoading, error: ledgerError } = useQuery<GuestLedgerData>({
+  const { data: ledger, isLoading: ledgerLoading, error: ledgerError, refetch: refetchLedger } = useQuery<GuestLedgerData>({
     queryKey: ['guest-ledger', pid, selectedGuestId, dateFrom, dateTo],
     queryFn: () => {
       const params = new URLSearchParams({ guestId: selectedGuestId! })
@@ -1151,13 +1148,10 @@ export function GuestLedgerView() {
       {selectedGuestId && ledgerLoading && <SummarySkeleton />}
 
       {selectedGuestId && ledgerError && (
-        <Card className="rounded-xl border border-destructive/50 bg-card shadow-sm">
-          <CardContent className="p-6 text-center">
-            <AlertCircle className="h-8 w-8 text-destructive mx-auto mb-2" />
-            <p className="text-sm text-destructive font-medium">Failed to load guest ledger</p>
-            <p className="text-xs text-muted-foreground mt-1">{(ledgerError as Error).message}</p>
-          </CardContent>
-        </Card>
+        <ErrorState
+          message={(ledgerError as Error)?.message ?? 'Failed to load guest ledger'}
+          onRetry={() => void refetchLedger()}
+        />
       )}
 
       {selectedGuestId && ledger && (
@@ -1188,12 +1182,12 @@ export function GuestLedgerView() {
             {/* ─── Charges Tab ────────────────────────────── */}
             <TabsContent value="charges" className="mt-4">
               {charges.length === 0 ? (
-                <Card className="rounded-xl border bg-card shadow-sm">
-                  <CardContent className="py-12 text-center">
-                    <Receipt className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">No charges found for this period</p>
-                  </CardContent>
-                </Card>
+                <EmptyState
+                  size="sm"
+                  icon={Receipt}
+                  title="No charges found for this period"
+                  description="Charges posted to this guest's ledger will appear here."
+                />
               ) : (
                 <div className="space-y-3">
                   {Array.from(chargesByStay.entries()).map(([reservationId, txns]) => {
@@ -1308,12 +1302,12 @@ export function GuestLedgerView() {
             {/* ─── Payments Tab ───────────────────────────── */}
             <TabsContent value="payments" className="mt-4">
               {payments.length === 0 ? (
-                <Card className="rounded-xl border bg-card shadow-sm">
-                  <CardContent className="py-12 text-center">
-                    <CreditCard className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">No payments found for this period</p>
-                  </CardContent>
-                </Card>
+                <EmptyState
+                  size="sm"
+                  icon={CreditCard}
+                  title="No payments found for this period"
+                  description="Payments recorded against this guest's ledger will appear here."
+                />
               ) : (
                 <div className="space-y-3">
                   {Array.from(paymentsByMethod.entries()).map(([method, txns]) => {
@@ -1505,7 +1499,7 @@ export function GuestLedgerView() {
       )}
 
       {/* ─── Empty State ──────────────────────────────────── */}
-      {!selectedGuestId && <EmptyState />}
+      {!selectedGuestId && <GuestLedgerIntro />}
 
       {/* ═══════════════════════════════════════════════════════
           DIALOGS

@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import { usePropertyStore } from '@/lib/store'
 import {
@@ -22,8 +21,9 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import {
-  Printer, Mail, User, Building2, Calendar, FileText, Loader2,
+  Printer, Mail, User, Building2, Calendar, FileText,
 } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface EmployeeOption {
@@ -319,7 +319,7 @@ export function PayslipView() {
   })
 
   // Fetch payslip data
-  const { data: payslip, isLoading: payslipLoading } = useQuery<PayslipData>({
+  const { data: payslip, isLoading: payslipLoading, isError: payslipIsError, error: payslipError, refetch: refetchPayslip } = useQuery<PayslipData>({
     queryKey: ['payslip', pid, selectedEmployee, selectedMonth],
     queryFn: () => apiFetch(`/api/payroll/payslip?employeeId=${selectedEmployee}&month=${selectedMonth}`),
     enabled: !!selectedEmployee && !!selectedMonth,
@@ -394,22 +394,30 @@ export function PayslipView() {
       {/* Payslip Content */}
       {!selectedEmployee ? (
         <Card>
-          <CardContent className="p-12 text-center">
-            <FileText className="h-12 w-12 mx-auto mb-4 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">Select an employee and month to view payslip</p>
+          <CardContent className="p-4">
+            <EmptyState
+              icon={FileText}
+              title="Select an employee and month"
+              description="Choose an employee and month above to generate their payslip."
+            />
           </CardContent>
         </Card>
       ) : payslipLoading ? (
+        // ② Loading State — payslip query in flight (document panel)
         <Card>
-          <CardContent className="p-6 space-y-4">
-            <Skeleton className="h-8 w-48 mx-auto" />
-            <Skeleton className="h-4 w-32 mx-auto" />
-            <Separator />
-            <div className="grid grid-cols-2 gap-4">
-              <Skeleton className="h-32" />
-              <Skeleton className="h-32" />
-            </div>
-            <Skeleton className="h-24" />
+          <CardContent className="p-4">
+            <LoadingState variant="detail" label="Loading payslip…" />
+          </CardContent>
+        </Card>
+      ) : payslipIsError ? (
+        // ③ Error State — payslip query failed
+        <Card>
+          <CardContent className="p-4">
+            <ErrorState
+              message={(payslipError as Error)?.message}
+              onRetry={() => void refetchPayslip()}
+              retryLabel="Reload payslip"
+            />
           </CardContent>
         </Card>
       ) : payslip ? (

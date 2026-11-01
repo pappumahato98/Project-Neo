@@ -1019,10 +1019,7 @@ function SecurityTab() {
               </button>
             </div>
             {passwords.newPassword && passwords.newPassword.length < 8 && (
-              <p className="text-xs text-destructive flex items-center gap-1">
-                <AlertTriangle className="h-3 w-3" />
-                Password must be at least 8 characters
-              </p>
+              <FieldError>Password must be at least 8 characters</FieldError>
             )}
           </div>
 
@@ -1046,10 +1043,7 @@ function SecurityTab() {
               </button>
             </div>
             {passwords.confirmPassword && passwords.newPassword !== passwords.confirmPassword && (
-              <p className="text-xs text-destructive flex items-center gap-1">
-                <AlertTriangle className="h-3 w-3" />
-                Passwords do not match
-              </p>
+              <FieldError>Passwords do not match</FieldError>
             )}
           </div>
 

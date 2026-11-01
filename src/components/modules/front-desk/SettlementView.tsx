@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { useNavigationStore, useFolioContextStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
+import { EmptyState, ErrorState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -137,6 +138,13 @@ export function SettlementView() {
   // Selected reservation for single settle
   const [selectedReservation, setSelectedReservation] = useState<InHouseReservation | null>(null)
 
+  // Payment success dialog
+  const [paymentSuccess, setPaymentSuccess] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: string }[]
+  } | null>(null)
+
   // Search & filter
   const [searchQuery, setSearchQuery] = useState('')
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all')
@@ -171,7 +179,7 @@ export function SettlementView() {
 
   // ─── Data Fetching ──────────────────────────────────────────────────
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['reservations', pid, 'checked_in', 'settlement'],
     queryFn: async () => {
       return apiFetch<{ reservations: InHouseReservation[]; total: number }>(
@@ -325,12 +333,30 @@ export function SettlementView() {
         body: JSON.stringify({ type: 'payment', paymentMethod: method, amount, reference }),
       })
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       invalidate.afterFolioChange(queryClient, pid)
       setSettleDialogOpen(false)
+      setPaymentSuccess({
+        title: 'Payment recorded',
+        description: 'The payment has been applied to the guest folio.',
+        details: [
+          {
+            label: 'Guest',
+            value: selectedReservation?.guest
+              ? `${selectedReservation.guest.firstName} ${selectedReservation.guest.lastName}`
+              : '—',
+          },
+          { label: 'Room', value: selectedReservation?.room?.number ?? '—' },
+          { label: 'Amount', value: formatCurrency(variables.amount) },
+          {
+            label: 'Method',
+            value: PAYMENT_METHOD_OPTIONS.find((o) => o.value === variables.method)?.label
+              ?? variables.method,
+          },
+        ],
+      })
       setPaymentAmount('')
       setPaymentReference('')
-      toast.success('Payment processed successfully')
     },
     onError: () => {
       toast.error('Failed to process payment. Please try again.')
@@ -638,7 +664,16 @@ export function SettlementView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
+                {isError ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="p-0">
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : isLoading ? (
                   Array.from({ length: 6 }).map((_, i) => (
                     <TableRow key={i}>
                         <TableCell><Skeleton className="h-4 w-4" /></TableCell>
@@ -650,14 +685,31 @@ export function SettlementView() {
                     </TableRow>
                   ))
                 ) : filteredReservations.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
-                      <Wallet className="size-8 mx-auto mb-2 text-muted-foreground/50" />
-                      {searchQuery || balanceFilter !== 'all'
-                        ? 'No matching accounts found'
-                        : 'All accounts are settled'}
-                    </TableCell>
-                  </TableRow>
+                  searchQuery || balanceFilter !== 'all' ? (
+                    <TableRow>
+                      <TableCell colSpan={9} className="p-0">
+                        <NoResultsState
+                          query={searchQuery}
+                          searchLabel="accounts"
+                          filterNote={balanceFilter !== 'all' ? `Balance: ${balanceFilter.replace('_', ' ')}` : undefined}
+                          onClear={() => {
+                            setSearchQuery('')
+                            setBalanceFilter('all')
+                          }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={9} className="p-0">
+                        <EmptyState
+                          icon={Wallet}
+                          title="All accounts are settled"
+                          description="There are no outstanding balances right now. New charges will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredReservations.map((res) => {
                     const balance = getOutstandingBalance(res)
@@ -1006,6 +1058,15 @@ export function SettlementView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ─── Payment Success Dialog ─────────────────────────── */}
+      <SuccessDialog
+        open={!!paymentSuccess}
+        onOpenChange={(o) => !o && setPaymentSuccess(null)}
+        title={paymentSuccess?.title ?? ''}
+        description={paymentSuccess?.description}
+        details={paymentSuccess?.details}
+      />
     </div>
   )
 }

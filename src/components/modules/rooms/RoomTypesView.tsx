@@ -595,7 +595,12 @@ function DeleteRoomTypeDialog({
 // ─── Loading Skeleton ───────────────────────────────────────────
 function RoomTypesSkeleton() {
   return (
-    <div className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label="Loading room types"
+      className="flex flex-1 flex-col gap-2 p-4 sm:p-6 overflow-y-auto"
+    >
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="rounded-xl border p-6 space-y-4">

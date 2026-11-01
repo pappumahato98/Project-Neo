@@ -9,7 +9,7 @@ import { usePropertyStore } from '@/lib/store'
 import { formatNPR } from '@/lib/nepal-standards'
 import {
   Banknote, Clock, User, ArrowDownRight, ArrowUpRight, FileText,
-  Loader2, AlertTriangle, CreditCard, Building, Wallet,
+  Loader2, CreditCard, Building, Wallet,
   CircleDot, XCircle, MoreVertical, ChevronDown, ChevronRight,
   Receipt, Printer, Download, FileSpreadsheet,
 } from 'lucide-react'
@@ -20,7 +20,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Dialog,
   DialogContent,
@@ -47,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { EmptyState, ErrorState, LoadingState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface ShiftRecord {
@@ -149,10 +149,7 @@ function ExpandedBreakdown({ breakdown, isLoading }: { breakdown: PaymentBreakdo
     return (
       <TableRow>
         <TableCell colSpan={10} className="bg-muted/30 px-6 py-4">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-xs">Loading breakdown...</span>
-          </div>
+          <LoadingState variant="inline" label="Loading breakdown…" />
         </TableCell>
       </TableRow>
     )
@@ -320,8 +317,14 @@ export function CashierView() {
   const [reportDialogOpen, setReportDialogOpen] = useState(false)
   const [reportType, setReportType] = useState<'X' | 'Z'>('X')
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null)
+  const [shiftClosed, setShiftClosed] = useState<{
+    cashierName: string
+    shiftType: string
+    totalPayments: number
+    expectedClosing: number
+  } | null>(null)
 
-  const { data, isLoading, isError } = useQuery<CashierData>({
+  const { data, isLoading, isError, refetch } = useQuery<CashierData>({
     queryKey: ['operations', pid, 'cashier'],
     queryFn: async () => {
       const json = await apiFetch<{ cashier: CashierData }>('/api/operations')
@@ -350,6 +353,15 @@ export function CashierView() {
     },
     onSuccess: () => {
       toast.success('Shift closed successfully')
+      const closed = data?.activeShift
+      if (closed) {
+        setShiftClosed({
+          cashierName: closed.cashierName,
+          shiftType: shiftTypeLabel(closed.shiftType),
+          totalPayments: closed.totalPayments,
+          expectedClosing: closed.openingFloat + closed.totalPayments - closed.totalRefunds,
+        })
+      }
       invalidate.afterAudit(queryClient, pid)
       setCloseDialogOpen(false)
     },
@@ -365,11 +377,10 @@ export function CashierView() {
   if (isLoading) return <CashierSkeleton />
   if (isError || !data) {
     return (
-      <Alert variant="destructive">
-        <AlertTriangle className="h-4 w-4" />
-        <AlertTitle>Error</AlertTitle>
-        <AlertDescription>Failed to load cashier data. Please try again.</AlertDescription>
-      </Alert>
+      <ErrorState
+        message="Failed to load cashier data."
+        onRetry={() => void refetch()}
+      />
     )
   }
 
@@ -489,9 +500,13 @@ export function CashierView() {
         </Card>
       ) : (
         <Card className="border-muted py-0">
-          <CardContent className="flex items-center gap-2 p-4">
-            <Banknote className="h-4 w-4 text-muted-foreground" />
-            <p className="text-xs text-muted-foreground">No active cashier shift</p>
+          <CardContent className="p-4">
+            <EmptyState
+              icon={Banknote}
+              title="No active cashier shift"
+              description="Start a shift from the POS terminal — active shift totals, floats and reports will appear here."
+              size="sm"
+            />
           </CardContent>
         </Card>
       )}
@@ -545,10 +560,12 @@ export function CashierView() {
         </CardHeader>
         <CardContent className="p-4 pt-2">
           {shiftHistory.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-              <Banknote className="mb-1.5 h-8 w-8 opacity-30" />
-              <p className="text-xs">No shift records found</p>
-            </div>
+            <EmptyState
+              icon={Banknote}
+              title="No shift history yet"
+              description="Closed cashier shifts with floats, variances and payment breakdowns will be listed here."
+              size="sm"
+            />
           ) : (
             <ScrollArea className="max-h-96">
               <Table>
@@ -742,6 +759,20 @@ export function CashierView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── Shift Closed Success Dialog ────────────────── */}
+      <SuccessDialog
+        open={!!shiftClosed}
+        onOpenChange={(o) => !o && setShiftClosed(null)}
+        title="Shift closed"
+        description="The cashier session has been reconciled and archived in shift history."
+        details={[
+          { label: 'Cashier', value: shiftClosed?.cashierName ?? '' },
+          { label: 'Shift', value: shiftClosed?.shiftType ?? '' },
+          { label: 'Payments collected', value: formatNPR(shiftClosed?.totalPayments ?? 0) },
+          { label: 'Expected closing float', value: formatNPR(shiftClosed?.expectedClosing ?? 0) },
+        ]}
+      />
 
       {/* ── Report Dialog ────────────────────────────────────── */}
       <Dialog open={reportDialogOpen} onOpenChange={setReportDialogOpen}>

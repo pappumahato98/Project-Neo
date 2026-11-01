@@ -16,7 +16,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -26,6 +25,7 @@ import {
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState, NoResultsInline } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Budget {
@@ -304,11 +304,7 @@ export function BudgetView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load budgets" />
       ) : (
@@ -369,17 +365,32 @@ export function BudgetView() {
       {/* Budgets table */}
       <Card className="p-3">
         {isLoading ? (
-          <div className="space-y-2">
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-          </div>
+          <LoadingState variant="table" rows={6} columns={5} />
         ) : !data?.budgets.length ? (
-          <div className="text-center py-8">
-            <Wallet className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-            <p className="text-xs text-muted-foreground">No budgets found for the selected filters</p>
-            <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => { resetForm(); setCreateOpen(true) }}>
-              <Plus className="h-3 w-3 mr-1" />Create First Budget
-            </Button>
-          </div>
+          (department || statusFilter) ? (
+            // ⑥ No Results — department/status filters matched nothing
+            <NoResultsState
+              searchLabel="budgets"
+              filterNote={[
+                department ? `Department: ${department}` : null,
+                statusFilter ? `Status: ${statusFilter}` : null,
+                `FY: ${fiscalYear}`,
+              ].filter(Boolean).join(' · ') || undefined}
+              onClear={() => { setDepartment(''); setStatusFilter('') }}
+            />
+          ) : (
+            // ① Empty — no budgets for the fiscal year
+            <EmptyState
+              icon={Wallet}
+              title={`No budgets for FY ${fiscalYear}`}
+              description="Plan departmental spending with budgets and track variances."
+              action={
+                <Button size="sm" className="gap-1" onClick={() => { resetForm(); setCreateOpen(true) }}>
+                  <Plus className="h-3 w-3" />Create First Budget
+                </Button>
+              }
+            />
+          )
         ) : (
           <div className="max-h-96 overflow-y-auto">
             <Table>
@@ -496,7 +507,10 @@ export function BudgetView() {
               </div>
               {accountSearch && (
                 <div className="max-h-32 overflow-y-auto border rounded-md">
-                  {filteredAccounts.length === 0 && <p className="text-xs text-muted-foreground p-2">No accounts found</p>}
+                  {filteredAccounts.length === 0 && (
+                    // ⑥ No Results (inline) — account search matched nothing
+                    <NoResultsInline query={accountSearch} onClear={() => setAccountSearch('')} searchLabel="accounts" />
+                  )}
                   {filteredAccounts.slice(0, 10).map(a => (
                     <button
                       key={a.id}

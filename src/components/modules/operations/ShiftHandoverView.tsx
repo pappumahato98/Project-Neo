@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { format } from 'date-fns'
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -8,7 +9,7 @@ import { formatNPR } from '@/lib/nepal-standards'
 import {
   ArrowRightLeft, Users, ClipboardCheck, Wrench,
   UtensilsCrossed, Banknote, CreditCard, Crown, StickyNote,
-  CheckCircle2, Printer, Download, Loader2, AlertTriangle, Star, BadgeCheck,
+  CheckCircle2, Printer, Download, Loader2, Star, BadgeCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { exportToExcel } from '@/lib/export-excel'
@@ -18,7 +19,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { usePropertyStore } from '@/lib/store'
@@ -28,6 +28,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
+import { EmptyState, ErrorState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface VIPGuest {
@@ -88,6 +89,8 @@ export function ShiftHandoverView() {
     },
   })
 
+  const [handoverAckOpen, setHandoverAckOpen] = useState(false)
+
   const acknowledgeMutation = useMutation({
     mutationFn: async () => {
       return apiFetch('/api/operations', {
@@ -102,6 +105,7 @@ export function ShiftHandoverView() {
     onSuccess: () => {
       toast.success('Shift handover acknowledged successfully')
       queryClient.invalidateQueries({ queryKey: ['operations', pid] })
+      setHandoverAckOpen(true)
     },
     onError: () => {
       toast.error('Failed to acknowledge handover')
@@ -111,11 +115,10 @@ export function ShiftHandoverView() {
   if (isLoading) return <HandoverSkeleton />
   if (isError || !data) {
     return (
-      <Alert variant="destructive">
-        <AlertTriangle className="h-4 w-4" />
-        <AlertTitle>Error</AlertTitle>
-        <AlertDescription>Failed to load shift handover data. Please try again.</AlertDescription>
-      </Alert>
+      <ErrorState
+        message="Failed to load shift handover data."
+        onRetry={() => void refetch()}
+      />
     )
   }
 
@@ -393,7 +396,12 @@ export function ShiftHandoverView() {
         </CardHeader>
         <CardContent>
           {sections.vipInHouse.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No VIP guests in-house</p>
+            <EmptyState
+              icon={Crown}
+              title="No VIP guests in-house"
+              description="VIP guests staying tonight will be highlighted here for special attention."
+              size="sm"
+            />
           ) : (
             <ScrollArea className="max-h-48">
               <div className="space-y-2">
@@ -433,7 +441,12 @@ export function ShiftHandoverView() {
         </CardHeader>
         <CardContent>
           {sections.specialNotes.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No special notes for this shift</p>
+            <EmptyState
+              icon={StickyNote}
+              title="No special notes"
+              description="Anything the incoming shift needs to know will be recorded here."
+              size="sm"
+            />
           ) : (
             <ScrollArea className="max-h-64">
               <ul className="space-y-2">
@@ -557,6 +570,21 @@ export function ShiftHandoverView() {
           </div>
         </CardContent>
       </Card>
+
+      {/* ── Handover Acknowledged Success Dialog ─────────── */}
+      <SuccessDialog
+        open={handoverAckOpen}
+        onOpenChange={(o) => !o && setHandoverAckOpen(false)}
+        title="Handover acknowledged"
+        description="The incoming supervisor has officially taken over the shift."
+        details={[
+          { label: 'Shift', value: data.shiftType },
+          { label: 'Outgoing', value: data.outgoingSupervisor },
+          { label: 'Incoming', value: data.incomingSupervisor },
+          { label: 'In-house guests', value: sections.inHouseGuests },
+          { label: 'Open work orders', value: sections.openWorkOrders },
+        ]}
+      />
     </div>
   )
 }

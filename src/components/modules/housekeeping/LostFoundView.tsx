@@ -26,6 +26,7 @@ import {
   CalendarDays, MapPin, User, Warehouse, Eye, Camera, X, Check, AlertCircle,
 } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
+import { EmptyState, ErrorState, FieldError, LoadingState, NoResultsState } from '@/components/shared/states'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { usePropertyStore } from '@/lib/store'
@@ -218,7 +219,7 @@ export function LostFoundView() {
     claimAttachment: '' as string, // base64 of ID photo
   })
 
-  const { data, isLoading } = useQuery<LostFoundItem[]>({
+  const { data, isLoading, isError, error, refetch } = useQuery<LostFoundItem[]>({
     queryKey: ['lost-found', pid],
     queryFn: () => apiFetch('/api/housekeeping?section=lost-found'),
   })
@@ -289,13 +290,23 @@ export function LostFoundView() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-hidden="true">
           {Array.from({ length: 3 }).map((_, i) => (
             <div key={i} className="h-24 rounded-lg bg-muted animate-pulse" />
           ))}
         </div>
-        <div className="h-96 rounded-lg bg-muted animate-pulse" />
+        <LoadingState variant="table" rows={6} columns={6} label="Loading lost & found items…" />
       </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+        retryLabel="Retry"
+      />
     )
   }
 
@@ -382,9 +393,28 @@ export function LostFoundView() {
             <TableBody>
               {filteredItems.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
-                    <PackageOpen className="h-8 w-8 mx-auto opacity-20 mb-2" />
-                    <p>No items found</p>
+                  <TableCell colSpan={9} className="p-0">
+                    {(searchQuery || statusFilter !== 'all' || categoryFilter !== 'all') ? (
+                      <NoResultsState
+                        size="sm"
+                        query={searchQuery}
+                        searchLabel="items"
+                        filterNote={`Status: ${statusFilter === 'all' ? 'All' : statusFilter} · Category: ${categoryFilter === 'all' ? 'All' : formatCategory(categoryFilter)}`}
+                        onClear={() => { setSearchQuery(''); setStatusFilter('all'); setCategoryFilter('all') }}
+                      />
+                    ) : (
+                      <EmptyState
+                        size="sm"
+                        icon={PackageOpen}
+                        title="No items recorded"
+                        description="Items found around the hotel will be logged here for safekeeping and claims."
+                        action={
+                          <Button size="sm" className="gap-1.5" onClick={() => setAddOpen(true)}>
+                            <Plus className="h-3.5 w-3.5" /> Report Found Item
+                          </Button>
+                        }
+                      />
+                    )}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -466,7 +496,11 @@ export function LostFoundView() {
                   placeholder="e.g., iPhone 15 Pro"
                   value={addForm.itemName}
                   onChange={(e) => setAddForm((f) => ({ ...f, itemName: e.target.value }))}
+                  aria-invalid={!addForm.itemName.trim() || undefined}
                 />
+                {!addForm.itemName.trim() && (
+                  <FieldError>Item name is required</FieldError>
+                )}
               </div>
               <div className="space-y-2">
                 <Label>Category *</Label>
@@ -495,7 +529,11 @@ export function LostFoundView() {
                   placeholder="Staff name"
                   value={addForm.foundBy}
                   onChange={(e) => setAddForm((f) => ({ ...f, foundBy: e.target.value }))}
+                  aria-invalid={!addForm.foundBy.trim() || undefined}
                 />
+                {!addForm.foundBy.trim() && (
+                  <FieldError>Finder name is required</FieldError>
+                )}
               </div>
             </div>
             <div className="space-y-2">
@@ -561,7 +599,11 @@ export function LostFoundView() {
                   placeholder="Guest / person name"
                   value={claimForm.claimedBy}
                   onChange={(e) => setClaimForm((f) => ({ ...f, claimedBy: e.target.value }))}
+                  aria-invalid={!claimForm.claimedBy.trim() || undefined}
                 />
+                {!claimForm.claimedBy.trim() && (
+                  <FieldError>Claimant name is required</FieldError>
+                )}
               </div>
 
               <div className="flex items-start gap-3 rounded-lg border p-3">

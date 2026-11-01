@@ -5,7 +5,7 @@ import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   FileText, BedDouble, Shield, CreditCard,
-  Check, Loader2, Search, User, Mail, Phone, Building, CalendarDays,
+  Check, Search, User, Mail, Phone, Building, CalendarDays,
   AlertCircle, BadgeCheck, KeyRound, ArrowRight, Plus, Trash2,
   ArrowLeft, Minus, Users, Clock,
   Wallet, Info, Star, Crown, Zap, CalendarRange, Eye, EyeOff, Pencil,
@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/popover'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { StepIndicator, StepContent, StepNav, type StepConfig } from '@/components/shared/step-indicator'
+import { LoadingState } from '@/components/shared/states'
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { invalidate } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
@@ -882,10 +883,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
                   {/* Search results */}
                   {searchLoading && (
-                    <div className="flex items-center gap-2 py-2 justify-center">
-                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      <span className="text-sm text-muted-foreground">Searching...</span>
-                    </div>
+                    <LoadingState variant="inline" label="Searching…" className="justify-center py-2" />
                   )}
                   {searchResults && searchResults.length > 0 && (
                     <div className="space-y-2 max-h-64 overflow-y-auto">

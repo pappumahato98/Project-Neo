@@ -22,10 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-  DialogDescription,
-} from '@/components/ui/dialog'
+import { SuccessDialog } from '@/components/shared/states'
 import { formatDate, formatCurrency, getTodayString, nightsBetween, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useNavigationStore, useSettingsStore, useAuthStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
@@ -1646,44 +1643,25 @@ export function CheckInPage() {
         </div>
       </div>
 
-      {/* ─── Success Dialog ───────────────────────────────────────── */}
-      <Dialog open={showSuccessDialog} onOpenChange={setShowSuccessDialog}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="text-center items-center">
-            <div className="mx-auto mb-4 flex items-center justify-center size-16 rounded-full bg-emerald-100 dark:bg-emerald-900/30">
-              <Check className="size-8 text-emerald-600" />
-            </div>
-            <DialogTitle className="text-xl">Check-in Successful</DialogTitle>
-            <DialogDescription className="text-center mt-2">
-              The guest has been checked in successfully.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
-              <span className="text-sm text-muted-foreground">Guest</span>
-              <span className="text-sm font-medium">
-                {reservation?.guest
-                  ? `${reservation.guest.firstName} ${reservation.guest.lastName}`
-                  : `${walkInGuest.firstName} ${walkInGuest.lastName}`}
-              </span>
-            </div>
-            <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
-              <span className="text-sm text-muted-foreground">Room</span>
-              <span className="text-sm font-bold text-primary">{selectedRoom?.number || 'N/A'}</span>
-            </div>
-            <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
-              <span className="text-sm text-muted-foreground">Confirmation</span>
-              <span className="text-sm font-medium">{checkedInReservation?.confirmationNo || reservation?.confirmationNo || 'N/A'}</span>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={handleSuccessDialogClose} className="w-full">
-              Post Room Rates
-              <ArrowRight className="size-4 ml-1.5" />
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* ─── Success Dialog ───────────────────────────────────── */}
+      <SuccessDialog
+        open={showSuccessDialog}
+        onOpenChange={setShowSuccessDialog}
+        title="Check-in Successful"
+        description="The guest has been checked in successfully."
+        details={[
+          {
+            label: 'Guest',
+            value: reservation?.guest
+              ? `${reservation.guest.firstName} ${reservation.guest.lastName}`
+              : `${walkInGuest.firstName} ${walkInGuest.lastName}`,
+          },
+          { label: 'Room', value: selectedRoom?.number || 'N/A' },
+          { label: 'Confirmation', value: checkedInReservation?.confirmationNo || reservation?.confirmationNo || 'N/A' },
+        ]}
+        primaryLabel="Post Room Rates"
+        onPrimary={handleSuccessDialogClose}
+      />
 
       {/* ─── Room Rate Posting Dialog ──────────────────────────────── */}
       <RoomRatePostingDialog

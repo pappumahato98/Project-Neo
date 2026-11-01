@@ -13,7 +13,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -30,6 +29,7 @@ import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { cn } from '@/lib/utils'
 import { usePropertyStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
 import { StatusBadge } from '@/components/shared/status-badge'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -99,7 +99,7 @@ export function GuestDirectoryView() {
 
   // ─── Data Fetching ──────────────────────────────────────────────────
 
-  const { data, isLoading, error: queryError } = useQuery({
+  const { data, isLoading, error: queryError, refetch } = useQuery({
     queryKey: ['reservations', pid, 'checked_in', 'guest-directory'],
     queryFn: () => apiFetch<{ reservations: any[]; total: number }>('/api/reservations?status=checked_in'),
     refetchInterval: 120000,
@@ -243,21 +243,15 @@ export function GuestDirectoryView() {
   }
 
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-2">
-        <div><Skeleton className="h-5 w-36" /><Skeleton className="h-3 w-52 mt-1" /></div>
-        <Card className="py-0"><CardContent className="p-2"><div className="flex flex-wrap items-center gap-2"><Skeleton className="h-7 w-56" /><Skeleton className="h-7 w-24" /><Skeleton className="h-7 w-20" /><Skeleton className="h-7 w-28" /></div></CardContent></Card>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <Card key={i}><CardContent className="p-4"><Skeleton className="h-44 w-full" /></CardContent></Card>)}</div>
-      </div>
-    )
+    return <LoadingState variant="cards" count={6} className="gap-2 p-0" />
   }
 
   if (queryError) {
     return (
-      <Card><CardContent className="flex flex-col items-center justify-center py-12 text-red-500">
-        <p className="text-sm font-medium">Failed to load guest data</p>
-        <p className="text-xs text-muted-foreground mt-1">{String(queryError)}</p>
-      </CardContent></Card>
+      <ErrorState
+        message={(queryError as Error)?.message ?? 'Failed to load guest data'}
+        onRetry={() => void refetch()}
+      />
     )
   }
 
@@ -374,12 +368,31 @@ export function GuestDirectoryView() {
 
       {/* Guest Cards / Table */}
       {filteredGuests.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-            <Users className="size-8 mb-2 opacity-40" />
-            <p className="text-sm">No guests match your search criteria</p>
-          </CardContent>
-        </Card>
+        totalGuests === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No in-house guests"
+            description="Checked-in guests will appear here as arrivals are processed."
+          />
+        ) : (
+          <NoResultsState
+            query={searchQuery}
+            searchLabel="guests"
+            filterNote={
+              [
+                vipFilter !== 'all' ? `VIP: ${vipFilter}` : null,
+                floorFilter !== 'all' ? `Floor: ${floorFilter}` : null,
+                roomTypeFilter !== 'all' ? `Type: ${roomTypeFilter}` : null,
+              ].filter(Boolean).join(' · ') || undefined
+            }
+            onClear={() => {
+              setSearchQuery('')
+              setVipFilter('all')
+              setFloorFilter('all')
+              setRoomTypeFilter('all')
+            }}
+          />
+        )
       ) : viewMode === 'card' ? (
         /* Card View */
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

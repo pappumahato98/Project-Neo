@@ -5,7 +5,7 @@ import React, { useState, useMemo, useCallback, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   FileText, BedDouble, Shield, CreditCard,
-  Check, Loader2, Search, User, Mail, Phone, Building, CalendarDays,
+  Check, Search, User, Mail, Phone, Building, CalendarDays,
   AlertCircle, BadgeCheck, KeyRound, ArrowRight, Plus, Trash2,
   ArrowLeft, Minus, Users, Clock,
   Wallet, Info, Star, Crown, Zap, CalendarRange, Eye, Pencil,
@@ -31,6 +31,7 @@ import {
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { StepIndicator, StepContent, StepNav, type StepConfig } from '@/components/shared/step-indicator'
+import { LoadingState } from '@/components/shared/states'
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { invalidate } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
@@ -1679,12 +1680,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
             <div className="w-16" />
           </div>
         </div>
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-muted-foreground mx-auto mb-3" />
-            <p className="text-sm text-muted-foreground">Loading reservation data...</p>
-          </div>
-        </div>
+        <LoadingState variant="page" label="Loading reservation data…" />
       </div>
     )
   }

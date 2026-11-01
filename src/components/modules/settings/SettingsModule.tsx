@@ -41,6 +41,7 @@ import { Progress } from '@/components/ui/progress'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { FieldError, LoadingState } from '@/components/shared/states'
 
 // ─── Constants ───────────────────────────────────────────────────────
 
@@ -81,6 +82,29 @@ const CONNECTED_CHANNELS = [
   { name: 'Trip.com', color: 'bg-cyan-600', status: 'disconnected' as const },
   { name: 'Direct Website', color: 'bg-emerald-500', status: 'connected' as const },
 ]
+
+// ─── Save with user-visible feedback ───────────────────────────────
+
+/**
+ * Wraps useSettingsStore.saveToBackend with rollback detection + toasts.
+ * The store rolls back silently on failure (console.warn only, no thrown
+ * error), so we detect a rollback by comparing the returned settings
+ * snapshot against the updates we sent. The store itself is untouched.
+ */
+async function saveWithFeedback(
+  saveToBackend: (updates: Partial<SystemSettings>) => Promise<SystemSettings>,
+  updates: Record<string, unknown>,
+): Promise<boolean> {
+  const result = await saveToBackend(updates as Partial<SystemSettings>)
+  const rolledBack = Object.entries(updates).some(
+    ([key, value]) => String((result as Record<string, unknown>)[key]) !== String(value),
+  )
+  if (rolledBack) {
+    toast.error('Could not save setting — change rolled back')
+    return false
+  }
+  return true
+}
 
 // ─── Shared Components ─────────────────────────────────────────────
 
@@ -168,7 +192,7 @@ function GeneralTab() {
     const property = properties.find(p => p.id === propertyId)
     if (property && property.id !== activeProperty.id) {
       setActiveProperty(property)
-      saveToBackend({ hotelName: property.name, hotelCode: property.code, city: property.city } as any)
+      void saveWithFeedback(saveToBackend, { hotelName: property.name, hotelCode: property.code, city: property.city })
       toast.success(`Switched to ${property.name}`)
     }
   }
@@ -211,11 +235,11 @@ function GeneralTab() {
   }
 
   const handleSaveField = async (field: string, value: string | number) => {
-    await saveToBackend({ [field]: value } as any)
+    await saveWithFeedback(saveToBackend, { [field]: value })
     // Sync the property store — map settings fields (hotelName, hotelCode) to Property fields (name, code)
     const propertyField = SETTINGS_TO_PROPERTY_MAP[field]
     if (propertyField) {
-      updateActiveProperty({ [propertyField]: value } as any)
+      updateActiveProperty({ [propertyField]: value } as Partial<{ name: string; code: string; city: string }>)
     }
   }
 
@@ -446,7 +470,7 @@ function DisplayTab() {
                       size="sm"
                       variant={theme === value ? 'default' : 'ghost'}
                       className="size-8 p-0 text-xs"
-                      onClick={() => { setTheme(value as any); toast.success(`${label} mode`) }}
+                      onClick={() => { setTheme(value); toast.success(`${label} mode`) }}
                     >
                       <Icon className="size-3.5 mr-1" />
                       <span className="hidden sm:inline">{label}</span>
@@ -564,7 +588,7 @@ function TaxFeesTab() {
                 type="number"
                 value={taxRate}
                 onChange={(e) => setTaxRate(e.target.value)}
-                onBlur={async () => { await saveToBackend({ taxRate: parseFloat(taxRate) || 0 }) }}
+                onBlur={async () => { await saveWithFeedback(saveToBackend, { taxRate: parseFloat(taxRate) || 0 }) }}
                 className="w-20 h-7 text-xs text-right"
                 min="0" max="100" step="0.5"
               />
@@ -578,7 +602,7 @@ function TaxFeesTab() {
                 type="number"
                 value={serviceCharge}
                 onChange={(e) => setServiceCharge(e.target.value)}
-                onBlur={async () => { await saveToBackend({ serviceCharge: parseFloat(serviceCharge) || 0 }) }}
+                onBlur={async () => { await saveWithFeedback(saveToBackend, { serviceCharge: parseFloat(serviceCharge) || 0 }) }}
                 className="w-20 h-7 text-xs text-right"
                 min="0" max="100" step="0.5"
               />
@@ -592,7 +616,7 @@ function TaxFeesTab() {
                 type="number"
                 value={tourismTax}
                 onChange={(e) => setTourismTax(e.target.value)}
-                onBlur={async () => { await saveToBackend({ tourismTax: parseFloat(tourismTax) || 0 }) }}
+                onBlur={async () => { await saveWithFeedback(saveToBackend, { tourismTax: parseFloat(tourismTax) || 0 }) }}
                 className="w-20 h-7 text-xs text-right"
                 min="0" step="10"
               />
@@ -668,8 +692,8 @@ function BookingPoliciesTab() {
     setGuaranteeRequired(settings.guaranteeRequired)
   }, [settings])
 
-  const handleSave = async (field: string, value: any) => {
-    await saveToBackend({ [field]: value } as any)
+  const handleSave = async (field: string, value: unknown) => {
+    await saveWithFeedback(saveToBackend, { [field]: value })
   }
 
   return (
@@ -845,14 +869,14 @@ function PaymentMethodsTab() {
   const { settings, saveToBackend } = useSettingsStore()
 
   const handleToggleMethod = async (field: string, value: boolean) => {
-    await saveToBackend({ [field]: value } as any)
+    await saveWithFeedback(saveToBackend, { [field]: value })
   }
 
   const handleToggleCardType = async (type: string, checked: boolean) => {
     const cardTypes = checked
       ? [...settings.cardTypes, type]
       : settings.cardTypes.filter((c) => c !== type)
-    await saveToBackend({ cardTypes })
+    await saveWithFeedback(saveToBackend, { cardTypes })
   }
 
   return (
@@ -972,7 +996,7 @@ function RoomDefaultsTab() {
   }, [settings.defaultMaxOccupancy, settings.defaultFloor, settings.minNightsDefault, settings.maxNightsDefault])
 
   const handleSave = async (field: string, value: number) => {
-    await saveToBackend({ [field]: value } as any)
+    await saveWithFeedback(saveToBackend, { [field]: value })
   }
 
   return (
@@ -1015,14 +1039,14 @@ function RoomDefaultsTab() {
             icon={Zap} label="Auto-Assign Room on Reservation"
             description="Automatically assign best available room when a booking is made"
             checked={settings.autoAssignRoom}
-            onCheckedChange={async (v) => { await saveToBackend({ autoAssignRoom: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoAssignRoom: v }) }}
           />
           <Separator />
           <ToggleRow
             icon={CheckCircle2} label="Auto Room Status Update After Checkout"
             description="Automatically set room to dirty/vacant after guest checkout"
             checked={settings.autoRoomStatusUpdate}
-            onCheckedChange={async (v) => { await saveToBackend({ autoRoomStatusUpdate: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoRoomStatusUpdate: v }) }}
           />
         </CardContent>
       </Card>
@@ -1090,7 +1114,7 @@ function EmailTab() {
   }, [settings.smtpHost, settings.smtpPort, settings.smtpUser, settings.smtpPassword, settings.smtpEncryption, settings.emailFromName, settings.emailSignature])
 
   const handleSave = async (field: string, value: string | number) => {
-    await saveToBackend({ [field]: value } as any)
+    await saveWithFeedback(saveToBackend, { [field]: value })
   }
 
   return (
@@ -1197,21 +1221,21 @@ function EmailTab() {
             icon={FileText} label="Send Booking Confirmation"
             description="Automatically email guests when reservation is confirmed"
             checked={settings.sendBookingConfirmation}
-            onCheckedChange={async (v) => { await saveToBackend({ sendBookingConfirmation: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { sendBookingConfirmation: v }) }}
           />
           <Separator />
           <ToggleRow
             icon={LogOut} label="Send Checkout Reminder"
             description="Remind guests about checkout time on day of departure"
             checked={settings.sendCheckoutReminder}
-            onCheckedChange={async (v) => { await saveToBackend({ sendCheckoutReminder: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { sendCheckoutReminder: v }) }}
           />
           <Separator />
           <ToggleRow
             icon={BarChart3} label="Send Promotional Emails"
             description="Send marketing and promotional offers to guests"
             checked={settings.sendPromoEmails}
-            onCheckedChange={async (v) => { await saveToBackend({ sendPromoEmails: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { sendPromoEmails: v }) }}
           />
         </CardContent>
       </Card>
@@ -1237,7 +1261,7 @@ function PrintingTab() {
   }, [settings.printHeader, settings.printFooter, settings.invoiceFormat, settings.receiptCopies])
 
   const handleSave = async (field: string, value: string | number) => {
-    await saveToBackend({ [field]: value } as any)
+    await saveWithFeedback(saveToBackend, { [field]: value })
   }
 
   return (
@@ -1252,14 +1276,14 @@ function PrintingTab() {
             icon={Printer} label="Auto-Print Receipts"
             description="Automatically print a receipt when payment is recorded"
             checked={settings.autoPrintReceipt}
-            onCheckedChange={async (v) => { await saveToBackend({ autoPrintReceipt: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoPrintReceipt: v }) }}
           />
           <Separator />
           <ToggleRow
             icon={FileDown} label="Auto-Print Folio at Checkout"
             description="Automatically print guest folio when checkout is completed"
             checked={settings.autoPrintFolio}
-            onCheckedChange={async (v) => { await saveToBackend({ autoPrintFolio: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoPrintFolio: v }) }}
           />
         </CardContent>
       </Card>
@@ -1291,7 +1315,7 @@ function PrintingTab() {
           <SettingRow icon={Star} label="Show Hotel Logo on Print" description="Display property logo on printed receipts and invoices">
             <Switch
               checked={settings.showLogoOnPrint}
-              onCheckedChange={async (v) => { await saveToBackend({ showLogoOnPrint: v }) }}
+              onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { showLogoOnPrint: v }) }}
             />
           </SettingRow>
           <Separator />
@@ -1347,7 +1371,7 @@ function NotificationsTab() {
   const handleToggle = (uiKey: string, value: boolean) => {
     const settingsKey = NOTIF_KEY_MAP[uiKey]
     if (settingsKey) {
-      saveToBackend({ [settingsKey]: value } as Partial<SystemSettings>)
+      void saveWithFeedback(saveToBackend, { [settingsKey]: value })
     }
   }
 
@@ -1478,8 +1502,8 @@ function IntegrationsTab() {
     for (let i = 0; i < 24; i++) {
       key += chars.charAt(Math.floor(Math.random() * chars.length))
     }
-    await saveToBackend({ apiKey: key })
-    toast.success('API key regenerated')
+    const ok = await saveWithFeedback(saveToBackend, { apiKey: key })
+    if (ok) toast.success('API key regenerated')
   }
 
   return (
@@ -1494,7 +1518,7 @@ function IntegrationsTab() {
             icon={Zap} label="API Enabled"
             description="Allow external applications to access the API"
             checked={settings.apiEnabled}
-            onCheckedChange={async (v) => { await saveToBackend({ apiEnabled: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { apiEnabled: v }) }}
           />
           <Separator />
           <SettingRow icon={Key} label="API Key" description="Unique key for API authentication">
@@ -1533,7 +1557,7 @@ function IntegrationsTab() {
           </SettingRow>
           <Separator />
           <SettingRow icon={Timer} label="Channel Sync Interval" description="How often to sync with connected channels">
-            <Select value={channelSync} onValueChange={async (v) => { setChannelSync(v); await saveToBackend({ channelSyncInterval: parseInt(v) }) }}>
+            <Select value={channelSync} onValueChange={async (v) => { setChannelSync(v); await saveWithFeedback(saveToBackend, { channelSyncInterval: parseInt(v) }) }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="5">5 min</SelectItem>
@@ -1557,7 +1581,7 @@ function IntegrationsTab() {
             icon={Wifi} label="Webhooks Enabled"
             description="Send event data to external endpoints"
             checked={settings.webhooksEnabled}
-            onCheckedChange={async (v) => { await saveToBackend({ webhooksEnabled: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { webhooksEnabled: v }) }}
           />
           {settings.webhooksEnabled && (
             <>
@@ -1566,7 +1590,7 @@ function IntegrationsTab() {
                 <Input
                   value={webhookUrl}
                   onChange={(e) => setWebhookUrl(e.target.value)}
-                  onBlur={async () => { await saveToBackend({ webhookUrl: webhookUrl }) }}
+                  onBlur={async () => { await saveWithFeedback(saveToBackend, { webhookUrl: webhookUrl }) }}
                   className="w-52 h-7 text-xs"
                   placeholder="https://your-server.com/webhook"
                 />
@@ -1586,14 +1610,14 @@ function IntegrationsTab() {
             icon={CreditCard} label="POS Integration"
             description="Connect to your Point of Sale system for F&B charges"
             checked={settings.posIntegration}
-            onCheckedChange={async (v) => { await saveToBackend({ posIntegration: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { posIntegration: v }) }}
           />
           <Separator />
           <ToggleRow
             icon={Users} label="CRM Integration"
             description="Sync guest data with your CRM platform"
             checked={settings.crmIntegration}
-            onCheckedChange={async (v) => { await saveToBackend({ crmIntegration: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { crmIntegration: v }) }}
           />
         </CardContent>
       </Card>
@@ -1792,6 +1816,9 @@ function SecurityTab() {
                 {showNewPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
             </div>
+            {newPassword.length > 0 && newPassword.length < 8 && (
+              <FieldError>Password must be at least 8 characters</FieldError>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Confirm New Password</Label>
@@ -1811,6 +1838,9 @@ function SecurityTab() {
                 {showConfirmPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
             </div>
+            {confirmPassword.length > 0 && newPassword !== confirmPassword && (
+              <FieldError>Passwords do not match</FieldError>
+            )}
           </div>
           <Button size="sm" onClick={handleChangePassword} className="h-7 text-xs">
             <Key className="size-3.5 mr-1.5" />
@@ -1830,7 +1860,7 @@ function SecurityTab() {
           <InfoRow label="Session Duration" value={sessionDuration} />
           <Separator />
           <SettingRow icon={Timer} label="Auto Logout" description="Automatically sign out after inactivity">
-            <Select value={settings.autoLogout} onValueChange={(v) => { saveToBackend({ autoLogout: v }); toast.success('Auto-logout updated') }}>
+            <Select value={settings.autoLogout} onValueChange={async (v) => { const ok = await saveWithFeedback(saveToBackend, { autoLogout: v }); if (ok) toast.success('Auto-logout updated') }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="15min">15 min</SelectItem>
@@ -1926,10 +1956,13 @@ function BackupTab() {
   const handleExportData = async (type: string) => {
     try {
       if (type === 'Guest List') {
-        const guests = await apiFetch<any[]>('/api/guests')
+        const guests = await apiFetch<Array<{
+          name?: string; firstName?: string; lastName?: string
+          email?: string; phone?: string; isVip?: boolean; country?: string
+        }>>('/api/guests')
         const rows: string[][] = [
           ['Name', 'Email', 'Phone', 'VIP', 'Country'],
-          ...(guests || []).map((g: any) => [
+          ...(guests || []).map((g) => [
             g.name || `${g.firstName || ''} ${g.lastName || ''}`.trim(),
             g.email || '',
             g.phone || '',
@@ -1941,10 +1974,16 @@ function BackupTab() {
         downloadCsv('guest-list.csv', csvContent)
         toast.success('Guest list exported successfully')
       } else if (type === 'Reservations') {
-        const reservations = await apiFetch<any[]>('/api/reservations')
+        const reservations = await apiFetch<Array<{
+          confirmationNo?: string; guestName?: string; roomNumber?: string
+          checkIn?: string; checkOut?: string; status?: string
+          totalAmount?: number; total?: number
+          guest?: { firstName?: string; lastName?: string }
+          room?: { number?: string }
+        }>>('/api/reservations')
         const rows: string[][] = [
           ['Confirmation #', 'Guest', 'Room', 'Check-in', 'Check-out', 'Status', 'Total'],
-          ...(reservations || []).map((r: any) => [
+          ...(reservations || []).map((r) => [
             r.confirmationNo || '',
             r.guestName || `${r.guest?.firstName || ''} ${r.guest?.lastName || ''}`.trim(),
             r.roomNumber || r.room?.number || '',
@@ -1958,7 +1997,7 @@ function BackupTab() {
         downloadCsv('reservations.csv', csvContent)
         toast.success('Reservations exported successfully')
       } else if (type === 'Revenue Report') {
-        const report = await apiFetch<any>('/api/front-desk/reports?type=revenue')
+        const report = await apiFetch<Record<string, number>>('/api/front-desk/reports?type=revenue')
         const rows: string[][] = [
           ['Metric', 'Value'],
           ['Total Revenue', String(report.totalRevenue ?? 0)],
@@ -1993,13 +2032,13 @@ function BackupTab() {
             icon={DatabaseBackup} label="Auto Backup"
             description="Automatically create database backups on schedule"
             checked={settings.autoBackup}
-            onCheckedChange={async (v) => { await saveToBackend({ autoBackup: v }) }}
+            onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoBackup: v }) }}
           />
           {settings.autoBackup && (
             <>
               <Separator />
               <SettingRow icon={Timer} label="Backup Frequency" description="How often automatic backups are created">
-                <Select value={backupInterval} onValueChange={async (v) => { setBackupInterval(v); await saveToBackend({ autoBackupInterval: v }) }}>
+                <Select value={backupInterval} onValueChange={async (v) => { setBackupInterval(v); await saveWithFeedback(saveToBackend, { autoBackupInterval: v }) }}>
                   <SelectTrigger className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="hourly">Hourly</SelectItem>
@@ -2023,7 +2062,7 @@ function BackupTab() {
         </CardHeader>
         <CardContent className="space-y-3">
           <SettingRow icon={Timer} label="Data Retention Period" description="Automatically archive data older than this period">
-            <Select value={dataRetention} onValueChange={async (v) => { setDataRetention(v); await saveToBackend({ dataRetentionDays: parseInt(v) }) }}>
+            <Select value={dataRetention} onValueChange={async (v) => { setDataRetention(v); await saveWithFeedback(saveToBackend, { dataRetentionDays: parseInt(v) }) }}>
               <SelectTrigger className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="30">30 days</SelectItem>
@@ -2253,7 +2292,7 @@ export function SettingsModule() {
   // Sync settings from backend on mount
   React.useEffect(() => {
     syncFromBackend()
-  }, [])
+  }, [syncFromBackend])
 
   const renderContent = () => {
     switch (activeTab) {
@@ -2293,10 +2332,7 @@ export function SettingsModule() {
       {/* Sync status */}
       {!_loaded && (
         <div className="px-4 md:px-6 pb-2">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <div className="size-3 border-2 border-muted-foreground/30 border-t-primary rounded-full animate-spin" />
-            Syncing settings...
-          </div>
+          <LoadingState variant="inline" label="Syncing settings…" />
         </div>
       )}
 

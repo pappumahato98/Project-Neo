@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import {
   DollarSign, TrendingUp, TrendingDown, Wallet, FileText,
@@ -20,6 +19,7 @@ import { useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { formatDateShort } from '@/lib/format'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface AccountSummary {
@@ -325,11 +325,7 @@ export function FinancialDashboardView() {
 
       {/* ── KPI Cards Row 1 ──────────────────────────────────── */}
       {isLoading ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="gap-2 p-0 lg:grid-cols-4" />
       ) : !error && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {kpiRow1.map((kpi) => {
@@ -355,11 +351,7 @@ export function FinancialDashboardView() {
 
       {/* ── KPI Cards Row 2 ──────────────────────────────────── */}
       {isLoading ? (
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="gap-2 p-0 lg:grid-cols-4" />
       ) : !error && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {kpiRow2.map((kpi) => {
@@ -395,14 +387,14 @@ export function FinancialDashboardView() {
         </CardHeader>
         <CardContent className="p-0">
           {cashFlowLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-6 w-full" />)}
-            </div>
+            <LoadingState variant="table" rows={6} columns={3} />
           ) : !cashFlowData?.months?.length ? (
-            <div className="text-center py-6">
-              <TrendingUp className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No cash flow data available</p>
-            </div>
+            <EmptyState
+              size="sm"
+              icon={TrendingUp}
+              title="No cash flow data available"
+              description="Monthly operating, investing and financing totals will appear here."
+            />
           ) : (
             <div className="space-y-1.5">
               {/* Legend */}
@@ -456,14 +448,14 @@ export function FinancialDashboardView() {
         </CardHeader>
         <CardContent className="p-0">
           {budgetLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}
-            </div>
+            <LoadingState variant="table" rows={5} columns={4} />
           ) : !budgetData?.categories?.length ? (
-            <div className="text-center py-6">
-              <BarChart3 className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No budget data available</p>
-            </div>
+            <EmptyState
+              size="sm"
+              icon={BarChart3}
+              title="No budget data available"
+              description="Budget versus actual comparisons will appear here."
+            />
           ) : (
             <div className="max-h-64 overflow-y-auto">
               <Table>
@@ -513,9 +505,9 @@ export function FinancialDashboardView() {
           </CardHeader>
           <CardContent className="p-0">
             {invoicesLoading ? (
-              <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}</div>
+              <LoadingState variant="table" rows={4} columns={3} />
             ) : !invoicesData?.arAging ? (
-              <p className="text-xs text-muted-foreground text-center py-4">No AR data</p>
+              <EmptyState size="sm" icon={ArrowUpRight} title="No AR data" description="Receivables aging will appear here." />
             ) : (
               <div className="space-y-1.5">
                 {agingBuckets.map((bucket) => {
@@ -551,9 +543,9 @@ export function FinancialDashboardView() {
           </CardHeader>
           <CardContent className="p-0">
             {invoicesLoading ? (
-              <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}</div>
+              <LoadingState variant="table" rows={4} columns={3} />
             ) : !invoicesData?.apAging ? (
-              <p className="text-xs text-muted-foreground text-center py-4">No AP data</p>
+              <EmptyState size="sm" icon={ArrowDownRight} title="No AP data" description="Payables aging will appear here." />
             ) : (
               <div className="space-y-1.5">
                 {agingBuckets.map((bucket) => {
@@ -587,15 +579,14 @@ export function FinancialDashboardView() {
         </CardHeader>
         <CardContent className="p-0">
           {dashboardLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}
-            </div>
+            <LoadingState variant="table" rows={6} columns={5} />
           ) : !dashboardData?.recentTransactions?.length ? (
-            <div className="text-center py-6">
-              <FileText className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No recent transactions</p>
-              <p className="text-[10px] text-muted-foreground/70 mt-1">Transactions from POS, Front Desk, Payroll &amp; Inventory will appear here</p>
-            </div>
+            <EmptyState
+              size="sm"
+              icon={FileText}
+              title="No recent transactions"
+              description="Transactions from POS, Front Desk, Payroll &amp; Inventory will appear here"
+            />
           ) : (
             <div className="max-h-64 overflow-y-auto">
               <Table>

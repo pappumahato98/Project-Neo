@@ -15,7 +15,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
@@ -32,6 +31,7 @@ import {
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -604,11 +604,7 @@ export function FixedAssetsView() {
 
           {/* KPI Cards */}
           {assetsLoading ? (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-              ))}
-            </div>
+            <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
           ) : assetsError ? (
             <AccountingError error={assetsError} onRetry={() => refetchAssets()} title="Failed to load assets" />
           ) : (
@@ -692,17 +688,19 @@ export function FixedAssetsView() {
           {/* Asset Register Table */}
           <Card className="p-3">
             {assetsLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={6} columns={6} />
             ) : !assets.length ? (
-              <div className="text-center py-8">
-                <Building className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No assets found for the selected filters</p>
-                <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => { resetForm(); setCreateOpen(true) }}>
-                  <Plus className="h-3 w-3 mr-1" />Add First Asset
-                </Button>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={Building}
+                title="No assets found for the selected filters"
+                description="Register fixed assets to track depreciation and book value."
+                action={
+                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => { resetForm(); setCreateOpen(true) }}>
+                    <Plus className="h-3 w-3 mr-1" />Add First Asset
+                  </Button>
+                }
+              />
             ) : (
               <ScrollArea className="max-h-96">
                 <Table>
@@ -791,16 +789,16 @@ export function FixedAssetsView() {
 
           {assetsLoading ? (
             <Card className="p-3">
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={6} columns={6} />
             </Card>
           ) : !depSchedule.length ? (
             <Card className="p-3">
-              <div className="text-center py-8">
-                <Calculator className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No active assets to calculate depreciation</p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={Calculator}
+                title="No active assets to calculate depreciation"
+                description="Active assets will appear here with their depreciation schedule."
+              />
             </Card>
           ) : !showMonthly ? (
             /* Yearly Depreciation Table */
@@ -910,10 +908,12 @@ export function FixedAssetsView() {
               ))}
               {depSchedule.length === 0 && (
                 <Card className="p-3">
-                  <div className="text-center py-8">
-                    <Calculator className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                    <p className="text-xs text-muted-foreground">No active assets for monthly breakdown</p>
-                  </div>
+                  <EmptyState
+                    size="sm"
+                    icon={Calculator}
+                    title="No active assets for monthly breakdown"
+                    description="Monthly depreciation appears once assets are registered."
+                  />
                 </Card>
               )}
             </div>
@@ -936,17 +936,16 @@ export function FixedAssetsView() {
 
           {depreciationLoading ? (
             <Card className="p-3">
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={5} columns={5} />
             </Card>
           ) : depEntries.length === 0 ? (
             <Card className="p-3">
-              <div className="text-center py-8">
-                <History className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No depreciation entries yet</p>
-                <p className="text-xs text-muted-foreground mt-1">Click &quot;Run Depreciation&quot; to post monthly depreciation</p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={History}
+                title="No depreciation entries yet"
+                description="Click &quot;Run Depreciation&quot; to post monthly depreciation"
+              />
             </Card>
           ) : (
             <Card className="p-3">
@@ -998,21 +997,23 @@ export function FixedAssetsView() {
 
           {disposalsLoading ? (
             <Card className="p-3">
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-              </div>
+              <LoadingState variant="table" rows={5} columns={5} />
             </Card>
           ) : disposalsError ? (
             <AccountingError error={disposalsError} onRetry={() => refetchDisposals()} title="Failed to load disposals" />
           ) : !disposals.length ? (
             <Card className="p-3">
-              <div className="text-center py-8">
-                <Truck className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                <p className="text-xs text-muted-foreground">No disposal records found</p>
-                <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => setDisposalOpen(true)} disabled={activeAssets.length === 0}>
-                  <Plus className="h-3 w-3 mr-1" />Record First Disposal
-                </Button>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={Truck}
+                title="No disposal records found"
+                description="Disposals of fixed assets will be recorded here."
+                action={
+                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setDisposalOpen(true)} disabled={activeAssets.length === 0}>
+                    <Plus className="h-3 w-3 mr-1" />Record First Disposal
+                  </Button>
+                }
+              />
             </Card>
           ) : (
             <Card className="p-3">

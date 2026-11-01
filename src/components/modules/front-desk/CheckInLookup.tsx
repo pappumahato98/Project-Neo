@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/popover'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
+import { NoResultsInline } from '@/components/shared/states'
 
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -589,9 +590,12 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                       </div>
                     )}
                     {searchResults && debouncedQuery.length >= 2 && searchResults.length === 0 && (
-                      <p className="text-sm text-muted-foreground text-center py-2 bg-muted/30 rounded-lg">
-                        No reservations found matching &quot;{debouncedQuery}&quot;
-                      </p>
+                      <NoResultsInline
+                        query={debouncedQuery}
+                        searchLabel="reservations"
+                        onClear={() => { setSearchQuery(''); setDebouncedQuery('') }}
+                        className="bg-muted/30 rounded-lg"
+                      />
                     )}
 
                     {/* Today's Expected Arrivals */}

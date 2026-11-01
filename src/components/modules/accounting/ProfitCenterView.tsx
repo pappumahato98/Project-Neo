@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -27,6 +26,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -233,24 +233,12 @@ export function ProfitCenterView() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-8 w-52" />
-          <Skeleton className="h-7 w-36" />
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i}><CardContent className="p-6"><Skeleton className="h-20 w-full" /></CardContent></Card>
-          ))}
-        </div>
-        <Card>
-          <CardHeader><Skeleton className="h-6 w-40" /></CardHeader>
-          <CardContent className="p-6">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full mb-2" />
-            ))}
-          </CardContent>
-        </Card>
+      <div className="flex flex-1 flex-col gap-2 p-6">
+        <LoadingState
+          variant="page"
+          label="Loading profit centers…"
+          className="min-h-[400px]"
+        />
       </div>
     )
   }

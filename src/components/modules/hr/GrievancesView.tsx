@@ -32,8 +32,8 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Skeleton } from '@/components/ui/skeleton'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ─────────────────────────────────────────────────────
 interface Grievance {
@@ -254,7 +254,7 @@ export function GrievancesView() {
     return params.toString()
   }, [statusFilter, priorityFilter])
 
-  const { data: grievancesData, isLoading: grievancesLoading } = useQuery<{
+  const { data: grievancesData, isLoading: grievancesLoading, isError: grievancesIsError, error: grievancesError, refetch: refetchGrievances } = useQuery<{
     grievances: Grievance[]; stats: GrievanceStats
   }>({
     queryKey: ['grievances', pid, grievanceQueryParams],
@@ -440,17 +440,24 @@ export function GrievancesView() {
 
   const isLoading = grievancesLoading || actionsLoading
 
-  // ── Loading Skeleton ──────────────────────────────────────
+  // ② Loading State — grievances/actions queries in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6">
-        <Skeleton className="h-8 w-64" />
-        <div className="grid gap-2 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-20" />
-          ))}
-        </div>
-        <Skeleton className="h-96" />
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="table" rows={6} columns={5} label="Loading grievances…" />
+      </div>
+    )
+  }
+
+  // ③ Error State — grievances query is fatal for this view
+  if (grievancesIsError) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <ErrorState
+          message={(grievancesError as Error)?.message}
+          onRetry={() => void refetchGrievances()}
+          retryLabel="Reload grievances"
+        />
       </div>
     )
   }
@@ -595,11 +602,39 @@ export function GrievancesView() {
                 </TableHeader>
                 <TableBody>
                   {filteredGrievances.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-xs">
-                        No grievances found
-                      </TableCell>
-                    </TableRow>
+                    (searchQuery || statusFilter !== 'all' || priorityFilter !== 'all') ? (
+                      // ⑥ No Results — search/status/priority filters matched nothing
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <NoResultsState
+                            query={searchQuery || undefined}
+                            searchLabel="grievances"
+                            filterNote={[
+                              statusFilter !== 'all' ? `Status: ${statusFilter}` : null,
+                              priorityFilter !== 'all' ? `Priority: ${priorityFilter}` : null,
+                            ].filter(Boolean).join(' · ') || undefined}
+                            onClear={() => { setSearchQuery(''); setStatusFilter('all'); setPriorityFilter('all') }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      // ① Empty — no grievances at all
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <EmptyState
+                            icon={MessageSquareWarning}
+                            title="No grievances filed"
+                            description="Employee grievances and complaints will appear here."
+                            action={
+                              <Button size="sm" className="gap-1" onClick={() => { resetGrievanceForm(); setShowCreateGrievance(true) }}>
+                                <Plus className="h-3.5 w-3.5" />
+                                New Grievance
+                              </Button>
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )
                   ) : (
                     filteredGrievances.map(g => (
                       <TableRow key={g.id} className={cn(
@@ -676,11 +711,35 @@ export function GrievancesView() {
                 </TableHeader>
                 <TableBody>
                   {filteredActions.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-xs">
-                        No disciplinary actions found
-                      </TableCell>
-                    </TableRow>
+                    searchQuery ? (
+                      // ⑥ No Results — search matched no disciplinary actions
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <NoResultsState
+                            query={searchQuery}
+                            searchLabel="disciplinary actions"
+                            onClear={() => setSearchQuery('')}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      // ① Empty — no disciplinary actions at all
+                      <TableRow>
+                        <TableCell colSpan={9}>
+                          <EmptyState
+                            icon={Scale}
+                            title="No disciplinary actions"
+                            description="Issued disciplinary actions and their outcomes will appear here."
+                            action={
+                              <Button size="sm" variant="outline" className="gap-1" onClick={() => { resetActionForm(); setShowCreateAction(true) }}>
+                                <Scale className="h-3.5 w-3.5" />
+                                Disciplinary Action
+                              </Button>
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )
                   ) : (
                     filteredActions.map(a => (
                       <TableRow key={a.id}>

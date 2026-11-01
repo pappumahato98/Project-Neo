@@ -6,7 +6,6 @@ import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -16,6 +15,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -96,7 +96,7 @@ export function OrgChartView() {
   const [filterDept, setFilterDept] = useState('all')
   const [expandedDepts, setExpandedDepts] = useState<Set<string>>(new Set())
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['employees', pid],
     queryFn: fetchEmployees,
   })
@@ -235,18 +235,38 @@ export function OrgChartView() {
       </div>
 
       {/* Org Chart Tree */}
-      {isLoading ? (
-        <div className="space-y-4">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-32 w-full" />
-          ))}
-        </div>
-      ) : filteredDepts.length === 0 ? (
-        <Card className="p-8 text-center">
-          <Network className="h-12 w-12 mx-auto mb-2 text-muted-foreground" />
-          <p className="text-lg font-medium">No departments found</p>
-          <p className="text-xs text-muted-foreground mt-1">Add employees to see the org chart</p>
+      {isError ? (
+        // ③ Error State — employees query failed
+        <Card className="p-4">
+          <ErrorState
+            message={(error as Error)?.message}
+            onRetry={() => void refetch()}
+            retryLabel="Reload org chart"
+          />
         </Card>
+      ) : isLoading ? (
+        // ② Loading State — employees query in flight (org chart tree)
+        <LoadingState variant="cards" count={3} label="Loading org chart…" />
+      ) : filteredDepts.length === 0 ? (
+        filterDept !== 'all' ? (
+          // ⑥ No Results — department filter matched nothing
+          <Card className="p-4">
+            <NoResultsState
+              searchLabel="departments"
+              filterNote={`Department: ${filterDept}`}
+              onClear={() => setFilterDept('all')}
+            />
+          </Card>
+        ) : (
+          // ① Empty — no employees / departments yet
+          <Card className="p-4">
+            <EmptyState
+              icon={Network}
+              title="No departments found"
+              description="Add employees to see the organization chart."
+            />
+          </Card>
+        )
       ) : (
         <ScrollArea className="w-full">
           <div className="min-w-fit pb-4">

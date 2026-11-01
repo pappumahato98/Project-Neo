@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { format } from 'date-fns'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Reservation {
@@ -273,7 +274,7 @@ export function GuestProfilesView() {
   const [selectedGuest, setSelectedGuest] = useState<Guest | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
 
-  const { data, isLoading } = useQuery<{ guests: Guest[]; total: number }>({
+  const { data, isLoading, isError, error, refetch } = useQuery<{ guests: Guest[]; total: number }>({
     queryKey: ['guests', pid, searchQuery, vipFilter],
     queryFn: () => {
       const params = new URLSearchParams()
@@ -301,18 +302,25 @@ export function GuestProfilesView() {
     setSheetOpen(true)
   }
 
+  if (isError) {
+    return (
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+      />
+    )
+  }
+
+  // ② Loading State — guests query in flight (stats + guests table)
   if (isLoading) {
     return (
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-24 rounded-lg bg-muted animate-pulse" />
-          ))}
-        </div>
-        <div className="h-96 rounded-lg bg-muted animate-pulse" />
+      <div className="space-y-2 p-2">
+        <LoadingState variant="table" rows={8} columns={5} label="Loading guests…" />
       </div>
     )
   }
+
+  const hasActiveFilters = !!searchQuery.trim() || vipFilter !== 'all'
 
   return (
     <div className="space-y-2">
@@ -385,12 +393,31 @@ export function GuestProfilesView() {
             </TableHeader>
             <TableBody>
               {guests.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                    <Users className="h-8 w-8 mx-auto opacity-20 mb-2" />
-                    <p>No guests found</p>
-                  </TableCell>
-                </TableRow>
+                hasActiveFilters ? (
+                  <TableRow>
+                    <TableCell colSpan={8} className="p-0">
+                      <NoResultsState
+                        query={searchQuery}
+                        searchLabel="guests"
+                        filterNote={vipFilter !== 'all' ? `VIP Level: ${vipFilter.charAt(0).toUpperCase() + vipFilter.slice(1)}` : undefined}
+                        onClear={() => {
+                          setSearchQuery('')
+                          setVipFilter('all')
+                        }}
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={8} className="p-0">
+                      <EmptyState
+                        icon={Users}
+                        title="No guest profiles yet"
+                        description="Profiles are created automatically when guests make their first reservation."
+                      />
+                    </TableCell>
+                  </TableRow>
+                )
               ) : (
                 guests.map((guest) => (
                   <TableRow

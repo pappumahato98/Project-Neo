@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -18,6 +17,7 @@ import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface TrialAccount {
@@ -141,7 +141,7 @@ export function TrialBalanceView() {
 
       {/* Balance indicator */}
       {isLoading ? (
-        <Skeleton className="h-10 w-full" />
+        <LoadingState variant="inline" label="Generating trial balance…" className="py-3" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to generate trial balance" />
       ) : data && (
@@ -166,11 +166,7 @@ export function TrialBalanceView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
       ) : data && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           <Card className="p-3">
@@ -209,11 +205,15 @@ export function TrialBalanceView() {
 
       {/* Trial Balance Table by Sections */}
       {isLoading ? (
-        <Card className="p-3"><div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-7 w-full" />)}</div></Card>
+        <Card className="p-3"><LoadingState variant="table" rows={8} columns={6} /></Card>
       ) : !data ? (
-        <Card className="p-8 text-center">
-          <Scale className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-          <p className="text-xs text-muted-foreground">Select a date range and click Generate to view the trial balance</p>
+        <Card className="p-3">
+          <EmptyState
+            size="sm"
+            icon={Scale}
+            title="No trial balance generated"
+            description="Select a date range and click Generate to view the trial balance."
+          />
         </Card>
       ) : (
         <Card className="p-3">

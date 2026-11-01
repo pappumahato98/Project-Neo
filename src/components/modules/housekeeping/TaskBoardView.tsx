@@ -36,10 +36,11 @@ import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import {
   Search, Filter, X, ChevronDown, BedDouble, Clock, User, AlertTriangle, Star,
-  ClipboardCheck, Users, CheckCircle2, Circle, Sparkles, Eye, Trash2,
+  Users, CheckCircle2, Circle, Sparkles, Eye, Trash2,
   LayoutGrid, List, MoreHorizontal, PlayCircle, CheckCircle, ShieldCheck,
-  ArrowUpCircle, XCircle, ShieldAlert, Camera, RotateCcw, Ban
+  ArrowUpCircle, XCircle, ShieldAlert, Camera, RotateCcw, Ban, SprayCan,
 } from 'lucide-react'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface HkTask {
@@ -487,6 +488,9 @@ function TaskDetailDialog({
       toast.success('Status updated')
       onOpenChange(false)
     },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to update status')
+    },
   })
 
   if (!task) return null
@@ -577,6 +581,16 @@ function AttendantView({ tasks }: { tasks: HkTask[] }) {
     })
     return m
   }, [tasks])
+
+  if (tasks.length === 0) {
+    return (
+      <EmptyState
+        icon={SprayCan}
+        title="No tasks assigned"
+        description="Cleaning tasks are created automatically when guests check out, or can be added from the room board."
+      />
+    )
+  }
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -704,7 +718,7 @@ export function TaskBoardView() {
   }, [searchTimer])
 
   // Table data query
-  const { data: tableData, isLoading: tableLoading } = useQuery<{ rows: RoomRow[] }>({
+  const { data: tableData, isLoading: tableLoading, isError: tableError, error: tableErrorObj, refetch: refetchTable } = useQuery<{ rows: RoomRow[] }>({
     queryKey: ['housekeeping-rooms', pid, filterHkStatus, filterPriority, filterFloor, debouncedSearch],
     queryFn: () => {
       const params = new URLSearchParams()
@@ -719,7 +733,7 @@ export function TaskBoardView() {
   })
 
   // Kanban data query
-  const { data: kanbanData, isLoading: kanbanLoading } = useQuery<{
+  const { data: kanbanData, isLoading: kanbanLoading, isError: kanbanError, error: kanbanErrorObj, refetch: refetchKanban } = useQuery<{
     tasks: HkTask[]
     summary: HkSummary
   }>({
@@ -730,8 +744,8 @@ export function TaskBoardView() {
 
   const queryClient = useQueryClient()
 
-  const tableRows = tableData?.rows || []
-  const kanbanTasks = kanbanData?.tasks || []
+  const tableRows = useMemo(() => tableData?.rows || [], [tableData])
+  const kanbanTasks = useMemo(() => kanbanData?.tasks || [], [kanbanData])
 
   // ── Check for occupied rooms in a set of roomIds ──────────
   const getOccupiedInSet = useCallback((roomIds: string[]) => {
@@ -1098,11 +1112,21 @@ export function TaskBoardView() {
 
   // Loading state
   if ((viewMode === 'table' && tableLoading) || (viewMode !== 'table' && kanbanLoading)) {
+    return viewMode === 'table' ? (
+      <LoadingState variant="table" rows={8} columns={6} label="Loading housekeeping board…" />
+    ) : (
+      <LoadingState variant="cards" count={6} label="Loading housekeeping board…" />
+    )
+  }
+
+  // Error state
+  if ((viewMode === 'table' && tableError) || (viewMode !== 'table' && kanbanError)) {
     return (
-      <div className="space-y-3">
-        <div className="h-8 w-full rounded-md bg-muted animate-pulse" />
-        <div className="h-96 rounded-lg bg-muted animate-pulse" />
-      </div>
+      <ErrorState
+        message={((viewMode === 'table' ? tableErrorObj : kanbanErrorObj) as Error | undefined)?.message}
+        onRetry={() => void (viewMode === 'table' ? refetchTable() : refetchKanban())}
+        retryLabel="Retry"
+      />
     )
   }
 
@@ -1273,8 +1297,27 @@ export function TaskBoardView() {
             <TableBody>
                 {filteredRows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center text-muted-foreground text-sm">
-                      No rooms found
+                    <TableCell colSpan={9} className="p-0">
+                      {(searchQuery || hasAnyFilter) ? (
+                        <NoResultsState
+                          size="sm"
+                          query={searchQuery}
+                          searchLabel="rooms"
+                          onClear={() => {
+                            setSearchQuery('')
+                            setDebouncedSearch('')
+                            setFilterHkStatus(''); setFilterPriority(''); setFilterFloor('')
+                            setFilterRoomType(''); setFilterRoomNumber(''); setFilterReservation('')
+                          }}
+                        />
+                      ) : (
+                        <EmptyState
+                          size="sm"
+                          icon={BedDouble}
+                          title="No rooms yet"
+                          description="Rooms created in Room Management will appear here with their housekeeping status."
+                        />
+                      )}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -1371,10 +1414,12 @@ export function TaskBoardView() {
               <ScrollArea className="h-[500px] px-3 pb-3">
                 <div className="space-y-2">
                   {columnTasks.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-                      <ClipboardCheck className="h-8 w-8 opacity-20" />
-                      <p className="mt-2 text-xs">No tasks</p>
-                    </div>
+                    <EmptyState
+                      size="sm"
+                      icon={SprayCan}
+                      title="No tasks"
+                      description={`Nothing in ${column.label.toLowerCase()} right now.`}
+                    />
                   ) : (
                     columnTasks.map((task) => (
                       <TaskCard key={task.id} task={task} onClick={() => setSelectedTask(task)} />

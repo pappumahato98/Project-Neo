@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
@@ -73,7 +73,7 @@ export function StaffAttendanceView() {
   const [deptFilter, setDeptFilter] = useState('All')
   const [dateFilter, setDateFilter] = useState(today)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['attendance', pid, dateFilter],
     queryFn: () => apiFetch<AttendanceResponse>(`/api/attendance?date=${dateFilter}`),
     retry: 1,
@@ -110,14 +110,22 @@ export function StaffAttendanceView() {
     return Array.from(map.entries()).map(([dept, data]) => ({ department: dept, ...data }))
   }, [filtered])
 
+  if (isError) {
+    return (
+      <div className="p-6">
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+        />
+      </div>
+    )
+  }
+
+  // ② Loading State — attendance query in flight (KPI cards + records table)
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
-        <Skeleton className="h-10 w-64" />
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
-        </div>
-        <Skeleton className="h-96 rounded-xl" />
+      <div className="p-6">
+        <LoadingState variant="cards" count={4} label="Loading attendance…" />
       </div>
     )
   }
@@ -194,6 +202,23 @@ export function StaffAttendanceView() {
             <CardTitle className="text-base font-semibold">Attendance Records</CardTitle>
           </CardHeader>
           <CardContent>
+            {filtered.length === 0 ? (
+              deptFilter !== 'All' ? (
+                <NoResultsState
+                  searchLabel="attendance records"
+                  filterNote={`Department: ${deptFilter} · Date: ${dateFilter}`}
+                  onClear={() => setDeptFilter('All')}
+                  size="sm"
+                />
+              ) : (
+                <EmptyState
+                  icon={CalendarDays}
+                  title="No attendance records"
+                  description="Records will appear here as staff clock in and out."
+                  size="sm"
+                />
+              )
+            ) : (
             <ScrollArea className="max-h-96">
               <Table>
                 <TableHeader>
@@ -243,6 +268,7 @@ export function StaffAttendanceView() {
                 </TableBody>
               </Table>
             </ScrollArea>
+            )}
           </CardContent>
         </Card>
 

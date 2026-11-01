@@ -6,15 +6,16 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
   CalendarDays, ChevronLeft, ChevronRight, Users, AlertTriangle,
   Sun, Sunset, Moon, GripVertical, Eye, EyeOff, Check, X,
-  Clock, RefreshCw,
+  Clock, RefreshCw, CalendarCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
+import { EmptyState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface ShiftAssignment {
@@ -110,6 +111,8 @@ export function StaffSchedulingView() {
   const [weekOffset, setWeekOffset] = useState(0)
   const [isPublished, setIsPublished] = useState(false)
   const [showAvailability, setShowAvailability] = useState(false)
+  // ⑩ end-of-flow success dialog — schedule published & staff notified
+  const [publishSuccess, setPublishSuccess] = useState<{ assignments: number; conflicts: number } | null>(null)
 
   const filtered = useMemo(() => {
     return mockShifts.filter((s) =>
@@ -129,6 +132,11 @@ export function StaffSchedulingView() {
   }, [filtered])
 
   const dates = Array.from(byDate.keys()).sort()
+
+  const todayAssignments = useMemo(
+    () => filtered.filter((s) => s.date === new Date().toISOString().split('T')[0]),
+    [filtered],
+  )
 
   // Conflict detection
   const conflicts = useMemo(() => {
@@ -178,7 +186,14 @@ export function StaffSchedulingView() {
           <Button
             size="sm"
             className={isPublished ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-sky-600 hover:bg-sky-700'}
-            onClick={() => setIsPublished(!isPublished)}
+            onClick={() => {
+              setIsPublished(!isPublished)
+              if (!isPublished) {
+                // ⑩ capture a summary for the success dialog
+                setPublishSuccess({ assignments: filtered.length, conflicts: conflicts.length })
+              }
+              toast.success(isPublished ? 'Schedule unpublished' : 'Schedule published — staff notified')
+            }}
           >
             {isPublished ? <><Check className="size-4 mr-2" /> Published</> : <><Eye className="size-4 mr-2" /> Publish Schedule</>}
           </Button>
@@ -236,6 +251,13 @@ export function StaffSchedulingView() {
       {/* Calendar Grid */}
       <Card>
         <CardContent className="p-4 overflow-x-auto">
+          {filtered.length === 0 ? (
+            <NoResultsState
+              searchLabel="shifts"
+              filterNote={`Department: ${deptFilter}`}
+              onClear={() => setDeptFilter('All')}
+            />
+          ) : (
           <div className="min-w-[700px]">
             {/* Day Headers */}
             <div className="grid grid-cols-7 gap-2 mb-3">
@@ -284,6 +306,7 @@ export function StaffSchedulingView() {
               })}
             </div>
           </div>
+          )}
         </CardContent>
       </Card>
 
@@ -330,11 +353,17 @@ export function StaffSchedulingView() {
             </CardTitle>
           </CardHeader>
           <CardContent>
+            {todayAssignments.length === 0 ? (
+              <EmptyState
+                icon={CalendarCheck}
+                title="No assignments today"
+                description="Shifts assigned to today’s date will be listed here."
+                size="sm"
+              />
+            ) : (
             <ScrollArea className="max-h-64">
               <div className="space-y-2">
-                {filtered
-                  .filter((s) => s.date === new Date().toISOString().split('T')[0])
-                  .map((shift) => {
+                {todayAssignments.map((shift) => {
                     const colors = shiftColors[shift.shiftType]
                     return (
                       <div key={shift.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors">
@@ -351,9 +380,22 @@ export function StaffSchedulingView() {
                   })}
               </div>
             </ScrollArea>
+            )}
           </CardContent>
         </Card>
       </div>
+
+      {/* ⑩ Success Dialog — schedule published */}
+      <SuccessDialog
+        open={!!publishSuccess}
+        onOpenChange={(o) => !o && setPublishSuccess(null)}
+        title="Schedule published"
+        description="Staff have been notified of their assigned shifts."
+        details={[
+          { label: 'Assignments', value: publishSuccess?.assignments ?? 0 },
+          { label: 'Conflicts detected', value: publishSuccess?.conflicts ?? 0 },
+        ]}
+      />
     </div>
   )
 }

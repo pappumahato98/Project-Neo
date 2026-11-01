@@ -24,7 +24,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -33,6 +32,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItemBrief {
@@ -115,6 +115,9 @@ export function RecipeView() {
   const [formInstructions, setFormInstructions] = useState('')
   const [formIsActive, setFormIsActive] = useState(true)
   const [formIngredients, setFormIngredients] = useState<FormIngredient[]>([])
+  // ⑨ live form validation — track touched fields
+  const [nameTouched, setNameTouched] = useState(false)
+  const [ingredientsTouched, setIngredientsTouched] = useState(false)
 
   // Query recipes
   const queryParams = new URLSearchParams()
@@ -122,7 +125,7 @@ export function RecipeView() {
   if (categoryFilter) queryParams.set('category', categoryFilter)
   if (outletFilter) queryParams.set('outletId', outletFilter)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['recipes', pid, search, categoryFilter, outletFilter],
     queryFn: () => apiFetch<{ recipes: RecipeData[]; outlets: OutletBrief[] }>(`/api/inventory/recipes?${queryParams.toString()}`),
   })
@@ -139,6 +142,15 @@ export function RecipeView() {
   const inventoryItems = inventoryData ?? []
   const recipes = data?.recipes ?? []
   const outlets = data?.outlets ?? []
+
+  // ⑨ computed form errors (live inline validation)
+  const recipeNameError = !formName.trim() ? 'Recipe name is required' : undefined
+  const ingredientsError = formIngredients.length === 0
+    ? 'At least one ingredient is required'
+    : formIngredients.some(ing => !ing.inventoryItemId || ing.quantity <= 0)
+      ? 'Every ingredient needs an inventory item and a quantity greater than 0'
+      : undefined
+  const recipeFormHasErrors = !!recipeNameError || !!ingredientsError
 
   // Create mutation
   const createMutation = useMutation({
@@ -223,14 +235,17 @@ export function RecipeView() {
   }
 
   function addIngredientRow() {
+    setIngredientsTouched(true)
     setFormIngredients(prev => [...prev, { inventoryItemId: '', quantity: 0, unit: '', notes: '' }])
   }
 
   function removeIngredientRow(idx: number) {
+    setIngredientsTouched(true)
     setFormIngredients(prev => prev.filter((_, i) => i !== idx))
   }
 
   function updateIngredientRow(idx: number, field: keyof FormIngredient, value: string | number) {
+    setIngredientsTouched(true)
     setFormIngredients(prev => {
       const next = [...prev]
       next[idx] = { ...next[idx], [field]: value }
@@ -255,17 +270,14 @@ export function RecipeView() {
   }
 
   function handleSave() {
+    // ⑨ validation is live (FieldError) — the submit button is disabled while
+    // errors exist; these guards remain as a safety net for programmatic calls.
     if (!formName.trim()) {
-      toast.error('Recipe name is required')
+      setNameTouched(true)
       return
     }
-    if (formIngredients.length === 0) {
-      toast.error('At least one ingredient is required')
-      return
-    }
-    const hasInvalid = formIngredients.some(ing => !ing.inventoryItemId || ing.quantity <= 0)
-    if (hasInvalid) {
-      toast.error('All ingredients must have an item and quantity > 0')
+    if (formIngredients.length === 0 || formIngredients.some(ing => !ing.inventoryItemId || ing.quantity <= 0)) {
+      setIngredientsTouched(true)
       return
     }
 
@@ -343,18 +355,53 @@ export function RecipeView() {
       </Card>
 
       {/* Recipe List */}
-      {isLoading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-16 w-full" />)}
-        </div>
-      ) : recipes.length === 0 ? (
+      {isError ? (
+        // ③ Error State — recipes query failed
         <Card>
-          <CardContent className="p-8 text-center text-muted-foreground">
-            <ChefHat className="h-10 w-10 mx-auto mb-2 opacity-40" />
-            <p className="text-sm">No recipes found</p>
-            <p className="text-xs">Create your first recipe to get started</p>
+          <CardContent className="p-4">
+            <ErrorState
+              message={(error as Error)?.message}
+              onRetry={() => void refetch()}
+              retryLabel="Reload recipes"
+            />
           </CardContent>
         </Card>
+      ) : isLoading ? (
+        <LoadingState variant="table" rows={6} columns={4} />
+      ) : recipes.length === 0 ? (
+        (search || categoryFilter || outletFilter) ? (
+          // ⑥ No Results — server-side search/filters matched nothing
+          <Card>
+            <CardContent className="p-4">
+              <NoResultsState
+                query={search || undefined}
+                searchLabel="recipes"
+                filterNote={[
+                  categoryFilter ? `Category: ${CATEGORIES.find(c => c.value === categoryFilter)?.label ?? categoryFilter}` : null,
+                  outletFilter ? `Outlet: ${outlets.find(o => o.id === outletFilter)?.name ?? outletFilter}` : null,
+                ].filter(Boolean).join(' · ') || undefined}
+                onClear={() => { setSearch(''); setCategoryFilter(''); setOutletFilter('') }}
+              />
+            </CardContent>
+          </Card>
+        ) : (
+          // ① Empty — no recipes at all
+          <Card>
+            <CardContent className="p-4">
+              <EmptyState
+                icon={ChefHat}
+                title="No recipes yet"
+                description="Create your first recipe or bill of materials to start costing dishes."
+                action={
+                  <Button size="sm" className="gap-1" onClick={openCreate}>
+                    <Plus className="h-3.5 w-3.5" />
+                    New Recipe
+                  </Button>
+                }
+              />
+            </CardContent>
+          </Card>
+        )
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {recipes.map(recipe => {
@@ -433,7 +480,15 @@ export function RecipeView() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1 col-span-2">
                 <Label className="text-xs">Recipe Name *</Label>
-                <Input value={formName} onChange={e => setFormName(e.target.value)} placeholder="e.g. Chicken Tikka Masala" className="text-xs h-8" />
+                <Input
+                  value={formName}
+                  onChange={e => setFormName(e.target.value)}
+                  onBlur={() => setNameTouched(true)}
+                  aria-invalid={(nameTouched && !!recipeNameError) || undefined}
+                  placeholder="e.g. Chicken Tikka Masala"
+                  className="text-xs h-8"
+                />
+                {nameTouched && <FieldError>{recipeNameError}</FieldError>}
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Category</Label>
@@ -477,11 +532,12 @@ export function RecipeView() {
             {/* Ingredients */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold">Ingredients</Label>
+                <Label className="text-xs font-semibold">Ingredients *</Label>
                 <Button variant="outline" size="sm" onClick={addIngredientRow} className="gap-1 text-xs h-7">
                   <Plus className="h-3 w-3" /> Add Item
                 </Button>
               </div>
+              {ingredientsTouched && <FieldError>{ingredientsError}</FieldError>}
 
               {formIngredients.length === 0 ? (
                 <p className="text-xs text-muted-foreground text-center py-4">No ingredients added yet</p>
@@ -521,6 +577,7 @@ export function RecipeView() {
                                 step="0.01"
                                 value={ing.quantity || ''}
                                 onChange={e => updateIngredientRow(idx, 'quantity', parseFloat(e.target.value) || 0)}
+                                aria-invalid={(ingredientsTouched && ing.inventoryItemId && ing.quantity <= 0) || undefined}
                                 className="text-xs h-7 w-16"
                               />
                             </TableCell>
@@ -563,7 +620,7 @@ export function RecipeView() {
             <Button
               size="sm"
               onClick={handleSave}
-              disabled={createMutation.isPending || updateMutation.isPending}
+              disabled={createMutation.isPending || updateMutation.isPending || recipeFormHasErrors}
             >
               {createMutation.isPending || updateMutation.isPending ? 'Saving...' : editRecipe ? 'Update Recipe' : 'Create Recipe'}
             </Button>

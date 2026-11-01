@@ -9,13 +9,13 @@ import { Button } from '@/components/ui/button'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import { ChevronDown, ChevronRight, TrendingUp, TrendingDown, Wallet, Activity, Building2, Landmark } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateTime } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface CashFlowItem {
@@ -117,11 +117,7 @@ export function CashFlowView() {
 
       {/* Summary Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-3 gap-2">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={3} className="grid-cols-3 gap-2 p-0 sm:grid-cols-3 lg:grid-cols-3" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load cash flow data" />
       ) : data && (
@@ -170,7 +166,7 @@ export function CashFlowView() {
 
       {/* 3 Category Sections - Expandable */}
       {isLoading ? (
-        <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Card key={i} className="p-4"><Skeleton className="h-40 w-full" /></Card>)}</div>
+        <LoadingState variant="cards" count={3} className="gap-3 p-0 sm:grid-cols-1 lg:grid-cols-1" />
       ) : data && (
         <div className="space-y-3">
           {categoryConfig.map(cat => {
@@ -243,7 +239,7 @@ export function CashFlowView() {
 
       {/* Waterfall Summary */}
       {isLoading ? (
-        <Card className="p-4"><Skeleton className="h-32 w-full" /></Card>
+        <Card className="p-3"><LoadingState variant="table" rows={4} columns={3} /></Card>
       ) : data && (
         <Card className="p-3">
           <p className="text-xs font-semibold mb-3">Cash Flow Waterfall</p>

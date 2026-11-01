@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dialog'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
+import { EmptyState, LoadingState, SuccessState } from '@/components/shared/states'
 import { formatDate, formatCurrency, formatTime, getTodayString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSettingsStore, usePropertyStore } from '@/lib/store'
@@ -516,11 +517,12 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
     if (arrivals.length === 0) {
       return (
-        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <UserCheck className="size-12 mb-3 opacity-30" />
-          <p className="text-sm font-medium">No arrivals scheduled for today</p>
-          <p className="text-xs mt-1">Check-in date: {formatDate(today)}</p>
-        </div>
+        <EmptyState
+          icon={UserCheck}
+          title="No arrivals scheduled for today"
+          description={`Confirmed arrivals for ${formatDate(today)} will appear here. Check the Arrivals tab or register a walk-in guest.`}
+          size="sm"
+        />
       )
     }
 
@@ -1427,18 +1429,18 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
     }
 
     return (
-      <div className="flex flex-col items-center justify-center py-8 text-center">
-        <div className="flex size-16 items-center justify-center rounded-full bg-green-100 dark:bg-green-950 mb-4">
-          <Check className="size-8 text-green-600 dark:text-green-400" />
-        </div>
-        <h3 className="text-lg font-bold">Check-In Complete!</h3>
-        <p className="text-sm text-muted-foreground mt-1">
-          Guest has been checked in and key card has been issued.
-        </p>
-        <p className="text-xs text-muted-foreground mt-2">
-          Room {keyCardRoomNumber} · {keyCardGuestName}
-        </p>
-      </div>
+      <SuccessState
+        title="Check-In Complete"
+        description={
+          <>
+            Guest has been checked in and key card has been issued.
+            <span className="mt-0.5 block">
+              Room {keyCardRoomNumber} · {keyCardGuestName}
+            </span>
+          </>
+        }
+        className="py-8"
+      />
     )
   }
 
@@ -1446,12 +1448,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
   const renderStepContent = () => {
     if (loadingSpecific && reservationId && currentStep === 0) {
-      return (
-        <div className="flex flex-col items-center justify-center py-12">
-          <Loader2 className="size-8 animate-spin text-primary mb-3" />
-          <p className="text-sm text-muted-foreground">Loading reservation...</p>
-        </div>
-      )
+      return <LoadingState variant="page" label="Loading reservation…" className="py-12" />
     }
 
     switch (currentStep) {

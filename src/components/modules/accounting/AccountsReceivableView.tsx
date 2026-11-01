@@ -9,13 +9,13 @@ import { Button } from '@/components/ui/button'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ChevronDown, ChevronRight, Download, Send, Users, Clock, AlertTriangle } from 'lucide-react'
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface AgingBucket {
@@ -118,11 +118,7 @@ export function AccountsReceivableView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={5} label="Loading receivables…" className="grid-cols-2 gap-2 p-0 md:grid-cols-5" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load AR aging data" />
       ) : (
@@ -163,12 +159,14 @@ export function AccountsReceivableView() {
       {/* AR Aging Table */}
       <Card className="p-3">
         {isLoading ? (
-          <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+          <LoadingState variant="table" rows={6} columns={5} label="Loading AR aging…" />
         ) : !data?.guestGroups.length ? (
-          <div className="text-center py-8">
-            <Users className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-            <p className="text-xs text-muted-foreground">No outstanding receivables</p>
-          </div>
+          <EmptyState
+            size="sm"
+            icon={Users}
+            title="No outstanding receivables"
+            description="All guest folios and invoices are fully settled."
+          />
         ) : (
           <div className="max-h-96 overflow-y-auto">
             <Table>

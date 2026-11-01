@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -113,7 +114,7 @@ export function CompensationView() {
   const queryClient = useQueryClient()
 
   // ── Fetch Employees ────────────────────────────────────────
-  const { data: empData, isLoading: empLoading } = useQuery<{ employees: Employee[] }>({
+  const { data: empData, isLoading: empLoading, isError: empIsError, error: empError, refetch: refetchEmployees } = useQuery<{ employees: Employee[] }>({
     queryKey: ['employees', pid],
     queryFn: () => apiFetch('/api/employees'),
   })
@@ -121,7 +122,7 @@ export function CompensationView() {
   const employees = useMemo(() => empData?.employees ?? [], [empData])
 
   // ── Fetch Benefits ─────────────────────────────────────────
-  const { data: benefitsData, isLoading: benefitsLoading } = useQuery<{ benefits: EmployeeBenefit[] }>({
+  const { data: benefitsData, isLoading: benefitsLoading, isError: benefitsIsError, error: benefitsError, refetch: refetchBenefits } = useQuery<{ benefits: EmployeeBenefit[] }>({
     queryKey: ['employee-benefits', pid],
     queryFn: () => apiFetch('/api/employees/benefits'),
   })
@@ -129,7 +130,7 @@ export function CompensationView() {
   const benefits = useMemo(() => benefitsData?.benefits ?? [], [benefitsData])
 
   // ── Fetch Deductions ───────────────────────────────────────
-  const { data: deductionsData, isLoading: deductionsLoading } = useQuery<{ deductions: EmployeeDeduction[] }>({
+  const { data: deductionsData, isLoading: deductionsLoading, isError: deductionsIsError, error: deductionsError, refetch: refetchDeductions } = useQuery<{ deductions: EmployeeDeduction[] }>({
     queryKey: ['employee-deductions', pid],
     queryFn: () => apiFetch('/api/employees/deductions'),
   })
@@ -166,6 +167,20 @@ export function CompensationView() {
   const [dAmount, setDAmount] = useState('')
   const [dFrequency, setDFrequency] = useState('monthly')
   const [dIsActive, setDIsActive] = useState(true)
+
+  // ── ⑨ Inline Field Validation (shown after a save attempt) ──
+  const [benefitSubmitted, setBenefitSubmitted] = useState(false)
+  const [deductionSubmitted, setDeductionSubmitted] = useState(false)
+  const benefitEmployeeError = benefitSubmitted && !editingBenefit && !bEmployeeId ? 'Select an employee' : undefined
+  const benefitNameError = benefitSubmitted && !bName.trim() ? 'Benefit name is required' : undefined
+  const benefitAmountError = benefitSubmitted && (bAmount.trim() === '' || isNaN(Number(bAmount)) || Number(bAmount) < 0)
+    ? 'Enter a valid non-negative amount'
+    : undefined
+  const deductionEmployeeError = deductionSubmitted && !editingDeduction && !dEmployeeId ? 'Select an employee' : undefined
+  const deductionNameError = deductionSubmitted && !dName.trim() ? 'Deduction name is required' : undefined
+  const deductionAmountError = deductionSubmitted && (dAmount.trim() === '' || isNaN(Number(dAmount)) || Number(dAmount) < 0)
+    ? 'Enter a valid non-negative amount'
+    : undefined
 
   // ── Delete Confirm ──────────────────────────────────────────
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'benefit' | 'deduction'; id: string } | null>(null)
@@ -395,6 +410,7 @@ export function CompensationView() {
 
   function openBenefitDialog(benefit: EmployeeBenefit | null) {
     setEditingBenefit(benefit)
+    setBenefitSubmitted(false)
     if (benefit) {
       setBEmployeeId(benefit.employeeId)
       setBName(benefit.name)
@@ -416,9 +432,11 @@ export function CompensationView() {
   function closeBenefitDialog() {
     setBenefitDialogOpen(false)
     setEditingBenefit(null)
+    setBenefitSubmitted(false)
   }
 
   function handleBenefitSave() {
+    setBenefitSubmitted(true)
     if (!bName.trim()) { toast.error('Benefit name is required'); return }
     if (!bEmployeeId) { toast.error('Please select an employee'); return }
     const amount = Number(bAmount)
@@ -447,6 +465,7 @@ export function CompensationView() {
 
   function openDeductionDialog(deduction: EmployeeDeduction | null) {
     setEditingDeduction(deduction)
+    setDeductionSubmitted(false)
     if (deduction) {
       setDEmployeeId(deduction.employeeId)
       setDName(deduction.name)
@@ -468,9 +487,11 @@ export function CompensationView() {
   function closeDeductionDialog() {
     setDeductionDialogOpen(false)
     setEditingDeduction(null)
+    setDeductionSubmitted(false)
   }
 
   function handleDeductionSave() {
+    setDeductionSubmitted(true)
     if (!dName.trim()) { toast.error('Deduction name is required'); return }
     if (!dEmployeeId) { toast.error('Please select an employee'); return }
     const amount = Number(dAmount)
@@ -610,7 +631,18 @@ export function CompensationView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {empLoading
+                    {empIsError ? (
+                      // ③ Error State — employees query failed
+                      <TableRow>
+                        <TableCell colSpan={7}>
+                          <ErrorState
+                            message={(empError as Error)?.message}
+                            onRetry={() => void refetchEmployees()}
+                            retryLabel="Reload salaries"
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : empLoading
                       ? Array.from({ length: 8 }).map((_, i) => (
                           <TableRow key={i}>
                             {Array.from({ length: 7 }).map((_, j) => (
@@ -620,7 +652,19 @@ export function CompensationView() {
                             ))}
                           </TableRow>
                         ))
-                      : employeeSalaries.map((es) => (
+                      : employeeSalaries.length === 0 ? (
+                        // ① Empty — no employees to show salaries for
+                        <TableRow>
+                          <TableCell colSpan={7}>
+                            <EmptyState
+                              size="sm"
+                              icon={Wallet}
+                              title="No salary records"
+                              description="Employee compensation appears here once staff are added."
+                            />
+                          </TableCell>
+                        </TableRow>
+                      ) : employeeSalaries.map((es) => (
                           <TableRow key={es.employeeId}>
                             <TableCell className="font-medium text-xs">{es.name}</TableCell>
                             <TableCell className="hidden md:table-cell text-xs">{es.department}</TableCell>
@@ -737,7 +781,18 @@ export function CompensationView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {benefitsLoading
+                    {benefitsIsError ? (
+                      // ③ Error State — benefits query failed
+                      <TableRow>
+                        <TableCell colSpan={7}>
+                          <ErrorState
+                            message={(benefitsError as Error)?.message}
+                            onRetry={() => void refetchBenefits()}
+                            retryLabel="Reload benefits"
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : benefitsLoading
                       ? Array.from({ length: 6 }).map((_, i) => (
                           <TableRow key={i}>
                             {Array.from({ length: 7 }).map((_, j) => (
@@ -748,8 +803,18 @@ export function CompensationView() {
                       : benefits.length === 0
                         ? (
                           <TableRow>
-                            <TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">
-                              No benefits configured. Click &quot;Add Benefit&quot; to create one.
+                            <TableCell colSpan={7}>
+                              <EmptyState
+                                icon={Heart}
+                                title="No benefits configured"
+                                description="Add allowances, insurance and retirement benefits for employees."
+                                action={
+                                  <Button size="sm" className="gap-1" onClick={() => setBenefitDialogOpen(true)}>
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Add Benefit
+                                  </Button>
+                                }
+                              />
                             </TableCell>
                           </TableRow>
                         )
@@ -895,7 +960,18 @@ export function CompensationView() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {deductionsLoading
+                    {deductionsIsError ? (
+                      // ③ Error State — deductions query failed
+                      <TableRow>
+                        <TableCell colSpan={7}>
+                          <ErrorState
+                            message={(deductionsError as Error)?.message}
+                            onRetry={() => void refetchDeductions()}
+                            retryLabel="Reload deductions"
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : deductionsLoading
                       ? Array.from({ length: 6 }).map((_, i) => (
                           <TableRow key={i}>
                             {Array.from({ length: 7 }).map((_, j) => (
@@ -906,8 +982,18 @@ export function CompensationView() {
                       : deductions.length === 0
                         ? (
                           <TableRow>
-                            <TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-8">
-                              No deductions configured. Click &quot;Add Deduction&quot; to create one.
+                            <TableCell colSpan={7}>
+                              <EmptyState
+                                icon={TrendingDown}
+                                title="No deductions configured"
+                                description="Add statutory, voluntary and loan deductions for employees."
+                                action={
+                                  <Button size="sm" className="gap-1" onClick={() => setDeductionDialogOpen(true)}>
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Add Deduction
+                                  </Button>
+                                }
+                              />
                             </TableCell>
                           </TableRow>
                         )
@@ -1059,7 +1145,7 @@ export function CompensationView() {
               <div className="space-y-1.5">
                 <Label className="text-xs">Employee</Label>
                 <Select value={bEmployeeId} onValueChange={setBEmployeeId}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!benefitEmployeeError || undefined}>
                     <SelectValue placeholder="Select employee" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1070,11 +1156,13 @@ export function CompensationView() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError>{benefitEmployeeError}</FieldError>
               </div>
             )}
             <div className="space-y-1.5">
               <Label className="text-xs">Benefit Name</Label>
-              <Input value={bName} onChange={(e) => setBName(e.target.value)} placeholder="e.g. Health Insurance" className="h-8 text-xs" />
+              <Input value={bName} onChange={(e) => setBName(e.target.value)} placeholder="e.g. Health Insurance" className="h-8 text-xs" aria-invalid={!!benefitNameError || undefined} />
+              <FieldError>{benefitNameError}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -1103,7 +1191,8 @@ export function CompensationView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Amount (Rs)</Label>
-                <Input type="number" value={bAmount} onChange={(e) => setBAmount(e.target.value)} className="h-8 text-xs" />
+                <Input type="number" value={bAmount} onChange={(e) => setBAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!benefitAmountError || undefined} />
+                <FieldError>{benefitAmountError}</FieldError>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Status</Label>
@@ -1144,7 +1233,7 @@ export function CompensationView() {
               <div className="space-y-1.5">
                 <Label className="text-xs">Employee</Label>
                 <Select value={dEmployeeId} onValueChange={setDEmployeeId}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!deductionEmployeeError || undefined}>
                     <SelectValue placeholder="Select employee" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1155,11 +1244,13 @@ export function CompensationView() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError>{deductionEmployeeError}</FieldError>
               </div>
             )}
             <div className="space-y-1.5">
               <Label className="text-xs">Deduction Name</Label>
-              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. Provident Fund" className="h-8 text-xs" />
+              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. Provident Fund" className="h-8 text-xs" aria-invalid={!!deductionNameError || undefined} />
+              <FieldError>{deductionNameError}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -1188,7 +1279,8 @@ export function CompensationView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Amount (Rs)</Label>
-                <Input type="number" value={dAmount} onChange={(e) => setDAmount(e.target.value)} className="h-8 text-xs" />
+                <Input type="number" value={dAmount} onChange={(e) => setDAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!deductionAmountError || undefined} />
+                <FieldError>{deductionAmountError}</FieldError>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Status</Label>

@@ -21,6 +21,7 @@ import {
   Loader2
 } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
+import { EmptyState, ErrorState, LoadingState, SuccessDialog } from '@/components/shared/states'
 import { cn } from '@/lib/utils'
 
 // ── Types ────────────────────────────────────────────────────
@@ -291,25 +292,35 @@ function PhotoCaptureSection({
 // ── Audit Trail Section ──────────────────────────────────────
 function AuditTrailSection({ roomId }: { roomId: string }) {
   const { id: pid } = usePropertyStore(s => s.activeProperty)
-  const { data: audits, isLoading } = useQuery<AuditRecord[]>({
+  const { data: audits, isLoading, isError, error, refetch } = useQuery<AuditRecord[]>({
     queryKey: ['inspection-audit', pid, roomId],
     queryFn: () => apiFetch(`/api/housekeeping?section=inspection-audit&roomId=${roomId}`) as Promise<AuditRecord[]>,
   })
 
   if (isLoading) {
+    return <LoadingState variant="inline" label="Loading audit history…" className="py-3" />
+  }
+
+  if (isError) {
     return (
-      <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground">
-        <Loader2 className="h-3 w-3 animate-spin" /> Loading audit history...
+      <div className="py-3">
+        <ErrorState
+          variant="inline"
+          message={(error as Error)?.message || 'Could not load inspection history.'}
+          onRetry={() => void refetch()}
+        />
       </div>
     )
   }
 
   if (!audits || audits.length === 0) {
     return (
-      <div className="py-3 text-center">
-        <History className="h-6 w-6 mx-auto text-muted-foreground/30" />
-        <p className="mt-1 text-xs text-muted-foreground">No inspection history for this room</p>
-      </div>
+      <EmptyState
+        size="sm"
+        icon={History}
+        title="No inspection history"
+        description="This room has not been inspected yet."
+      />
     )
   }
 
@@ -359,6 +370,11 @@ function InspectionDialog({
   const [rejectReason, setRejectReason] = useState('')
   const [showRejectForm, setShowRejectForm] = useState(false)
   const [showAuditTrail, setShowAuditTrail] = useState(false)
+  const [approval, setApproval] = useState<{
+    title: string
+    description?: string
+    details?: { label: string; value: React.ReactNode }[]
+  } | null>(null)
 
   const approveMutation = useMutation({
     mutationFn: async () => {
@@ -383,7 +399,16 @@ function InspectionDialog({
       invalidate.afterRoomStatusChange(queryClient, pid)
       queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
       queryClient.invalidateQueries({ queryKey: ['inspection-audit', pid] })
-      toast.success(`Room ${task?.room?.number ?? 'N/A'} inspection passed`)
+      setApproval({
+        title: `Room ${task?.room?.number ?? 'N/A'} inspection passed`,
+        description: 'The room is now marked as inspected and ready for guests.',
+        details: [
+          { label: 'Room', value: task?.room?.number ?? 'N/A' },
+          { label: 'Floor', value: task?.room?.floor ?? '—' },
+          { label: 'Checklist', value: `${Object.values(checkedItems).filter(Boolean).length}/${INSPECTION_ITEMS.length} items` },
+          { label: 'Photos', value: photos.length },
+        ],
+      })
       resetAndClose()
     },
     onError: (err: Error) => {
@@ -438,7 +463,17 @@ function InspectionDialog({
     onOpenChange(false)
   }
 
-  if (!task) return null
+  if (!task) {
+    return approval ? (
+      <SuccessDialog
+        open
+        onOpenChange={(o) => !o && setApproval(null)}
+        title={approval.title}
+        description={approval.description}
+        details={approval.details}
+      />
+    ) : null
+  }
 
   const toggleCheck = (id: string) => {
     setCheckedItems((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -626,7 +661,7 @@ export function InspectionView() {
   const { id: pid } = usePropertyStore(s => s.activeProperty)
   const [selectedTask, setSelectedTask] = useState<HkTask | null>(null)
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isError, error, refetch } = useQuery<{
     tasks: HkTask[]
     summary: HkSummary
   }>({
@@ -646,13 +681,23 @@ export function InspectionView() {
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-hidden="true">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-24 rounded-lg bg-muted animate-pulse" />
           ))}
         </div>
-        <div className="h-64 rounded-lg bg-muted animate-pulse" />
+        <LoadingState variant="cards" count={6} label="Loading inspections…" />
       </div>
+    )
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        message={(error as Error)?.message}
+        onRetry={() => void refetch()}
+        retryLabel="Retry"
+      />
     )
   }
 
@@ -686,9 +731,12 @@ export function InspectionView() {
           <Badge variant="secondary" className="text-xs">{cleanedTasks.length}</Badge>
         </h3>
         {cleanedTasks.length === 0 ? (
-          <Card className="p-8 text-center text-muted-foreground">
-            <ShieldCheck className="h-10 w-10 mx-auto opacity-20" />
-            <p className="mt-2 text-sm">No rooms awaiting inspection</p>
+          <Card className="py-0">
+            <EmptyState
+              icon={ShieldCheck}
+              title="No rooms awaiting inspection"
+              description="Rooms appear here once they are marked as cleaned by housekeeping staff."
+            />
           </Card>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

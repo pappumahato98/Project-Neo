@@ -18,6 +18,7 @@ import {
   ArrowRight, FileText, UserCheck, RefreshCw, Star, Banknote,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
+import { LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -363,24 +364,11 @@ export function HrDashboardView() {
   const attSummary = attendanceData?.summary
 
   // ── Loading state ──────────────────────────────────────────
+  // ② Loading State — dashboard queries in flight (KPI cards + panels)
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div>
-            <Skeleton className="h-8 w-48" />
-            <Skeleton className="h-4 w-64 mt-2" />
-          </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-24" />
-          ))}
-        </div>
-        <div className="grid gap-2 md:grid-cols-2">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
-        </div>
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="cards" count={6} label="Loading HR dashboard…" />
       </div>
     )
   }

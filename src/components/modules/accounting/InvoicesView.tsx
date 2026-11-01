@@ -16,15 +16,15 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog'
 import { Plus, Trash2, FileText, DollarSign, CheckCircle2, AlertCircle, Search, Send, Clock } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface LineItem {
@@ -117,6 +117,7 @@ export function InvoicesView() {
   const [detailInvoice, setDetailInvoice] = useState<Invoice | null>(null)
   const [paymentDialog, setPaymentDialog] = useState<Invoice | null>(null)
   const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentSuccess, setPaymentSuccess] = useState<{ title: string; description?: string; details?: { label: string; value: ReactNode }[] } | null>(null)
 
   // Form state
   const [formInvoiceNo, setFormInvoiceNo] = useState('')
@@ -214,7 +215,20 @@ export function InvoicesView() {
     if (isNaN(amt) || amt <= 0) { toast.error('Enter a valid payment amount'); return }
     const balance = paymentDialog.totalAmount - paymentDialog.paidAmount
     const newStatus = amt >= balance ? 'Paid' : 'Partially Paid'
-    updateMutation.mutate({ id: paymentDialog.id, paidAmount: paymentDialog.paidAmount + amt, status: newStatus })
+    updateMutation.mutate(
+      { id: paymentDialog.id, paidAmount: paymentDialog.paidAmount + amt, status: newStatus },
+      {
+        onSuccess: () => setPaymentSuccess({
+          title: newStatus === 'Paid' ? 'Invoice paid in full' : 'Payment recorded',
+          description: 'The invoice has been updated with the payment.',
+          details: [
+            { label: 'Invoice', value: paymentDialog.invoiceNumber || '—' },
+            { label: 'Amount', value: formatNPR(amt) },
+            { label: 'Status', value: newStatus },
+          ],
+        }),
+      },
+    )
   }
 
   const handleMarkSent = (inv: Invoice) => {
@@ -275,11 +289,7 @@ export function InvoicesView() {
 
       {/* KPI Cards */}
       {isLoading ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="p-3"><Skeleton className="h-14 w-full" /></Card>
-          ))}
-        </div>
+        <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load invoices" />
       ) : (
@@ -334,15 +344,33 @@ export function InvoicesView() {
       {/* Invoices Table */}
       <Card className="p-3">
         {isLoading ? (
-          <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+          <LoadingState variant="table" rows={5} columns={6} />
         ) : !data?.invoices.length ? (
-          <div className="text-center py-8">
-            <FileText className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-            <p className="text-xs text-muted-foreground">No invoices found</p>
-            <Button variant="outline" size="sm" className="h-7 text-xs mt-2" onClick={() => { resetForm(); setCreateOpen(true) }}>
-              <Plus className="h-3 w-3 mr-1" />Create First Invoice
-            </Button>
-          </div>
+          (typeFilter || statusFilter || searchQuery || startDate || endDate) ? (
+            // ⑥ No Results — server-side search/filters matched nothing
+            <NoResultsState
+              query={searchQuery || undefined}
+              searchLabel="invoices"
+              filterNote={[
+                typeFilter ? `Type: ${typeFilter}` : null,
+                statusFilter ? `Status: ${statusFilter}` : null,
+                (startDate || endDate) ? `Period: ${startDate || '…'} → ${endDate || '…'}` : null,
+              ].filter(Boolean).join(' · ') || undefined}
+              onClear={() => { setTypeFilter(''); setStatusFilter(''); setSearchQuery(''); setStartDate(''); setEndDate('') }}
+            />
+          ) : (
+            // ① Empty — no invoices at all
+            <EmptyState
+              icon={FileText}
+              title="No invoices yet"
+              description="Create your first sales or purchase invoice to start billing."
+              action={
+                <Button size="sm" className="gap-1" onClick={() => { resetForm(); setCreateOpen(true) }}>
+                  <Plus className="h-3 w-3" />Create First Invoice
+                </Button>
+              }
+            />
+          )
         ) : (
           <div className="max-h-96 overflow-auto">
             <Table>
@@ -549,6 +577,15 @@ export function InvoicesView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Payment success confirmation */}
+      <SuccessDialog
+        open={!!paymentSuccess}
+        onOpenChange={(o) => !o && setPaymentSuccess(null)}
+        title={paymentSuccess?.title ?? ''}
+        description={paymentSuccess?.description}
+        details={paymentSuccess?.details}
+      />
     </div>
   )
 }
