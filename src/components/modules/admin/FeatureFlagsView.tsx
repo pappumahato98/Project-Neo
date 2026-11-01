@@ -18,6 +18,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface FeatureFlag {
   id: string; key: string; name: string; description: string | null
@@ -147,11 +148,25 @@ export function FeatureFlagsView() {
 
       {/* Flags Grid */}
       {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 9 }).map((_, i) => (
-            <Skeleton key={i} className="h-32 w-full rounded-lg" />
-          ))}
-        </div>
+        <LoadingState variant="cards" count={9} />
+      ) : filteredFlags.length === 0 ? (
+        (search || activeCategory !== 'all') ? (
+          <NoResultsState
+            query={search || undefined}
+            searchLabel="feature flags"
+            filterNote={activeCategory !== 'all' ? `Category: ${CATEGORY_LABELS[activeCategory] ?? activeCategory}` : undefined}
+            onClear={() => {
+              setSearch('')
+              setActiveCategory('all')
+            }}
+          />
+        ) : (
+          <EmptyState
+            icon={ToggleRight}
+            title="No feature flags"
+            description="Feature flags will appear here once they are defined for this property."
+          />
+        )
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredFlags.map(flag => {
@@ -186,13 +201,6 @@ export function FeatureFlagsView() {
               </Card>
             )
           })}
-        </div>
-      )}
-
-      {filteredFlags.length === 0 && !isLoading && (
-        <div className="py-12 text-center">
-          <ToggleRight className="mx-auto size-12 text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">No feature flags match your search</p>
         </div>
       )}
     </div>

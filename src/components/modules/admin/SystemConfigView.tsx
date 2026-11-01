@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface SystemHealth {
@@ -61,7 +62,7 @@ export function SystemConfigView() {
   })
 
   // Fetch feature flags from API (not local state)
-  const { data: flagsData, isLoading: flagsLoading } = useQuery({
+  const { data: flagsData, isLoading: flagsLoading, isError: flagsIsError, error: flagsError, refetch: refetchFlags } = useQuery({
     queryKey: ['admin', pid, 'feature-flags'],
     queryFn: () => apiFetch<FlagsData>('/api/admin/feature-flags'),
     retry: 1,
@@ -227,11 +228,7 @@ export function SystemConfigView() {
           </CardHeader>
           <CardContent>
             {isLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-6 w-full" />
-                ))}
-              </div>
+              <LoadingState variant="table" rows={5} columns={2} />
             ) : (
               <div className="space-y-2.5">
                 {[
@@ -354,13 +351,22 @@ export function SystemConfigView() {
         </CardHeader>
         <CardContent>
           {flagsLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
+            <LoadingState variant="cards" count={4} />
+          ) : flagsIsError ? (
+            <div className="py-4">
+              <ErrorState
+                message={(flagsError as Error)?.message}
+                onRetry={() => void refetchFlags()}
+                retryLabel="Reload flags"
+              />
             </div>
           ) : !flagsData?.flags.length ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No feature flags configured</p>
+            <EmptyState
+              size="sm"
+              icon={Zap}
+              title="No feature flags configured"
+              description="Feature flags will appear here once defined for this property."
+            />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {flagsData.flags.map((flag) => (

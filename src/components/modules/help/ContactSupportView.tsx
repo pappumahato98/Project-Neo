@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, Fragment } from 'react'
 import { toast } from 'sonner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Select,
@@ -52,6 +51,14 @@ import {
 import { cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore, useAuthStore } from '@/lib/store'
+import {
+  EmptyState,
+  ErrorState,
+  FieldError,
+  LoadingState,
+  NoResultsState,
+  SuccessDialog,
+} from '@/components/shared/states'
 
 // ── Types ──────────────────────────────────────────────────
 interface SupportTicket {
@@ -168,6 +175,8 @@ export function ContactSupportView() {
   const [category, setCategory] = useState('')
   const [priority, setPriority] = useState('normal')
   const [description, setDescription] = useState('')
+  // ⑨ Form validation — required-field errors
+  const [formErrors, setFormErrors] = useState<{ subject?: string; category?: string; description?: string }>({})
 
   // List state
   const [statusFilter, setStatusFilter] = useState('all')
@@ -179,9 +188,14 @@ export function ContactSupportView() {
   const [resolveTarget, setResolveTarget] = useState<SupportTicket | null>(null)
   const [resolutionText, setResolutionText] = useState('')
   const [resolveStatus, setResolveStatus] = useState('resolved')
+  const [resolveError, setResolveError] = useState('')
+
+  // ⑩ Success dialog state — flow-completing mutations
+  const [submittedTicket, setSubmittedTicket] = useState<{ subject: string; category: string; priority: string } | null>(null)
+  const [resolvedTicket, setResolvedTicket] = useState<{ ticketNo: string; subject: string; status: string } | null>(null)
 
   // Fetch tickets
-  const { data: tickets, isLoading } = useQuery<SupportTicket[]>({
+  const { data: tickets, isLoading, isError, error, refetch } = useQuery<SupportTicket[]>({
     queryKey: ['support-tickets', pid],
     queryFn: () => apiFetch('/api/support-tickets'),
   })
@@ -204,12 +218,14 @@ export function ContactSupportView() {
       })
     },
     onSuccess: () => {
-      toast.success('Support ticket submitted successfully!')
+      // ⑩ Success — ticket submitted (flow-completing mutation)
+      setSubmittedTicket({ subject: subject.trim(), category, priority })
       queryClient.invalidateQueries({ queryKey: ['support-tickets', pid] })
       setSubject('')
       setCategory('')
       setPriority('normal')
       setDescription('')
+      setFormErrors({})
     },
     onError: () => {
       toast.error('Failed to submit ticket. Please try again.')
@@ -233,13 +249,17 @@ export function ContactSupportView() {
         body: JSON.stringify({ resolution, status }),
       })
     },
-    onSuccess: () => {
-      toast.success('Ticket updated successfully!')
+    onSuccess: (_data, variables) => {
+      // ⑩ Success — ticket resolved/closed (flow-completing mutation)
+      if (resolveTarget) {
+        setResolvedTicket({ ticketNo: resolveTarget.ticketNo, subject: resolveTarget.subject, status: variables.status })
+      }
       queryClient.invalidateQueries({ queryKey: ['support-tickets', pid] })
       setResolveDialogOpen(false)
       setResolutionText('')
       setResolveStatus('resolved')
       setResolveTarget(null)
+      setResolveError('')
     },
     onError: () => {
       toast.error('Failed to update ticket. Please try again.')
@@ -247,7 +267,13 @@ export function ContactSupportView() {
   })
 
   const handleSubmit = () => {
-    if (!subject.trim() || !category || !description.trim()) {
+    // ⑨ Validation — required fields
+    const errors: { subject?: string; category?: string; description?: string } = {}
+    if (!subject.trim()) errors.subject = 'Subject is required'
+    if (!category) errors.category = 'Please select a category'
+    if (!description.trim()) errors.description = 'Description is required'
+    setFormErrors(errors)
+    if (Object.keys(errors).length > 0) {
       toast.error('Please fill in all required fields.')
       return
     }
@@ -301,13 +327,24 @@ export function ContactSupportView() {
                 id="ticket-subject"
                 placeholder="Brief description of your issue"
                 value={subject}
-                onChange={(e) => setSubject(e.target.value)}
+                onChange={(e) => {
+                  setSubject(e.target.value)
+                  if (formErrors.subject) setFormErrors(fe => ({ ...fe, subject: undefined }))
+                }}
+                aria-invalid={!!formErrors.subject}
               />
+              <FieldError>{formErrors.subject}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Category *</Label>
-                <Select value={category} onValueChange={setCategory}>
+                <Select
+                  value={category}
+                  onValueChange={(v) => {
+                    setCategory(v)
+                    if (formErrors.category) setFormErrors(fe => ({ ...fe, category: undefined }))
+                  }}
+                >
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select" />
                   </SelectTrigger>
@@ -319,6 +356,7 @@ export function ContactSupportView() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError>{formErrors.category}</FieldError>
               </div>
               <div className="space-y-2">
                 <Label>Priority</Label>
@@ -344,8 +382,13 @@ export function ContactSupportView() {
               placeholder="Describe the issue in detail..."
               rows={4}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value)
+                if (formErrors.description) setFormErrors(fe => ({ ...fe, description: undefined }))
+              }}
+              aria-invalid={!!formErrors.description}
             />
+            <FieldError>{formErrors.description}</FieldError>
           </div>
           <div className="flex justify-end">
             <Button
@@ -416,36 +459,53 @@ export function ContactSupportView() {
                 </TableHeader>
                 <TableBody>
                   {isLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={i}>
-                        {Array.from({ length: isAdmin ? 8 : 7 }).map((_, j) => (
-                          <TableCell key={j}>
-                            <Skeleton className="h-4 w-[80px]" />
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))
-                  ) : filteredTickets.length === 0 ? (
+                    // ② Loading — tickets query in flight
                     <TableRow>
-                      <TableCell
-                        colSpan={isAdmin ? 8 : 7}
-                        className="h-24 text-center"
-                      >
-                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                          <Inbox className="h-8 w-8 opacity-40" />
-                          <p className="text-sm">
-                            {searchQuery || statusFilter !== 'all'
-                              ? 'No tickets match your filters.'
-                              : 'No support tickets yet.'}
-                          </p>
-                        </div>
+                      <TableCell colSpan={isAdmin ? 8 : 7} className="py-4">
+                        <LoadingState variant="table" rows={5} columns={isAdmin ? 8 : 7} label="Loading tickets…" />
                       </TableCell>
                     </TableRow>
+                  ) : isError ? (
+                    // ③ Error — tickets query failed
+                    <TableRow>
+                      <TableCell colSpan={isAdmin ? 8 : 7} className="p-0">
+                        <ErrorState
+                          message={(error as Error)?.message}
+                          onRetry={() => void refetch()}
+                          retryLabel="Reload tickets"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : filteredTickets.length === 0 ? (
+                    (searchQuery || statusFilter !== 'all') ? (
+                      // ⑥ No Results — filters matched nothing
+                      <TableRow>
+                        <TableCell colSpan={isAdmin ? 8 : 7} className="p-0">
+                          <NoResultsState
+                            query={searchQuery}
+                            searchLabel="tickets"
+                            filterNote={statusFilter !== 'all' ? `Status: ${STATUS_TABS.find(t => t.value === statusFilter)?.label ?? statusFilter}` : undefined}
+                            onClear={() => { setSearchQuery(''); setStatusFilter('all') }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      // ① Empty — no tickets at all
+                      <TableRow>
+                        <TableCell colSpan={isAdmin ? 8 : 7} className="p-0">
+                          <EmptyState
+                            icon={Inbox}
+                            title="No support tickets yet"
+                            description="Tickets you submit to IT support will be tracked here until they're resolved."
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )
                   ) : (
                     filteredTickets.map((ticket) => {
                       const isExpanded = expandedTicket === ticket.id
                       return (
-                        <tbody key={ticket.id}>
+                        <Fragment key={ticket.id}>
                           <TableRow
                             className="cursor-pointer hover:bg-muted/50"
                             onClick={() =>
@@ -492,6 +552,7 @@ export function ContactSupportView() {
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       setResolveTarget(ticket)
+                                      setResolveError('')
                                       setResolveDialogOpen(true)
                                     }}
                                   >
@@ -561,7 +622,7 @@ export function ContactSupportView() {
                               </TableCell>
                             </TableRow>
                           )}
-                        </tbody>
+                        </Fragment>
                       )
                     })
                   )}
@@ -588,8 +649,13 @@ export function ContactSupportView() {
                 placeholder="Describe the resolution..."
                 rows={4}
                 value={resolutionText}
-                onChange={(e) => setResolutionText(e.target.value)}
+                onChange={(e) => {
+                  setResolutionText(e.target.value)
+                  if (resolveError) setResolveError('')
+                }}
+                aria-invalid={!!resolveError}
               />
+              <FieldError>{resolveError}</FieldError>
             </div>
             <div className="space-y-2">
               <Label>Status</Label>
@@ -612,14 +678,16 @@ export function ContactSupportView() {
                 setResolutionText('')
                 setResolveStatus('resolved')
                 setResolveTarget(null)
+                setResolveError('')
               }}
             >
               Cancel
             </Button>
             <Button
               onClick={() => {
+                // ⑨ Validation — resolution required
                 if (!resolutionText.trim()) {
-                  toast.error('Please provide a resolution.')
+                  setResolveError('Please provide a resolution.')
                   return
                 }
                 if (resolveTarget) {
@@ -639,6 +707,34 @@ export function ContactSupportView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ⑩ Success — ticket submitted */}
+      <SuccessDialog
+        open={!!submittedTicket}
+        onOpenChange={(open) => { if (!open) setSubmittedTicket(null) }}
+        title="Support ticket submitted"
+        description="Your ticket has been received by IT support and will be handled shortly."
+        details={submittedTicket ? [
+          { label: 'Subject', value: submittedTicket.subject },
+          { label: 'Category', value: CATEGORIES.find(c => c.value === submittedTicket.category)?.label ?? submittedTicket.category },
+          { label: 'Priority', value: PRIORITIES.find(p => p.value === submittedTicket.priority)?.label ?? submittedTicket.priority },
+        ] : undefined}
+        primaryLabel="Done"
+      />
+
+      {/* ⑩ Success — ticket resolved */}
+      <SuccessDialog
+        open={!!resolvedTicket}
+        onOpenChange={(open) => { if (!open) setResolvedTicket(null) }}
+        title="Ticket updated"
+        description="The resolution has been recorded and the ticket list refreshed."
+        details={resolvedTicket ? [
+          { label: 'Ticket', value: `#${resolvedTicket.ticketNo}` },
+          { label: 'Subject', value: resolvedTicket.subject },
+          { label: 'Status', value: resolvedTicket.status === 'closed' ? 'Closed' : 'Resolved' },
+        ] : undefined}
+        primaryLabel="Done"
+      />
     </div>
   )
 }

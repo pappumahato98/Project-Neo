@@ -14,7 +14,6 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -24,6 +23,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { LoadingState } from '@/components/shared/states'
 
 const EMAIL_TEMPLATES = [
   { id: 'welcome', name: 'Welcome Email', subject: 'Welcome to {{hotel_name}}', variables: ['hotel_name', 'guest_name', 'check_in_date'] },
@@ -159,7 +159,7 @@ export function EmailManagementView() {
             </CardHeader>
             <CardContent className="space-y-4">
               {settingsLoading ? (
-                <div className="space-y-3">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+                <LoadingState variant="detail" label="Loading mail settings…" />
               ) : (
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">

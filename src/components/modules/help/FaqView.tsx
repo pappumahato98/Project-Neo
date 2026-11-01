@@ -13,8 +13,8 @@ import {
   CalendarDays,
   Settings,
   Monitor,
-  MessageCircleQuestion,
 } from 'lucide-react'
+import { NoResultsState } from '@/components/shared/states'
 
 interface FaqItem {
   question: string
@@ -280,16 +280,13 @@ export function FaqView() {
         })}
       </div>
 
-      {/* Empty state */}
+      {/* ⑥ No Results — search matched nothing */}
       {filteredCategories.length === 0 && (
-        <Card className="border-dashed">
-          <CardContent className="py-12 text-center">
-            <MessageCircleQuestion className="h-8 w-8 text-muted-foreground/40 mx-auto mb-3" />
-            <p className="text-sm text-muted-foreground">
-              No questions match &ldquo;{searchQuery}&rdquo;
-            </p>
-          </CardContent>
-        </Card>
+        <NoResultsState
+          query={searchQuery}
+          searchLabel="questions"
+          onClear={() => { setSearchQuery(''); setActiveCategory(null) }}
+        />
       )}
     </div>
   )

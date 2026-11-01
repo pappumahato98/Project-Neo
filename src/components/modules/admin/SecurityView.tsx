@@ -19,6 +19,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface SecurityStats {
@@ -292,16 +293,14 @@ export function SecurityView() {
           </CardHeader>
           <CardContent>
             {inactiveLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full" />
-                ))}
-              </div>
+              <LoadingState variant="table" rows={5} columns={4} />
             ) : !inactiveUsers?.users.length ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
-                <CheckCircle className="size-8 text-emerald-500" />
-                <p className="text-sm text-emerald-600">All users are active</p>
-              </div>
+              <EmptyState
+                size="sm"
+                icon={CheckCircle}
+                title="All users are active"
+                description="No inactive accounts — every user has signed in recently or is enabled."
+              />
             ) : (
               <ScrollArea className="max-h-80">
                 <Table>

@@ -9,7 +9,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -26,6 +25,7 @@ import {
 } from '@/lib/permissions'
 import type { PermissionLevel } from '@/lib/permissions'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface AuthUser {
@@ -181,6 +181,7 @@ export function RolesPermissionsView() {
   const [staffSearch, setStaffSearch] = useState('')
   const [moduleSearch, setModuleSearch] = useState('')
   const [showAdminWarning, setShowAdminWarning] = useState(false)
+  const [savedSuccess, setSavedSuccess] = useState<{ userId: string; count: number } | null>(null)
 
   // ── Queries ──
   const usersQuery = useQuery<UsersResponse>({
@@ -211,8 +212,11 @@ export function RolesPermissionsView() {
         body: JSON.stringify({ userId, permissions }),
       })
     },
-    onSuccess: () => {
-      toast.success('Permissions saved successfully')
+    onSuccess: (_, { userId }) => {
+      setSavedSuccess({
+        userId,
+        count: Object.keys(editingOverrides ?? {}).length,
+      })
       queryClient.invalidateQueries({ queryKey: ['staff-permissions-all', pid] })
       queryClient.invalidateQueries({ queryKey: ['staff-permissions-user', pid] })
       setHasUnsavedChanges(false)
@@ -242,6 +246,9 @@ export function RolesPermissionsView() {
   // ── Derived data ──
   const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data])
   const totalStaff = usersQuery.data?.total ?? 0
+
+  const savedUser = savedSuccess ? users.find((u) => u.id === savedSuccess.userId) : null
+  const savedUserName = savedUser ? `${savedUser.firstName} ${savedUser.lastName}`.trim() : 'Staff member'
 
   const filteredUsers = useMemo(() => {
     if (!staffSearch) return users.filter((u) => u.active)
@@ -407,9 +414,20 @@ export function RolesPermissionsView() {
   if (usersQuery.isLoading) {
     return (
       <div className="flex flex-col gap-4 p-4">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-10 w-full" />
-        <Skeleton className="h-64 w-full" />
+        <LoadingState variant="page" label="Loading staff permissions…" />
+      </div>
+    )
+  }
+
+  // ── Error state — users query failed ──
+  if (usersQuery.isError) {
+    return (
+      <div className="p-4">
+        <ErrorState
+          message={(usersQuery.error as Error)?.message}
+          onRetry={() => void usersQuery.refetch()}
+          retryLabel="Reload staff"
+        />
       </div>
     )
   }
@@ -452,8 +470,25 @@ export function RolesPermissionsView() {
 
         {/* Staff member cards */}
         <ScrollArea className="max-h-40">
-          <div className="flex flex-wrap gap-2">
-            {filteredUsers.map((user) => {
+          {filteredUsers.length === 0 ? (
+            staffSearch ? (
+              <NoResultsState
+                query={staffSearch}
+                searchLabel="staff members"
+                onClear={() => setStaffSearch('')}
+                size="sm"
+              />
+            ) : (
+              <EmptyState
+                size="sm"
+                icon={Users}
+                title="No active staff members"
+                description="Active staff will appear here once added in User Management."
+              />
+            )
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {filteredUsers.map((user) => {
               const isSelected = user.id === selectedUserId
               const isUserAdmin = user.role === 'admin'
               const hasOverride = customOverridesQuery.data?.some((o) => o.userId === user.id)
@@ -496,7 +531,8 @@ export function RolesPermissionsView() {
                 </button>
               )
             })}
-          </div>
+            </div>
+          )}
         </ScrollArea>
 
         {selectedUser && (
@@ -538,8 +574,16 @@ export function RolesPermissionsView() {
       {/* ── 3. Permission Matrix Section ── */}
       {selectedUserId && selectedUser ? (
         selectedUserPermsQuery.isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          <div className="py-8">
+            <LoadingState variant="table" rows={8} columns={5} label="Loading permissions…" />
+          </div>
+        ) : selectedUserPermsQuery.isError ? (
+          <div className="py-8">
+            <ErrorState
+              message={(selectedUserPermsQuery.error as Error)?.message}
+              onRetry={() => void selectedUserPermsQuery.refetch()}
+              retryLabel="Reload permissions"
+            />
           </div>
         ) : effectiveOverrides ? (
           <Card className="overflow-hidden">
@@ -602,7 +646,16 @@ export function RolesPermissionsView() {
               {/* Permission table body */}
               <ScrollArea className="max-h-[420px]">
                 <div className="divide-y divide-border">
-                  {filteredCategories.map((category) => {
+                  {filteredCategories.length === 0 && moduleSearch ? (
+                    <NoResultsState
+                      query={moduleSearch}
+                      searchLabel="modules or pages"
+                      onClear={() => setModuleSearch('')}
+                      size="sm"
+                      className="py-8"
+                    />
+                  ) : (
+                    filteredCategories.map((category) => {
                     const isExpanded = expandedCategories.has(category.name)
                     // Compute category-level CRUD state (plain computation, not a hook)
                     const categoryCrudState: Record<keyof CrudPermissions, { allOn: boolean; allOff: boolean }> = {
@@ -751,7 +804,8 @@ export function RolesPermissionsView() {
                         })}
                       </div>
                     )
-                  })}
+                  })
+                  )}
                 </div>
               </ScrollArea>
 
@@ -782,14 +836,27 @@ export function RolesPermissionsView() {
         ) : null
       ) : (
         /* No user selected */
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 py-16 text-center">
-          <Users className="size-10 mb-3 text-muted-foreground/40" />
-          <p className="text-sm font-medium text-muted-foreground">Select a staff member to manage permissions</p>
-          <p className="mt-1 text-xs text-muted-foreground/70">
-            Choose a staff member above to view and edit their per-feature access controls
-          </p>
+        <div className="rounded-lg border border-dashed border-border bg-muted/10">
+          <EmptyState
+            icon={UserCog}
+            title="Select a staff member to manage permissions"
+            description="Choose a staff member above to view and edit their per-feature access controls."
+          />
         </div>
       )}
+
+      {/* ── Permissions saved success confirmation ── */}
+      <SuccessDialog
+        open={!!savedSuccess}
+        onOpenChange={(o) => !o && setSavedSuccess(null)}
+        title="Permissions saved"
+        description={`${savedUserName}'s access rules are now in effect.`}
+        details={[
+          { label: 'Staff', value: savedUserName },
+          { label: 'Email', value: savedUser?.email ?? '' },
+          { label: 'Overrides', value: `${savedSuccess?.count ?? 0} module${savedSuccess?.count === 1 ? '' : 's'}` },
+        ]}
+      />
     </div>
   )
 }

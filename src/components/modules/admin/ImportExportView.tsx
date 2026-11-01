@@ -18,6 +18,7 @@ import {
   XCircle, ArrowRight, FileJson, RefreshCw, Search,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { SuccessDialog } from '@/components/shared/states'
 
 const IMPORT_HISTORY = [
   { id: '1', type: 'Guests', format: 'CSV', records: 150, status: 'success', time: '2 hours ago', by: 'admin@meridian.com' },
@@ -40,13 +41,14 @@ export function ImportExportView() {
   const [conflictResolution, setConflictResolution] = useState('skip')
   const [isImporting, setIsImporting] = useState(false)
   const [exportFormat, setExportFormat] = useState('csv')
+  const [importDone, setImportDone] = useState(false)
 
   const handleImport = () => {
     setIsImporting(true)
     setImportProgress(0)
     const interval = setInterval(() => {
       setImportProgress(p => {
-        if (p >= 100) { clearInterval(interval); setIsImporting(false); toast.success('Import completed'); return 100 }
+        if (p >= 100) { clearInterval(interval); setIsImporting(false); setImportDone(true); return 100 }
         return p + 5
       })
     }, 200)
@@ -247,6 +249,17 @@ export function ImportExportView() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* ── Import completed success confirmation ── */}
+      <SuccessDialog
+        open={importDone}
+        onOpenChange={setImportDone}
+        title="Import completed"
+        description="Your file was imported and the records are now available."
+        details={[
+          { label: 'Conflict resolution', value: conflictResolution === 'skip' ? 'Skip duplicates' : conflictResolution === 'overwrite' ? 'Overwrite existing' : 'Merge data' },
+        ]}
+      />
     </div>
   )
 }

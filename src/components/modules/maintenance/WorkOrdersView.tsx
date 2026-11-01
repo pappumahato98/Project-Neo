@@ -8,12 +8,12 @@ import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, AlertTriangle, Wrench, Clock, ArrowRight, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface WorkOrder {
   id: string
@@ -30,6 +30,18 @@ interface WorkOrder {
   room?: { number: string; floor: number; wing?: string; type?: { name: string } }
 }
 
+interface WorkOrdersResponse {
+  workOrders: WorkOrder[]
+  total: number
+  summary?: {
+    open: number
+    assigned: number
+    inProgress: number
+    completed: number
+    emergency: number
+  }
+}
+
 const priorityConfig: Record<string, { color: string; label: string; icon: React.ReactNode }> = {
   emergency: { color: 'border-red-400 bg-red-500 text-white', label: 'Emergency', icon: <AlertTriangle className="h-3 w-3" /> },
   high: { color: 'border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300', label: 'High', icon: <ArrowRight className="h-3 w-3" /> },
@@ -43,7 +55,7 @@ function fetchWorkOrders(status?: string, priority?: string, category?: string) 
   if (status) params.set('status', status)
   if (priority) params.set('priority', priority)
   if (category) params.set('category', category)
-  return apiFetch(`/api/work-orders?${params.toString()}`)
+  return apiFetch<WorkOrdersResponse>(`/api/work-orders?${params.toString()}`)
 }
 
 export function WorkOrdersView() {
@@ -54,7 +66,7 @@ export function WorkOrdersView() {
   const [filterCategory, setFilterCategory] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['work-orders', pid, filterStatus, filterPriority, filterCategory],
     queryFn: () => fetchWorkOrders(
       filterStatus || undefined,
@@ -228,21 +240,52 @@ export function WorkOrdersView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 8 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredOrders?.length === 0 ? (
+                  // ② Loading — work orders query in flight
                   <TableRow>
-                    <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                      No work orders found.
+                    <TableCell colSpan={8} className="py-4">
+                      <LoadingState variant="table" rows={8} columns={8} label="Loading work orders…" />
                     </TableCell>
                   </TableRow>
+                ) : isError ? (
+                  // ③ Error — work orders query failed
+                  <TableRow>
+                    <TableCell colSpan={8} className="p-0">
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload work orders"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : filteredOrders?.length === 0 ? (
+                  (searchQuery || filterStatus || filterPriority || filterCategory) ? (
+                    // ⑥ No Results — search/filters matched nothing
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <NoResultsState
+                          query={searchQuery}
+                          searchLabel="work orders"
+                          filterNote={[
+                            filterStatus ? `Status: ${filterStatus.replace('_', ' ')}` : null,
+                            filterPriority ? `Priority: ${filterPriority}` : null,
+                            filterCategory ? `Category: ${filterCategory}` : null,
+                          ].filter(Boolean).join(' · ') || undefined}
+                          onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterPriority(''); setFilterCategory('') }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no work orders at all
+                    <TableRow>
+                      <TableCell colSpan={8} className="p-0">
+                        <EmptyState
+                          icon={Wrench}
+                          title="No work orders yet"
+                          description="Maintenance requests and repair work orders will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredOrders?.map((wo: WorkOrder) => {
                     const pConfig = priorityConfig[wo.priority] ?? priorityConfig.normal

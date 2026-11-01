@@ -1404,3 +1404,36 @@ Verification results (agent-browser, desktop 1440×900 + mobile 390×844, zero p
 - Mobile 390px: no horizontal overflow (scrollWidth=390), sidebar collapses to hamburger; no footer element in app shell (sticky-footer rule N/A)
 - Lint: 0 errors (105 warnings — pre-existing baseline incl. upload/ folder)
 - Git: working tree clean (only environment-managed skills/ deletions, untouched), origin/main up to date
+
+---
+
+## Session 16 — 10-states gap-fill: admin / events / maintenance / help (Task: "is the 10 state in all modules?")
+
+User asked to confirm the 10-state system covers ALL modules. Per-module audit found 4 modules still on hand-rolled inline states (covered globally by the shell, but view-level loading/empty/error/no-results were ad-hoc):
+- admin 0/18 views · events 0/3 · help 0/7 · maintenance 0/3 — vs. e.g. accounting 18/20, front-desk 16/25, hr 12/19, pos 7/10
+
+Two parallel subagents migrated them (Task 2-a admin, Task 2-b events/maintenance/help):
+
+Task 2-a — admin (15 files migrated, +421/−171):
+- ~14 loading blocks → LoadingState (table/cards/page/detail); wired 2 previously-dead isLoading vars
+- ~12 empty/no-results sites → EmptyState vs NoResultsState (search-aware) w/ Clear-filters CTAs
+- 6 ErrorState branches added (RolesPermissions + SystemConfig + AuditLog had none — errors rendered misleading empties)
+- 5 SuccessDialogs (user created w/ role+email details, permissions saved, backup completed, API key created w/ masked-key reveal, import completed)
+- UserManagement Add-User form: FieldError + aria-invalid on all 4 required fields (replaced validation toasts)
+- Skipped: AdminModule (router), LicenseManagementView (fully static), GoogleDriveSetupCard (button-internal spinners only — established convention)
+
+Task 2-b — events/maintenance/help (8 files migrated):
+- EventsView/BanquetOrdersView/WorkOrdersView/AssetRegisterView: skeletons → LoadingState (table/cards); new ErrorState w/ retry; "No X found" → NoResultsState vs EmptyState; AssetRegister previously had NO empty state at all (blank table)
+- ContactSupportView: loading/error states + FieldError on subject/category/description + resolve-textarea (aria-invalid) + 2 SuccessDialogs (ticket submitted w/ subject/category/priority details; ticket resolved) replacing success toasts
+- FaqView/UserManualView/KeyboardShortcutsView: hand-rolled search-empties → NoResultsState
+- Type-only fixes: apiFetch generics on 4 views (28 pre-existing TS2339); navigation.ts NavChild.icon? optional prop (additive)
+- Skipped: 3 Module.tsx routers + HelpSupportPage + GettingStartedView (static)
+
+Post-merge fix (browser-caught): nested <tbody key> inside TableBody in ContactSupportView ticket map → invalid HTML + hydration error ("tbody cannot be a child of tbody"). Fixed with <Fragment key>. Grep confirmed no other instance.
+
+E2E verified in browser (zero page errors, zero console errors after fix):
+- Admin Users: NoResultsState "No users match ZZXQ999" + Clear filters; Add-User empty submit → 4 FieldErrors; filled form → SuccessDialog "User created" → staff count 14→15
+- System Logs: "No logs match ZZXQ999" + Clear filters (previously plain gray text)
+- Events: "No events yet" EmptyState (role=status); Maintenance Work Orders: "No work orders yet" EmptyState
+- Help Contact Support: 3 FieldErrors on empty submit; real ticket → SuccessDialog + TKT-789860 row rendered (expansion row works)
+- Lint: 0 errors (105 warnings — unchanged baseline)

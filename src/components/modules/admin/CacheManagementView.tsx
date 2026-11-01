@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 interface CacheData {
   totalEntries: number; inflightRequests: number; entries: { key: string; estimatedSize: string }[]
@@ -197,7 +198,7 @@ export function CacheManagementView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+            <LoadingState variant="table" rows={5} columns={2} />
           ) : data?.entries.length ? (
             <ScrollArea className="max-h-64">
               <Table>
@@ -218,7 +219,12 @@ export function CacheManagementView() {
               </Table>
             </ScrollArea>
           ) : (
-            <p className="py-8 text-center text-sm text-muted-foreground">Cache is empty</p>
+            <EmptyState
+              size="sm"
+              icon={Database}
+              title="Cache is empty"
+              description="Cached entries will appear here as the application serves requests."
+            />
           )}
         </CardContent>
       </Card>

@@ -12,15 +12,15 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Globe, CreditCard, Calculator, MessageSquare, RefreshCw, Link2, Unlink,
-  CheckCircle, XCircle, Settings2, Activity, Webhook, ArrowRightLeft, Eye,
+  CheckCircle, XCircle, Settings2, Activity, Webhook,
   Save,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { LoadingState } from '@/components/shared/states'
 
 
 interface Integration {
@@ -133,10 +133,13 @@ export function IntegrationsView() {
 
         {['all', ...categories].map(tab => (
           <TabsContent key={tab} value={tab}>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {integrations
-                .filter(i => tab === 'all' || i.category === tab)
-                .map(integ => (
+            {settingsLoading ? (
+              <LoadingState variant="cards" count={6} label="Loading integrations…" />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {integrations
+                  .filter(i => tab === 'all' || i.category === tab)
+                  .map(integ => (
                   <Card key={integ.id} className="transition-colors hover:shadow-md">
                     <CardContent className="p-4">
                       <div className="flex items-start gap-3">
@@ -181,7 +184,8 @@ export function IntegrationsView() {
                     </CardContent>
                   </Card>
                 ))}
-            </div>
+              </div>
+            )}
           </TabsContent>
         ))}
 

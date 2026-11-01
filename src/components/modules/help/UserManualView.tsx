@@ -25,6 +25,7 @@ import {
   BookOpen,
   type LucideIcon,
 } from 'lucide-react'
+import { NoResultsState } from '@/components/shared/states'
 
 interface ModuleDoc {
   id: string
@@ -361,10 +362,12 @@ export function UserManualView() {
                 </div>
               </>
             ) : (
-              <div className="py-12 text-center text-muted-foreground">
-                <Search className="h-8 w-8 mx-auto mb-3 opacity-40" />
-                <p className="text-sm">No modules match your search.</p>
-              </div>
+              // ⑥ No Results — search matched nothing
+              <NoResultsState
+                query={searchQuery}
+                searchLabel="modules"
+                onClear={() => setSearchQuery('')}
+              />
             )}
           </CardContent>
         </Card>

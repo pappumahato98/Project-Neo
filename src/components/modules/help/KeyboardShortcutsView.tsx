@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Navigation, CalendarDays, Settings, Search } from 'lucide-react'
+import { NoResultsState } from '@/components/shared/states'
 
 interface Shortcut {
   keys: string[]
@@ -142,15 +143,13 @@ export function KeyboardShortcutsView() {
         })}
       </div>
 
+      {/* ⑥ No Results — search matched nothing */}
       {filteredCategories.length === 0 && (
-        <Card className="border-dashed">
-          <CardContent className="py-12 text-center">
-            <Search className="h-8 w-8 text-muted-foreground/40 mx-auto mb-3" />
-            <p className="text-sm text-muted-foreground">
-              No shortcuts match &ldquo;{searchQuery}&rdquo;
-            </p>
-          </CardContent>
-        </Card>
+        <NoResultsState
+          query={searchQuery}
+          searchLabel="shortcuts"
+          onClear={() => setSearchQuery('')}
+        />
       )}
     </div>
   )

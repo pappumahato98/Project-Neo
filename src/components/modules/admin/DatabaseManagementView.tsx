@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 interface DbTable { name: string; rows: number; estimatedSize: string }
 interface DbData {
@@ -107,7 +108,7 @@ export function DatabaseManagementView() {
           </CardHeader>
           <CardContent className="space-y-3">
             {isLoading ? (
-              <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-6 w-full" />)}</div>
+              <LoadingState variant="table" rows={4} columns={2} />
             ) : (
               <>
                 <div className="flex items-center justify-between">
@@ -171,7 +172,7 @@ export function DatabaseManagementView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+            <LoadingState variant="table" rows={8} columns={3} />
           ) : (
             <div className="max-h-80 overflow-y-auto">
               <Table>
@@ -183,13 +184,26 @@ export function DatabaseManagementView() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data?.tables.sort((a, b) => b.rows - a.rows).map((t) => (
-                    <TableRow key={t.name}>
-                      <TableCell className="font-mono text-xs font-medium">{t.name}</TableCell>
-                      <TableCell className="text-right text-xs">{t.rows.toLocaleString()}</TableCell>
-                      <TableCell className="text-right text-xs text-muted-foreground">{t.estimatedSize}</TableCell>
+                  {!data?.tables.length ? (
+                    <TableRow>
+                      <TableCell colSpan={3}>
+                        <EmptyState
+                          size="sm"
+                          icon={Table2}
+                          title="No tables found"
+                          description="Database table statistics will appear here."
+                        />
+                      </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    data?.tables.sort((a, b) => b.rows - a.rows).map((t) => (
+                      <TableRow key={t.name}>
+                        <TableCell className="font-mono text-xs font-medium">{t.name}</TableCell>
+                        <TableCell className="text-right text-xs">{t.rows.toLocaleString()}</TableCell>
+                        <TableCell className="text-right text-xs text-muted-foreground">{t.estimatedSize}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
             </div>

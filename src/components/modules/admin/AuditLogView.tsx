@@ -11,7 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Search, Activity, ChevronLeft, ChevronRight, XCircle,
@@ -20,6 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditLog {
@@ -87,7 +87,7 @@ export function AuditLogView() {
   }, [page, search, actionFilter, dateFrom, dateTo])
 
   // Fetch audit logs
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin', pid, 'audit-logs', queryParams],
     queryFn: () => apiFetch<AuditLogsResponse>(`/api/admin/audit-logs?${queryParams}`),
   })
@@ -211,21 +211,38 @@ export function AuditLogView() {
       <Card>
         <CardContent className="p-0">
           {isLoading ? (
-            <div className="space-y-2 p-4">
-              {Array.from({ length: 10 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
+            <LoadingState variant="table" rows={10} columns={6} label="Loading audit log…" />
           ) : isError ? (
-            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <XCircle className="size-8 text-red-500" />
-              <p className="text-sm text-muted-foreground">Failed to load audit logs. Please try again.</p>
+            <div className="p-8">
+              <ErrorState
+                message="Failed to load audit logs. Please try again."
+                onRetry={() => void refetch()}
+                retryLabel="Retry"
+              />
             </div>
           ) : !data?.logs.length ? (
-            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <Activity className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">No audit log entries found</p>
-            </div>
+            hasActiveFilters ? (
+              <div className="p-8">
+                <NoResultsState
+                  query={search || undefined}
+                  searchLabel="audit log entries"
+                  filterNote={[
+                    actionFilter && actionFilter !== 'all' ? `Action: ${actionFilter}` : null,
+                    dateFrom ? `From: ${dateFrom}` : null,
+                    dateTo ? `To: ${dateTo}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={resetFilters}
+                />
+              </div>
+            ) : (
+              <div className="p-8">
+                <EmptyState
+                  icon={Activity}
+                  title="No audit log entries yet"
+                  description="User and system actions will be recorded here as they happen."
+                />
+              </div>
+            )
           ) : (
             <ScrollArea className="max-h-[600px]">
               <Table>

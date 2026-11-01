@@ -17,12 +17,13 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import {
-  Key, Plus, Trash2, Copy, Shield, Clock, Zap, Globe, Eye, EyeOff,
+  Key, Plus, Trash2, Clock, Zap, Globe, Eye, EyeOff,
   CheckCircle, XCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, SuccessDialog } from '@/components/shared/states'
 
 interface ApiKeyItem {
   id: string; name: string; keyPrefix: string; permissions: string; rateLimit: number
@@ -45,7 +46,7 @@ export function ApiKeysView() {
   const [newKeyName, setNewKeyName] = useState('')
   const [newKeyPerms, setNewKeyPerms] = useState<string[]>(['read'])
   const [newKeyRate, setNewKeyRate] = useState(100)
-  const [createdKey, setCreatedKey] = useState<string | null>(null)
+  const [createdKey, setCreatedKey] = useState<{ rawKey: string; name: string; permissions: string[]; rateLimit: number } | null>(null)
   const [showKey, setShowKey] = useState(false)
 
   const { data, isLoading } = useQuery({
@@ -62,9 +63,13 @@ export function ApiKeysView() {
         body: JSON.stringify({ name: newKeyName, permissions: newKeyPerms, rateLimit: newKeyRate }),
       }),
     onSuccess: (res) => {
-      toast.success('API key created')
       if (res.apiKey?.rawKey) {
-        setCreatedKey(res.apiKey.rawKey)
+        setCreatedKey({
+          rawKey: res.apiKey.rawKey,
+          name: res.apiKey.name,
+          permissions: newKeyPerms,
+          rateLimit: newKeyRate,
+        })
         setShowKey(true)
       }
       qc.invalidateQueries({ queryKey: ['admin', pid, 'api-keys'] })
@@ -166,32 +171,32 @@ export function ApiKeysView() {
         </Card>
       </div>
 
-      {/* Created Key Alert */}
-      {createdKey && (
-        <Card className="border-amber-300 bg-amber-50 dark:bg-amber-900/10">
-          <CardContent className="p-4">
-            <div className="flex items-start gap-3">
-              <Shield className="mt-0.5 size-5 text-amber-600" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Save your API key now!</p>
-                <p className="text-xs text-amber-600 dark:text-amber-400">This key will not be shown again.</p>
-                <div className="mt-2 flex items-center gap-2">
-                  <code className="flex-1 rounded bg-amber-100 p-2 font-mono text-xs dark:bg-amber-900/30">
-                    {showKey ? createdKey : '•••••••••••••••••••••••••••••••••••••'}
-                  </code>
-                  <Button variant="ghost" size="sm" onClick={() => setShowKey(!showKey)}>
-                    {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard.writeText(createdKey); toast.success('Copied to clipboard') }}>
-                    <Copy className="size-4" />
-                  </Button>
-                </div>
-                <Button variant="outline" size="sm" className="mt-2" onClick={() => setCreatedKey(null)}>Dismiss</Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* ── API key created success confirmation ── */}
+      <SuccessDialog
+        open={!!createdKey}
+        onOpenChange={(o) => !o && setCreatedKey(null)}
+        title="API key created"
+        description="Copy your key now — it will not be shown again."
+        details={[
+          { label: 'Name', value: createdKey?.name ?? '' },
+          { label: 'Permissions', value: createdKey?.permissions.join(', ') ?? '' },
+          { label: 'Rate limit', value: `${createdKey?.rateLimit ?? 0}/min` },
+        ]}
+        secondaryLabel="Copy key"
+        onSecondary={() => {
+          if (createdKey) navigator.clipboard.writeText(createdKey.rawKey)
+          toast.success('Copied to clipboard')
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <code className="flex-1 truncate rounded bg-muted p-2 font-mono text-xs">
+            {showKey ? createdKey?.rawKey : '•••••••••••••••••••••••••••••••••••••'}
+          </code>
+          <Button variant="ghost" size="sm" onClick={() => setShowKey(!showKey)} aria-label={showKey ? 'Hide key' : 'Reveal key'}>
+            {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </Button>
+        </div>
+      </SuccessDialog>
 
       {/* Keys Table */}
       <Card>
@@ -200,7 +205,7 @@ export function ApiKeysView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
+            <LoadingState variant="table" rows={5} columns={7} />
           ) : data?.keys.length ? (
             <div className="max-h-96 overflow-y-auto">
               <Table>
@@ -265,10 +270,16 @@ export function ApiKeysView() {
               </Table>
             </div>
           ) : (
-            <div className="py-8 text-center">
-              <Key className="mx-auto size-10 text-muted-foreground" />
-              <p className="mt-2 text-sm text-muted-foreground">No API keys yet. Create one above.</p>
-            </div>
+            <EmptyState
+              icon={Key}
+              title="No API keys yet"
+              description="Create your first key to grant programmatic access to the API."
+              action={
+                <Button size="sm" className="bg-sky-600 hover:bg-sky-700" onClick={() => setShowCreateDialog(true)}>
+                  <Plus className="size-3.5" /> Create Key
+                </Button>
+              }
+            />
           )}
         </CardContent>
       </Card>

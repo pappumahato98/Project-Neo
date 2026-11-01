@@ -18,6 +18,7 @@ import {
   Database as CacheIcon, Terminal, CreditCard,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { EmptyState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface SystemHealth {
@@ -111,6 +112,15 @@ export function AdminDashboardView() {
   }
 
   const isLoading = systemLoading && securityLoading && usersLoading
+
+  // ── ② Loading State — all primary dashboard queries in flight ──
+  if (isLoading) {
+    return (
+      <div className="flex flex-1 flex-col p-6">
+        <LoadingState variant="page" label="Loading admin dashboard…" />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -227,11 +237,7 @@ export function AdminDashboardView() {
           </CardHeader>
           <CardContent>
             {usersLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full" />
-                ))}
-              </div>
+              <LoadingState variant="table" rows={4} columns={2} />
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -282,11 +288,7 @@ export function AdminDashboardView() {
           </CardHeader>
           <CardContent>
             {securityLoading ? (
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full" />
-                ))}
-              </div>
+              <LoadingState variant="table" rows={4} columns={2} />
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -343,11 +345,7 @@ export function AdminDashboardView() {
         </CardHeader>
         <CardContent>
           {auditLoading ? (
-            <div className="space-y-2">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Skeleton key={i} className="h-8 w-full" />
-              ))}
-            </div>
+            <LoadingState variant="table" rows={5} columns={4} />
           ) : auditLogs?.logs.length ? (
             <ScrollArea className="max-h-64">
               <Table>
@@ -378,7 +376,12 @@ export function AdminDashboardView() {
               </Table>
             </ScrollArea>
           ) : (
-            <p className="py-4 text-center text-sm text-muted-foreground">No recent activity</p>
+            <EmptyState
+              size="sm"
+              icon={Activity}
+              title="No recent activity"
+              description="System events and user actions will appear here."
+            />
           )}
         </CardContent>
       </Card>

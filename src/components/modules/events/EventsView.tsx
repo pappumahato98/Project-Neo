@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
@@ -18,6 +17,7 @@ import { useState } from 'react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface EventItem {
   id: string
@@ -45,12 +45,22 @@ const eventTypeColors: Record<string, string> = {
   meeting: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
 }
 
+interface EventsResponse {
+  events: EventItem[]
+  total: number
+  summary?: {
+    totalRevenue: number
+    totalDepositsPaid: number
+    totalDepositsPending: number
+  }
+}
+
 function fetchEvents(status?: string, eventType?: string) {
 
   const params = new URLSearchParams()
   if (status) params.set('status', status)
   if (eventType) params.set('eventType', eventType)
-  return apiFetch(`/api/events?${params.toString()}`)
+  return apiFetch<EventsResponse>(`/api/events?${params.toString()}`)
 }
 
 export function EventsView() {
@@ -61,7 +71,7 @@ export function EventsView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['events', pid, filterStatus, filterType],
     queryFn: () => fetchEvents(filterStatus || undefined, filterType || undefined),
   })
@@ -240,21 +250,51 @@ export function EventsView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 9 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredEvents?.length === 0 ? (
+                  // ② Loading — events query in flight
                   <TableRow>
-                    <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
-                      No events found.
+                    <TableCell colSpan={9} className="py-4">
+                      <LoadingState variant="table" rows={5} columns={9} label="Loading events…" />
                     </TableCell>
                   </TableRow>
+                ) : isError ? (
+                  // ③ Error — events query failed
+                  <TableRow>
+                    <TableCell colSpan={9} className="p-0">
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload events"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : filteredEvents?.length === 0 ? (
+                  (searchQuery || filterStatus || filterType) ? (
+                    // ⑥ No Results — search/filters matched nothing
+                    <TableRow>
+                      <TableCell colSpan={9} className="p-0">
+                        <NoResultsState
+                          query={searchQuery}
+                          searchLabel="events"
+                          filterNote={[
+                            filterStatus ? `Status: ${filterStatus.replace('_', ' ')}` : null,
+                            filterType ? `Type: ${filterType}` : null,
+                          ].filter(Boolean).join(' · ') || undefined}
+                          onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterType('') }}
+                        />
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    // ① Empty — no events at all
+                    <TableRow>
+                      <TableCell colSpan={9} className="p-0">
+                        <EmptyState
+                          icon={CalendarDays}
+                          title="No events yet"
+                          description="Booked events, banquets and conferences will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
                 ) : (
                   filteredEvents?.map((event: EventItem) => (
                     <TableRow

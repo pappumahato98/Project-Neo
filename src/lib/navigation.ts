@@ -17,6 +17,8 @@ export interface NavItem {
 export interface NavChild {
   id: string
   label: string
+  /** optional per-sub-module icon (rendered by Help > User Manual when present) */
+  icon?: React.ComponentType<{ className?: string }>
 }
 
 export const NAV_ITEMS: NavItem[] = [

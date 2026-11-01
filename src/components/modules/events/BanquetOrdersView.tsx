@@ -8,13 +8,13 @@ import { Badge } from '@/components/ui/badge'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { ClipboardList, ChefHat, Monitor, Printer, Flower2 } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatNPR } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 interface BeoItem {
   id: string
@@ -35,6 +35,16 @@ interface BeoOrder {
   totalAmount: number
 }
 
+interface BeoOrdersResponse {
+  orders: BeoOrder[]
+  total: number
+  summary?: {
+    confirmed: number
+    inProgress: number
+    draft: number
+  }
+}
+
 const serviceIcons: Record<string, React.ReactNode> = {
   Catering: <ChefHat className="h-4 w-4" />,
   'AV Equipment': <Monitor className="h-4 w-4" />,
@@ -44,13 +54,13 @@ const serviceIcons: Record<string, React.ReactNode> = {
 
 function fetchBeoOrders() {
 
-  return apiFetch('/api/banquet-orders')
+  return apiFetch<BeoOrdersResponse>('/api/banquet-orders')
 }
 
 export function BanquetOrdersView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['banquet-orders', pid],
     queryFn: fetchBeoOrders,
   })
@@ -98,17 +108,22 @@ export function BanquetOrdersView() {
       {/* BEO List */}
       <div className="space-y-2">
         {isLoading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <Card key={i}>
-              <CardHeader>
-                <Skeleton className="h-5 w-[200px]" />
-                <Skeleton className="h-4 w-[300px] mt-2" />
-              </CardHeader>
-              <CardContent>
-                <Skeleton className="h-20 w-full" />
-              </CardContent>
-            </Card>
-          ))
+          // ② Loading — banquet orders query in flight
+          <LoadingState variant="cards" count={3} className="gap-2 p-0 sm:grid-cols-1 lg:grid-cols-1" label="Loading banquet orders…" />
+        ) : isError ? (
+          // ③ Error — banquet orders query failed
+          <ErrorState
+            message={(error as Error)?.message}
+            onRetry={() => void refetch()}
+            retryLabel="Reload orders"
+          />
+        ) : !data?.orders?.length ? (
+          // ① Empty — no BEO orders at all
+          <EmptyState
+            icon={ClipboardList}
+            title="No banquet orders yet"
+            description="Banquet Event Orders with linked catering, AV and decoration services will appear here."
+          />
         ) : data?.orders?.map((order: BeoOrder) => (
           <Card key={order.id}>
             <CardHeader className="pb-3">

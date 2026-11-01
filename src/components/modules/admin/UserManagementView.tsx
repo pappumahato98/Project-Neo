@@ -13,7 +13,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -29,6 +28,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState, SuccessDialog, FieldError } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
 interface User {
@@ -143,6 +143,26 @@ export function UserManagementView() {
   // Reset password state
   const [newPassword, setNewPassword] = useState('')
 
+  // Success dialog state (user created)
+  const [createdUser, setCreatedUser] = useState<{ name: string; email: string; role: string } | null>(null)
+
+  // Inline validation for Add User dialog (shown after a failed submit)
+  const [showAddErrors, setShowAddErrors] = useState(false)
+  const addErrors = useMemo(() => ({
+    firstName: !addForm.firstName.trim() ? 'First name is required' : '',
+    lastName: !addForm.lastName.trim() ? 'Last name is required' : '',
+    email: !addForm.email.trim()
+      ? 'Email is required'
+      : !/\S+@\S+\.\S+/.test(addForm.email)
+        ? 'Enter a valid email address'
+        : '',
+    password: !addForm.password
+      ? 'Password is required'
+      : addForm.password.length < 8
+        ? 'Password must be at least 8 characters'
+        : '',
+  }), [addForm])
+
   // Build query params
   const queryParams = useMemo(() => {
     const params = new URLSearchParams()
@@ -155,7 +175,7 @@ export function UserManagementView() {
   }, [page, search, roleFilter, statusFilter])
 
   // Fetch users
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin', pid, 'users', queryParams],
     queryFn: () => apiFetch<UsersResponse>(`/api/auth/users?${queryParams}`),
     retry: 2,
@@ -170,11 +190,16 @@ export function UserManagementView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
-    onSuccess: () => {
-      toast.success('User created successfully')
+    onSuccess: (_, body) => {
+      setCreatedUser({
+        name: `${body.firstName} ${body.lastName}`.trim(),
+        email: body.email,
+        role: body.role,
+      })
       queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })
       setShowAddDialog(false)
       setAddForm({ firstName: '', lastName: '', email: '', password: '', role: 'staff', department: 'Management', position: 'Staff', phone: '' })
+      setShowAddErrors(false)
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -407,24 +432,47 @@ export function UserManagementView() {
       <Card className="overflow-hidden py-0">
         <CardContent className="p-0">
           {isLoading ? (
-            <div className="space-y-2 p-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
+            <LoadingState variant="table" rows={8} columns={7} label="Loading users…" />
           ) : isError ? (
-            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <XCircle className="size-8 text-red-500" />
-              <p className="text-sm text-muted-foreground">Failed to load users. Please try again.</p>
-              <Button variant="outline" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ['admin', pid, 'users'] })}>
-                Retry
-              </Button>
+            <div className="p-8">
+              <ErrorState
+                message="Failed to load users. Please try again."
+                onRetry={() => void refetch()}
+                retryLabel="Retry"
+              />
             </div>
           ) : !data?.users.length ? (
-            <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <Users className="size-8 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">No users found</p>
-            </div>
+            (search || roleFilter || statusFilter) ? (
+              <div className="p-8">
+                <NoResultsState
+                  query={search || undefined}
+                  searchLabel="users"
+                  filterNote={[
+                    roleFilter ? `Role: ${roleFilter}` : null,
+                    statusFilter ? `Status: ${statusFilter}` : null,
+                  ].filter(Boolean).join(' · ') || undefined}
+                  onClear={() => {
+                    setSearch('')
+                    setRoleFilter('')
+                    setStatusFilter('')
+                    setPage(1)
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="p-8">
+                <EmptyState
+                  icon={Users}
+                  title="No users yet"
+                  description="Add your first staff member to start assigning roles and permissions."
+                  action={
+                    <Button size="sm" onClick={() => setShowAddDialog(true)}>
+                      <Plus className="size-3.5" /> Add User
+                    </Button>
+                  }
+                />
+              </div>
+            )
           ) : (
             <div className="max-h-[500px] overflow-y-auto">
               <Table>
@@ -578,7 +626,9 @@ export function UserManagementView() {
                   value={addForm.firstName}
                   onChange={(e) => setAddForm((f) => ({ ...f, firstName: e.target.value }))}
                   placeholder="John"
+                  aria-invalid={(showAddErrors && !!addErrors.firstName) || undefined}
                 />
+                {showAddErrors && <FieldError>{addErrors.firstName}</FieldError>}
               </div>
               <div className="space-y-2">
                 <Label className="text-xs">Last Name *</Label>
@@ -586,7 +636,9 @@ export function UserManagementView() {
                   value={addForm.lastName}
                   onChange={(e) => setAddForm((f) => ({ ...f, lastName: e.target.value }))}
                   placeholder="Doe"
+                  aria-invalid={(showAddErrors && !!addErrors.lastName) || undefined}
                 />
+                {showAddErrors && <FieldError>{addErrors.lastName}</FieldError>}
               </div>
             </div>
             <div className="space-y-2">
@@ -596,7 +648,9 @@ export function UserManagementView() {
                 value={addForm.email}
                 onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
                 placeholder="john.doe@hotel.com"
+                aria-invalid={(showAddErrors && !!addErrors.email) || undefined}
               />
+              {showAddErrors && <FieldError>{addErrors.email}</FieldError>}
             </div>
             <div className="space-y-2">
               <Label className="text-xs">Password *</Label>
@@ -605,7 +659,9 @@ export function UserManagementView() {
                 value={addForm.password}
                 onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
                 placeholder="Min 8 characters"
+                aria-invalid={(showAddErrors && !!addErrors.password) || undefined}
               />
+              {showAddErrors && <FieldError>{addErrors.password}</FieldError>}
             </div>
             <Separator />
             <div className="grid gap-4 sm:grid-cols-2">
@@ -656,11 +712,11 @@ export function UserManagementView() {
             <Button
               onClick={() => {
                 if (!addForm.firstName || !addForm.lastName || !addForm.email || !addForm.password) {
-                  toast.error('Please fill in all required fields')
+                  setShowAddErrors(true)
                   return
                 }
                 if (addForm.password.length < 8) {
-                  toast.error('Password must be at least 8 characters')
+                  setShowAddErrors(true)
                   return
                 }
                 const body: Record<string, string> = {
@@ -793,7 +849,7 @@ export function UserManagementView() {
               />
             </div>
             {newPassword && newPassword.length < 8 && (
-              <p className="text-xs text-red-500">Password must be at least 8 characters</p>
+              <FieldError>Password must be at least 8 characters</FieldError>
             )}
           </div>
           <DialogFooter>
@@ -817,6 +873,18 @@ export function UserManagementView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* ── User created success confirmation ── */}
+      <SuccessDialog
+        open={!!createdUser}
+        onOpenChange={(o) => !o && setCreatedUser(null)}
+        title="User created"
+        description={`${createdUser?.email} can now sign in with the credentials you set.`}
+        details={[
+          { label: 'Name', value: createdUser?.name ?? '' },
+          { label: 'Email', value: createdUser?.email ?? '' },
+          { label: 'Role', value: createdUser?.role ?? '' },
+        ]}
+      />
     </div>
   )
 }

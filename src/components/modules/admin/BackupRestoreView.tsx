@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, LoadingState, SuccessDialog } from '@/components/shared/states'
 
 interface BackupRecord {
   id: string; timestamp: string; type: 'full' | 'incremental'
@@ -41,6 +42,7 @@ export function BackupRestoreView() {
   const qc = useQueryClient()
   const [backupType, setBackupType] = useState<'full' | 'incremental'>('full')
   const [backupProgress, setBackupProgress] = useState(0)
+  const [completedBackup, setCompletedBackup] = useState<BackupRecord | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', pid, 'backup'],
@@ -60,8 +62,8 @@ export function BackupRestoreView() {
         body: JSON.stringify({ type }),
       }).finally(() => { clearInterval(interval); setBackupProgress(100) })
     },
-    onSuccess: () => {
-      toast.success('Backup completed successfully')
+    onSuccess: (res) => {
+      setCompletedBackup(res.backup)
       qc.invalidateQueries({ queryKey: ['admin', pid, 'backup'] })
       setTimeout(() => setBackupProgress(0), 2000)
     },
@@ -204,7 +206,7 @@ export function BackupRestoreView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+            <LoadingState variant="table" rows={5} columns={7} />
           ) : data?.history.length ? (
             <div className="max-h-80 overflow-y-auto">
               <Table>
@@ -258,10 +260,28 @@ export function BackupRestoreView() {
               </Table>
             </div>
           ) : (
-            <p className="py-8 text-center text-sm text-muted-foreground">No backups yet. Trigger your first backup above.</p>
+            <EmptyState
+              icon={HardDrive}
+              title="No backups yet"
+              description="Trigger your first backup from the Manual Backup panel above."
+            />
           )}
         </CardContent>
       </Card>
+
+      {/* ── Backup completed success confirmation ── */}
+      <SuccessDialog
+        open={!!completedBackup}
+        onOpenChange={(o) => !o && setCompletedBackup(null)}
+        title="Backup completed"
+        description="A snapshot of your database was created and stored safely."
+        details={completedBackup ? [
+          { label: 'Type', value: completedBackup.type === 'full' ? 'Full backup' : 'Incremental' },
+          { label: 'Size', value: completedBackup.size },
+          { label: 'Duration', value: `${completedBackup.duration}s` },
+          { label: 'Taken at', value: new Date(completedBackup.timestamp).toLocaleString() },
+        ] : undefined}
+      />
     </div>
   )
 }

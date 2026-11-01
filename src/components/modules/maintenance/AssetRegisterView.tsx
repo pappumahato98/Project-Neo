@@ -9,12 +9,12 @@ import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Search, Wrench, CheckCircle, AlertTriangle, DollarSign, X } from 'lucide-react'
+import { Search, Wrench, CheckCircle, AlertTriangle, DollarSign, Package, X } from 'lucide-react'
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 
 interface Asset {
   id: string
@@ -29,9 +29,19 @@ interface Asset {
   lastMaintenance: string
 }
 
+interface AssetsResponse {
+  assets: Asset[]
+  total: number
+  operational?: number
+  needsRepair?: number
+  totalPurchaseValue: number
+  totalCurrentValue: number
+  categories?: string[]
+}
+
 function fetchAssets() {
 
-  return apiFetch('/api/assets')
+  return apiFetch<AssetsResponse>('/api/assets')
 }
 
 export function AssetRegisterView() {
@@ -40,7 +50,7 @@ export function AssetRegisterView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [filterCategory, setFilterCategory] = useState('')
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['assets', pid],
     queryFn: fetchAssets,
   })
@@ -185,16 +195,50 @@ export function AssetRegisterView() {
               </TableHeader>
               <TableBody>
                 {isLoading ? (
-                  Array.from({ length: 8 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 7 }).map((_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-[80px]" />
-                        </TableCell>
-                      ))}
+                  // ② Loading — assets query in flight
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-4">
+                      <LoadingState variant="table" rows={8} columns={7} label="Loading assets…" />
+                    </TableCell>
+                  </TableRow>
+                ) : isError ? (
+                  // ③ Error — assets query failed
+                  <TableRow>
+                    <TableCell colSpan={7} className="p-0">
+                      <ErrorState
+                        message={(error as Error)?.message}
+                        onRetry={() => void refetch()}
+                        retryLabel="Reload assets"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : !filteredAssets?.length ? (
+                  (searchQuery || filterCategory) ? (
+                    // ⑥ No Results — search/category filter matched nothing
+                    <TableRow>
+                      <TableCell colSpan={7} className="p-0">
+                        <NoResultsState
+                          query={searchQuery}
+                          searchLabel="assets"
+                          filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
+                          onClear={() => { setSearchQuery(''); setFilterCategory('') }}
+                        />
+                      </TableCell>
                     </TableRow>
-                  ))
-                ) : filteredAssets?.map((asset: Asset) => (
+                  ) : (
+                    // ① Empty — no assets registered
+                    <TableRow>
+                      <TableCell colSpan={7} className="p-0">
+                        <EmptyState
+                          icon={Package}
+                          title="No assets registered"
+                          description="Fixed assets and equipment tracked for maintenance will appear here."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )
+                ) : (
+                  filteredAssets?.map((asset: Asset) => (
                   <TableRow key={asset.id}>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -228,7 +272,8 @@ export function AssetRegisterView() {
                       </Badge>
                     </TableCell>
                   </TableRow>
-                ))}
+                  ))
+                )}
               </TableBody>
             </Table>
           </ScrollArea>

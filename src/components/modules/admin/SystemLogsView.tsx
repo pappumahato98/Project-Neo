@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { NoResultsState } from '@/components/shared/states'
 
 type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG'
 
@@ -164,12 +165,25 @@ export function SystemLogsView() {
       {/* Log Viewer */}
       <Card>
         <CardContent className="p-0">
-          <div ref={scrollRef} className="max-h-[500px] overflow-y-auto bg-slate-950 rounded-lg">
-            <div className="p-2 font-mono text-xs">
-              {filteredLogs.length === 0 ? (
-                <p className="py-8 text-center text-slate-400">No logs match your filters</p>
-              ) : (
-                filteredLogs.map((log, i) => {
+          {filteredLogs.length === 0 ? (
+            <NoResultsState
+              query={searchQuery || undefined}
+              searchLabel="logs"
+              filterNote={[
+                levelFilter !== 'ALL' ? `Level: ${levelFilter}` : null,
+                moduleFilter !== 'ALL' ? `Module: ${moduleFilter}` : null,
+              ].filter(Boolean).join(' · ') || undefined}
+              onClear={() => {
+                setSearchQuery('')
+                setLevelFilter('ALL')
+                setModuleFilter('ALL')
+              }}
+              className="p-8"
+            />
+          ) : (
+            <div ref={scrollRef} className="max-h-[500px] overflow-y-auto bg-slate-950 rounded-lg">
+              <div className="p-2 font-mono text-xs">
+                {filteredLogs.map((log, i) => {
                   const lc = LEVEL_COLORS[log.level]
                   return (
                     <div key={i} className={cn('flex items-start gap-2 py-1 px-2 rounded hover:bg-slate-800/50', log.level === 'ERROR' && 'bg-red-950/30')}>
@@ -181,10 +195,10 @@ export function SystemLogsView() {
                       <span className={cn('flex-1', lc.text)}>{log.message}</span>
                     </div>
                   )
-                })
-              )}
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </CardContent>
       </Card>
     </div>
