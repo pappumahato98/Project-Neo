@@ -135,7 +135,7 @@ export function LoadingState({
           ))}
           <div className="ml-auto h-8 w-36 animate-pulse rounded-lg bg-muted" />
         </div>
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_1fr_2fr]">
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[0.95fr_1.1fr_1.55fr]">
           {/* tables pane */}
           <div className="space-y-3 rounded-lg border bg-card p-4">
             <div className="h-4 w-24 animate-pulse rounded bg-muted" />

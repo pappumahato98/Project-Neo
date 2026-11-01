@@ -103,7 +103,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: UtensilsCrossed,
     color: 'text-orange-600',
     children: [
-      { id: 'terminal', label: 'Sales Terminal' },
+      { id: 'terminal', label: 'POS Terminal' },
       { id: 'kitchen', label: 'Kitchen Display' },
       { id: 'orders', label: 'Orders' },
       { id: 'settlement', label: 'Settlement' },

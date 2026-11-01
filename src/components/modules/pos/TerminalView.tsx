@@ -1,28 +1,25 @@
 'use client'
 
 /**
- * TerminalView — the sales terminal, rebuilt as a 3-page flow:
+ * TerminalView — the POS terminal: THREE SCREENS ON ONE PAGE.
  *
- *   Page 1 · Tables & Guest — pick the outlet + order type, choose a table
- *   (or an in-house guest for room service, or a walk-in name for take-away)
- *   and capture guest details in the side panel.
+ *   Pane 1 · Tables & Guest — outlet table map (or in-house guests for
+ *   room service / walk-in for take-away) + guest details panel.
  *
- *   Page 2 · Items — the outlet menu (search + categories) on the left, the
- *   current order on the right: local cart lines plus the saved ticket items,
- *   discount and the Send order action.
+ *   Pane 2 · Menu & Items — the outlet menu (search + categories) + the
+ *   current order: cart lines, saved ticket items, totals and Send order.
  *
- *   Page 3 · Order Status — the big workspace: the open-tickets rail on top,
- *   the full ticket with per-item kitchen status, qty controls, comp/cancel,
- *   totals, the complete ticket-operation toolbar (Guest · KOT · Bill ·
- *   Split · Merge · Transfer · Comp · Cancel · Pay) and the discount box.
+ *   Pane 3 · Order Status (the big pane) — open-tickets rail, the full
+ *   ticket with per-item kitchen status, qty controls, comp/cancel,
+ *   totals and the complete ticket-operation toolbar (Guest · KOT · Bill ·
+ *   Split · Merge · Transfer · Comp · Cancel · Pay).
  *
- * Flows kept from the previous terminal: outlet + order-type selection,
- * table picking, room-service guest picker, walk-in name, guest count,
- * category/search menu grid, cart with qty ± and notes, discount,
- * send-order (create_order / add_items), PaymentSheet settlement and the
- * menu manager. Full ticket operations (guest, KOT, bill, split, merge,
- * transfer, comp, cancel), the reservations book and bill printing all
- * live on page 3.
+ * Desktop renders the three panes side-by-side (pane 3 widest); mobile and
+ * tablet stack them vertically with natural page scroll — each pane's long
+ * lists cap their own height so the page stays usable on touch devices.
+ *
+ * The Reservations / Menu-manager quick actions are registered into the
+ * module header (next to the POS tabs) via `onRegisterActions`.
  *
  * Every ticket operation runs through usePosAction with a sonner toast on
  * success/error; the dialogs in TicketDialogs stay presentational and just
@@ -38,8 +35,7 @@ import {
   UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
   Banknote, Send, Loader2, BookOpen, Users, StickyNote, Clock, ConciergeBell,
   CalendarClock, UserRound, ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft,
-  Gift, XCircle, NotebookPen, Armchair, ListOrdered, ArrowLeft, ArrowRight,
-  CircleCheck, Phone, PenLine,
+  Gift, XCircle, NotebookPen, Armchair, ListOrdered, Phone,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -151,15 +147,14 @@ function buildLiveTables(
     }))
 }
 
-type TerminalStep = 'tables' | 'items' | 'status'
-
-const STEPS: { id: TerminalStep; n: number; label: string; short: string; icon: React.ElementType }[] = [
-  { id: 'tables', n: 1, label: 'Tables & Guest', short: 'Tables', icon: Armchair },
-  { id: 'items', n: 2, label: 'Menu & Items', short: 'Items', icon: ListOrdered },
-  { id: 'status', n: 3, label: 'Order Status', short: 'Status', icon: ReceiptText },
-]
-
-export function TerminalView({ serverName }: { serverName?: string }) {
+export function TerminalView({
+  serverName,
+  onRegisterActions,
+}: {
+  serverName?: string
+  /** renders the Reservations / Menu quick actions into the module tab row */
+  onRegisterActions?: (node: React.ReactNode) => void
+}) {
   const { activeProperty } = usePropertyStore()
   const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
@@ -176,8 +171,6 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   const settings = data?.settings
 
   // ── terminal state ──
-  /** 3-page flow: tables+guest → items → order status. */
-  const [step, setStep] = React.useState<TerminalStep>('tables')
   const [outletId, setOutletId] = React.useState<string>('')
   const [orderType, setOrderType] = React.useState<'dine_in' | 'room_service' | 'take_away'>('dine_in')
   const [tableNumber, setTableNumber] = React.useState<number | null>(null)
@@ -331,11 +324,10 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       const g = inHouseGuests.find((x) => x.reservationId === order.reservationId)
       if (g) setGuest(g)
     }
-    setStep('status')
   }
 
-  /** Page 1 table click — occupied tables open their ticket (→ page 3);
-   *  available tables start a new ticket and focus the guest panel. */
+  /** Table click — occupied tables open their ticket; available tables
+   *  start a new ticket and focus the guest panel. */
   function selectTable(n: number) {
     const existing = occupiedByTable.get(n)
     if (existing) {
@@ -366,7 +358,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     }
   }
 
-  /** Page 1 guest-panel editor — writes straight into pre-order details. */
+  /** Guest-panel editor — writes straight into pre-order details. */
   function updatePreGuest(patch: Partial<GuestDetailsValues>) {
     setPreGuestDetails((d) => {
       const base: GuestDetailsValues = d ?? { guestName: '', guestPhone: '', guestCount, notes: '' }
@@ -375,14 +367,6 @@ export function TerminalView({ serverName }: { serverName?: string }) {
       return next
     })
   }
-
-  /** Can we leave page 1 for the menu? */
-  const canProceedToItems =
-    orderType === 'dine_in'
-      ? tableNumber != null || activeOrder != null
-      : orderType === 'room_service'
-        ? guest != null || activeOrder != null
-        : true
 
   /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
    *  captures the values for the create_order payload. */
@@ -456,7 +440,6 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         setDiscount(0)
         setPreGuestDetails(null)
         toast.success(activeOrder ? 'Items added to ticket' : 'Order sent — ticket opened')
-        setStep('status')
       },
       onError: (e: Error) => toast.error(e.message || 'Could not send order'),
     })
@@ -566,7 +549,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
     action.mutate(
       { action: 'cancel_order', orderId: activeOrder.id, reason },
       {
-        onSuccess: () => { toast.success('Ticket cancelled'); setCancelOrderDlg(false); resetTicket(); setStep('tables') },
+        onSuccess: () => { toast.success('Ticket cancelled'); setCancelOrderDlg(false); resetTicket() },
         onError: (e: Error) => toast.error(e.message || 'Could not cancel ticket'),
       },
     )
@@ -644,13 +627,36 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             setDiscount(0)
             setPreGuestDetails(null)
             if (seated.tableNumber != null) setTableNumber(seated.tableNumber)
-            setStep('status')
           }
         },
         onError: (e: Error) => toast.error(e.message || 'Could not seat reservation'),
       },
     )
   }
+
+  // ── header quick actions — rendered into the module tab row (PosModule)
+  //     so Reservations / Menu sit next to the POS tabs, per the user's mock ──
+  React.useEffect(() => {
+    if (!onRegisterActions) return
+    onRegisterActions(
+      <>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setResvDlg(true)}>
+          <CalendarClock className="size-3.5" />
+          <span className="hidden sm:inline">Reservations</span>
+          <span className="sm:hidden">Reserve</span>
+          {todayBookedCount > 0 && (
+            <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
+              {todayBookedCount}
+            </span>
+          )}
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setMenuMgrOpen(true)}>
+          <BookOpen className="size-3.5" /> Menu
+        </Button>
+      </>,
+    )
+    return () => onRegisterActions(null)
+  }, [onRegisterActions, todayBookedCount])
 
   // ── render ──
   // ③ Error State — terminal data failed to load (with retry)
@@ -679,8 +685,8 @@ export function TerminalView({ serverName }: { serverName?: string }) {
   const activeGuestName = activeOrder?.guestName ?? (orderType === 'room_service' ? guest?.guestName : preGuestDetails?.guestName ?? '') ?? ''
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* ── top bar: outlets + stats + order type + reservations + menu mgr ── */}
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
+      {/* ── top bar: outlets + live stats + order type ── */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5">
           {outlets.map((o) => {
@@ -689,7 +695,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             return (
               <button
                 key={o.id}
-                onClick={() => { setOutletId(o.id); setCategory(''); resetTicket(); setStep('tables') }}
+                onClick={() => { setOutletId(o.id); setCategory(''); resetTicket() }}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all',
                   active
@@ -721,7 +727,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             {(['dine_in', 'room_service', 'take_away'] as const).map((t) => (
               <button
                 key={t}
-                onClick={() => { setOrderType(t); resetTicket(); setStep('tables') }}
+                onClick={() => { setOrderType(t); resetTicket() }}
                 className={cn(
                   'px-3 py-1.5 text-xs font-medium transition-colors',
                   orderType === t ? 'bg-foreground text-background' : 'bg-card text-muted-foreground hover:text-foreground',
@@ -731,68 +737,28 @@ export function TerminalView({ serverName }: { serverName?: string }) {
               </button>
             ))}
           </div>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setResvDlg(true)}>
-            <CalendarClock className="size-3.5" />
-            Reservations
-            {todayBookedCount > 0 && (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                {todayBookedCount}
-              </span>
-            )}
-          </Button>
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setMenuMgrOpen(true)}>
-            <BookOpen className="size-3.5" /> Menu
-          </Button>
         </div>
       </div>
 
-      {/* ── 3-page stepper ── */}
-      <nav aria-label="Terminal pages" className="grid shrink-0 grid-cols-3 gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-sm">
-        {STEPS.map((s) => {
-          const active = step === s.id
-          const done =
-            (s.id === 'tables' && (canProceedToItems || activeOrder)) ||
-            (s.id === 'items' && (activeOrder != null || serverItems.length > 0))
-          return (
-            <button
-              key={s.id}
-              onClick={() => setStep(s.id)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex items-center justify-center gap-2 rounded-xl px-2 py-2 text-xs font-semibold transition-all',
-                active
-                  ? 'bg-orange-500 text-white shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              <span className={cn(
-                'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
-                active ? 'bg-white/25 text-white' : done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-muted text-muted-foreground',
-              )}>
-                {done && !active ? <CircleCheck className="size-3.5" /> : s.n}
-              </span>
-              <s.icon className="size-4 shrink-0" />
-              <span className="hidden truncate sm:inline">{s.label}</span>
-              <span className="sm:hidden">{s.short}</span>
-            </button>
-          )
-        })}
-      </nav>
+      {/* ══ THE THREE SCREENS — ONE PAGE ══ */}
+      <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(250px,0.95fr)_minmax(310px,1.1fr)_minmax(420px,1.55fr)]">
 
-      {/* ════════════════════════════════════════════════════════════════
-          PAGE 1 · TABLES & GUEST — pick the target (table / guest / walk-in)
-          and capture guest details.
-         ════════════════════════════════════════════════════════════════ */}
-      {step === 'tables' && (
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_340px]">
-          {/* table map / guest picker */}
-          {orderType === 'dine_in' && (
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Table map">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <Armchair className="size-3.5 text-orange-500" /> Tables · {outlet?.name ?? 'Outlet'}
-                </h3>
-                <div className="flex flex-wrap items-center gap-2.5">
+        {/* ── SCREEN 1 · TABLES & GUEST ── */}
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Tables and guest">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="flex size-5 items-center justify-center rounded-full bg-orange-500 text-[10px] font-bold text-white">1</span>
+              <Armchair className="size-3.5 text-orange-500" /> Tables &amp; Guest
+            </h3>
+            <span className="truncate text-[10px] text-muted-foreground">{outlet?.name ?? 'Outlet'}</span>
+          </div>
+
+          {/* target picker — table map (dine-in) / in-house guests (room service) */}
+          <div className="max-h-[55vh] overflow-y-auto overscroll-y-auto p-3 lg:min-h-0 lg:max-h-none lg:flex-1">
+
+            {orderType === 'dine_in' && (
+              <>
+                <div className="mb-2 flex flex-wrap items-center gap-2.5">
                   <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                     <span className="size-2 rounded-sm border border-amber-300 bg-amber-100 dark:border-amber-700 dark:bg-amber-900" /> occupied
                   </span>
@@ -803,8 +769,6 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                     <span className="size-2 rounded-sm border border-border bg-muted" /> dirty
                   </span>
                 </div>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 <div className="flex flex-wrap gap-x-6 gap-y-3">
                   {tableZones.map(({ zone, tables: zoneTables }) => (
                     <div key={zone} className="min-w-40">
@@ -854,19 +818,15 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                     </div>
                   ))}
                 </div>
-              </div>
-            </section>
-          )}
+              </>
+            )}
 
-          {orderType === 'room_service' && (
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="In-house guests">
-              <div className="flex items-center justify-between border-b border-border px-3 py-2">
-                <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {orderType === 'room_service' && (
+              <div>
+                <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <ConciergeBell className="size-3.5 text-violet-500" /> In-house guests · charge posts to folio
-                </h3>
-                <span className="text-[10px] text-muted-foreground">{inHouseGuests.length} rooms</span>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                  <span className="font-normal normal-case">({inHouseGuests.length} rooms)</span>
+                </p>
                 {inHouseGuests.length === 0 && (
                   <p className="py-10 text-center text-xs text-muted-foreground">No in-house guests right now</p>
                 )}
@@ -894,35 +854,34 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   ))}
                 </div>
               </div>
-            </section>
-          )}
+            )}
 
-          {orderType === 'take_away' && (
-            <section className="flex min-h-0 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card p-8 text-center" aria-label="Take-away">
-              <div className="flex size-14 items-center justify-center rounded-2xl bg-orange-100 dark:bg-orange-950">
-                <UtensilsCrossed className="size-7 text-orange-600 dark:text-orange-400" />
+            {orderType === 'take_away' && (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border p-6 text-center">
+                <div className="flex size-11 items-center justify-center rounded-xl bg-orange-100 dark:bg-orange-950">
+                  <UtensilsCrossed className="size-5 text-orange-600 dark:text-orange-400" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-semibold">Take-away &amp; counter sales</h3>
+                  <p className="mx-auto mt-1 max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+                    Capture the caller or walk-in name below — payment is taken at pickup: cash, card, wallet or credit.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-semibold">Take-away &amp; counter sales</h3>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                  Capture the caller or walk-in name on the right, then continue to the menu.
-                  Payment is taken at pickup — cash, card, wallet or credit.
-                </p>
-              </div>
-            </section>
-          )}
+            )}
+          </div>
 
-          {/* guest input panel */}
-          <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Guest details">
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <UserRound className="size-3.5 text-orange-500" />
+          {/* guest details footer */}
+          <div className="space-y-2.5 border-t border-border p-3">
+            <div className="flex items-center justify-between">
+              <h4 className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <UserRound className="size-3 text-orange-500" />
                 {orderType === 'room_service' ? 'Room service' : 'Guest details'}
-              </h3>
+              </h4>
               {activeOrder && <Badge variant="outline" className="text-[9px]">ticket open</Badge>}
             </div>
 
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+            <div className="space-y-2.5">
               {/* target summary */}
               <div className={cn(
                 'flex items-center gap-2.5 rounded-xl border px-3 py-2.5',
@@ -969,20 +928,20 @@ export function TerminalView({ serverName }: { serverName?: string }) {
 
               {/* guest fields — dine_in & take_away */}
               {orderType !== 'room_service' && (
-                <>
-                  <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="col-span-2 space-y-1">
                     <Label className="text-[11px] text-muted-foreground" htmlFor="pg-name">Guest / caller name</Label>
                     <Input
                       id="pg-name"
                       value={preGuestDetails?.guestName ?? ''}
                       onChange={(e) => updatePreGuest({ guestName: e.target.value })}
                       placeholder={orderType === 'dine_in' ? 'e.g. Sharma party, walk-in…' : 'e.g. Ramesh (pickup)…'}
-                      className="h-9 text-xs"
+                      className="h-8 text-xs"
                       disabled={!!activeOrder}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] text-muted-foreground" htmlFor="pg-phone">Phone (optional)</Label>
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground" htmlFor="pg-phone">Phone</Label>
                     <div className="relative">
                       <Phone className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                       <Input
@@ -990,42 +949,42 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                         value={preGuestDetails?.guestPhone ?? ''}
                         onChange={(e) => updatePreGuest({ guestPhone: e.target.value })}
                         placeholder="98XXXXXXXX"
-                        className="h-9 pl-8 text-xs"
+                        className="h-8 pl-8 text-xs"
                         disabled={!!activeOrder}
                       />
                     </div>
                   </div>
                   {orderType === 'dine_in' && (
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] text-muted-foreground">Guests at table</Label>
-                      <div className="flex items-center gap-1.5">
-                        <Button variant="outline" size="icon" className="size-8" onClick={() => updatePreGuest({ guestCount: Math.max(1, (preGuestDetails?.guestCount ?? guestCount) - 1) })} aria-label="Fewer guests" disabled={!!activeOrder}>
-                          <Minus className="size-3.5" />
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Pax</Label>
+                      <div className="flex items-center gap-1">
+                        <Button variant="outline" size="icon" className="size-7" onClick={() => updatePreGuest({ guestCount: Math.max(1, (preGuestDetails?.guestCount ?? guestCount) - 1) })} aria-label="Fewer guests" disabled={!!activeOrder}>
+                          <Minus className="size-3" />
                         </Button>
-                        <span className="flex h-8 w-14 items-center justify-center gap-1 rounded-lg border border-border text-xs font-semibold">
-                          <Users className="size-3.5 text-muted-foreground" />{preGuestDetails?.guestCount ?? guestCount}
+                        <span className="flex h-7 min-w-11 items-center justify-center gap-1 rounded-lg border border-border text-xs font-semibold">
+                          <Users className="size-3 text-muted-foreground" />{preGuestDetails?.guestCount ?? guestCount}
                         </span>
-                        <Button variant="outline" size="icon" className="size-8" onClick={() => updatePreGuest({ guestCount: Math.min(20, (preGuestDetails?.guestCount ?? guestCount) + 1) })} aria-label="More guests" disabled={!!activeOrder}>
-                          <Plus className="size-3.5" />
+                        <Button variant="outline" size="icon" className="size-7" onClick={() => updatePreGuest({ guestCount: Math.min(20, (preGuestDetails?.guestCount ?? guestCount) + 1) })} aria-label="More guests" disabled={!!activeOrder}>
+                          <Plus className="size-3" />
                         </Button>
                       </div>
                     </div>
                   )}
-                  <div className="space-y-1.5">
+                  <div className="col-span-2 space-y-1">
                     <Label className="text-[11px] text-muted-foreground" htmlFor="pg-notes">Ticket note (optional)</Label>
                     <div className="relative">
-                      <StickyNote className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                      <StickyNote className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                       <Input
                         id="pg-notes"
                         value={preGuestDetails?.notes ?? ''}
                         onChange={(e) => updatePreGuest({ notes: e.target.value })}
                         placeholder="e.g. birthday, window seat…"
-                        className="h-9 pl-8 text-xs"
+                        className="h-8 pl-8 text-xs"
                         disabled={!!activeOrder}
                       />
                     </div>
                   </div>
-                </>
+                </div>
               )}
 
               {/* today's reservations quick list (dine-in) */}
@@ -1042,7 +1001,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                         <div key={r.id} className="flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5">
                           <Clock className="size-3 shrink-0 text-muted-foreground" />
                           <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{r.guestName}</span>
-                          <span className="text-[10px] text-muted-foreground">{r.guestCount} pax{r.tableNumber != null ? ` · T${r.tableNumber}` : ''}</span>
+                          <span className="text-[10px] text-muted-foreground">{r.guestCount ?? r.partySize} pax{r.tableNumber != null ? ` · T${r.tableNumber}` : ''}</span>
                           <Button
                             size="sm" variant="outline"
                             className="h-6 px-2 text-[10px]"
@@ -1065,83 +1024,55 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                 </p>
               )}
             </div>
+          </div>
+        </section>
 
-            {/* continue CTA */}
-            <div className="border-t border-border p-3">
-              <Button
-                className="w-full gap-1.5 bg-orange-500 text-white hover:bg-orange-600"
-                disabled={!canProceedToItems}
-                onClick={() => setStep('items')}
-              >
-                Continue to items <ArrowRight className="size-4" />
-              </Button>
-              {!canProceedToItems && (
-                <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-                  {orderType === 'dine_in' ? 'Select a table first' : orderType === 'room_service' ? 'Select a guest first' : 'Ready'}
-                </p>
+        {/* ── SCREEN 2 · MENU & ITEMS ── */}
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Menu and items">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="flex size-5 items-center justify-center rounded-full bg-orange-500 text-[10px] font-bold text-white">2</span>
+              <ListOrdered className="size-3.5 text-orange-500" /> Menu &amp; Items
+            </h3>
+            <span className="flex min-w-0 items-center gap-1.5 truncate text-[10px] font-medium text-muted-foreground">
+              {orderType === 'dine_in' ? (
+                <><Armchair className="size-3 shrink-0 text-orange-600 dark:text-orange-400" />{activeTable != null ? `Table ${activeTable}` : 'No table'}</>
+              ) : orderType === 'room_service' ? (
+                <><ConciergeBell className="size-3 shrink-0 text-violet-500" />{guest ? `Room ${guest.roomNumber} · ${guest.guestName}` : 'No guest'}</>
+              ) : (
+                <><UtensilsCrossed className="size-3 shrink-0" />Take-away{activeGuestName ? ` · ${activeGuestName}` : ''}</>
               )}
-            </div>
-          </aside>
-        </div>
-      )}
+            </span>
+          </div>
 
-      {/* ════════════════════════════════════════════════════════════════
-          PAGE 2 · MENU & ITEMS — build the order.
-         ════════════════════════════════════════════════════════════════ */}
-      {step === 'items' && (
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_340px]">
-          {/* menu panel */}
-          <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Menu">
-            <div className="border-b border-border p-3 pb-2">
-              {/* ticket target strip */}
-              <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/70 px-2.5 py-1.5 dark:border-orange-900 dark:bg-orange-950/40">
-                <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-                  {orderType === 'dine_in' ? (
-                    <><Armchair className="size-3.5 shrink-0 text-orange-600 dark:text-orange-400" />{activeTable != null ? `Table ${activeTable}` : 'No table'}</>
-                  ) : orderType === 'room_service' ? (
-                    <><ConciergeBell className="size-3.5 shrink-0 text-violet-500" />{guest ? `Room ${guest.roomNumber} · ${guest.guestName}` : 'No guest'}</>
-                  ) : (
-                    <><UtensilsCrossed className="size-3.5 shrink-0" />Take-away{activeGuestName ? ` · ${activeGuestName}` : ''}</>
-                  )}
-                </span>
-                {(activeGuestName && orderType !== 'room_service') && (
-                  <span className="truncate text-[11px] text-muted-foreground">· {activeGuestName}</span>
-                )}
-                <button
-                  onClick={() => setStep('tables')}
-                  className="ml-auto inline-flex items-center gap-1 text-[10px] font-medium text-orange-700 hover:underline dark:text-orange-400"
-                >
-                  <PenLine className="size-3" /> Change
-                </button>
-              </div>
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search items…"
-                  className="h-8 pl-8 text-xs"
-                />
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {categories.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setCategory(c)}
-                    className={cn(
-                      'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                      activeCategory === c
-                        ? 'border-orange-400 bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
-                        : 'border-border text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
+          {/* search + categories + menu grid */}
+          <div className="max-h-[60vh] overflow-y-auto overscroll-y-auto p-3 lg:min-h-0 lg:max-h-none lg:flex-1">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search items…"
+                className="h-8 pl-8 text-xs"
+              />
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setCategory(c)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    activeCategory === c
+                      ? 'border-orange-400 bg-orange-50 text-orange-700 dark:bg-orange-950 dark:text-orange-300'
+                      : 'border-border text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
                 {visibleMenu.map((m) => (
                   <button
                     key={m.id}
@@ -1202,19 +1133,17 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   </div>
                 )}
               </div>
-            </div>
-          </section>
+          </div>
 
-          {/* order panel */}
-          <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Current order">
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <ListOrdered className="size-3.5 text-orange-500" /> Current order
-              </h3>
+          {/* order footer — cart lines + totals + send */}
+          <div className="border-t border-border p-3">
+            <div className="flex items-center justify-between pb-1">
+              <h4 className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <ListOrdered className="size-3 text-orange-500" /> Current order
+              </h4>
               {activeOrder && <Badge variant="outline" className="text-[9px] capitalize">{activeOrder.status.replace('_', ' ')}</Badge>}
             </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="max-h-44 overflow-y-auto overscroll-y-auto pr-0.5">
               {/* existing server-side items (compact) */}
               {serverItems.map((i) => (
                 <div key={i.id} className="flex items-center gap-2 border-b border-dashed py-1.5">
@@ -1278,7 +1207,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
             </div>
 
             {/* totals + send */}
-            <div className="space-y-2 border-t border-border p-3">
+            <div className="mt-2 space-y-2">
               {(serverItems.length > 0 || cart.length > 0) && (
                 <div className="space-y-1 text-xs">
                   <Row label="Subtotal" value={fmt(serverSubtotal + totals.subtotal)} />
@@ -1315,57 +1244,45 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                 </div>
               )}
 
-              <div className="flex gap-1.5">
-                <Button variant="outline" size="sm" className="h-9 shrink-0 gap-1 text-xs" onClick={() => setStep('tables')}>
-                  <ArrowLeft className="size-3.5" /> Tables
-                </Button>
-                <Button
-                  className="h-9 flex-1 gap-1.5 bg-orange-500 text-white hover:bg-orange-600"
-                  disabled={busy || !ticketReady}
-                  onClick={sendOrder}
-                >
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  {activeOrder ? 'Add items' : 'Send order'}
-                </Button>
-              </div>
-              {activeOrder && serverItems.length > 0 && (
-                <Button
-                  variant="outline" size="sm"
-                  className="h-8 w-full gap-1 text-[11px]"
-                  onClick={() => setStep('status')}
-                >
-                  View order status <ArrowRight className="size-3" />
-                </Button>
+              <Button
+                className="h-9 w-full gap-1.5 bg-orange-500 text-white hover:bg-orange-600"
+                disabled={busy || !ticketReady}
+                onClick={sendOrder}
+              >
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                {activeOrder ? 'Add items' : 'Send order'}
+              </Button>
+              {!ticketReady && !activeOrder && (
+                <p className="text-center text-[10px] text-muted-foreground">
+                  {orderType === 'dine_in' ? 'Select a table in screen 1 first' : orderType === 'room_service' ? 'Select a guest in screen 1 first' : 'Pick items to send'}
+                </p>
               )}
             </div>
-          </aside>
-        </div>
-      )}
+          </div>
+        </section>
 
-      {/* ════════════════════════════════════════════════════════════════
-          PAGE 3 · ORDER STATUS — the big ticket workspace.
-         ════════════════════════════════════════════════════════════════ */}
-      {step === 'status' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
+        {/* ── SCREEN 3 · ORDER STATUS (the big pane) ── */}
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Order status">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+            <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="flex size-5 items-center justify-center rounded-full bg-orange-500 text-[10px] font-bold text-white">3</span>
+              <ReceiptText className="size-3.5 text-orange-500" /> Order Status
+            </h3>
+            <span className="truncate text-[10px] text-muted-foreground">
+              Open tickets · {outlet?.name ?? 'Outlet'} · {fmt(outletOpenTotal)}
+            </span>
+          </div>
+
           {/* open tickets rail */}
-          <section className="shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Open tickets">
-            <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Open tickets · {outlet?.name ?? 'Outlet'}
-              </h3>
-              <span className="text-[11px] text-muted-foreground">
-                {outletOrders.length} ticket{outletOrders.length === 1 ? '' : 's'} · {fmt(outletOpenTotal)}
-              </span>
+          {outletOrders.length === 0 ? (
+            <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+              <p className="text-xs text-muted-foreground">No open tickets — everything is settled</p>
+              <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={resetTicket}>
+                <Plus className="size-3" /> New ticket
+              </Button>
             </div>
-            {outletOrders.length === 0 ? (
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                <p className="text-xs text-muted-foreground">No open tickets — everything is settled</p>
-                <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => { resetTicket(); setStep('tables') }}>
-                  <Plus className="size-3" /> New ticket
-                </Button>
-              </div>
-            ) : (
-              <div className="flex gap-2 overflow-x-auto p-2">
+          ) : (
+            <div className="flex gap-2 overflow-x-auto overscroll-y-auto border-b border-border p-2">
                 {outletOrders.map((o) => {
                   const active = o.id === activeOrderId
                   return (
@@ -1424,7 +1341,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   )
                 })}
                 <button
-                  onClick={() => { resetTicket(); setStep('tables') }}
+                  onClick={resetTicket}
                   className="flex w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-muted-foreground transition-colors hover:border-orange-400 hover:text-orange-600"
                 >
                   <Plus className="size-4" />
@@ -1432,15 +1349,12 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                 </button>
               </div>
             )}
-          </section>
 
-          {/* active ticket workspace */}
+          {/* active ticket — the big list */}
           {activeOrder ? (
-            <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_340px]">
-              {/* ticket items — the big list */}
-              <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Ticket items">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                  <div className="min-w-0">
+            <div className="max-h-[60vh] overflow-y-auto overscroll-y-auto px-3 py-1 lg:min-h-0 lg:max-h-none lg:flex-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
+                <div className="min-w-0">
                     <h3 className="flex items-center gap-1.5 text-sm font-bold">
                       {activeOrder.tableNumber != null ? (
                         <><Armchair className="size-4 text-orange-500" />Table {activeOrder.tableNumber}</>
@@ -1464,8 +1378,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   <Badge variant="outline" className="shrink-0 text-[10px] capitalize">{activeOrder.status.replace('_', ' ')}</Badge>
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
-                  {serverItems.map((i) => {
+                {serverItems.map((i) => {
                     const st = ITEM_STATUS[i.status] ?? ITEM_STATUS.pending
                     return (
                       <div key={i.id} className="border-b border-dashed py-2.5">
@@ -1548,36 +1461,39 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                   {serverItems.length === 0 && (
                     <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center text-muted-foreground">
                       <ReceiptText className="size-7 opacity-40" />
-                      <p className="text-xs">No items on this ticket yet</p>
-                      <Button variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => setStep('items')}>
-                        <ListOrdered className="size-3" /> Add items
-                      </Button>
+                      <p className="text-xs">No items on this ticket yet — add items from screen 2</p>
                     </div>
                   )}
-                </div>
-              </section>
+            </div>
+          ) : (
+            <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 px-3 py-8 text-center">
+              <ReceiptText className="size-8 text-muted-foreground/40" />
+              <div>
+                <h3 className="text-xs font-semibold">No active ticket</h3>
+                <p className="mx-auto mt-1 max-w-xs text-[11px] text-muted-foreground">
+                  Pick a ticket from the rail above, or tap an occupied table in screen 1 to open one.
+                </p>
+              </div>
+            </div>
+          )}
 
-              {/* totals + ticket operations */}
-              <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label="Ticket totals and actions">
-                <div className="flex items-center justify-between border-b border-border px-3 py-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bill</h3>
-                  <span className="text-lg font-bold text-orange-600 dark:text-orange-400">{fmt(activeOrder.totalAmount)}</span>
-                </div>
+          {/* bill totals + ticket operations */}
+          {activeOrder && (
+            <div className="border-t border-border p-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Bill</h4>
+                <span className="text-base font-bold text-orange-600 dark:text-orange-400">{fmt(activeOrder.totalAmount)}</span>
+              </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                  <div className="space-y-1 text-xs">
-                    <Row label="Subtotal" value={fmt(activeOrder.subtotal)} />
-                    {activeOrder.discountAmount > 0 && <Row label="Discount" value={`− ${fmt(activeOrder.discountAmount)}`} muted />}
-                    {activeOrder.serviceCharge > 0 && (
-                      <Row label="Service charge" value={fmt(activeOrder.serviceCharge)} muted />
-                    )}
-                    <Row label="VAT" value={fmt(activeOrder.taxAmount)} muted />
-                    <Separator />
-                    <div className="flex items-center justify-between text-sm font-bold">
-                      <span>Total</span>
-                      <span className="text-orange-600 dark:text-orange-400">{fmt(activeOrder.totalAmount)}</span>
-                    </div>
-                  </div>
+              <div className="mt-1">
+                <div className="space-y-1 text-xs">
+                  <Row label="Subtotal" value={fmt(activeOrder.subtotal ?? Math.max(0, activeOrder.totalAmount - activeOrder.taxAmount - (activeOrder.serviceCharge ?? 0) + activeOrder.discountAmount))} />
+                  {activeOrder.discountAmount > 0 && <Row label="Discount" value={`− ${fmt(activeOrder.discountAmount)}`} muted />}
+                  {(activeOrder.serviceCharge ?? 0) > 0 && (
+                    <Row label="Service charge" value={fmt(activeOrder.serviceCharge ?? 0)} muted />
+                  )}
+                  <Row label="VAT" value={fmt(activeOrder.taxAmount)} muted />
+                </div>
 
                   {/* ticket action toolbar */}
                   <div className="mt-3 grid grid-cols-3 gap-1.5">
@@ -1625,35 +1541,11 @@ export function TerminalView({ serverName }: { serverName?: string }) {
                       Apply
                     </Button>
                   </div>
-
-                  <Button variant="outline" size="sm" className="mt-2 w-full gap-1 text-[11px]" onClick={() => setStep('items')}>
-                    <Plus className="size-3" /> Add more items
-                  </Button>
                 </div>
-              </aside>
             </div>
-          ) : (
-            <section className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-              <ReceiptText className="size-10 text-muted-foreground/40" />
-              <div>
-                <h3 className="text-sm font-semibold">No active ticket</h3>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                  Pick a ticket from the rail above, or start a new one — choose a table, add items,
-                  and the live order status lands here.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setStep('tables')}>
-                  <Armchair className="size-3.5" /> New ticket
-                </Button>
-                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setStep('items')}>
-                  <ListOrdered className="size-3.5" /> Menu
-                </Button>
-              </div>
-            </section>
           )}
-        </div>
-      )}
+        </section>
+      </div>
 
       {/* ── dialogs ── */}
       <PaymentSheet
@@ -1667,7 +1559,7 @@ export function TerminalView({ serverName }: { serverName?: string }) {
         onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'settlement') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
-            onSuccess: (res) => { onSuccess(res); resetTicket(); setStep('tables') },
+            onSuccess: (res) => { onSuccess(res); resetTicket() },
             onError: (e: Error) => toast.error(e.message || 'Settlement failed'),
           })
         }

@@ -1437,3 +1437,35 @@ E2E verified in browser (zero page errors, zero console errors after fix):
 - Events: "No events yet" EmptyState (role=status); Maintenance Work Orders: "No work orders yet" EmptyState
 - Help Contact Support: 3 FieldErrors on empty submit; real ticket → SuccessDialog + TKT-789860 row rendered (expansion row works)
 - Lint: 0 errors (105 warnings — unchanged baseline)
+
+---
+
+## Session 17 — POS Terminal: 3 screens on one page, mobile scroll fix, header relocation (user mock feedback)
+
+User request (with annotated screenshot): (1) the POS Terminal page should show all 3 screens on ONE page instead of the stepper; (2) POS module doesn't scroll on mobile/tablet; (3) remove the black-outlined empty header spacing and relocate the yellow-outlined Reservations/Menu buttons UP to the tab row (green line); renamed "Sales Terminal" → "POS Terminal".
+
+Changes (TerminalView.tsx 1901→~1830 lines restructured, PosModule.tsx rewritten, pos-data.ts, navigation.ts, loading-state.tsx):
+
+1. THREE SCREENS — ONE PAGE (stepper removed):
+   - Desktop (lg+): single grid `lg:grid-cols-[minmax(250px,0.95fr)_minmax(310px,1.1fr)_minmax(420px,1.55fr)]` — Screen 1 Tables & Guest (table map/in-house guests + compact guest form footer), Screen 2 Menu & Items (search+categories+grid + cart/totals/Send footer), Screen 3 Order Status (tickets rail + item list + bill/9-action toolbar footer). Measured 298/345/486px at 1440 — pane 3 the big one per request.
+   - step/TerminalStep/STEPS state deleted; all setStep calls removed (sendOrder/cancel/settle just resetTicket); "Continue to items", "Tables" back-button, "View order status", "Add more items", target-strip "Change" removed as obsolete; numbered pane headers (①②③ chips) keep the mental model.
+   - Room-service/take-away picker unwrapped into pane-1 body; take-away compacted; guest form → 2-col grid (name/phone/pax/note) in pane-1 footer; order panel compacted (max-h-44 cart).
+
+2. Mobile/tablet scrolling FIXED:
+   - Root cause A: the whole chain (PosModule flex-1 min-h-0 → Tabs → TabsContent → TerminalView h-full) height-locked the module to the viewport, so the app-shell scroll container never had overflow on small screens. Now PosModule is natural-flow below lg (`flex flex-col gap-2 p-3`), Tabs `lg:min-h-0 lg:flex-1`, TerminalView `lg:h-full lg:min-h-0`.
+   - Root cause B (the sneaky one): globals.css sets `overscroll-behavior-y: contain` on ALL .overflow-y-auto elements — nested scroll areas that can't scroll (table map when it fits, the overflow-x rail whose computed overflow-y is auto) became scroll-chain DEAD ZONES: swipes died there instead of chaining to the page. Fixed by adding Tailwind `overscroll-y-auto` (re-enables chaining) to the 5 POS scroll areas.
+   - Verified mobile 390×844: Terminal 1746px, Kitchen 1997, Orders 1594, Settlement 1046, Reports 1565, Settings 2407 — all > 788px viewport, container scrolls (programmatic scrollBy + structure verified; wheel command in headless agent-browser dispatches untrusted events that never drive native scroll — known tool limitation). Tablet 768×1024: panes stack (480px), 1773px scrollable. Desktop: app stays fixed (no page scroll), internal pane scrolls.
+
+3. Header compaction + button relocation (per screenshot annotations):
+   - Removed the "Point of Sale" title + subtitle block (the black-outlined empty space); kept `<h1 class="sr-only">` for a11y; padding p-4/md:p-6 → p-3/md:p-4.
+   - Reservations + Menu buttons moved OUT of the terminal top bar INTO the module tab row (right of Settings, per the green line) via a `onRegisterActions` React-node slot: TerminalView registers the buttons through a useEffect (deps: todayBookedCount), PosModule renders them when the terminal tab is active. Buttons keep their dialogs (TerminalView stays force-mounted).
+   - Renamed everywhere: tab label, navigation.ts sidebar item, breadcrumb → "POS Terminal" (mobile short label "POS").
+
+4. Type fixes surfaced by the first-ever scoped tsc on the POS module: PosOrder.subtotal?/PosReservation.guestCount? added to pos-data.ts (API returns them; interface lacked them — pre-existing), serviceCharge ?? 0 guards, activeSubModule cast.
+   - LoadingState terminal skeleton grid retimed to the new pane ratio (0.95/1.1/1.55fr).
+
+E2E verified in browser (zero page errors, zero console errors):
+- Desktop 1440×900: 3 panes side-by-side (298/345/486px); Reservations/Menu in tab row; VLM screenshot review confirmed "three distinct panels side-by-side", "buttons in the top tab row to the right of Settings", "no excessive empty spacing"
+- Golden path: T3 → guest "Hari Gurung" → Draft Beer ×2 → Send order → rail "Table 3 0m Hari Gurung Rs 1,017" + BILL footer on same page → Pay → Rs 1,100 quick-tender → settle → receipt w/ Change 83.00 + Cashier
+- T2 → 2× Draft Beer → Send → Pay → settled (earlier pass) — all without leaving the page
+- Lint: 0 errors (105 warnings — unchanged baseline); scoped tsc: 0 errors in POS files

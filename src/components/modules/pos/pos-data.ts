@@ -99,6 +99,7 @@ export interface PosOrder {
   serverName: string | null
   guestCount: number
   totalAmount: number
+  subtotal?: number
   taxAmount: number
   discountAmount: number
   serviceCharge?: number
@@ -153,6 +154,7 @@ export interface PosReservation {
   guestName: string
   guestPhone: string | null
   partySize: number
+  guestCount?: number
   reservedAt: string
   status: string // booked | seated | completed | cancelled | no_show
   notes: string | null
