@@ -31,6 +31,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { AnimatedCheck, FieldError } from '@/components/shared/states'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -41,7 +42,6 @@ import {
   fmt, ORDER_TYPE_LABEL, PAYMENT_METHODS,
   type PosOrder, type InHouseGuest, type PaymentMethod,
 } from './pos-data'
-import { SuccessState } from '@/components/states/ui-states'
 
 const METHOD_ICONS: Record<PaymentMethod, React.ElementType> = {
   cash: Banknote,
@@ -145,6 +145,22 @@ export function PaymentSheet({
           g.roomNumber.toLowerCase().includes(guestQuery),
       )
     : inHouseGuests
+
+  // ⑨ Form Validation — live inline feedback (errors clear as you type)
+  const amountError = (() => {
+    if (amountStr.trim() === '' || rawAmount <= 0) return undefined // placeholder = remaining
+    if (method !== 'room_charge' && rawAmount - remaining > 0.011)
+      return `Exceeds the remaining balance (${fmt(remaining)})`
+    if (method === 'room_charge' && Math.abs(rawAmount - remaining) > 0.011)
+      return 'Charge-to-room must cover the full ticket — it cannot be split'
+    return undefined
+  })()
+  const tenderedError = (() => {
+    if (method !== 'cash' || !tenderedStr.trim()) return undefined
+    const t = Number(tenderedStr) || 0
+    if (t > 0 && t < amount - 0.011) return 'Cash received is less than the payment amount'
+    return undefined
+  })()
 
   function switchMethod(m: PaymentMethod) {
     setMethod(m)
@@ -381,7 +397,10 @@ export function PaymentSheet({
                           onChange={(e) => setAmountStr(e.target.value)}
                           placeholder={String(remaining)}
                           className="h-10 text-base font-semibold tabular-nums"
+                          aria-invalid={!!amountError || undefined}
                         />
+                        {/* ⑨ Form Validation — inline field error */}
+                        {amountError && <FieldError>{amountError}</FieldError>}
                         {method === 'cash' && (
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
                             {[remaining, Math.ceil(remaining / 100) * 100, Math.ceil(remaining / 500) * 500, Math.ceil(remaining / 1000) * 1000]
@@ -417,7 +436,10 @@ export function PaymentSheet({
                               onChange={(e) => setTenderedStr(e.target.value)}
                               placeholder="Exact amount…"
                               className="h-10 tabular-nums"
+                              aria-invalid={!!tenderedError || undefined}
                             />
+                            {/* ⑨ Form Validation — inline field error */}
+                            {tenderedError && <FieldError>{tenderedError}</FieldError>}
                             {Number(tenderedStr) > 0 && (
                               <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
                                 <span className="text-xs text-muted-foreground">Change due</span>
@@ -534,7 +556,7 @@ export function PaymentSheet({
                   <div className="flex-1" />
                   <Button
                     className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
-                    disabled={busy || (method === 'room_charge' && !roomGuest)}
+                    disabled={busy || !!amountError || !!tenderedError || (method === 'room_charge' && !roomGuest)}
                     onClick={addPayment}
                   >
                     {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
@@ -550,26 +572,15 @@ export function PaymentSheet({
           <div className="grid max-h-[80vh] min-h-0 sm:grid-cols-[1fr_260px]">
             <ScrollArea className="min-h-0">
               <div className="p-5">
-                <div className="mb-4">
-                  <SuccessState
-                    size="panel"
-                    title="Ticket settled"
-                    description={
-                      <>
-                        {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded ·
-                        journal posted{order.orderType === 'room_charge' ? ' · folio charged' : ''} — every line is
-                        tracked in the Settlement tab.
-                      </>
-                    }
-                    details={[
-                      { label: 'Bill', value: settledBillNo ?? `#${order.id.slice(-8).toUpperCase()}` },
-                      { label: 'Total', value: fmt(order.totalAmount) },
-                      { label: 'Payments', value: `${settledDrafts.length} recorded` },
-                      ...(settledDrafts.reduce((s, d) => s + (d.changeAmount ?? 0), 0) > 0
-                        ? [{ label: 'Change given', value: fmt(settledDrafts.reduce((s, d) => s + (d.changeAmount ?? 0), 0)) }]
-                        : []),
-                    ]}
-                  />
+                <div className="mb-4 flex items-center gap-2.5">
+                  {/* ⑩ Success State — animated check for the settled ticket */}
+                  <AnimatedCheck className="size-10 shrink-0" />
+                  <div>
+                    <p className="text-sm font-semibold">Ticket settled</p>
+                    <p className="text-xs text-muted-foreground">
+                      {settledDrafts.length} payment{settledDrafts.length > 1 ? 's' : ''} recorded · journal posted · bill {settledBillNo ?? `#${order.id.slice(-8).toUpperCase()}`}
+                    </p>
+                  </div>
                 </div>
 
                 {/* receipt preview */}

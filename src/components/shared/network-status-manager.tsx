@@ -4,8 +4,8 @@ import React from 'react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNetworkStatus } from '@/hooks/use-network-status'
-import { OfflineBanner } from './states/offline-state'
-import { SlowNetworkBanner } from './states/slow-network'
+import { OfflineBanner } from '@/components/shared/states/offline-state'
+import { SlowNetworkBanner } from '@/components/shared/states/slow-network'
 
 /**
  * NetworkStatusManager — mounts the global connectivity banners once

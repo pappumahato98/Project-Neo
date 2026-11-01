@@ -63,19 +63,25 @@ function reportTiming(url: string, ms: number, ok: boolean) {
 
 /**
  * Announce that the session has expired (401 after a failed silent
- * refresh). The global SessionExpiredDialog claims the event via
- * preventDefault() and guides a secure re-sign-in. If nobody claims
- * it (dialog not mounted — e.g. the login screen), we return false so
- * the caller falls back to the legacy auto-logout.
+ * refresh). Fires the global SessionExpiredDialog (mounted once in
+ * Providers, listening on `meridian:session-expired`). If the dialog
+ * module can't load (SSR/edge), returns false so the caller falls
+ * back to the legacy auto-logout.
  */
-function announceSessionExpired(reason: string): boolean {
+function announceSessionExpired(reason?: string): boolean {
   if (typeof window === 'undefined') return false
   try {
-    const event = new CustomEvent('session-expired', {
-      detail: { reason },
-      cancelable: true,
-    })
-    return !window.dispatchEvent(event) // false → someone claimed it
+    if (reason) {
+      // stash the reason so the dialog can display it if it wants to
+      ;(window as unknown as Record<string, unknown>).__meridianSessionExpiredReason = reason
+    }
+    import('@/components/shared/states/session-expired')
+      .then(({ notifySessionExpired }) => notifySessionExpired())
+      .catch(() => {
+        // Dialog module unavailable — hard redirect
+        window.location.href = '/'
+      })
+    return true // the dialog (mounted in Providers) owns the re-sign-in flow
   } catch {
     return false
   }
@@ -333,6 +339,10 @@ export async function apiFetch<T = unknown>(
 }
 
 async function forceLogout() {
+  // ⑧ Session Expired — route through the global dialog so the user
+  // gets the countdown modal instead of a silent kick to the login page
+  const claimed = announceSessionExpired('Your session could not be refreshed.')
+  if (claimed) return
   try {
     const { useAuthStore } = await import('@/lib/store')
     const store = useAuthStore.getState()

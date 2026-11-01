@@ -35,8 +35,8 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { apiFetch } from '@/lib/api'
-import { EmptyState, ErrorState, NoSearchResultsState } from '@/components/states/ui-states'
 import {
   usePaymentsData, useBillsData, useTerminalData, usePosAction, downloadCsv, fmt,
   fmtDateTime, elapsedMinutes, PAYMENT_METHODS, PAYMENT_METHOD_MAP, ORDER_TYPE_LABEL,
@@ -292,13 +292,9 @@ export function SettlementView({ serverName }: { serverName?: string }) {
                     })}
                   {openBills.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="p-6">
-                        <EmptyState
-                          size="panel"
-                          icon={CheckCircle2}
-                          title="All bills settled"
-                          description="Nothing pending — every open ticket has been paid. New unsettled tickets appear here the moment they're ready to collect."
-                        />
+                      <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                        <CheckCircle2 className="mx-auto mb-2 size-6 text-emerald-500 opacity-60" />
+                        <p className="text-xs">All bills settled — nothing pending</p>
                       </td>
                     </tr>
                   )}
@@ -441,14 +437,23 @@ export function SettlementView({ serverName }: { serverName?: string }) {
                     )}
                     {!billsQry.isLoading && bills.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="p-6">
-                          <EmptyState
-                            size="panel"
-                            icon={ReceiptText}
-                            title="No settled bills in this range"
-                            description="Settled bills land here for reprint, resettle and refund. Try a wider range or settle a ticket first."
-                            primary={billsRange !== 'today' ? { label: 'Show today', onClick: () => setBillsRange('today') } : undefined}
-                          />
+                        <td colSpan={8}>
+                          {billsRange !== 'today' || billsQ ? (
+                            // ⑥ No Search Results — range/search matched nothing
+                            <NoResultsState
+                              query={billsQ}
+                              searchLabel="settled bills"
+                              filterNote={`Range: ${billsRange}`}
+                              onClear={() => { setBillsRange('today'); setBillsQ('') }}
+                            />
+                          ) : (
+                            // ① Empty State — nothing settled today yet
+                            <EmptyState
+                              icon={ReceiptText}
+                              title="No bills settled today"
+                              description="Settled tickets appear here for reprint, unsettle and resettle."
+                            />
+                          )}
                         </td>
                       </tr>
                     )}
@@ -524,7 +529,11 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
   const payments = data?.payments ?? []
   const outlets = data?.outlets ?? []
   const totals = data?.totals
-  const filtersActive = filters.range !== 'today' || filters.method !== 'all' || filters.outletId !== 'all' || filters.status !== 'all' || filters.q.trim() !== ''
+
+  // ⑥ No-Results helper — any filter/search off its default?
+  const filtersActive =
+    filters.range !== 'today' || filters.method !== 'all' ||
+    filters.outletId !== 'all' || filters.status !== 'all' || !!filters.q.trim()
 
   function exportCsv() {
     const rows: (string | number | null | undefined)[][] = [
@@ -660,18 +669,16 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
       )}
 
       {/* ── ledger table ── */}
-      {isError && !data ? (
+      {isError ? (
+        // ③ Error State — payments ledger failed to load
         <ErrorState
-          title="Couldn't load payment records"
-          message={error instanceof Error ? error.message : 'The payment ledger could not be fetched.'}
-          onRetry={() => refetch()}
-          code="POS · PAYMENTS"
-          size="panel"
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload ledger"
         />
       ) : isLoading ? (
-        <div className="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" /> Loading payment records…
-        </div>
+        // ② Loading State — table skeletons matching the ledger layout
+        <LoadingState variant="table" rows={6} columns={5} className="rounded-2xl border bg-card p-3" />
       ) : (
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
           <ScrollArea className="h-full">
@@ -752,21 +759,24 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
                 })}
                 {payments.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="p-6">
+                    <td colSpan={8}>
                       {filtersActive ? (
-                        <NoSearchResultsState
-                          size="panel"
-                          query={[filters.range, filters.method !== 'all' ? PAYMENT_METHOD_MAP[filters.method as keyof typeof PAYMENT_METHOD_MAP]?.label ?? filters.method : null, filters.outletId !== 'all' ? outlets.find((o) => o.id === filters.outletId)?.name ?? filters.outletId : null, filters.status !== 'all' ? filters.status : null, filters.q.trim() || null].filter(Boolean).join(' · ')}
-                          clearLabel="Clear filters"
-                          onClear={() => { setFilters((f) => ({ ...f, range: 'today', method: 'all', outletId: 'all', status: 'all', q: '' })); setQInput('') }}
-                          suggestions={['Widen the date range', 'Clear the method or outlet filter', filters.q.trim() ? 'Check the search spelling' : 'Switch status to All']}
+                        // ⑥ No Search Results — filters/search matched nothing
+                        <NoResultsState
+                          query={filters.q}
+                          searchLabel="payment records"
+                          filterNote={`${filters.range !== 'all' ? `Range: ${filters.range}` : ''}${filters.method !== 'all' ? ` · Method: ${filters.method}` : ''}${filters.outletId !== 'all' ? ` · Outlet filter on` : ''}${filters.status !== 'all' ? ` · Status: ${filters.status}` : ''}`.replace(/^ · /, '')}
+                          onClear={() => {
+                            setFilters({ range: 'today', method: 'all', outletId: 'all', status: 'all', q: '' })
+                            setQInput('')
+                          }}
                         />
                       ) : (
+                        // ① Empty State — no payments recorded today yet
                         <EmptyState
-                          size="panel"
-                          icon={Wallet}
-                          title="No payment records yet"
-                          description="Every cash, card, wallet, credit and room-charge payment is tracked here — settle a ticket first."
+                          icon={ReceiptText}
+                          title="No payments recorded yet"
+                          description="Settle a ticket in the Pending tab — every settlement method lands here as a tracked record."
                         />
                       )}
                     </td>

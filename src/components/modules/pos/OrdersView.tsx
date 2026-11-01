@@ -19,6 +19,7 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
+import { EmptyState, ErrorState, NoResultsState } from '@/components/shared/states'
 import {
   useOrdersData, useTerminalData, usePosAction, fmt, ORDER_TYPE_LABEL,
   type PosOrder,
@@ -26,7 +27,6 @@ import {
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { BillPrintDialog } from './BillPrint'
 import { PaymentSheet } from './PaymentSheet'
-import { EmptyState, ErrorState, NoSearchResultsState } from '@/components/states/ui-states'
 
 const RANGES = [
   { value: 'today', label: 'Today' },
@@ -82,22 +82,11 @@ export function OrdersView({ serverName }: { serverName?: string }) {
   const action = usePosAction(pid)
   const orders = data?.orders ?? []
   const outlets = terminal.data?.outlets ?? []
-  const busy = action.isPending
 
-  // Error state — orders can't be fetched and nothing is cached
-  if (isError && !data) {
-    return (
-      <div className="flex h-full flex-col">
-        <ErrorState
-          size="page"
-          title="Couldn't load orders"
-          message={error instanceof Error ? error.message : 'The order history could not be fetched.'}
-          onRetry={() => refetch()}
-          code="POS · ORDERS"
-        />
-      </div>
-    )
-  }
+  // ⑥ No-Results helper — are any filters off their defaults?
+  const filtersActive = range !== 'all' || outletId !== 'all' || status !== 'all' || payment !== 'all'
+  const rangeLabel = RANGES.find((r) => r.value === range)?.label ?? range
+  const busy = action.isPending
 
   const openValue = orders
     .filter((o) => OPENISH.includes(o.status) && o.paymentStatus === 'unpaid')
@@ -232,12 +221,15 @@ export function OrdersView({ serverName }: { serverName?: string }) {
       </div>
 
       {/* list */}
-      {isLoading && !data ? (
+      {isError ? (
+        // ③ Error State — orders query failed
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload orders"
+        />
+      ) : isLoading ? (
         <div className="space-y-2">
-          <div className="flex items-center gap-2 px-1 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-            <span className="text-sm">Loading orders…</span>
-          </div>
           {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}
         </div>
       ) : (
@@ -402,26 +394,26 @@ export function OrdersView({ serverName }: { serverName?: string }) {
               )
             })}
             {orders.length === 0 && (
-              <div className="py-6">
-                {range !== 'today' || outletId !== 'all' || status !== 'all' || payment !== 'all' ? (
-                  <NoSearchResultsState
-                    size="panel"
-                    icon={Filter}
-                    query={[range !== 'today' ? range : null, outletId !== 'all' ? outlets.find((o) => o.id === outletId)?.name ?? outletId : null, status !== 'all' ? status.replace('_', ' ') : null, payment !== 'all' ? payment.replace('_', ' ') : null].filter(Boolean).join(' · ')}
-                    clearLabel="Clear filters"
-                    onClear={() => { setRange('today'); setOutletId('all'); setStatus('all'); setPayment('all') }}
-                    suggestions={['Widen the date range', 'Clear the status or payment filter', 'Switch outlet to All outlets']}
-                  />
-                ) : (
-                  <EmptyState
-                    size="panel"
-                    icon={ReceiptText}
-                    title="No orders yet today"
-                    description="Orders sent from the sales terminal land here with live status, bills and settlement actions."
-                    primary={{ label: 'Open Sales Terminal', onClick: () => navigateTo('pos', 'terminal') }}
-                  />
-                )}
-              </div>
+              // ⑥ No Results vs ① Empty — distinguish filtered-no-match from no orders at all
+              filtersActive ? (
+                <NoResultsState
+                  query={undefined}
+                  searchLabel="orders"
+                  filterNote={`${rangeLabel} · ${status !== 'all' ? `Status: ${status}` : 'All statuses'} · ${payment !== 'all' ? `Payment: ${payment}` : 'All payments'}`}
+                  onClear={() => { setRange('today'); setOutletId('all'); setStatus('all'); setPayment('all') }}
+                />
+              ) : (
+                <EmptyState
+                  icon={ReceiptText}
+                  title="No orders yet"
+                  description="Orders created at the terminal appear here in real time."
+                  action={
+                    <Button size="sm" variant="outline" onClick={() => navigateTo('pos', 'terminal')}>
+                      <ReceiptText className="size-3.5" /> Open terminal
+                    </Button>
+                  }
+                />
+              )
             )}
           </div>
         </ScrollArea>

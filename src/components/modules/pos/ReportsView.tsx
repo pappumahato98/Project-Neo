@@ -17,7 +17,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  Loader2, Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
+  Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
   CreditCard, BedDouble, NotebookPen, Download, BarChart3, Timer, Clock, Users,
   Store, ChefHat, Search,
 } from 'lucide-react'
@@ -30,6 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { EmptyState, ErrorState } from '@/components/shared/states'
 import {
   useTerminalData, useDailySales, useReportData, useAnalyzerData, downloadCsv, fmt,
   fmtDateTime, fmtTime, REPORT_TYPES, PAYMENT_METHOD_MAP, ORDER_TYPE_LABEL,
@@ -39,7 +40,6 @@ import {
   type StaffSalesRow, type DayBookRow, type SalesRegisterRow,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
-import { EmptyState, ErrorState } from '@/components/states/ui-states'
 
 const ANALYZER_ENTRY = { id: 'analyzer' as const, label: 'Ticket Analyzer', hint: 'Ticket timing & server performance' }
 
@@ -172,16 +172,7 @@ export function ReportsView() {
       </div>
 
       {/* ── content ── */}
-      {typeId !== 'daily' && typeId !== 'analyzer' && reportQ.isError && !reportQ.data ? (
-        <ErrorState
-          size="page"
-          title="Couldn't load the report"
-          message={reportQ.error instanceof Error ? reportQ.error.message : 'The report data could not be fetched for this range.'}
-          onRetry={() => reportQ.refetch()}
-          code="POS · REPORTS"
-          secondary={{ label: 'Back to Daily Summary', onClick: () => setTypeId('daily') }}
-        />
-      ) : typeId === 'daily' ? (
+      {typeId === 'daily' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           <DailyPanel pid={pid} />
         </div>
@@ -194,6 +185,9 @@ export function ReportsView() {
           type={typeId}
           data={reportQ.data}
           isLoading={reportQ.isLoading}
+          isError={reportQ.isError}
+          error={reportQ.error}
+          onRetry={() => void reportQ.refetch()}
           outletName={outletId === 'all' ? 'All outlets' : outlets.find((o) => o.id === outletId)?.name ?? 'Outlet'}
         />
       )}
@@ -205,7 +199,7 @@ export function ReportsView() {
 
 function DailyPanel({ pid }: { pid: string | undefined }) {
   const [date, setDate] = React.useState(todayStr())
-  const { data, isLoading } = useDailySales(pid, date)
+  const { data, isLoading, isError, error, refetch } = useDailySales(pid, date)
 
   function exportReport() {
     if (!data) return
@@ -271,9 +265,28 @@ function DailyPanel({ pid }: { pid: string | undefined }) {
         </Button>
       </div>
 
-      {isLoading || !data ? (
-        <div className="flex flex-1 items-center justify-center gap-2 py-16 text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" /> Crunching numbers for {date}…
+      {isError ? (
+        // ③ Error State — daily report failed to load
+        <ErrorState
+          message={(error as Error)?.message}
+          onRetry={() => void refetch()}
+          retryLabel="Reload report"
+        />
+      ) : isLoading || !data ? (
+        // ② Loading State — KPI + panels skeleton
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-[76px] rounded-2xl" />
+            ))}
+          </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Skeleton className="h-44 rounded-2xl" />
+            <Skeleton className="h-44 rounded-2xl" />
+          </div>
+          <p className="text-center text-xs text-muted-foreground" role="status" aria-busy="true">
+            Crunching numbers for {date}…
+          </p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -402,7 +415,12 @@ function DailyPanel({ pid }: { pid: string | undefined }) {
 // ─── Ticket Analyzer ──────────────────────────────────────────────
 
 function AnalyzerPanel({ pid, range, rangeLabel }: { pid: string | undefined; range: 'today' | '7d'; rangeLabel: string }) {
-  const { data, isLoading } = useAnalyzerData(pid, range)
+  const { data, isLoading, isError, error, refetch } = useAnalyzerData(pid, range)
+
+  // ③ Error State — analyzer failed to load
+  if (isError) {
+    return <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} retryLabel="Reload analyzer" />
+  }
 
   if (isLoading || !data) {
     return (
@@ -544,12 +562,26 @@ function AnalyzerPanel({ pid, range, rangeLabel }: { pid: string | undefined; ra
 
 // ─── Tabular reports ──────────────────────────────────────────────
 
-function ReportTablePanel({ type, data, isLoading, outletName }: {
+function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outletName }: {
   type: ReportType
   data: ReportResponse | undefined
   isLoading: boolean
+  isError?: boolean
+  error?: unknown
+  onRetry?: () => void
   outletName: string
 }) {
+  // ③ Error State — report query failed
+  if (isError) {
+    return (
+      <ErrorState
+        message={error instanceof Error ? error.message : undefined}
+        onRetry={onRetry}
+        retryLabel="Reload report"
+      />
+    )
+  }
+
   if (isLoading || !data) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -1155,12 +1187,10 @@ function ReportTablePanel({ type, data, isLoading, outletName }: {
 
     default:
       return shell(
-        <EmptyState
-          size="panel"
-          icon={Search}
-          title="No records for this range"
-          description="Nothing matched the selected dates and outlet — widen the range or switch outlet above."
-        />,
+        <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground">
+          <Search className="size-7 opacity-40" />
+          <p className="text-xs">No records for this range</p>
+        </div>,
       )
   }
 }
@@ -1279,14 +1309,15 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function EmptyRow({ colSpan }: { colSpan: number }) {
+  // ① Empty State — standardized via the shared 10-state system
   return (
     <tr>
-      <td colSpan={colSpan} className="p-6">
+      <td colSpan={colSpan}>
         <EmptyState
-          size="panel"
+          size="sm"
           icon={Receipt}
           title="No records for this range"
-          description="Nothing matched the selected dates and outlet — widen the range or switch outlet above."
+          description="Try a wider date range or a different outlet."
         />
       </td>
     </tr>
@@ -1306,10 +1337,6 @@ function Kpi({ icon: Icon, label, value, accent, sub }: { icon: React.ElementTyp
 }
 
 function Empty({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col items-center gap-1.5 py-8 text-muted-foreground">
-      <Badge variant="secondary" className="text-[10px]">—</Badge>
-      <p className="text-xs">{label}</p>
-    </div>
-  )
+  // ① Empty State — compact card variant
+  return <EmptyState size="sm" title={label} />
 }

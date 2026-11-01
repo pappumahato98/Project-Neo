@@ -1368,3 +1368,17 @@ E2E verified (desktop 1440×900 + mobile 390×844, zero console/page errors):
 - ⑩ Success: POS golden path — T1 → Ram Bahadur → Masala Tea×2 + Sweet Lassi (Rs 384.20 w/ VAT) → Send order (KOT) → Pay Cash Rs 500 → settled receipt w/ Change 115.80, journal posted, INV-0001 → Orders tab shows Paid Cash → dashboard Total revenue Rs 384 (cross-module posting confirmed)
 - Mobile: sidebar collapses to hamburger, no horizontal overflow (390px scrollWidth=390)
 - Lint: 0 errors, 46 warnings — identical to pre-change baseline (verified via git stash comparison)
+
+---
+
+## Session 14b — Parallel-session merge resolution (remote ad57016 ↔ local states work)
+
+The remote had a parallel session's independent 10-states implementation (ad57016: single-file ui-states.tsx + network-status-banner + session-expired-dialog + use-unsaved-drafts + POS application). Rebased my all-modules migration (e9d4396) onto it and reconciled:
+
+- Conflict resolution (52 files) favors the locally browser-verified versions; rebase ours/theirs inversion caught and redone correctly on the second pass
+- Restored from local lineage: shared/states/ library (12 files), providers.tsx (mounts NetworkStatusManager + SessionExpiredDialog), globals.css (status-color scales + state animations), use-auto-logout dialog integration, POS views (3-page terminal w/ snapshot hydration)
+- Removed the now-orphaned parallel implementations: components/states/ui-states.tsx (682 lines), shared/network-status-banner.tsx, shared/session-expired-dialog.tsx, hooks/use-unsaved-drafts.ts, pre-states shared/empty-state.tsx / error-state.tsx / loading-state.tsx, DashboardModule.tsx.backup — single source of truth is src/components/shared/states/
+- api.ts: kept the parallel session's per-request timing events + rewritten announceSessionExpired, rewired to open OUR SessionExpiredDialog (dynamic import of notifySessionExpired) with legacy-logout fallback preserved; forceLogout now routes through the dialog too
+- ProfileModule: re-added missing FieldError import lost in the auto-merge
+
+Dev-environment notes: Turbopack's watcher died across the bulk git operations (stale "module not found" despite valid files) — resolved by full server restart + .next wipe + fresh browser context; agent-browser error list was stale across reloads (verify with curl). Final E2E on fresh stack: dashboard KPIs, staff module (with DateTime fix), POS 3-page terminal + T1 ticket reopen, offline banner on/off transitions, 0 page errors, lint 0 errors.

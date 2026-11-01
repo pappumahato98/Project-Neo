@@ -26,6 +26,7 @@ import {
   type NotificationCategory,
   type NotificationSeverity,
 } from '@/lib/realtime-notifications'
+import { FieldError } from '@/components/shared/states'
 
 import { cn } from '@/lib/utils'
 import { isSuperAdmin } from '@/lib/auth/super-admins'

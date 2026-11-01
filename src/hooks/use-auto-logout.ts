@@ -65,7 +65,14 @@ export function useAutoLogout() {
     // Clear auth store
     logout()
 
-    toast.info('You have been signed out due to inactivity')
+    // ⑧ Session Expired State — the global dialog (mounted in Providers)
+    // explains the sign-out and redirects to login with a countdown,
+    // replacing the old silent page swap.
+    import('@/components/shared/states/session-expired')
+      .then(({ notifySessionExpired }) => notifySessionExpired())
+      .catch(() => {
+        toast.info('You have been signed out due to inactivity')
+      })
 
     // Reset refs
     isLoggingOutRef.current = false
