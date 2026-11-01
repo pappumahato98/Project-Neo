@@ -120,7 +120,7 @@ function round2(n: number): number {
 
 // ─── GET Handler ───────────────────────────────────────────────
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)

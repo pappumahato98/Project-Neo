@@ -465,7 +465,13 @@ async function syncSchema() {
         // Delay seed by 2s to ensure the HTTP server is fully ready
         setTimeout(() => {
           const seedUrl = `http://localhost:${process.env.PORT || '3000'}/api/seed?seed=true`
-          fetch(seedUrl, { method: 'POST', signal: AbortSignal.timeout(120_000) })
+          // SECURITY: seed-mode bypass now requires the internal secret so
+          // unauthenticated external callers cannot trigger seeding.
+          fetch(seedUrl, {
+            method: 'POST',
+            headers: { 'x-internal-secret': process.env.JWT_SECRET || '' },
+            signal: AbortSignal.timeout(120_000),
+          })
             .then(res => {
               if (res.ok) console.log('[schema-sync] ✅ Auto-seed completed successfully')
               else console.warn('[schema-sync] ⚠️ Auto-seed returned status:', res.status)

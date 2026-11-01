@@ -9,7 +9,11 @@ export async function GET(request: Request) {
   const checks: Array<{ name: string; ok: boolean; detail: string }> = []
 
   // 1. Check env vars
-  const envVars = {
+  // SECURITY FIX (M-6): never echo secret material to the client — not even
+  // substrings. Previously the first 30 chars of DATABASE_URL (embeds the DB
+  // password) and SUPABASE_SERVICE_ROLE_KEY (full RLS-bypass key) were
+  // returned in the response. Presence/shape only now.
+  const envVars: Record<string, string | undefined> = {
     DATABASE_URL: process.env.DATABASE_URL,
     DIRECT_URL: process.env.DIRECT_URL,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -41,7 +45,7 @@ export async function GET(request: Request) {
         checks.push({
           name: key,
           ok: true,
-          detail: `${value.substring(0, 30)}...`,
+          detail: `set (${value.length} chars)`,
         })
       }
     }

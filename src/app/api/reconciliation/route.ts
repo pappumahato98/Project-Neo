@@ -8,7 +8,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── GET: List reconciliations with filters ─────────────────────────────
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
 
 // ─── POST: Create reconciliation ────────────────────────────────────────
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -147,7 +147,7 @@ export async function POST(request: NextRequest) {
 
 // ─── PATCH: Update reconciliation (complete / add adjustments) ──────────
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)

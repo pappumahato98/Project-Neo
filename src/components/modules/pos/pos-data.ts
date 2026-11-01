@@ -654,10 +654,17 @@ export function cartTotals(cart: CartLine[], discount = 0, settings?: { enableSe
 
 /**
  * Local snapshot hydration — kills the "Loading terminal…" flash on refresh.
- * The last successful response is persisted to localStorage (per property);
- * on the next mount it seeds the query via initialData + initialDataUpdatedAt
- * so the terminal renders instantly while React Query revalidates in the
- * background (stale-while-revalidate). Snapshots expire after 24h.
+ * The last successful response is persisted to localStorage (per property,
+ * per user); on the next mount it seeds the query via initialData +
+ * initialDataUpdatedAt so the terminal renders instantly while React Query
+ * revalidates in the background (stale-while-revalidate). Snapshots expire
+ * after 24h.
+ *
+ * SECURITY FIX (F-05): snapshots include guest PII (names, rooms, folio
+ * balances, order notes) and full pricing. Keys are now namespaced with the
+ * authenticated user id so a different signed-in user on a shared terminal
+ * can never hydrate (or casually read) a predecessor's snapshot; logout
+ * additionally purges all neopos:snap:* keys (see store.ts logout()).
  */
 const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000
 
@@ -666,15 +673,36 @@ interface Snapshot<T> {
   data: T
 }
 
+function snapshotOwner(): string {
+  if (typeof window === 'undefined') return 'anon'
+  try {
+    const raw = window.localStorage.getItem('meridian-auth')
+    if (!raw) return 'anon'
+    const parsed = JSON.parse(raw)
+    const userId = parsed?.state?.user?.id
+    return typeof userId === 'string' && userId ? userId : 'anon'
+  } catch {
+    return 'anon'
+  }
+}
+
+function scopedSnapshotKey(key: string): string {
+  // Insert the owner segment after the "neopos:snap:" prefix
+  const prefix = 'neopos:snap:'
+  if (!key.startsWith(prefix)) return key
+  return `${prefix}u:${snapshotOwner()}:${key.slice(prefix.length)}`
+}
+
 function readSnapshot<T>(key: string): Snapshot<T> | null {
   if (typeof window === 'undefined') return null
+  const scopedKey = scopedSnapshotKey(key)
   try {
-    const raw = window.localStorage.getItem(key)
+    const raw = window.localStorage.getItem(scopedKey)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Snapshot<T>
     if (!parsed || typeof parsed.at !== 'number' || !parsed.data) return null
     if (Date.now() - parsed.at > SNAPSHOT_TTL_MS) {
-      window.localStorage.removeItem(key)
+      window.localStorage.removeItem(scopedKey)
       return null
     }
     return parsed
@@ -686,7 +714,7 @@ function readSnapshot<T>(key: string): Snapshot<T> | null {
 function writeSnapshot<T>(key: string, data: T): void {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(key, JSON.stringify({ at: Date.now(), data } satisfies Snapshot<T>))
+    window.localStorage.setItem(scopedSnapshotKey(key), JSON.stringify({ at: Date.now(), data } satisfies Snapshot<T>))
   } catch {
     // quota exceeded / private mode — snapshot is best-effort only
   }

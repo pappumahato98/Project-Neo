@@ -45,3 +45,75 @@ create policy "all_insert_security" on public."SecurityEvent" for insert to auth
 alter table public."ActivityLog" enable row level security;
 create policy "admin_read_activity" on public."ActivityLog" for select to authenticated using (public.is_admin_or_gm() or "userId" = auth.uid()::text);
 create policy "all_insert_activity" on public."ActivityLog" for insert to authenticated with check (true);
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- SECURITY FIX (infra audit): RLS on ALL realtime-published tables
+-- ═══════════════════════════════════════════════════════════════════════
+-- The realtime publication (20260729000003_realtime_enable.sql) streams
+-- row changes for 21 tables — including Guest (passport/ID numbers, DOB,
+-- addresses), Employee (salaries), FolioPayment (amounts/references) and
+-- Reservation — to ANY holder of the public anon key, which is embedded in
+-- the app's HTML. With RLS enabled and the policies below, anonymous
+-- subscribers (auth.uid() IS NULL) receive NOTHING. Authenticated
+-- admin/gm users may read operational tables; sensitive tables remain
+-- admin/gm only. The Next.js app itself connects via the service role
+-- (bypasses RLS) and is unaffected.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- Operational tables: readable by authenticated admin/gm/manager/staff app users
+-- (mapped via AuthUser.id = auth.uid()). Anonymous = denied.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'Room', 'Reservation', 'Guest', 'Folio', 'FolioTransaction', 'FolioPayment',
+    'HkTask', 'WorkOrder', 'PosOrder', 'OrderItem', 'RoomRatePosting',
+    'NightAudit', 'CashierShift', 'DailyRate', 'Outlet', 'MenuItem',
+    'UserPresence'
+  ]
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "app_users_read_%s" on public.%I', t, t);
+    execute format(
+      'create policy "app_users_read_%s" on public.%I for select to authenticated using (public.current_user_role() is not null)',
+      t, t
+    );
+  end loop;
+end $$;
+
+-- Sensitive tables: admin/gm read-only, everyone else denied
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'InventoryItem', 'Employee', 'SecurityEvent', 'ActivityLog'
+  ]
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "admin_gm_read_%s" on public.%I', t, t);
+    execute format(
+      'create policy "admin_gm_read_%s" on public.%I for select to authenticated using (public.is_admin_or_gm())',
+      t, t
+    );
+  end loop;
+end $$;
+
+-- Safety net: RLS on every remaining table that has no policy at all.
+-- Deny-by-default for anon; nothing changes for the service-role app.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select c.relname as t
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and c.relrowsecurity = false
+  loop
+    execute format('alter table public.%I enable row level security', r.t);
+  end loop;
+end $$;

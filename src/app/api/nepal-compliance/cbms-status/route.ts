@@ -6,6 +6,11 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 // ─── GET: CBMS configuration status and recent sync results ──────────
 
 export async function GET(request: NextRequest) {
+  // SECURITY FIX (M-1): previously unauthenticated — leaked which CBMS
+  // (Nepal tax-portal) credential fields are configured (config recon).
+  const auth = await requireAuth(request, ['admin', 'gm'])
+  if (auth instanceof NextResponse) return auth
+
   try {
     const validation = await validateCBMSSettings()
 

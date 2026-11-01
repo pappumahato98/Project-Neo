@@ -101,7 +101,22 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    // ── Token verification ──
+    // SECURITY FIX (C-5): this endpoint runs `prisma db push` (DDL) and
+    // provisions accounts. Two takeover primitives were removed:
+    //   1. The "empty database skips the token check" bootstrap path — an
+    //      attacker racing a fresh deployment could provision
+    //      admin@meridian.com with a known default password. Boot-time
+    //      seeding is handled by scripts/auto-seed.js (direct DB access,
+    //      not HTTP), so the API now ALWAYS requires the setup token.
+    //   2. The "always update password + role" reset of EXISTING users —
+    //      anyone who ever learned JWT_SECRET could flip the live admin's
+    //      password back to a known default. Existing users are now never
+    //      touched.
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DB_SETUP !== '1') {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    }
+
+    // ── Token verification (ALWAYS required) ──
     const body = await req.json().catch(() => ({}))
     const providedToken = String(body.token || '')
     const expectedToken = process.env.JWT_SECRET || ''
@@ -113,27 +128,12 @@ export async function POST(req: NextRequest) {
       }, { status: 500 })
     }
 
-    // For fresh databases (no users), allow without token
-    // SECURITY: Only skip token check if we can CONFIRM the DB has zero users.
-    // If the DB query itself fails, we must NOT skip — an attacker could
-    // simulate a DB failure to bypass auth.
-    let skipTokenCheck = false
-    if (!providedToken) {
-      try {
-        const { db } = await import('@/lib/db')
-        const userCount = await db.authUser.count()
-        if (userCount === 0) {
-          skipTokenCheck = true
-          log('No users in database — skipping token check for initial setup')
-        }
-      } catch {
-        // DB query failed — do NOT skip token check
-        // Require a valid token even if we can't query the DB
-        log('Cannot query database — token check REQUIRED')
-      }
-    }
+    // Timing-safe comparison of the setup token
+    const { timingSafeEqual } = await import('crypto')
+    const tokenOk = providedToken.length === expectedToken.length
+      && timingSafeEqual(Buffer.from(providedToken), Buffer.from(expectedToken))
 
-    if (!skipTokenCheck && providedToken !== expectedToken) {
+    if (!tokenOk) {
       return NextResponse.json({
         error: 'Invalid or missing setup token',
         hint: 'Pass your JWT_SECRET as the "token" field in the request body.',
@@ -359,20 +359,18 @@ export async function POST(req: NextRequest) {
       ]
 
       for (const u of defaultUsers) {
-        const passwordHash = await hash(u.password, 12)
         const existing = await db.authUser.findUnique({ where: { email: u.email } }).catch(() => null)
         if (!existing) {
+          const passwordHash = await hash(u.password, 12)
           await db.authUser.create({ data: { ...u, passwordHash, active: true } })
           usersSeeded++
           log(`Created user: ${u.email} (${u.role})`)
         } else {
-          // Always update password + role to ensure defaults are correct
-          await db.authUser.update({
-            where: { email: u.email },
-            data: { passwordHash, role: u.role, active: true, firstName: u.firstName, lastName: u.lastName, department: u.department, position: u.position },
-          })
-          usersUpdated++
-          log(`Updated user: ${u.email} (${u.role})`)
+          // SECURITY FIX (C-5): NEVER reset an existing user's password, role
+          // or identity. Previously this branch force-overwrote the password
+          // with a known default — a repeatable admin-takeover primitive for
+          // anyone holding the setup token.
+          log(`Skipped existing user: ${u.email} (credentials left unchanged)`)
         }
       }
       log(`Seeded ${usersSeeded} new, updated ${usersUpdated} existing users`)

@@ -24,7 +24,7 @@ function validateBalance(lines: Array<{ debit: number; credit: number }>): { val
 }
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req)
+  const auth = await requireAuth(req, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
   try {
@@ -135,7 +135,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request) // Any authenticated user can create journal entries
+  const auth = await requireAuth(request, ['admin', 'gm']) // Any authenticated user can create journal entries
   if (auth instanceof NextResponse) return auth
 
   try {

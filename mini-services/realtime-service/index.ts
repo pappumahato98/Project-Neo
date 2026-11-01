@@ -1,18 +1,150 @@
-import { createServer } from 'http'
-import { Server } from 'socket.io'
+import { createServer, IncomingMessage, ServerResponse } from 'http'
+import { createHmac, timingSafeEqual } from 'crypto'
+import { Server, Socket } from 'socket.io'
+
+/**
+ * Realtime Service — HARDENED
+ *
+ * SECURITY FIX (infra audit): this service previously accepted ANY socket.io
+ * connection with no authentication (CORS *), let any client subscribe to any
+ * property/module room, and exposed an unauthenticated HTTP /broadcast
+ * endpoint that could emit arbitrary events to every connected client —
+ * reachable from the internet through the gateway. It now:
+ *
+ *   1. Verifies an HS256 access token (same JWT_SECRET as the main app) on
+ *      every socket handshake — via the Authorization header, the auth token
+ *      handshake field, or the ?token= query param.
+ *   2. Requires an X-Internal-Secret header (REALTIME_INTERNAL_SECRET, or
+ *      JWT_SECRET as fallback) on POST /broadcast — server-to-server only.
+ *   3. Restricts CORS to the configured app origin.
+ *   4. Caps /broadcast request bodies (1 MB) — previously unbounded (DoS).
+ *   5. Binds to 127.0.0.1 (the public path is the app gateway, which proxies
+ *      to localhost).
+ * If no secret is configured the service runs in "sealed" mode: it starts
+ * (health checks pass) but rejects every connection and broadcast.
+ */
+
+const PORT = 3004
+const HOST = '127.0.0.1'
+const MAX_BROADCAST_BODY = 1_000_000 // 1 MB
+
+const JWT_SECRET = process.env.JWT_SECRET || ''
+const INTERNAL_SECRET = process.env.REALTIME_INTERNAL_SECRET || JWT_SECRET
+const APP_ORIGIN = process.env.APP_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || ''
+
+// ─── Minimal HS256 JWT verification (no external deps) ─────────────────
+
+function base64UrlDecode(seg: string): Buffer {
+  const b64 = seg.replace(/-/g, '+').replace(/_/g, '/')
+  return Buffer.from(b64.padEnd(Math.ceil(b64.length / 4) * 4, '='), 'base64')
+}
+
+function safeEqualStr(a: string, b: string): boolean {
+  const ab = Buffer.from(a)
+  const bb = Buffer.from(b)
+  if (ab.length !== bb.length) return false
+  return timingSafeEqual(ab, bb)
+}
+
+interface TokenClaims {
+  sub?: string
+  email?: string
+  role?: string
+  purpose?: string
+  exp?: number
+  iss?: string
+}
+
+function verifyAccessToken(token: unknown): TokenClaims | null {
+  if (!JWT_SECRET || typeof token !== 'string' || token.length > 8192) return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  const [header, payload, signature] = parts
+
+  let head: Record<string, unknown>
+  let claims: TokenClaims
+  try {
+    head = JSON.parse(base64UrlDecode(header).toString('utf8'))
+    claims = JSON.parse(base64UrlDecode(payload).toString('utf8'))
+  } catch {
+    return null
+  }
+  if (head.alg !== 'HS256') return null
+
+  const expected = createHmac('sha256', JWT_SECRET).update(`${header}.${payload}`).digest('base64url')
+  if (!safeEqualStr(signature, expected)) return null
+
+  // Expiry + purpose checks
+  if (typeof claims.exp !== 'number' || claims.exp * 1000 < Date.now()) return null
+  if (claims.iss && claims.iss !== 'meridian-pms') return null
+  if (claims.purpose === '2fa_pending') return null // pending tokens are not credentials
+  if (!claims.sub) return null
+
+  return claims
+}
+
+function extractToken(req: IncomingMessage): { token?: unknown; authHeader?: string } {
+  const authHeader = req.headers.authorization
+  if (authHeader?.startsWith('Bearer ')) return { token: authHeader.slice(7).trim() }
+  const cookieHeader = req.headers.cookie
+  if (cookieHeader) {
+    const match = cookieHeader.match(/(?:^|;\s*)neo_rt_access=([^;]+)/)
+    if (match) return { token: decodeURIComponent(match[1]) }
+  }
+  return {}
+}
+
+function extractTokenFromUrl(url: string): string | null {
+  const q = url.indexOf('?')
+  if (q === -1) return null
+  for (const pair of url.slice(q + 1).split('&')) {
+    const [k, v] = pair.split('=')
+    if (k === 'token' && v) return decodeURIComponent(v)
+  }
+  return null
+}
+
+// ─── HTTP server ────────────────────────────────────────────────────────
+
+function isInternalAuthorized(req: IncomingMessage): boolean {
+  if (!INTERNAL_SECRET) return false
+  const provided = req.headers['x-internal-secret']
+  const value = Array.isArray(provided) ? provided[0] : provided
+  return typeof value === 'string' && safeEqualStr(value, INTERNAL_SECRET)
+}
 
 const httpServer = createServer((req, res) => {
-  // Handle HTTP API endpoints BEFORE Socket.io
-  if (req.method === 'POST' && req.url === '/broadcast') {
+  const url = req.url || '/'
+
+  // POST /broadcast — server-to-server, internal secret required
+  if (req.method === 'POST' && url.split('?')[0] === '/broadcast') {
+    if (!isInternalAuthorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Internal secret required' }))
+      return
+    }
+
     let body = ''
-    req.on('data', (chunk: Buffer) => { body += chunk.toString() })
+    let aborted = false
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString()
+      if (body.length > MAX_BROADCAST_BODY) {
+        aborted = true
+        res.writeHead(413, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Payload too large' }))
+        req.destroy()
+      }
+    })
     req.on('end', () => {
+      if (aborted) return
       try {
-        const event = JSON.parse(body)
+        const event = JSON.parse(body) as { event?: string; data?: Record<string, unknown> }
+        if (!event.event || typeof event.event !== 'string' || event.event.length > 200) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'Invalid event' }))
+          return
+        }
         const data = event.data ?? {}
-        // Property-scoped broadcast: deliver only to clients subscribed to
-        // that property's room (see subscribe-property). Falls back to a
-        // global emit for events without a propertyId.
         if (data.propertyId && typeof data.propertyId === 'string') {
           realtimeIo.to(`property:${data.propertyId}`).emit(event.event, data)
         } else {
@@ -29,65 +161,102 @@ const httpServer = createServer((req, res) => {
     return
   }
 
-  if (req.method === 'GET' && req.url === '/health') {
+  if (req.method === 'GET' && url.split('?')[0] === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ status: 'ok', connections: connectedClients.size }))
+    res.end(JSON.stringify({
+      status: 'ok',
+      connections: connectedClients.size,
+      auth: !!JWT_SECRET || !!INTERNAL_SECRET ? 'required' : 'sealed',
+    }))
     return
   }
 
-  // Let Socket.io handle other requests (WS upgrade, polling, etc.)
   res.writeHead(404)
   res.end('Not Found')
 })
 
-// Socket.io for client connections - mounted on default /socket.io path
+// ─── Socket.io — authenticated connections only ─────────────────────────
+
+const corsOrigins: string[] = []
+if (APP_ORIGIN) corsOrigins.push(APP_ORIGIN)
+// Loopback origins for local dev (gateway proxies from same host)
+corsOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000')
+
 const realtimeIo = new Server(httpServer, {
   cors: {
-    origin: '*',
+    origin: corsOrigins,
     methods: ['GET', 'POST'],
+    credentials: true,
   },
   pingTimeout: 60000,
   pingInterval: 25000,
 })
 
+// Handshake authentication middleware
+realtimeIo.use((socket, next) => {
+  let claims: TokenClaims | null = null
+
+  const auth = socket.handshake.auth as { token?: string } | undefined
+  if (auth?.token) {
+    claims = verifyAccessToken(auth.token)
+  }
+
+  if (!claims) {
+    const { token } = extractToken(socket.handshake.headers)
+    if (token) claims = verifyAccessToken(token)
+  }
+
+  if (!claims) {
+    const qToken = extractTokenFromUrl(socket.handshake.url || '')
+    if (qToken) claims = verifyAccessToken(qToken)
+  }
+
+  if (!claims) {
+    // Sealed mode (no secret configured) or invalid token
+    console.warn(`[Auth] Rejected socket handshake from ${socket.handshake.address || 'unknown'}`)
+    return next(new Error('Unauthorized'))
+  }
+
+  ;(socket.data as Record<string, unknown>).user = {
+    userId: claims.sub,
+    email: claims.email,
+    role: claims.role,
+  }
+  next()
+})
+
 // Track connected clients
-const connectedClients = new Map<string, { userId?: string; propertyId?: string; connectedAt: Date }>()
+const connectedClients = new Map<string, { userId?: string; email?: string; propertyId?: string; connectedAt: Date }>()
 
-realtimeIo.on('connection', (socket) => {
-  console.log(`[Client connected] ${socket.id}`)
-  connectedClients.set(socket.id, { connectedAt: new Date() })
+realtimeIo.on('connection', (socket: Socket) => {
+  const user = (socket.data as { user?: { userId?: string; email?: string; role?: string } }).user
+  console.log(`[Client connected] ${socket.id} user=${user?.userId ?? '?'}`)
+  connectedClients.set(socket.id, { userId: user?.userId, email: user?.email, connectedAt: new Date() })
 
-  // Send initial connection confirmation
   socket.emit('connected', { socketId: socket.id, timestamp: new Date().toISOString() })
 
-  // Client subscribes to a property
-  socket.on('subscribe-property', (data: { propertyId: string; userId?: string }) => {
+  socket.on('subscribe-property', (data: { propertyId: string }) => {
+    if (!data || typeof data.propertyId !== 'string' || data.propertyId.length > 128) return
     const client = connectedClients.get(socket.id)
-    if (client) {
-      client.propertyId = data.propertyId
-      client.userId = data.userId
-    }
+    if (client) client.propertyId = data.propertyId
     socket.join(`property:${data.propertyId}`)
-    console.log(`[Subscribe] ${socket.id} -> property:${data.propertyId}`)
+    console.log(`[Subscribe] ${socket.id} (${user?.userId}) -> property:${data.propertyId}`)
   })
 
-  // Client subscribes to a specific module channel
   socket.on('subscribe-module', (data: { module: string }) => {
+    if (!data || typeof data.module !== 'string' || data.module.length > 128) return
     socket.join(`module:${data.module}`)
-    console.log(`[Subscribe] ${socket.id} -> module:${data.module}`)
+    console.log(`[Subscribe] ${socket.id} (${user?.userId}) -> module:${data.module}`)
   })
 
-  // General message handler
-  socket.on('message', (data: { type: string; payload: unknown }) => {
-    console.log(`[Message] ${socket.id}: ${data.type}`)
-    socket.emit('message-ack', { type: data.type, received: true, timestamp: new Date().toISOString() })
+  socket.on('message', (data: { type: string }) => {
+    console.log(`[Message] ${socket.id}: ${String(data?.type).slice(0, 64)}`)
+    socket.emit('message-ack', { type: data?.type, received: true, timestamp: new Date().toISOString() })
   })
 
-  // Typing indicator (for chat features)
   socket.on('typing', (data: { room?: string; user: string }) => {
-    if (data.room) {
-      socket.to(`room:${data.room}`).emit('user-typing', { user: data.user })
-    }
+    if (!data || typeof data.room !== 'string' || data.room.length > 128) return
+    socket.to(`room:${data.room}`).emit('user-typing', { user: String(data.user).slice(0, 120) })
   })
 
   socket.on('disconnect', (reason) => {
@@ -100,12 +269,11 @@ realtimeIo.on('connection', (socket) => {
   })
 })
 
-const PORT = 3004
-httpServer.listen(PORT, () => {
-  console.log(`[Realtime Service] Running on port ${PORT}`)
-  console.log(`[Realtime Service] Socket.io endpoint: http://localhost:${PORT}/socket.io/`)
-  console.log(`[Realtime Service] HTTP broadcast: http://localhost:${PORT}/broadcast`)
-  console.log(`[Realtime Service] Health check: http://localhost:${PORT}/health`)
+httpServer.listen(PORT, HOST, () => {
+  console.log(`[Realtime Service] Running on ${HOST}:${PORT}`)
+  console.log(`[Realtime Service] Auth: ${JWT_SECRET ? 'JWT required' : 'SEALED (no JWT_SECRET set)'}`)
+  console.log(`[Realtime Service] /broadcast: internal secret ${INTERNAL_SECRET ? 'required' : 'SEALED'}`)
+  console.log(`[Realtime Service] CORS origins: ${corsOrigins.join(', ')}`)
 })
 
 // Graceful shutdown

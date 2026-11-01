@@ -30,15 +30,16 @@ export async function POST(req: NextRequest) {
     const normalizedEmail = email.trim().toLowerCase()
     const clientIp = getClientIp(req)
 
-    // Determine base URL for reset link from request origin
-    // Priority: Origin header > x-forwarded-proto + x-forwarded-host > env > default
-    const originHeader = req.headers.get('origin')
-    const forwardedHost = req.headers.get('x-forwarded-host')
-    const origin = originHeader
-      ?? (forwardedHost
-        ? `${req.headers.get('x-forwarded-proto') || 'https'}://${forwardedHost}`
-        : null)
-    const baseUrl = origin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+    // SECURITY FIX (H-4): base URL for the reset link is NO LONGER derived
+    // from request-supplied Origin / X-Forwarded-Host headers — an attacker
+    // could set `Origin: https://evil.com` and the victim's emailed link
+    // would leak the real reset token to evil.com. Trusted sources only:
+    // the configured APP_ORIGIN / NEXT_PUBLIC_APP_URL, else the request's
+    // own origin, else localhost.
+    const configuredOrigin = process.env.APP_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || ''
+    const baseUrl = configuredOrigin
+      || req.nextUrl.origin
+      || 'http://localhost:3000'
 
     await awaitSchemaSync().catch(() => {})
     const user = await db.authUser.findUnique({

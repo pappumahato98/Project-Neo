@@ -8,7 +8,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── GET: Enhanced Budget List with Variance Analysis ──────────────────
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
 
 // ─── POST: Create Budget ────────────────────────────────────────────────
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -220,7 +220,7 @@ export async function POST(request: NextRequest) {
 
 // ─── PATCH: Update Budget (including update_actuals action) ─────────────
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)

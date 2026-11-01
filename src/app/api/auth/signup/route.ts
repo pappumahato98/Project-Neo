@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { isDatabaseError } from '@/lib/auth/fallback-users'
+import { isSuperAdmin } from '@/lib/auth/super-admins'
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,8 +21,32 @@ export async function POST(req: NextRequest) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return NextResponse.json({ error: 'Invalid email format' }, { status: 400 })
     }
+
+    // SECURITY FIX (C-6): super-admin emails bypass ALL role checks app-wide
+    // (see lib/auth/super-admins.ts). Allowing them to be claimed through
+    // open signup would hand an attacker permanent, irrevocable admin access
+    // that cannot even be deactivated. Reject unconditionally — super-admin
+    // accounts can only be provisioned by an administrator in the database.
+    if (isSuperAdmin(normalizedEmail)) {
+      logSecurityEvent({
+        type: 'privilege_escalation_attempt', level: 'critical',
+        email: normalizedEmail,
+        ipAddress: getClientIp(req), userAgent: getClientUA(req),
+        path: '/api/auth/signup', method: 'POST',
+        details: 'Signup attempt with reserved super-admin email blocked',
+      })
+      return NextResponse.json(
+        { error: 'This email address cannot be registered. Contact your administrator.' },
+        { status: 403 },
+      )
+    }
+
+    // SECURITY FIX (M-8): password complexity — length plus character classes
     if (password.length < 8) {
       return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 })
+    }
+    if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
+      return NextResponse.json({ error: 'Password must contain at least one letter and one number' }, { status: 400 })
     }
 
     await awaitSchemaSync().catch(() => {})
@@ -37,6 +62,13 @@ export async function POST(req: NextRequest) {
       ? avatarUrl
       : null
 
+    // SECURITY FIX (C-6): in production, self-registered accounts start
+    // INACTIVE and must be activated by an administrator (User Management).
+    // Previously `active: true` — open signup granted immediate login plus
+    // authenticated access to role-less endpoints. Non-production keeps
+    // auto-activation for demo/preview continuity.
+    const isActive = process.env.NODE_ENV !== 'production'
+
     await db.authUser.create({
       data: {
         email: normalizedEmail,
@@ -44,7 +76,7 @@ export async function POST(req: NextRequest) {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         role: 'staff',
-        active: true,
+        active: isActive,
         ...(safeAvatarUrl ? { avatarUrl: safeAvatarUrl } : {}),
         ...(gender ? { gender: String(gender).trim() } : {}),
       },
@@ -56,10 +88,19 @@ export async function POST(req: NextRequest) {
       ipAddress: getClientIp(req),
       userAgent: getClientUA(req),
       path: '/api/auth/signup', method: 'POST',
-      details: 'New account created (pending activation)',
+      details: isActive
+        ? 'New account created (active — non-production auto-activation)'
+        : 'New account created (pending administrator activation)',
     })
 
-    return NextResponse.json({ message: 'Account created. An administrator will activate your account.' }, { status: 201 })
+    return NextResponse.json(
+      {
+        message: isActive
+          ? 'Account created successfully. You can now sign in.'
+          : 'Account created. An administrator will activate your account.',
+      },
+      { status: 201 },
+    )
   } catch (error: unknown) {
     if (isDatabaseError(error)) {
       return NextResponse.json(

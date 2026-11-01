@@ -36,6 +36,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { useNavigationStore, useFolioContextStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 import { EmptyState, ErrorState, NoResultsState, SuccessDialog } from '@/components/shared/states'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -251,11 +252,11 @@ export function SettlementView() {
       const balance = getOutstandingBalance(r)
       const lastPay = getLastPayment(r) || '—'
       return `<tr>
-        <td>${roomNum}</td>
-        <td>${guestName}</td>
-        <td>${r.confirmationNo}</td>
-        <td style="text-align:right">${formatCurrency(balance)}</td>
-        <td>${lastPay}</td>
+        <td>${esc(roomNum)}</td>
+        <td>${esc(guestName)}</td>
+        <td>${esc(r.confirmationNo)}</td>
+        <td style="text-align:right">${esc(formatCurrency(balance))}</td>
+        <td>${esc(lastPay)}</td>
       </tr>`
     }).join('')
     printWindow.document.write(`<!DOCTYPE html>
@@ -282,7 +283,7 @@ export function SettlementView() {
   <div class="header">
     <div class="hotel-name">MERIDIAN HOTEL</div>
     <div class="title">Settlement List</div>
-    <div class="date">${dateStr}</div>
+    <div class="date">${esc(dateStr)}</div>
   </div>
   <table>
     <thead>

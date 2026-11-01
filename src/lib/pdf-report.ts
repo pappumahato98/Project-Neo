@@ -6,7 +6,20 @@
  * with proper headers, hotel branding, date, and table formatting.
  */
 
+import { escapeHtml as esc } from '@/lib/escape-html'
+
 // ── Common HTML Helpers ────────────────────────────────────────────────
+
+// SECURITY (F-01): tableWrap escapes ALL cell/header content by default.
+// The rare cells that intentionally contain markup (status badges) must
+// opt in explicitly via raw(), with their dynamic parts escaped inside.
+const RAW_PREFIX = '\u0000RAW\u0000'
+function raw(html: string): string {
+  return RAW_PREFIX + html
+}
+function renderCell(content: string): string {
+  return content.startsWith(RAW_PREFIX) ? content.slice(RAW_PREFIX.length) : esc(content)
+}
 
 function htmlHeader(title: string, subtitle: string): string {
   const now = new Date()
@@ -18,8 +31,8 @@ function htmlHeader(title: string, subtitle: string): string {
   return `
     <div class="header">
       <div class="hotel-name">Meridian Hotel</div>
-      <div class="report-title">${title}</div>
-      <div class="report-subtitle">${subtitle}</div>
+      <div class="report-title">${esc(title)}</div>
+      <div class="report-subtitle">${esc(subtitle)}</div>
       <div class="report-date">${dateStr} &mdash; ${timeStr}</div>
     </div>
     <hr class="divider" />
@@ -37,10 +50,11 @@ function htmlFooter(): string {
 }
 
 function tableWrap(headers: string[], rows: string[][]): string {
-  const thead = headers.map((h) => `<th>${h}</th>`).join('')
+  // SECURITY (F-01): headers and cells are escaped unless explicitly raw()
+  const thead = headers.map((h) => `<th>${renderCell(h)}</th>`).join('')
   const tbody = rows
     .map((row) => {
-      const cells = row.map((c) => `<td>${c}</td>`).join('')
+      const cells = row.map((c) => `<td>${renderCell(c)}</td>`).join('')
       return `<tr>${cells}</tr>`
     })
     .join('')
@@ -298,7 +312,7 @@ export function generateArrivalsReportPDF(data: Record<string, unknown>): void {
     fmtDate(r.checkOut),
     r.source ?? '—',
     String(r.adults),
-    `<span class="badge ${r.status === 'confirmed' ? 'badge-green' : 'badge-amber'}">${r.status}</span>`,
+    raw(`<span class="badge ${r.status === 'confirmed' ? 'badge-green' : 'badge-amber'}">${esc(r.status)}</span>`),
   ])
 
   const body = `
@@ -350,7 +364,7 @@ export function generateDeparturesReportPDF(data: Record<string, unknown>): void
       fmtCurrency(folioTotal),
       fmtCurrency(folioPaid),
       fmtCurrency(folioBalance),
-      `<span class="badge ${folioBalance > 0 ? 'badge-red' : 'badge-green'}">${folioBalance > 0 ? 'Unpaid' : 'Settled'}</span>`,
+      raw(`<span class="badge ${folioBalance > 0 ? 'badge-red' : 'badge-green'}">${folioBalance > 0 ? 'Unpaid' : 'Settled'}</span>`),
     ]
   })
 
@@ -392,18 +406,20 @@ export function generateInHouseReportPDF(data: Record<string, unknown>): void {
 
   const rows = (d.reservations ?? []).map((r) => {
     const folioBalance = r.folios?.reduce((s, f) => s + f.balance, 0) ?? 0
-    const vip = r.guest?.vipLevel && r.guest.vipLevel !== 'none'
-      ? `<span class="badge badge-amber">VIP</span>`
+    const vipBadge = r.guest?.vipLevel && r.guest.vipLevel !== 'none'
+      ? '<span class="badge badge-amber">VIP</span>'
       : ''
     return [
       r.confirmationNo,
-      r.guest ? `${r.guest.firstName} ${r.guest.lastName} ${vip}` : '—',
+      r.guest
+        ? raw(`${esc(r.guest.firstName)} ${esc(r.guest.lastName)}${vipBadge ? ` ${vipBadge}` : ''}`)
+        : '—',
       r.room?.number ?? '—',
       r.room?.type?.name ?? '—',
       fmtDate(r.checkIn),
       fmtDate(r.checkOut),
       fmtCurrency(folioBalance),
-      `<span class="badge ${r.status === 'checked_in' ? 'badge-green' : 'badge-blue'}">${r.status}</span>`,
+      raw(`<span class="badge ${r.status === 'checked_in' ? 'badge-green' : 'badge-blue'}">${esc(r.status)}</span>`),
     ]
   })
 
@@ -447,7 +463,7 @@ export function generateRoomMovesReportPDF(data: Record<string, unknown>): void 
     m.confirmationNo,
     m.fromRoomNumber,
     m.toRoomNumber,
-    `<span class="badge badge-blue">${m.moveType}</span>`,
+    raw(`<span class="badge badge-blue">${esc(m.moveType)}</span>`),
     m.reason || '—',
     m.changedByName || '—',
     fmtDateTime(m.createdAt),

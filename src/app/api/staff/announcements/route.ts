@@ -72,6 +72,12 @@ export async function POST(req: NextRequest) {
 
 // PUT /api/staff/announcements - Update announcement (pin, expire, etc.)
 export async function PUT(req: NextRequest) {
+  // SECURITY FIX (H-5): this handler previously had NO auth call — any caller
+  // with a garbage Bearer header could edit pinned staff-wide announcements
+  // (a ready-made internal phishing vector).
+  const auth = await requireAuth(req, ['admin', 'gm', 'manager'])
+  if (auth instanceof NextResponse) return auth
+
   try {
     const propertyId = await resolvePropertyId(req)
     const body = await req.json()

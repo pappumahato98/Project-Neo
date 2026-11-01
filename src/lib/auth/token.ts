@@ -76,7 +76,50 @@ export async function verifyAccessToken(token: string): Promise<JwtPayload | nul
     const { payload } = await jwtVerify(token, JWT_SECRET, {
       issuer: 'meridian-pms',
     })
+    // Defense-in-depth: access tokens must never carry the 2FA-pending purpose
+    if ((payload as Record<string, unknown>).purpose === '2fa_pending') return null
     return payload as unknown as JwtPayload
+  } catch {
+    return null
+  }
+}
+
+// ─── 2FA Pending Token ──────────────────────────────────────────
+//
+// SECURITY: After a successful password check on a 2FA-enabled account,
+// the login route issues ONLY this short-lived pending token — never a
+// real access token. The real session is minted exclusively by
+// /api/auth/verify-2fa after the TOTP/backup code validates.
+// Purpose-binding prevents a pending token from ever being accepted
+// as an Authorization Bearer credential.
+
+const TWO_FACTOR_PENDING_TTL = '5m'
+
+export type TwoFactorPendingPayload = {
+  sub: string // userId
+  email: string
+}
+
+export async function signTwoFactorPendingToken(user: { id: string; email: string }): Promise<string> {
+  return new SignJWT({
+    sub: user.id,
+    email: user.email,
+    purpose: '2fa_pending',
+  } as Record<string, unknown>)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime(TWO_FACTOR_PENDING_TTL)
+    .setIssuer('meridian-pms')
+    .setJti(crypto.randomUUID())
+    .sign(JWT_SECRET)
+}
+
+export async function verifyTwoFactorPendingToken(token: string): Promise<TwoFactorPendingPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, JWT_SECRET, { issuer: 'meridian-pms' })
+    if ((payload as Record<string, unknown>).purpose !== '2fa_pending') return null
+    if (typeof payload.sub !== 'string' || !payload.sub) return null
+    return { sub: payload.sub, email: String(payload.email ?? '') }
   } catch {
     return null
   }

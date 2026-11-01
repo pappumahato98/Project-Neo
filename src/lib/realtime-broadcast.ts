@@ -19,9 +19,17 @@ export function broadcast(event: string, data: Record<string, unknown>): Promise
   // Guard against server-side rendering / edge runtimes without fetch
   if (typeof fetch === 'undefined') return Promise.resolve()
 
+  // SECURITY FIX: /broadcast now requires the internal shared secret
+  // (REALTIME_INTERNAL_SECRET, falling back to JWT_SECRET) so arbitrary
+  // internet callers cannot inject events into connected clients.
+  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+
   return fetch(`${REALTIME_SERVICE_URL}/broadcast`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(internalSecret ? { 'X-Internal-Secret': internalSecret } : {}),
+    },
     body: JSON.stringify({ event, data }),
     // Never let a slow broadcast delay a mutation response
     signal: AbortSignal.timeout(2000),

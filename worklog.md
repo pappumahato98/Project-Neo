@@ -1469,3 +1469,35 @@ E2E verified in browser (zero page errors, zero console errors):
 - Golden path: T3 → guest "Hari Gurung" → Draft Beer ×2 → Send order → rail "Table 3 0m Hari Gurung Rs 1,017" + BILL footer on same page → Pay → Rs 1,100 quick-tender → settle → receipt w/ Change 83.00 + Cashier
 - T2 → 2× Draft Beer → Send → Pay → settled (earlier pass) — all without leaving the page
 - Lint: 0 errors (105 warnings — unchanged baseline); scoped tsc: 0 errors in POS files
+
+---
+
+## Session 18 — Full-Security Audit & Hardening (white-box pentest → remediation)
+
+**Request:** simulate every attack path against the ERP ("think like an attacker"), show detailed findings everywhere, then fix the high-level issues.
+
+**Method:** 3 parallel audit agents (API surface / client-side / infrastructure) → consolidated report → remediation → live re-verification of every critical fix.
+
+### Findings fixed (full detail in SECURITY_AUDIT.md)
+- **C-1** Auth cache keyed on `token.substring(0,32)` → cross-user impersonation w/ invalid token (all JWTs share the prefix). Fix: SHA-256 full-token cache key. *Verified: forged prefix-collision token → 401 after victim cache warm-up.*
+- **C-2/C-3** 2FA never enforced at login; verify-2fa trusted client userId, `auth:2fa` rate limit was a no-op (missing from RATE_LIMITS), DB errors failed open, dev demo code minted tokens for any userId. Fix: login returns 5-min purpose-bound pendingToken only; verify-2fa validates it, per-IP + per-account lockouts, fail-closed; pending tokens rejected as Bearer creds. *Verified E2E in browser: login → 2FA screen → 123456 → dashboard.*
+- **C-4** /api/audit-trail had NO auth (security log + user directory leak). Fix: requireAuth(['admin','gm']). *Was 200 w/ garbage Bearer → now 401.*
+- **C-5** /api/db-setup reset admin passwords to known defaults + 0-user token bypass. Fix: timing-safe token always required, existing users never touched, prod-gated (ALLOW_DB_SETUP=1).
+- **C-6** Open signup + hardcoded super-admin emails = permanent takeover via email squatting. Fix: reserved emails rejected (403 + critical event), prod signups inactive until admin activation, password complexity.
+- **H-1** `x-property-id` header trusted by ~330 queries (cross-tenant IDOR). Fix: central enforcement in requireAuth (GM+/super-admin any property; others pinned to primary). *Verified: staff + foreign property → 403.*
+- **H-2** Finance/HR/report routes role-less (salaries, journal, periods, banks, P&L…). Fix: role arrays on 19 route files. *Verified: staff → 403 on salary-structures.*
+- **H-3/F-04** /api/settings returned DECRYPTED secrets to any user; PUT un-gated; encryption failed open; **smtpPassword never matched the case-sensitive sensitive-key regex** (plaintext at rest). Fix: mask-only transport (••••••••), admin/gm-only PUT, fail-closed encryption, case-insensitive matcher, SMTP reader decrypts. *Verified: stored value `enc:v1:…`, GET/PUT masked, staff 403.*
+- **H-4** Reset-link host-header poisoning → base URL from server config only.
+- **H-5** PUT /api/staff/shifts + /announcements had no auth call → requireAuth added.
+- **F-01** Stored XSS in all print/PDF pipelines (document.write, zero escaping). Fix: new lib/escape-html; 8 files escaped (print.ts, pdf-report.ts w/ raw() opt-in for badges, FolioView, GuestLedgerView, ReservationsView, SettlementView, DeparturesView, ShiftHandoverView); fixed pre-existing 0x08-in-regex quirk.
+- **F-02** JWT + PII in localStorage → token memory-only (silent refresh re-mints), PII stripped from persisted user, legacy tokens scrubbed.
+- **F-05** POS snapshots (guest PII) survived logout → keys user-scoped (`neopos:snap:u:{userId}:…`) + logout purges all snapshots/settings. *Verified in browser.*
+- **F-07** POS comp/discount/void/refund/unsettle with no server authority + client-supplied approvedBy → tiered role gates (supervisor+/manager+), approver = authenticated identity. *Verified: staff comp_order → 403.*
+- **M-1/M-2/M-4/M-5/M-6/M-8/SEED-1** cbms-status auth, login enumeration, attendance buddy-punching, payroll scoping/processor, debug/health secret minimization, password policy, seed `?seed=true` bypass → internal secret. *All verified.*
+- **INFRA** realtime :3004 rewritten: JWT handshake, /broadcast X-Internal-Secret, CORS lock, 1MB body cap, 127.0.0.1 bind, sealed mode. *Verified: unauth broadcast → 401.* .env: strong JWT_SECRET + REALTIME_INTERNAL_SECRET generated; dev.db/prisma/dev.db untracked from git + .gitignore; Supabase RLS policies for all 21 realtime-published tables (deny-by-default for anon); .env.example documents secret generation.
+
+### Verification
+- curl suite: all 12 attack reproductions now blocked (see SECURITY_AUDIT.md §4); rate limiter confirmed by tripping it (429 + Retry-After).
+- Browser E2E: full 2FA login → property → dashboard → POS Terminal; zero page/console errors; screenshots in download/security-{dashboard,pos}-verify.png.
+- Lint: 0 errors (106 warnings — pre-existing baseline).
+- Reseeded demo DB (was empty); admin 2FA enabled to demo the hardened flow (login admin@meridian.com/admin123 → code 123456).

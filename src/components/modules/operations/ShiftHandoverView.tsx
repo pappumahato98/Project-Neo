@@ -29,6 +29,7 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion'
 import { EmptyState, ErrorState, SuccessDialog } from '@/components/shared/states'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface VIPGuest {
@@ -189,12 +190,12 @@ export function ShiftHandoverView() {
 <body>
   <div class="header">
     <div class="hotel-name">Shift Handover Report</div>
-    <div class="title">${data.shiftType} Shift</div>
+    <div class="title">${esc(data.shiftType)} Shift</div>
     <div class="date">Generated: ${format(new Date(data.generatedAt), 'MMM dd, yyyy hh:mm a')}</div>
   </div>
   <div class="info">
-    <div class="info-row"><span class="info-label">Outgoing Supervisor:</span><span class="info-value">${data.outgoingSupervisor}</span></div>
-    <div class="info-row"><span class="info-label">Incoming Supervisor:</span><span class="info-value">${data.incomingSupervisor}</span></div>
+    <div class="info-row"><span class="info-label">Outgoing Supervisor:</span><span class="info-value">${esc(data.outgoingSupervisor)}</span></div>
+    <div class="info-row"><span class="info-label">Incoming Supervisor:</span><span class="info-value">${esc(data.incomingSupervisor)}</span></div>
   </div>
   <div class="section">
     <div class="section-title">Guest Statistics</div>
@@ -213,8 +214,8 @@ export function ShiftHandoverView() {
     <div class="row"><span>Cashier Balance:</span><span>${formatNPR(s.cashierBalance)}</span></div>
     <div class="row"><span>Folios Above Credit Limit:</span><span>${s.pendingFoliosAboveCredit}</span></div>
   </div>
-  ${s.vipInHouse.length > 0 ? `<div class="section"><div class="section-title">VIP In-House</div>${s.vipInHouse.map(v => `<div class="row"><span>${v.name} - Room ${v.room}</span></div><div class="row" style="color:#666;"><span>${v.reason}</span></div>`).join('')}</div>` : ''}
-  ${s.specialNotes.length > 0 ? `<div class="section"><div class="section-title">Special Notes</div>${s.specialNotes.map((n, i) => `<div class="row"><span>${i + 1}. ${n}</span></div>`).join('')}</div>` : ''}
+  ${s.vipInHouse.length > 0 ? `<div class="section"><div class="section-title">VIP In-House</div>${s.vipInHouse.map(v => `<div class="row"><span>${esc(v.name)} - Room ${esc(v.room)}</span></div><div class="row" style="color:#666;"><span>${esc(v.reason)}</span></div>`).join('')}</div>` : ''}
+  ${s.specialNotes.length > 0 ? `<div class="section"><div class="section-title">Special Notes</div>${s.specialNotes.map((n, i) => `<div class="row"><span>${i + 1}. ${esc(n)}</span></div>`).join('')}</div>` : ''}
   <div class="footer">
     <p>Shift Handover — Confidential</p>
   </div>

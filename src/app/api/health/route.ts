@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { hasPostgresConfigured, hasDatabaseConfigured } from '@/lib/env'
-import { isPoolTimeoutError, poolTimeoutResponse, getDbDiagnostics } from '@/lib/db'
+import { isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 
 // Cache DB check for 2 minutes (Render health checks every ~15-30s)
 let _lastCheck: { ok: boolean; detail: string; ts: number } | null = null
@@ -18,21 +18,14 @@ export async function GET() {
   } else if (!hasDatabaseConfigured()) {
     checks.push({ name: 'DATABASE_URL', ok: false, detail: 'invalid format' })
   } else {
-    const diag = getDbDiagnostics()
-    checks.push({
-      name: 'DATABASE_URL',
-      ok: true,
-      detail: diag.isSupabase ? 'Supabase PostgreSQL' : diag.isPostgres ? 'PostgreSQL' : 'SQLite',
-    })
+    checks.push({ name: 'DATABASE_URL', ok: true, detail: 'configured' })
   }
 
   // 2. JWT Auth configuration
+  // SECURITY FIX (M-6): public endpoint — do not disclose secret length or
+  // stack configuration details beyond ok/not-ok.
   const jwtSecret = process.env.JWT_SECRET
-  if (!jwtSecret || jwtSecret.length < 32) {
-    checks.push({ name: 'jwt.secret', ok: false, detail: 'too short' })
-  } else {
-    checks.push({ name: 'jwt.secret', ok: true, detail: `${jwtSecret.length} chars` })
-  }
+  checks.push({ name: 'jwt.secret', ok: !!jwtSecret && jwtSecret.length >= 32, detail: jwtSecret ? 'configured' : 'missing' })
 
   // 3. App mode
   checks.push({ name: 'app.auth', ok: true, detail: 'JWT (self-contained)' })

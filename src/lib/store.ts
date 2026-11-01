@@ -41,8 +41,28 @@ interface AuthState {
   _setHasHydrated: (v: boolean) => void
 }
 
-// Auth store — persisted to localStorage for instant restore.
+// Auth store — user identity persisted to localStorage for instant
+// restore; the ACCESS TOKEN IS NEVER PERSISTED (SECURITY FIX F-02).
+// It lives only in module memory (see lib/supabase/client.ts) and is
+// re-minted on page load via the httpOnly refresh cookie. This ensures an
+// XSS payload or a shared-terminal devtools user cannot steal a reusable
+// bearer token from storage. Persisted user data is also stripped of PII
+// (phone, DOB, address, ID number, nationality, gender).
 // _hasHydrated is excluded from persistence (always starts false on server).
+const PERSISTED_USER_FIELDS = [
+  'id', 'email', 'firstName', 'lastName', 'role',
+  'department', 'position', 'avatarUrl', 'twoFactorEnabled',
+] as const
+
+function stripPii(user: AuthUser | null): Partial<AuthUser> | null {
+  if (!user) return null
+  const safe: Record<string, unknown> = {}
+  for (const field of PERSISTED_USER_FIELDS) {
+    if (user[field] !== undefined) safe[field] = user[field]
+  }
+  return safe as Partial<AuthUser>
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
@@ -51,7 +71,26 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       _hasHydrated: false,
       login: (user, token) => set({ user, isAuthenticated: true, token }),
-      logout: () => set({ user: null, isAuthenticated: false, token: null }),
+      logout: () => {
+        set({ user: null, isAuthenticated: false, token: null })
+        // SECURITY FIX (F-05): clear session-scoped caches on logout.
+        // POS snapshots (neopos:snap:*) cache guest PII (names, rooms,
+        // folio balances, notes) and meridian-settings held configuration —
+        // previously all of it survived "logout" on shared terminals.
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            const keysToRemove: string[] = []
+            for (let i = 0; i < window.localStorage.length; i++) {
+              const key = window.localStorage.key(i)
+              if (key && (key.startsWith('neopos:snap:') || key.startsWith('neopos:settings:'))) {
+                keysToRemove.push(key)
+              }
+            }
+            for (const key of keysToRemove) window.localStorage.removeItem(key)
+            window.localStorage.removeItem('meridian-settings')
+          }
+        } catch { /* storage unavailable — ignore */ }
+      },
       updateUser: (updates) =>
         set((state) => ({
           user: state.user ? { ...state.user, ...updates } : null,
@@ -61,9 +100,9 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'meridian-auth',
       partialize: (state) => ({
-        user: state.user,
+        // SECURITY FIX (F-02): token intentionally NOT persisted.
+        user: stripPii(state.user),
         isAuthenticated: state.isAuthenticated,
-        token: state.token,
       }),
       onRehydrateStorage: () => (state) => {
         // Mark as hydrated immediately when localStorage restores

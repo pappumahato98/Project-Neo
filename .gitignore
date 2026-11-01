@@ -103,3 +103,7 @@ scripts/start-dev.sh
 # Dev server PID file (runtime artifact)
 .next-dev.pid
 tunnel.log
+
+# SECURITY: never commit SQLite databases (contain password hashes & PII)
+/*.db
+/prisma/*.db

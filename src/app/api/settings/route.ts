@@ -9,20 +9,35 @@ import { logSecurityEvent } from '@/lib/security/audit'
 
 // ─── Sensitive Setting Keys ────────────────────────────────────────
 // Keys matching these patterns are encrypted at rest using AES-256-GCM.
-const SENSITIVE_KEY_PATTERNS = [
+// SECURITY FIX (H-3 follow-up): matching is now case-insensitive and
+// underscore-agnostic — the previous case-sensitive /_password$/ pattern
+// never matched camelCase keys like `smtpPassword`, so SMTP passwords were
+// silently stored (and once returned) in PLAINTEXT.
+const SENSITIVE_KEY_PATTERNS: Array<string | RegExp> = [
   'cbms_password',
   'cbms_username',
-  /_secret$/,
-  /_apiKey$/,
-  /_password$/,
-  /_token$/,
+  /password$/,
+  /secret$/,
+  /api[-_]?key$/,
+  /token$/,
 ]
 
 function isSensitiveKey(key: string): boolean {
+  const k = key.toLowerCase()
   return SENSITIVE_KEY_PATTERNS.some(p =>
-    typeof p === 'string' ? key === p : (p as RegExp).test(key)
+    typeof p === 'string' ? k === p : (p as RegExp).test(k)
   )
 }
+
+// SECURITY FIX (H-3/F-04): placeholder returned to clients in place of any
+// sensitive value. Real secrets are NEVER sent to the browser anymore —
+// previously GET decrypted smtpPassword / cbms_username / cbms_password /
+// *_secret / *_apiKey / *_token and returned them in plaintext to ANY
+// authenticated staff user (and the client persisted them to
+// localStorage). A non-empty stored value now renders as this mask for
+// admins and is omitted entirely for non-admins. PUT ignores entries that
+// come back unchanged as the mask.
+const SECRET_MASK = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'
 
 // ─── Default Settings ───────────────────────────────────────────
 const DEFAULT_SETTINGS: Record<string, unknown> = {
@@ -290,19 +305,40 @@ export async function GET(req: NextRequest) {
   try {
     // ── Property isolation: scope settings to the active property ──
     const propertyId = await resolvePropertyId(req)
+    // SECURITY FIX (H-3/F-04): sensitive values are no longer decrypted for
+    // the response. The cached map stores sensitive keys as `null`
+    // ("exists, hidden"); the per-request post-processing below decides what
+    // the caller actually sees (mask for admin/gm, omission for everyone else).
     const result = await getOrSet(propertyCacheKey('settings:all', propertyId), async () => {
       const count = await db.systemSetting.count({ where: { propertyId } })
       if (count === 0) await seedDefaults(propertyId)
       const settings = await db.systemSetting.findMany({ where: { propertyId } })
       const map: Record<string, unknown> = {}
       for (const s of settings) {
-        // Decrypt sensitive settings at read time
-        const rawValue = isSensitiveKey(s.key) && isEncrypted(s.value) ? decrypt(s.value) : s.value
-        map[s.key] = parseValue(rawValue, s.type)
+        if (isSensitiveKey(s.key)) {
+          // Never decrypt for transport — presence flag only
+          map[s.key] = s.value ? null : ''
+          continue
+        }
+        map[s.key] = parseValue(s.value, s.type)
       }
       return map
     }, 5 * 60 * 1000)
-    return cachedJson(result, req, { tier: 'long' })
+
+    // Per-role post-processing (cache stores the safe intermediate form)
+    const userLevel = { admin: 5, gm: 4, manager: 3, supervisor: 2, staff: 1 }[auth.user.role] ?? 0
+    const isPrivileged = userLevel >= 4
+    const safeResult: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(result)) {
+      if (isSensitiveKey(key)) {
+        if (!isPrivileged) continue // omit entirely for non-admin/gm
+        safeResult[key] = value === null ? SECRET_MASK : ''
+      } else {
+        safeResult[key] = value
+      }
+    }
+
+    return cachedJson(safeResult, req, { tier: 'long' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Settings GET error:', error)
@@ -314,7 +350,11 @@ export async function GET(req: NextRequest) {
 
 // ─── PUT: Upsert settings and return full settings object ───────
 export async function PUT(request: NextRequest) {
-  const auth = await requireAuth(request)
+  // SECURITY FIX (H-3): settings mutations (tax rates, SMTP/webhook/tax-portal
+  // credentials, payment-acceptance flags) are admin/gm-only. Previously any
+  // authenticated staff user could overwrite them — e.g. repoint smtpHost to
+  // intercept password-reset emails.
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
   // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
@@ -325,7 +365,13 @@ export async function PUT(request: NextRequest) {
 
     const body: Record<string, unknown> = await request.json()
 
-    const entries = Object.entries(body)
+    const entries = Object.entries(body).filter(([key, value]) => {
+      // SECURITY FIX (H-3): a sensitive value echoing the read-time mask back
+      // means "unchanged" — skip it instead of overwriting the stored secret
+      // with mask characters.
+      if (isSensitiveKey(key) && value === SECRET_MASK) return false
+      return true
+    })
 
     await Promise.all(
       entries.map(([key, value]) => {
@@ -338,8 +384,11 @@ export async function PUT(request: NextRequest) {
           try {
             serialized = encryptIfNeeded(serialized)
           } catch (encErr) {
-            console.error(`[settings] Failed to encrypt sensitive key "${key}":`, encErr)
-            // Continue with plaintext — better than failing the save
+            // SECURITY FIX (H-3): fail CLOSED. Previously fell back to storing
+            // the secret in PLAINTEXT "better than failing the save" — a silent
+            // at-rest protection downgrade triggered by any crypto error.
+            console.error(`[settings] Refusing to store sensitive key "${key}" unencrypted:`, encErr)
+            return Promise.reject(new Error(`Failed to encrypt sensitive setting "${key}" — not saved.`))
           }
         }
 
@@ -385,13 +434,17 @@ export async function PUT(request: NextRequest) {
       details: `Settings updated: ${entries.map(([k]) => k).join(', ')}`,
     })
 
-    // Return full settings after update (decrypt sensitive values)
+    // Return full settings after update
+    // SECURITY FIX (H-3): never decrypt secrets for transport — mask them.
     const settings = await db.systemSetting.findMany({ where: { propertyId } })
 
     const result: Record<string, unknown> = {}
     for (const s of settings) {
-      const rawValue = isSensitiveKey(s.key) && isEncrypted(s.value) ? decrypt(s.value) : s.value
-      result[s.key] = parseValue(rawValue, s.type)
+      if (isSensitiveKey(s.key)) {
+        result[s.key] = s.value ? SECRET_MASK : ''
+        continue
+      }
+      result[s.key] = parseValue(s.value, s.type)
     }
 
     return NextResponse.json(result, { headers: clearCacheHeaders() })

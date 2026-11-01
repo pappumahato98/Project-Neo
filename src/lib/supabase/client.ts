@@ -34,7 +34,12 @@ let _csrfToken: string | null = null
 const CSRF_SESSION_KEY = '__meridian_csrf_st'
 
 if (typeof window !== 'undefined') {
-  // Restore access token from Zustand persisted store
+  // SECURITY FIX (F-02): the access token is NO LONGER persisted to
+  // localStorage (see store.ts partialize). On a cold page load the token
+  // is restored by providers.tsx via the silent refresh flow (httpOnly
+  // refresh cookie → /api/auth/refresh → setAccessToken). The legacy
+  // restore below only reads a token that may still exist from an OLDER
+  // session's storage — and removes it so it can't linger.
   try {
     const raw = localStorage.getItem('meridian-auth')
     if (raw) {
@@ -43,6 +48,11 @@ if (typeof window !== 'undefined') {
       const token = parsed?.state?.token ?? parsed?.token
       if (token && typeof token === 'string') {
         _accessToken = token
+        // Scrub the legacy persisted token so it stops surviving reloads
+        try {
+          const state = { ...(parsed?.state ?? {}), token: undefined }
+          localStorage.setItem('meridian-auth', JSON.stringify({ ...parsed, state }))
+        } catch { /* best-effort scrub */ }
       }
     }
   } catch {

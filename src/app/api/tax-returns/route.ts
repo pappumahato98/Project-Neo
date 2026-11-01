@@ -8,7 +8,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── GET: Tax Returns List ─────────────────────────────────────────────
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
 
 // ─── POST: Create Tax Return ───────────────────────────────────────────
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
 
 // ─── PATCH: Update Tax Return ──────────────────────────────────────────
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -181,7 +181,7 @@ export async function PATCH(request: NextRequest) {
 
 // ─── DELETE: Delete Tax Return ─────────────────────────────────────────
 export async function DELETE(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)

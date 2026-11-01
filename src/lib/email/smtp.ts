@@ -49,11 +49,21 @@ export async function getSmtpSettingsFromDb(): Promise<SmtpSettings | null> {
     const host = map.smtpHost?.trim()
     if (!host) return null
 
+    // SECURITY (H-3 follow-up): smtpPassword is now encrypted at rest
+    // (case-insensitive sensitive-key matching). Decrypt for transport use.
+    let pass = map.smtpPassword || ''
+    if (pass) {
+      const { decrypt, isEncrypted } = await import('@/lib/security/encrypt')
+      if (isEncrypted(pass)) {
+        try { pass = decrypt(pass) } catch { pass = '' }
+      }
+    }
+
     return {
       host,
       port: parseInt(map.smtpPort || '587', 10),
       user: map.smtpUser || '',
-      pass: map.smtpPassword || '',
+      pass,
       encryption: (map.smtpEncryption as SmtpSettings['encryption']) || 'tls',
       fromName: map.emailFromName || 'Hotel PMS',
       fromEmail: map.smtpUser || 'noreply@example.com', // fallback: use smtpUser as from

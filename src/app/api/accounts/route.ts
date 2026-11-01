@@ -83,7 +83,7 @@ const DEFAULT_CHART_OF_ACCOUNTS = [
 ]
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req)
+  const auth = await requireAuth(req, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(req)
@@ -308,7 +308,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = await requireAuth(req) // Any authenticated user can edit accounts
+  const auth = await requireAuth(req, ['admin', 'gm']) // Any authenticated user can edit accounts
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(req)
@@ -347,7 +347,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req) // Any authenticated user can create accounts
+  const auth = await requireAuth(req, ['admin', 'gm']) // Any authenticated user can create accounts
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(req)

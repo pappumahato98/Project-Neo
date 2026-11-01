@@ -1,5 +1,7 @@
 // ─── Print Utility for Hotel PMS ──────────────────────────────────────
 
+import { escapeHtml as esc } from '@/lib/escape-html'
+
 interface PrintReceiptData {
   hotelName: string
   title: string
@@ -68,37 +70,37 @@ export function openPrintDialog(data: PrintReceiptData) {
 </head>
 <body>
   <div class="header">
-    <div class="hotel-name">${hotelName}</div>
-    <div class="title">${title}</div>
-    <div class="date">${date}</div>
+    <div class="hotel-name">${esc(hotelName)}</div>
+    <div class="title">${esc(title)}</div>
+    <div class="date">${esc(date)}</div>
   </div>
 
   <div class="info">
-    <div class="info-row"><span class="info-label">Guest:</span><span class="info-value">${guestName}</span></div>
-    <div class="info-row"><span class="info-label">Room:</span><span class="info-value">${roomNumber}${roomType ? ` (${roomType})` : ''}</span></div>
-    ${checkIn ? `<div class="info-row"><span class="info-label">Check-in:</span><span class="info-value">${checkIn}</span></div>` : ''}
-    ${checkOut ? `<div class="info-row"><span class="info-label">Check-out:</span><span class="info-value">${checkOut}</span></div>` : ''}
-    ${confirmationNo ? `<div class="info-row"><span class="info-label">Conf#:</span><span class="info-value">${confirmationNo}</span></div>` : ''}
+    <div class="info-row"><span class="info-label">Guest:</span><span class="info-value">${esc(guestName)}</span></div>
+    <div class="info-row"><span class="info-label">Room:</span><span class="info-value">${esc(roomNumber)}${roomType ? ` (${esc(roomType)})` : ''}</span></div>
+    ${checkIn ? `<div class="info-row"><span class="info-label">Check-in:</span><span class="info-value">${esc(checkIn)}</span></div>` : ''}
+    ${checkOut ? `<div class="info-row"><span class="info-label">Check-out:</span><span class="info-value">${esc(checkOut)}</span></div>` : ''}
+    ${confirmationNo ? `<div class="info-row"><span class="info-label">Conf#:</span><span class="info-value">${esc(confirmationNo)}</span></div>` : ''}
   </div>
 
   <div class="items">
     ${charges.map(c => `
       <div class="item-row">
-        <span class="item-desc">${c.description}</span>
-        <span class="${c.type === 'charge' ? 'charge' : 'payment'}">${c.type === 'charge' ? '' : '-'}${currency} ${c.amount.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+        <span class="item-desc">${esc(c.description)}</span>
+        <span class="${c.type === 'charge' ? 'charge' : 'payment'}">${c.type === 'charge' ? '' : '-'}${esc(currency)} ${c.amount.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
       </div>
     `).join('')}
   </div>
 
   <div class="totals">
-    <div class="total-row"><span>Total Charges:</span><span>${currency} ${totalCharges.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
-    <div class="total-row"><span>Total Payments:</span><span>-${currency} ${totalPayments.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
-    <div class="balance-row"><span>BALANCE:</span><span class="${balance > 0 ? 'balance-negative' : 'balance-positive'}">${currency} ${balance.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+    <div class="total-row"><span>Total Charges:</span><span>${esc(currency)} ${totalCharges.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+    <div class="total-row"><span>Total Payments:</span><span>-${esc(currency)} ${totalPayments.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+    <div class="balance-row"><span>BALANCE:</span><span class="${balance > 0 ? 'balance-negative' : 'balance-positive'}">${esc(currency)} ${balance.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
   </div>
 
   <div class="footer">
     <p>Thank you for staying with us!</p>
-    <p>${hotelName} — Where Comfort Meets Luxury</p>
+    <p>${esc(hotelName)} — Where Comfort Meets Luxury</p>
   </div>
 
   <div class="divider">- - - - - - - - - - - - - -</div>

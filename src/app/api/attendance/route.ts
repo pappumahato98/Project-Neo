@@ -76,6 +76,25 @@ export async function POST(request: NextRequest) {
     const { action } = body
     const propertyId = await resolvePropertyId(request)
 
+    // SECURITY FIX (M-4): buddy-punching prevention. Previously ANY staff
+    // token could clock in/out as ANY employeeId from the request body.
+    // Non-privileged users may now only record attendance for the Employee
+    // record linked to their own email; supervisor+ can record on behalf
+    // of others (legitimate managerial practice).
+    const requestedEmployeeId = body.employeeId != null ? String(body.employeeId) : ''
+    if (requestedEmployeeId) {
+      const isPrivileged = ['supervisor', 'manager', 'gm', 'admin'].includes(auth.user.role)
+      if (!isPrivileged) {
+        const own = await db.employee.findFirst({
+          where: { email: auth.user.email },
+          select: { id: true },
+        })
+        if (!own || own.id !== requestedEmployeeId) {
+          return cachedError('You can only record attendance for yourself.', 403)
+        }
+      }
+    }
+
     // Clock-in action
     if (action === 'clock-in') {
       const { employeeId, employeeName, department, position, date } = body

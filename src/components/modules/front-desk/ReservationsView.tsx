@@ -43,6 +43,7 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNavigationStore, useSettingsStore, usePropertyStore, useFrontDeskContextStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -726,37 +727,37 @@ export function ReservationsView() {
   <div class="header">
     <div class="hotel-name">MERIDIAN HOTEL</div>
     <div class="title">Reservation Details</div>
-    <div class="date">${dateStr}</div>
+    <div class="date">${esc(dateStr)}</div>
   </div>
   <div class="section">
     <div class="section-title">Guest Information</div>
-    <div class="info-row"><span class="info-label">Name:</span><span class="info-value">${guestName}</span></div>
-    <div class="info-row"><span class="info-label">Email:</span><span class="info-value">${r.guest?.email || '—'}</span></div>
-    <div class="info-row"><span class="info-label">Phone:</span><span class="info-value">${r.guest?.phone || '—'}</span></div>
-    <div class="info-row"><span class="info-label">VIP:</span><span class="info-value">${r.guest?.vipLevel || 'none'}</span></div>
+    <div class="info-row"><span class="info-label">Name:</span><span class="info-value">${esc(guestName)}</span></div>
+    <div class="info-row"><span class="info-label">Email:</span><span class="info-value">${esc(r.guest?.email || '—')}</span></div>
+    <div class="info-row"><span class="info-label">Phone:</span><span class="info-value">${esc(r.guest?.phone || '—')}</span></div>
+    <div class="info-row"><span class="info-label">VIP:</span><span class="info-value">${esc(r.guest?.vipLevel || 'none')}</span></div>
   </div>
   <div class="section">
     <div class="section-title">Room & Dates</div>
-    <div class="info-row"><span class="info-label">Room:</span><span class="info-value">${roomNum} (${roomType})</span></div>
-    <div class="info-row"><span class="info-label">Check-in:</span><span class="info-value">${formatDate(r.checkIn)}</span></div>
-    <div class="info-row"><span class="info-label">Check-out:</span><span class="info-value">${formatDate(r.checkOut)}</span></div>
+    <div class="info-row"><span class="info-label">Room:</span><span class="info-value">${esc(roomNum)} (${esc(roomType)})</span></div>
+    <div class="info-row"><span class="info-label">Check-in:</span><span class="info-value">${esc(formatDate(r.checkIn))}</span></div>
+    <div class="info-row"><span class="info-label">Check-out:</span><span class="info-value">${esc(formatDate(r.checkOut))}</span></div>
     <div class="info-row"><span class="info-label">Nights:</span><span class="info-value">${nights}</span></div>
     <div class="info-row"><span class="info-label">Guests:</span><span class="info-value">${r.adults} adults${r.children > 0 ? `, ${r.children} children` : ''}</span></div>
   </div>
   <div class="section">
     <div class="section-title">Reservation Details</div>
-    <div class="info-row"><span class="info-label">Confirmation #:</span><span class="info-value">${r.confirmationNo}</span></div>
-    ${r.reservationNumber ? `<div class="info-row"><span class="info-label">Reservation #:</span><span class="info-value">${r.reservationNumber}</span></div>` : ''}
-    <div class="info-row"><span class="info-label">Status:</span><span class="info-value">${r.status.replace(/_/g, ' ').replace(/\w/g, l => l.toUpperCase())}</span></div>
-    <div class="info-row"><span class="info-label">Type:</span><span class="info-value">${r.reservationType.replace(/_/g, ' ').replace(/\w/g, l => l.toUpperCase())}</span></div>
-    <div class="info-row"><span class="info-label">Source:</span><span class="info-value">${(r.source || 'direct').replace(/_/g, ' ')}</span></div>
+    <div class="info-row"><span class="info-label">Confirmation #:</span><span class="info-value">${esc(r.confirmationNo)}</span></div>
+    ${r.reservationNumber ? `<div class="info-row"><span class="info-label">Reservation #:</span><span class="info-value">${esc(r.reservationNumber)}</span></div>` : ''}
+    <div class="info-row"><span class="info-label">Status:</span><span class="info-value">${esc(r.status.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))}</span></div>
+    <div class="info-row"><span class="info-label">Type:</span><span class="info-value">${esc(r.reservationType.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))}</span></div>
+    <div class="info-row"><span class="info-label">Source:</span><span class="info-value">${esc((r.source || 'direct').replace(/_/g, ' '))}</span></div>
     <div class="info-row"><span class="info-label">Rate/Night:</span><span class="info-value">${formatCurrency(r.roomRate)}</span></div>
     <div class="info-row"><span class="info-label">Total Amount:</span><span class="info-value">${formatCurrency(r.totalAmount)}</span></div>
     <div class="info-row"><span class="info-label">Paid:</span><span class="info-value">${formatCurrency(r.paidAmount)}</span></div>
     <div class="info-row"><span class="info-label">Guaranteed:</span><span class="info-value">${r.guaranteed ? 'Yes' : 'No'}</span></div>
-    ${r.company ? `<div class="info-row"><span class="info-label">Company:</span><span class="info-value">${r.company}</span></div>` : ''}
-    ${r.specialRequests ? `<div class="info-row"><span class="info-label">Special Requests:</span><span class="info-value">${r.specialRequests}</span></div>` : ''}
-    ${r.notes ? `<div class="info-row"><span class="info-label">Notes:</span><span class="info-value">${r.notes}</span></div>` : ''}
+    ${r.company ? `<div class="info-row"><span class="info-label">Company:</span><span class="info-value">${esc(r.company)}</span></div>` : ''}
+    ${r.specialRequests ? `<div class="info-row"><span class="info-label">Special Requests:</span><span class="info-value">${esc(r.specialRequests)}</span></div>` : ''}
+    ${r.notes ? `<div class="info-row"><span class="info-label">Notes:</span><span class="info-value">${esc(r.notes)}</span></div>` : ''}
   </div>
   <div class="footer">Generated: ${formatDateTime(new Date())}</div>
   <div class="no-print" style="text-align:center;margin-top:12px;">

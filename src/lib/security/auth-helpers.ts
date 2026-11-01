@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createHash } from 'crypto'
 import { verifyAccessToken } from '@/lib/auth/token'
 import { logSecurityEvent } from './audit'
 import { rateLimit, RATE_LIMITS } from './rate-limiter'
@@ -98,6 +99,21 @@ export async function broadcastSessionInvalidation(userId: string, reason: strin
 // ─── Auth Session ─────────────────────────────────────────────
 
 /**
+ * SECURITY FIX (C-1): Auth cache key derived from the FULL token.
+ *
+ * Previously keyed on `token.substring(0, 32)`. Because every HS256 JWT
+ * issued by this app shares the same ~31-char header+payload prefix, that
+ * truncated key collapsed the entire user population into ~4 buckets —
+ * allowing an attacker to send a garbage token whose prefix matched a
+ * recently-authenticated victim and be served THEIR cached identity
+ * (before signature verification ever ran). A SHA-256 over the complete
+ * token makes collisions cryptographically implausible.
+ */
+function tokenCacheKey(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+/**
  * Synchronous L1 cache check — returns AuthUser if cached and fresh.
  * This is the HOT PATH: ~1μs, zero async, zero DB, zero network.
  */
@@ -124,7 +140,7 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
   }
 
-  const cacheKey = token.substring(0, 32)
+  const cacheKey = tokenCacheKey(token)
 
   // L1: Local in-memory cache (SYNCHRONOUS, ~1μs)
   const l1Hit = checkL1Cache(cacheKey)
@@ -204,6 +220,52 @@ export function requireRole(...roles: string[]) {
   }
 }
 
+// ─── Property access validation (SECURITY FIX H-1) ────────────────────
+// The client-controlled `x-property-id` header was previously trusted
+// verbatim by every property-scoped query (~330 call sites): ANY staff
+// token could read/write guests, folios, payroll, POS and settings of
+// EVERY property in the database (cross-tenant IDOR). Enforcement now
+// happens centrally in requireAuth:
+//   • super-admins and GM+ may target any property (matches the switcher UX)
+//   • everyone else is pinned to the primary (first active) property
+
+let _primaryPropertyCache: { id: string | null; expiresAt: number } | null = null
+
+async function getPrimaryPropertyId(): Promise<string | null> {
+  if (_primaryPropertyCache && _primaryPropertyCache.expiresAt > Date.now()) {
+    return _primaryPropertyCache.id
+  }
+  try {
+    const { db } = await import('@/lib/db')
+    const prop = await db.property.findFirst({ where: { active: true }, select: { id: true } })
+    _primaryPropertyCache = { id: prop?.id ?? null, expiresAt: Date.now() + 60_000 }
+    return prop?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+async function validatePropertyAccess(req: NextRequest, user: AuthUser): Promise<NextResponse | null> {
+  const headerProp = req.headers.get('x-property-id')
+  if (!headerProp) return null // no explicit property → helpers fall back to primary
+  if (isSuperAdmin(user.email)) return null
+  const userLevel = ROLE_HIERARCHY[user.role] ?? 0
+  if (userLevel >= 4) return null // GM+ may switch properties
+
+  const primary = await getPrimaryPropertyId()
+  if (!primary) return null // cannot determine yet (bootstrap) — don't lock out
+  if (headerProp !== primary) {
+    logSecurityEvent({
+      type: 'privilege_escalation_attempt', level: 'warning',
+      userId: user.userId, email: user.email,
+      ipAddress: getClientIp(req), path: req.nextUrl.pathname, method: req.method,
+      details: `Cross-property access denied: user of role '${user.role}' targeted property ${headerProp}`,
+    })
+    return NextResponse.json({ error: 'You do not have access to this property.' }, { status: 403 })
+  }
+  return null
+}
+
 export async function requireAuth(req: NextRequest, requiredRoles?: string[]): Promise<{ user: AuthUser } | NextResponse> {
   const sessionOrError = await getAuthSession(req)
   if (sessionOrError instanceof NextResponse) return sessionOrError
@@ -213,6 +275,10 @@ export async function requireAuth(req: NextRequest, requiredRoles?: string[]): P
   const routeGroup = isWrite ? 'api:write' : 'api:read'
   const rateErr = await checkRateLimit(req, routeGroup, `${routeGroup}:${sessionOrError.userId}`)
   if (rateErr) return rateErr
+
+  // SECURITY FIX (H-1): enforce tenant isolation on the x-property-id header
+  const propErr = await validatePropertyAccess(req, sessionOrError)
+  if (propErr) return propErr
 
   if (requiredRoles && requiredRoles.length > 0) {
     const roleCheck = await requireRole(...requiredRoles)(req, sessionOrError)

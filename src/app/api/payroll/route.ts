@@ -107,6 +107,18 @@ export async function PATCH(request: NextRequest) {
       return cachedError('ID is required', 400)
     }
 
+    // SECURITY FIX (M-5): property scoping + server-derived processor.
+    // Previously the bare id allowed cross-property payroll edits, and
+    // `processedBy` was accepted verbatim from the client (audit-trail
+    // forgery). The processor of record is now always the authenticated
+    // identity, and the update is scoped to the caller's property.
+    const propertyId = await resolvePropertyId(request)
+    const existing = await db.payroll.findFirst({ where: { id }, select: { id: true, propertyId: true } })
+    if (!existing || existing.propertyId !== propertyId) {
+      return cachedError('Payroll record not found', 404)
+    }
+    const authenticatedName = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+
     const record = await db.payroll.update({
       where: { id },
       data: {
@@ -116,15 +128,14 @@ export async function PATCH(request: NextRequest) {
         deductions: data.deductions ?? undefined,
         netPay: data.netPay ?? undefined,
         status: data.status ?? undefined,
-        processedBy: data.processedBy ?? undefined,
-        processedAt: data.processedAt ? new Date(data.processedAt) : undefined,
+        processedBy: authenticatedName,
+        processedAt: data.processedAt ? new Date(data.processedAt) : new Date(),
       },
     })
 
     // Auto-post journal entry when payroll is processed
     if (data.status === 'processed' && record.netPay > 0) {
       const grossPay = (record.baseSalary || 0) + (record.variablePay || 0) + (record.overtime || 0)
-      const postedBy = data.processedBy || `${auth.user.firstName} ${auth.user.lastName}`
       postPayroll({
         employeeName: record.employeeName,
         department: record.department,
@@ -132,7 +143,7 @@ export async function PATCH(request: NextRequest) {
         deductions: record.deductions,
         netPay: record.netPay,
         month: record.month,
-        postedBy,
+        postedBy: authenticatedName,
       }).catch(() => {})
     }
 

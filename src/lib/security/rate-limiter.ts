@@ -166,6 +166,14 @@ export const RATE_LIMITS: Record<string, RateLimitConfig> = {
   'auth:reset-password':  { maxRequests: 3,  windowMs: 15 * 60_000 },
   'auth:refresh':         { maxRequests: 10, windowMs: 60_000 },
 
+  // SECURITY FIX (C-3): previously 'auth:2fa' was referenced by verify-2fa
+  // but MISSING from this table — checkRateLimit() silently returned null,
+  // making the 2FA brute-force limit a no-op. 6-digit TOTP has 10^6 space;
+  // 5 attempts / 5 min per IP plus a per-account window makes online
+  // brute force infeasible (~2×10⁻⁵ success probability per window).
+  'auth:2fa':             { maxRequests: 5,  windowMs: 5 * 60_000 },
+  'auth:2fa:user':        { maxRequests: 5,  windowMs: 15 * 60_000 },
+
   // Authenticated endpoints — per-user (generous — cache headers handle real throttling)
   'api:read':             { maxRequests: 300, windowMs: 60_000 },
   'api:write':            { maxRequests: 60,  windowMs: 60_000 },

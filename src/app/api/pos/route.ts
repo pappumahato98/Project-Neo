@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
 
@@ -683,6 +683,26 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
     const action = String(body.action ?? '')
     const postedBy = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+
+    // ── SECURITY FIX (F-07): server-side authority for money-impacting actions ──
+    // Previously ANY authenticated staff token could comp 100% of bills,
+    // apply unlimited discounts, void/unsettle settled bills and refund
+    // payments — with a client-supplied free-text "approvedBy" as the only
+    // "control". Authority is now enforced from the authenticated session:
+    //   • supervisor+ : apply_discount, cancel_order
+    //   • manager+   : comp_order, comp_item, void_order, refund_order,
+    //                  unsettle_order
+    // The recorded approver is always the authenticated identity (postedBy),
+    // never client free text.
+    const SUPERVISOR_ACTIONS = new Set(['apply_discount', 'cancel_order'])
+    const MANAGER_ACTIONS = new Set(['comp_order', 'comp_item', 'void_order', 'refund_order', 'unsettle_order'])
+    if (SUPERVISOR_ACTIONS.has(action) || MANAGER_ACTIONS.has(action)) {
+      const neededRoles = MANAGER_ACTIONS.has(action)
+        ? (['manager', 'gm', 'admin'] as const)
+        : (['supervisor', 'manager', 'gm', 'admin'] as const)
+      const roleErr = await requireRole(...neededRoles)(request, auth.user)
+      if (roleErr) return roleErr
+    }
 
     // ── create_order ──
     if (action === 'create_order') {
@@ -1426,9 +1446,11 @@ export async function POST(request: NextRequest) {
     if (action === 'comp_order') {
       const orderId = String(body.orderId ?? '')
       const reason = String(body.reason ?? '').trim()
-      const approvedBy = String(body.approvedBy ?? '').trim()
+      // SECURITY FIX (F-7): approver of record = authenticated identity.
+      // Client-supplied approvedBy free text is no longer trusted.
+      const approvedBy = postedBy
       if (!orderId) return bad('orderId is required')
-      if (!reason || !approvedBy) return bad('reason and approvedBy are required')
+      if (!reason) return bad('reason is required')
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
         include: { items: true, outlet: true },

@@ -63,35 +63,57 @@ const pickN = <T>(arr: T[], n: number): T[] => {
 
 export async function POST(req: NextRequest) {
   // Auth check — require admin or gm
-  // Bypassed for:
-  //   1. ?seed=true query param (explicit seed mode)
-  //   2. Empty database (first-time auto-seed — no users to authenticate as)
+  // SECURITY FIX: the previous `?seed=true` query-param bypass allowed ANY
+  // unauthenticated caller to (re-)seed/pollute live operational data on
+  // any deployment. The bypass is now restricted to trusted internal
+  // callers (boot-time instrumentation) that present the server's internal
+  // secret. Empty-database bootstrap remains allowed, but a DB query
+  // ERROR now fails CLOSED (previously it failed open and allowed seeding).
   let authUser: { userId: string; firstName: string; lastName: string } | null = null
   const isSeedMode = req.nextUrl.searchParams.get('seed') === 'true'
 
-  if (!isSeedMode) {
+  // Internal callers (instrumentation auto-seed) authenticate with the
+  // deployment's internal secret — never exposed to clients.
+  const internalSecret = process.env.JWT_SECRET || ''
+  const providedSecret = req.headers.get('x-internal-secret') || ''
+  const isTrustedInternal =
+    !!internalSecret &&
+    providedSecret.length === internalSecret.length &&
+    providedSecret === internalSecret
+
+  if (isSeedMode && !isTrustedInternal) {
+    return NextResponse.json(
+      { error: 'Authentication required' },
+      { status: 401 },
+    )
+  }
+
+  if (isSeedMode) {
+    // Trusted internal seed mode (boot-time auto-seed only)
+    authUser = { userId: 'system', firstName: 'System', lastName: 'Seeder' }
+  } else {
     // Check if database is empty — allow seed without auth if no users exist
+    // (first-boot bootstrap: there is no account to authenticate as yet)
     let dbIsEmpty = false
+    let dbQueryOk = true
     try {
       const userCount = await db.authUser.count()
       if (userCount === 0) {
         dbIsEmpty = true
       }
     } catch {
-      // If we can't query, assume DB might be empty and allow seed
-      dbIsEmpty = true
+      // SECURITY FIX: previously a query error assumed the DB MIGHT be empty
+      // and allowed unauthenticated seeding (fail-open). Now fails closed.
+      dbQueryOk = false
     }
 
-    if (dbIsEmpty) {
+    if (dbIsEmpty && dbQueryOk) {
       authUser = { userId: 'system', firstName: 'System', lastName: 'Auto-Seeder' }
     } else {
       const auth = await requireAuth(req, ['admin', 'gm', 'manager'])
       if (auth instanceof NextResponse) return auth
       authUser = { userId: auth.user.userId, firstName: auth.user.firstName, lastName: auth.user.lastName }
     }
-  } else {
-    // Use a default system user for seed mode
-    authUser = { userId: 'system', firstName: 'System', lastName: 'Seeder' }
   }
 
   const t0 = Date.now()

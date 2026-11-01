@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto'
 import { db, awaitSchemaSync } from '@/lib/db'
 import {
   signAccessToken,
+  signTwoFactorPendingToken,
   generateRefreshToken,
   hashRefreshToken,
   getRefreshTokenExpiry,
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
       id: string; email: string; passwordHash: string | null; active: boolean
       firstName: string; lastName: string; role: string; department: string
       position: string; avatarUrl: string | null; phone: string | null; gender: string | null
+      twoFactorEnabled: boolean
     } | null = null
     let usedFallback = false
     let dbReachable = true
@@ -152,10 +154,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (!user.passwordHash) {
-      return NextResponse.json(
-        { error: 'No password set for this account. Contact administrator.' },
-        { status: 401 },
-      )
+      // SECURITY (M-2): generic message — do not reveal account existence
+      logSecurityEvent({
+        type: 'auth_failure', level: 'warning',
+        userId: user.id, email: user.email,
+        ipAddress: clientIp, userAgent: getClientUA(req),
+        path: '/api/auth/login', method: 'POST',
+        details: 'Login attempt on passwordless account',
+      })
+      return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
     }
 
     // Verify password (supports both legacy SHA-256 and modern bcrypt)
@@ -170,6 +177,23 @@ export async function POST(req: NextRequest) {
         details: 'Invalid password attempt',
       })
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
+    }
+
+    // ── 2FA GATE (SECURITY FIX C-2) ──
+    // If the account has 2FA enabled, the password alone must NEVER be
+    // sufficient: issue only a short-lived, purpose-bound pending token.
+    // The real access/refresh tokens are minted exclusively by
+    // /api/auth/verify-2fa after the TOTP / backup code validates.
+    if (user.twoFactorEnabled) {
+      const twoFactorToken = await signTwoFactorPendingToken({ id: user.id, email: user.email })
+      logSecurityEvent({
+        type: 'auth_2fa_pending', level: 'info',
+        userId: user.id, email: user.email,
+        ipAddress: clientIp, userAgent: getClientUA(req),
+        path: '/api/auth/login', method: 'POST',
+        details: 'Password verified — 2FA challenge issued',
+      })
+      return NextResponse.json({ requiresTwoFactor: true, twoFactorToken })
     }
 
     // ── Login successful ──

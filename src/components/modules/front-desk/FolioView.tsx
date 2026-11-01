@@ -38,6 +38,7 @@ import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { useSettingsStore, usePreferencesStore, useFolioContextStore, useNavigationStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -638,12 +639,12 @@ export function FolioView() {
 
     const txnRows = (activeFolio.transactions ?? [])
       .filter(t => !isVoidedTransaction(t))
-      .map(t => `<tr><td>${formatDateTime(t.createdAt)}</td><td>${t.description}</td><td style="text-align:right">${formatCurrency(t.totalAmount)}</td></tr>`)
+      .map(t => `<tr><td>${esc(formatDateTime(t.createdAt))}</td><td>${esc(t.description)}</td><td style="text-align:right">${esc(formatCurrency(t.totalAmount))}</td></tr>`)
       .join('')
 
     const payRows = (activeFolio.payments ?? [])
       .filter(p => !isVoidedPayment(p))
-      .map(p => `<tr><td>${formatDateTime(p.createdAt)}</td><td>${PAYMENT_METHOD_LABELS[p.paymentMethod] || p.paymentMethod}</td><td style="text-align:right">-${formatCurrency(p.amount)}</td></tr>`)
+      .map(p => `<tr><td>${esc(formatDateTime(p.createdAt))}</td><td>${esc(PAYMENT_METHOD_LABELS[p.paymentMethod] || p.paymentMethod)}</td><td style="text-align:right">-${esc(formatCurrency(p.amount))}</td></tr>`)
       .join('')
 
     const printWindow = window.open('', '_blank', 'width=450,height=700')
@@ -658,9 +659,9 @@ export function FolioView() {
     <body>
     <div class="center"><h2>MERIDIAN HOTEL</h2><p class="sub">Folio Statement</p></div>
     <div class="line"></div>
-    <div class="row"><span>Guest:</span><span class="bold">${guestName}</span></div>
-    <div class="row"><span>Room:</span><span>${roomNum}</span></div>
-    <div class="row"><span>Confirmation:</span><span>${confNo}</span></div>
+    <div class="row"><span>Guest:</span><span class="bold">${esc(guestName)}</span></div>
+    <div class="row"><span>Room:</span><span>${esc(roomNum)}</span></div>
+    <div class="row"><span>Confirmation:</span><span>${esc(confNo)}</span></div>
     <div class="line"></div>
     <h4>Charges</h4>
     <table><thead><tr><th>Date</th><th>Description</th><th style="text-align:right">Amount</th></tr></thead><tbody>${txnRows}</tbody></table>

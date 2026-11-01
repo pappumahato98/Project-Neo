@@ -6,7 +6,7 @@ import { cachedJson, cachedError } from '@/lib/api-response'
 // ─── GET: Paginated audit log entries ─────────────────────────────────
 
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
   try {

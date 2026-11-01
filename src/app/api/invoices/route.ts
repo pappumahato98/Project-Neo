@@ -8,7 +8,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 
 // ─── GET: List invoices with filters and stats ─────────────────────────
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -180,7 +180,7 @@ export async function GET(request: NextRequest) {
 
 // ─── POST: Create invoice with line items ──────────────────────────────
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -297,7 +297,7 @@ export async function POST(request: NextRequest) {
 
 // ─── PATCH: Update invoice with status transitions ─────────────────────
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -403,7 +403,7 @@ export async function PATCH(request: NextRequest) {
 
 // ─── DELETE: Cancel invoice (soft delete) ──────────────────────────────
 export async function DELETE(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)

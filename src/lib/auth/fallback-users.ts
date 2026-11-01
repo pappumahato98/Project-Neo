@@ -21,6 +21,7 @@ export interface FallbackUser {
   phone: string | null
   active: boolean
   passwordHash: string
+  twoFactorEnabled: boolean
 }
 
 // Pre-hashed passwords: admin123, gm123, staff123
@@ -36,6 +37,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     avatarUrl: null,
     phone: null,
     active: true,
+    twoFactorEnabled: false,
     passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
   },
   {
@@ -49,6 +51,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     avatarUrl: null,
     phone: null,
     active: true,
+    twoFactorEnabled: false,
     passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
   },
   {
@@ -62,6 +65,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     avatarUrl: null,
     phone: null,
     active: true,
+    twoFactorEnabled: false,
     passwordHash: '$2b$10$mVXDva52tw7UPQAaS5dK1O3ZNIrBohRTGWUjUJBL8dGVH4uqXgRN2', // admin123
   },
   {
@@ -75,6 +79,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     avatarUrl: null,
     phone: null,
     active: true,
+    twoFactorEnabled: false,
     passwordHash: '$2b$10$K5RJqS8IMK1A2gWjWuC4IuLYXYSvuGzFHG0Hwyt4aYAqn/4SUuOsq', // gm123
   },
   {
@@ -88,6 +93,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     avatarUrl: null,
     phone: null,
     active: true,
+    twoFactorEnabled: false,
     passwordHash: '$2b$10$D9AdjIKO5oaKungQqEr/sOuAIFLs76EcydN2ri/6.fmSMdVTTrs0q', // staff123
   },
 ]

@@ -39,6 +39,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { useSettingsStore, usePreferencesStore, useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 import { optimisticOptions } from '@/lib/optimistic'
 import { invalidate } from '@/lib/queryKeys'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -496,11 +497,11 @@ export function DeparturesView() {
       <body>
       <div class="center"><h2>MERIDIAN HOTEL</h2><p class="sub">Checkout Receipt</p></div>
       <div class="line"></div>
-      <div class="row"><span>Guest:</span><span class="bold">${guestName}</span></div>
-      <div class="row"><span>Room:</span><span>${roomNum} ${roomType}</span></div>
-      <div class="row"><span>Confirmation:</span><span>${receiptData.confirmationNo}</span></div>
-      <div class="row"><span>Check-in:</span><span>${formatDate(receiptData.checkIn)}</span></div>
-      <div class="row"><span>Check-out:</span><span>${formatDate(receiptData.checkOut)}</span></div>
+      <div class="row"><span>Guest:</span><span class="bold">${esc(guestName)}</span></div>
+      <div class="row"><span>Room:</span><span>${esc(roomNum)} ${esc(roomType)}</span></div>
+      <div class="row"><span>Confirmation:</span><span>${esc(receiptData.confirmationNo)}</span></div>
+      <div class="row"><span>Check-in:</span><span>${esc(formatDate(receiptData.checkIn))}</span></div>
+      <div class="row"><span>Check-out:</span><span>${esc(formatDate(receiptData.checkOut))}</span></div>
       <div class="line"></div>
       <div class="row"><span>Room Total:</span><span>${formatCurrency(receiptData.totalAmount)}</span></div>
       <div class="row"><span>Payments:</span><span class="green">-${formatCurrency(receiptData.paidAmount)}</span></div>

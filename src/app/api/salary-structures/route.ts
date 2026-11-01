@@ -6,7 +6,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 
 // GET /api/salary-structures — List salary structures for the active property
 export async function GET(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
     const propertyId = await resolvePropertyId(request)
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
 
 // POST /api/salary-structures — Create a salary structure
 export async function POST(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
     const body = await request.json()

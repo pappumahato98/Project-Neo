@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { requireAuth } from '@/lib/security/auth-helpers'
 
 export async function GET(req: NextRequest) {
+  // SECURITY FIX (C-4): this endpoint previously had NO authentication —
+  // the proxy's Bearer-presence check is defeated by any garbage token
+  // ("Bearer x"). It exposes the full security-event log (IPs, user agents,
+  // failed logins, privilege-escalation attempts) and the active-user
+  // directory (names + emails) — a complete recon/phishing kit. Restricted
+  // to admin/gm.
+  const auth = await requireAuth(req, ['admin', 'gm'])
+  if (auth instanceof NextResponse) return auth
+
   try {
     const { searchParams } = req.nextUrl
     const startDate = searchParams.get('startDate')

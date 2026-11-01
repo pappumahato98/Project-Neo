@@ -30,6 +30,7 @@ import { Separator } from '@/components/ui/separator'
 import { Progress } from '@/components/ui/progress'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { EmptyState, ErrorState } from '@/components/shared/states'
+import { escapeHtml as esc } from '@/lib/escape-html'
 
 // Icons
 import {
@@ -893,11 +894,11 @@ export function GuestLedgerView() {
       }
       const amountStr = tx.type === 'charge' ? formatCurrency(tx.totalAmount) : `-${formatCurrency(tx.amount)}`
       return `<tr>
-        <td>${formatDate(tx.createdAt)}</td>
+        <td>${esc(formatDate(tx.createdAt))}</td>
         <td>${tx.type === 'charge' ? 'Charge' : 'Payment'}</td>
-        <td>${tx.description}</td>
-        <td style="text-align:right">${amountStr}</td>
-        <td style="text-align:right">${formatCurrency(runningBalance)}</td>
+        <td>${esc(tx.description)}</td>
+        <td style="text-align:right">${esc(amountStr)}</td>
+        <td style="text-align:right">${esc(formatCurrency(runningBalance))}</td>
       </tr>`
     }).join('')
     const summary = ledger.summary ?? { totalCharges: 0, totalPayments: 0, balance: 0, aging: {} }
@@ -924,8 +925,8 @@ export function GuestLedgerView() {
 <body>
   <div class="header">
     <div class="hotel-name">MERIDIAN HOTEL</div>
-    <div class="title">Guest Ledger — ${guestName}</div>
-    <div class="date">${dateStr}</div>
+    <div class="title">Guest Ledger — ${esc(guestName)}</div>
+    <div class="date">${esc(dateStr)}</div>
   </div>
   <table>
     <thead>

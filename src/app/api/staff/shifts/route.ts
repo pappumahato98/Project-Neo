@@ -86,6 +86,12 @@ export async function POST(req: NextRequest) {
 
 // PUT /api/staff/shifts - Update shift assignment
 export async function PUT(req: NextRequest) {
+  // SECURITY FIX (H-5): this handler previously had NO auth call (GET/POST/
+  // DELETE all did) — any caller with a garbage Bearer header could rewrite
+  // any employee's roster, cross-property included.
+  const auth = await requireAuth(req, ['admin', 'gm', 'manager', 'supervisor'])
+  if (auth instanceof NextResponse) return auth
+
   try {
     const propertyId = await resolvePropertyId(req)
     const body = await req.json()
