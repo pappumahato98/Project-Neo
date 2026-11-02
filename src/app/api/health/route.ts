@@ -9,7 +9,7 @@ const CHECK_TTL = 120_000
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
-  const checks: { name: string; ok: boolean; detail?: string }[] = []
+  const checks: { name: string; ok: boolean; optional?: boolean; detail?: string }[] = []
 
   // 1. Environment validation
   const dbUrl = process.env.DATABASE_URL
@@ -31,11 +31,15 @@ export async function GET() {
   checks.push({ name: 'app.auth', ok: true, detail: 'JWT (self-contained)' })
 
   // 4. Supabase Realtime configuration
+  // OPTIONAL dependency — when not configured the app falls back to the
+  // socket.io realtime mini-service (:3004). A missing optional dependency
+  // must NOT fail this probe: the client network-status indicator pings
+  // /api/health and a 500 would show a false "offline/degraded" banner.
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
   if (supabaseUrl) {
     checks.push({ name: 'supabase.realtime', ok: true, detail: 'configured' })
   } else {
-    checks.push({ name: 'supabase.realtime', ok: false, detail: 'NEXT_PUBLIC_SUPABASE_URL not set' })
+    checks.push({ name: 'supabase.realtime', ok: false, optional: true, detail: 'not set (socket.io fallback)' })
   }
 
   // 5. Redis Cache configuration
@@ -77,11 +81,18 @@ export async function GET() {
     checks.push({ name: 'db.seeded', ok: _lastCheck.ok, detail: _lastCheck.ok ? 'ready' : 'not ready' })
   }
 
-  const allOk = checks.every((c) => c.ok)
+  // Required checks decide the HTTP status; optional checks only downgrade
+  // the reported status to "degraded" (never to a 500) so health-based
+  // online/offline probes stay truthful for the fallback architecture.
+  const requiredOk = checks.filter((c) => !c.optional).every((c) => c.ok)
+  const anyOptionalMissing = checks.some((c) => c.optional && !c.ok)
   return NextResponse.json(
-    { status: allOk ? 'ok' : 'error', checks },
     {
-      status: allOk ? 200 : 500,
+      status: !requiredOk ? 'error' : anyOptionalMissing ? 'degraded' : 'ok',
+      checks,
+    },
+    {
+      status: requiredOk ? 200 : 500,
       headers: {
         'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
       },

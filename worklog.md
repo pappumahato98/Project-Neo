@@ -1501,3 +1501,19 @@ E2E verified in browser (zero page errors, zero console errors):
 - Browser E2E: full 2FA login → property → dashboard → POS Terminal; zero page/console errors; screenshots in download/security-{dashboard,pos}-verify.png.
 - Lint: 0 errors (106 warnings — pre-existing baseline).
 - Reseeded demo DB (was empty); admin 2FA enabled to demo the hardened flow (login admin@meridian.com/admin123 → code 123456).
+
+---
+
+## Session 19 — Environment Restoration After Sandbox Reset + Health Probe Fix
+
+**Context:** A sandbox reset reverted `.env` to an old empty template (DATABASE_URL/JWT_SECRET/REALTIME_INTERNAL_SECRET all gone) while the Nov-1 working tree persisted. Boot's `setup-prisma.js` saw no URL → defaulted schema to postgresql → generated a Postgres client with no server → **every API route returned 404/500 HTML; the app was dead locally** (code + git were fine).
+
+**Fixed:**
+1. `.env` rebuilt: `DATABASE_URL=file:/home/z/my-project/db/custom.db` + fresh 96-hex `JWT_SECRET` + 64-hex `REALTIME_INTERNAL_SECRET` (Supabase keys left empty — socket.io :3004 is the local realtime path).
+2. Prisma flipped back to sqlite (`bun run db:generate`), stale July `custom.db` force-reset (was missing `CashierShift.sessionNo`), full reseed: 22 users / 81 rooms / 25 reservations / 4 outlets / 17 menu items / 20 POS orders. Admin 2FA re-enabled (demo code 123456) to restore the hardened login demo.
+3. **Orphan cleanup — 30 dead files deleted:** untracked `src/middleware.ts` (broke Next 16 routing: "Both middleware.ts and proxy.ts detected" — root cause of the 404s beyond Prisma), 13 old-POS views + `pos-types.ts`, abandoned state cluster (`src/components/states/`, shared/{empty,error,loading}-state, network-status-banner, session-expired-dialog, use-pos-realtime, use-unsaved-drafts), deprecated `lib/api-auth.ts` + `lib/security/session-store.ts`, merged-away `src/instrumentation/node.ts` + `instrumentation-shutdown.ts`, 3 `.bak` files. **Zero tracked importers** for every deleted file — the live 10-state library (`src/components/shared/states/`, 12 tracked files, 105 importers) is untouched. Working tree now 100% matches GitHub.
+4. **`/api/health` false-offline fix:** supabase.realtime check is OPTIONAL (socket.io fallback) — missing it returned 500, which `use-network-status.ts` probeOnce() reads as offline → permanent "degraded network" state on local dev. Now optional checks only downgrade status to `"degraded"` (HTTP 200); required checks (DB, JWT, seed) still 500. Local: `200 {"status":"degraded"}`.
+
+**Verified E2E (agent-browser):** login → 2FA (123456) → property → dashboard (28/81 occupancy, Rs 4.6L revenue, BS 16 Kat 2083) → POS Terminal single-page (3 panes) → Table 1 / Hari Gurung / Chocolate Cake Rs 350 → send → rail "0m Rs 395.5" → Cash/Exact → Settle → receipt w/ Cashier: Rajesh Sharma. Kitchen Display + Orders tabs stable. Zero page errors, zero console errors, zero 401/403 in network log. Lint: 0 errors (107 warnings — baseline). Realtime :3004 unsealed with JWT + internal secret.
+
+**Ops note:** dev server + realtime now log to `dev.log` / `realtime.log` in project root (previous boot instances logged to a pty — invisible).
