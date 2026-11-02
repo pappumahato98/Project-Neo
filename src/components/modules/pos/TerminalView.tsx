@@ -393,7 +393,11 @@ export function TerminalView({
   }
 
   /** Table picked in the "Table Number" select — occupied tables open their
-   *  ticket; available tables start a new ticket. */
+   *  ticket; available tables start a new ticket. The unsaved cart draft and
+   *  discount SURVIVE the selection: the mock's flow picks items first and
+   *  chooses the table after ("French Fries" already in cart while the table
+   *  select still reads "Select Table"), so only the loaded-ticket pointer
+   *  and any room-service guest are detached here. */
   function selectTable(n: number) {
     const existing = occupiedByTable.get(n)
     if (existing) {
@@ -403,8 +407,6 @@ export function TerminalView({
     }
     setTableNumber(n)
     setActiveOrderId(null)
-    setCart([])
-    setDiscountPct(0)
     setGuest(null)
     setPreGuestDetails((d) => d ?? { guestName: '', guestPhone: '', guestCount, notes: '' })
     toast.info(`Table ${n} — enter guest details`)
@@ -417,8 +419,9 @@ export function TerminalView({
       loadTicket(existing)
       toast.info(`Room ${g.roomNumber} — opened existing ticket`)
     } else {
+      // New room-service ticket — keep the unsaved cart draft (same preserve
+      // semantics as picking an available table).
       setActiveOrderId(null)
-      setCart([])
       setPreGuestDetails(null)
       toast.info(`Room ${g.roomNumber} — new ticket for ${g.guestName}`)
     }
