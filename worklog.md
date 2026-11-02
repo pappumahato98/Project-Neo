@@ -1548,3 +1548,21 @@ E2E verified in browser (zero page errors, zero console errors):
 **Fix (TerminalView.tsx):** available-table select now preserves the unsaved cart draft + discount — only detaches the loaded-ticket pointer (`setActiveOrderId(null)`) and room-service guest; occupied-table → loadTicket semantics unchanged; room-service new-guest path likewise preserves the draft. Explicit "Reset Order" remains the only destructive reset.
 
 **E2E re-verified (fresh browser, 0 page errors / 0 console errors):** login → property → POS Terminal → add Draft Beer + Mojito → fill "Anna Jones" → pick T1 → **cart survives** (Sub Rs 1,050 · VAT 136.5 · Total Rs 1,186.5) → Send to Kitchen (ticket "Table 1 · Anna Jones", T1 → Occupied) → Confirm Payment → 5-method sheet → Cash/Exact/Settle → receipt #OX88AV11 (journal posted, INV-0001, Cashier: Rajesh Sharma) → New sale. All Orders (12, Rs 44,550) popover live. Responsive: 1280 (2-col 1.85fr/1fr, no h-scroll) / 768 (stacked) / 390 (stacked + `sticky bottom-0 lg:hidden` order bar). Lint 0 errors (106 warnings baseline).
+
+## Session 22 — Production Admin Lockout: Forensics + Recovery Path ("invalid password" on Render)
+
+**Report:** admin login failing again — but LOCAL sandbox was healthy (admin123 verified via bcrypt + live login). User was hitting the **Render deployment** (project-neo-pep5.onrender.com), which has its own Supabase Postgres.
+
+**Forensics (via GM account + /api/audit-trail security events):**
+- Password changed: **2026-11-01 14:51:17 UTC (≈ 20:36 NPT)** by admin-001 itself, from an Android 10 phone (Chrome), IP 160.250.254.56 — "Password changed successfully — all sessions revoked". Same device/IP earlier: logged in 13:20, tried forgot-password for a non-existent account 14:46, created testadmin@gmail.com (pending activation) 14:48, rate-limited 14:49.
+- Nov 2: ~15 failed admin attempts from 49.244.141.51 (user's other IP); forgot-password at 12:43 → token generated but "email failed: SMTP not configured" (dead end in production).
+- All other seeded accounts (gm/staff/…) still work with original passwords — only admin's hash changed. bcrypt is one-way; the new password is unrecoverable.
+- Render DB has 24 users; super-admins (pappumahato98@/mypradip98@) were never seeded there → no second admin to reset with.
+
+**Recovery attempts:**
+1. Emergency self-disarming reset script wired into `npm start` (commit 0e40d2d): ran+verified locally (reset → marker → skip). But **Render never deployed it — and never deployed yesterday's commits either**: /api/health lacks the `optional` field from 7e12947 → **the deployment is running pre-Nov-1 code; auto-deploy is broken/disconnected/builds failing**. Reverted the commit (77945d7) to avoid a stale reset firing if deploys resume later.
+2. **Primary recovery prepared: Supabase SQL one-liner** — bcrypt(admin123, 12) = `$2b$12$wNie2DDXpgWzVtEgijpcHuqsh7v4KRBdkV2Ez2woY9n6fst7rFMeW` → `UPDATE "AuthUser" SET "passwordHash"=… WHERE id='admin-001'` (+ clear PasswordReset/RefreshToken rows for the account). User pastes it in Supabase Studio → SQL Editor.
+
+**Interim access:** gm@meridian.com / gm123 works on Render (audit-trail view). Local dev unaffected (admin@meridian.com / admin123).
+
+**Follow-ups for user:** ① run the SQL to restore admin password; ② change it immediately after login; ③ check Render dashboard — deploy status is stale (manual "Manual Deploy" or reconnect the repo; investigate failed builds); ④ consider configuring SMTP so forgot-password works.
