@@ -452,6 +452,16 @@ export function LoginPage() {
           return
         }
 
+        // 423 — persistent server-side account lockout (brute-force protection).
+        // Shows the same live-countdown banner as the 429 rate limit.
+        if (res.status === 423 && data.retryAfter) {
+          rateLimitUntilRef.current = Date.now() + data.retryAfter * 1000
+          setRateLimitSeconds(data.retryAfter)
+          setError('')
+          setLoading(false)
+          return
+        }
+
         if (res.status === 503) {
           const isDbUnreachable = data.code === 'DB_UNREACHABLE'
           const isDbNotConfigured = data.code === 'DB_NOT_CONFIGURED'

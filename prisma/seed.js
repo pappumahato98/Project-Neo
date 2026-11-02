@@ -50,7 +50,7 @@ async function main() {
   const staffPasswordHash = await hash('staff123', 10)
 
   await db.authUser.createMany({ data: [
-    { id: adminId, email: 'admin@meridian.com', passwordHash: adminPasswordHash, firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager', active: true, lastLoginAt: new Date() },
+    { id: adminId, email: 'admin@meridian.com', passwordHash: adminPasswordHash, lastPasswordChangedAt: new Date(), firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager', active: true, lastLoginAt: new Date() },
     { id: gmId, email: 'gm@meridian.com', passwordHash: gmPasswordHash, firstName: 'Sita', lastName: 'Thapa', role: 'gm', department: 'Management', position: 'Deputy GM', active: true },
     { id: staffId, email: 'staff@meridian.com', passwordHash: staffPasswordHash, firstName: 'Hari', lastName: 'Bahadur', role: 'staff', department: 'Front Desk', position: 'Receptionist', active: true },
     { id: 'staff-002', email: 'ram@meridian.com', passwordHash: staffPasswordHash, firstName: 'Ram', lastName: 'Kumar', role: 'staff', department: 'Housekeeping', position: 'HK Supervisor', active: true },

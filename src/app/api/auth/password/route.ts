@@ -73,7 +73,12 @@ export async function PUT(req: NextRequest) {
     const newHash = await hashPassword(newPassword)
     await db.authUser.update({
       where: { id: user.id },
-      data: { passwordHash: newHash },
+      data: {
+        passwordHash: newHash,
+        lastPasswordChangedAt: new Date(), // audit trail: when the password last changed
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
     })
 
     // Revoke ALL refresh tokens (sessions) for this user so they must re-login.

@@ -20,7 +20,8 @@
     "db:switch-sqlite": "node scripts/switch-db.js sqlite",
     "db:switch-postgres": "node scripts/switch-db.js postgres",
     "db:switch-status": "node scripts/switch-db.js status",
-    "vercel-build": "prisma generate && next build"
+    "vercel-build": "prisma generate && next build",
+    "db:superadmin": "node db/create-superadmin.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",

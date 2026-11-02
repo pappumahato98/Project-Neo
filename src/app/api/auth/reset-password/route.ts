@@ -48,7 +48,12 @@ export async function POST(req: NextRequest) {
     const passwordHash = await bcrypt.hash(newPassword, 12)
     await db.authUser.update({
       where: { id: resetRecord.userId },
-      data: { passwordHash },
+      data: {
+        passwordHash,
+        lastPasswordChangedAt: new Date(), // audit trail: when the password last changed
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
     })
 
     await db.passwordReset.update({

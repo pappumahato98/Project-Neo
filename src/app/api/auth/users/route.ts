@@ -135,6 +135,7 @@ export async function POST(request: NextRequest) {
       data: {
         email: email.toLowerCase(),
         passwordHash,
+        lastPasswordChangedAt: new Date(), // audit trail: when the password last changed
         firstName,
         lastName,
         role: role || 'staff',

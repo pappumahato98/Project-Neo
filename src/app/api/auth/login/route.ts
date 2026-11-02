@@ -72,6 +72,7 @@ export async function POST(req: NextRequest) {
       firstName: string; lastName: string; role: string; department: string
       position: string; avatarUrl: string | null; phone: string | null; gender: string | null
       twoFactorEnabled: boolean
+      failedLoginAttempts: number; lockedUntil: Date | null
     } | null = null
     let usedFallback = false
     let dbReachable = true
@@ -153,6 +154,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
     }
 
+    // ── PERSISTENT ACCOUNT LOCKOUT (brute-force protection) ──
+    // Complements the in-memory rate limiter: survives server restarts and
+    // distributed attackers rotating IPs. 5 consecutive failures → 15-min lock.
+    const MAX_FAILED_ATTEMPTS = 5
+    const LOCKOUT_DURATION_MS = 15 * 60_000
+
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      const minutesLeft = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000)
+      const secondsLeft = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 1000)
+      logSecurityEvent({
+        type: 'auth_locked', level: 'warning',
+        userId: user.id, email: user.email,
+        ipAddress: clientIp, userAgent: getClientUA(req),
+        path: '/api/auth/login', method: 'POST',
+        details: `Login blocked — account locked for ${minutesLeft} more minute(s)`,
+      })
+      return NextResponse.json(
+        {
+          error: `Account temporarily locked due to failed login attempts. Try again in ${minutesLeft} minute(s).`,
+          retryAfter: secondsLeft,
+        },
+        { status: 423, headers: { 'Retry-After': String(secondsLeft) } },
+      )
+    }
+
+    // Reset stale lockout (lock expired) — best effort, non-blocking
+    if (user.lockedUntil && !usedFallback) {
+      db.authUser.update({
+        where: { id: user.id },
+        data: { lockedUntil: null, failedLoginAttempts: 0 },
+      }).catch(() => {})
+    }
+
     if (!user.passwordHash) {
       // SECURITY (M-2): generic message — do not reveal account existence
       logSecurityEvent({
@@ -169,6 +203,29 @@ export async function POST(req: NextRequest) {
     const { verifyPassword, isLegacyHash, hashPassword } = await import('@/lib/security/password')
     const valid = await verifyPassword(password, user.passwordHash)
     if (!valid) {
+      // ── Increment failure counter; lock the account at the threshold ──
+      if (!usedFallback) {
+        try {
+          const attempts = (user.failedLoginAttempts ?? 0) + 1
+          const shouldLock = attempts >= MAX_FAILED_ATTEMPTS
+          await db.authUser.update({
+            where: { id: user.id },
+            data: {
+              failedLoginAttempts: attempts,
+              ...(shouldLock ? { lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS) } : {}),
+            },
+          })
+          if (shouldLock) {
+            logSecurityEvent({
+              type: 'auth_locked', level: 'critical',
+              userId: user.id, email: user.email,
+              ipAddress: clientIp, userAgent: getClientUA(req),
+              path: '/api/auth/login', method: 'POST',
+              details: `Account LOCKED for 15 minutes after ${attempts} consecutive failed login attempts`,
+            })
+          }
+        } catch { /* counter update is best-effort */ }
+      }
       logSecurityEvent({
         type: 'auth_failure', level: 'warning',
         userId: user.id, email: user.email,
@@ -197,6 +254,14 @@ export async function POST(req: NextRequest) {
     }
 
     // ── Login successful ──
+    // Reset the failed-attempt counter (persistent lockout state)
+    if (!usedFallback && (user.failedLoginAttempts > 0 || user.lockedUntil)) {
+      db.authUser.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      }).catch(() => {})
+    }
+
     // Auto-upgrade legacy SHA-256 hashes to bcrypt on successful login
     if (isLegacyHash(user.passwordHash)) {
       try {

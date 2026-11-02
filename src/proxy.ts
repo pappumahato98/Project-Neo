@@ -87,6 +87,30 @@ export async function proxy(request: NextRequest) {
     'camera=(), microphone=(), geolocation=(self), payment=()'
   )
 
+  // ── Content-Security-Policy (XSS mitigation) ────────────────────
+  // Layered defense: even if an injection point slips through, CSP blocks
+  // inline/external script execution, plugin content, and exfiltration via
+  // restricted connect origins.
+  //   • script-src 'unsafe-inline' is required by Next.js bootstrap scripts
+  //     (theme pre-hydration + stale-bundle recovery in layout.tsx).
+  //   • 'unsafe-eval' is only added in development (Turbopack HMR / React
+  //     Refresh require it; production builds do not).
+  //   • connect-src allows ws/wss for the realtime WebSocket service.
+  const isDev = process.env.NODE_ENV !== 'production'
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self' ws: wss:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+  ].join('; ')
+  response.headers.set('Content-Security-Policy', csp)
+
   // HSTS — only in production (must have HTTPS)
   if (process.env.NODE_ENV === 'production') {
     response.headers.set(

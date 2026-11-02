@@ -16,6 +16,7 @@ const ENV_EMAILS = process.env.SUPER_ADMIN_EMAILS
 const DEFAULT_EMAILS = [
   'pappumahato98@gmail.com',
   'mypradip98@gmail.com',
+  'superadmin@meridian.com', // dedicated break-glass super user (bcrypt-12, provisioned via db/create-superadmin.mjs)
 ]
 
 export const SUPER_ADMIN_EMAILS: ReadonlySet<string> = new Set(

@@ -44,7 +44,12 @@ export async function PUT(
     await Promise.all([
       db.authUser.update({
         where: { id: userId },
-        data: { passwordHash },
+        data: {
+          passwordHash,
+          lastPasswordChangedAt: now, // audit trail: when the password last changed
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
       }),
       db.refreshToken.deleteMany({ where: { userId } }),
       db.passwordReset.updateMany({

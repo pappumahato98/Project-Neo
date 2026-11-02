@@ -1566,3 +1566,31 @@ E2E verified in browser (zero page errors, zero console errors):
 **Interim access:** gm@meridian.com / gm123 works on Render (audit-trail view). Local dev unaffected (admin@meridian.com / admin123).
 
 **Follow-ups for user:** ① run the SQL to restore admin password; ② change it immediately after login; ③ check Render dashboard — deploy status is stale (manual "Manual Deploy" or reconnect the repo; investigate failed builds); ④ consider configuring SMTP so forgot-password works.
+
+## Session 23 — Third Sandbox Reset Recovery + Dedicated Super Admin + Security Hardening (injection/brute-force)
+
+**Report:** "again show invalid email & password of admin user" + two requests: (1) provide another admin/super-user login, (2) harden the project against injection / security breaches.
+
+**Diagnosis:** third sandbox reset — `.env` wiped to DATABASE_URL-only, `authUser.count() === 0`. The password was never "changed"; the admin row itself was deleted. (Production answer from Session 22 stands: changed 2026-11-01 14:51 UTC from Android device.)
+
+**Recovery:** rebuilt `.env` (fresh 96-hex JWT_SECRET + 64-hex REALTIME_INTERNAL_SECRET); `bun run db:seed` (22 users + full demo data); realtime-service restarted with new env; login 200 for both accounts.
+
+**New dedicated super user (request #1):**
+- `superadmin@meridian.com` / `Neo@Super2025!` — bcrypt cost 12
+- Registered in `src/lib/auth/super-admins.ts` DEFAULT_EMAILS → bypasses ALL role checks + property isolation (true break-glass account); signup for its email is blocked (C-6)
+- Provisioned via `db/create-superadmin.mjs` → new npm script `bun run db:superadmin` (idempotent — re-run after any sandbox reset)
+
+**Security audit findings (all clean):**
+- SQL injection: zero unsafe `$queryRaw`/`$executeRaw` interpolations — 100% parameterized Prisma
+- XSS: only 3 `dangerouslySetInnerHTML` (layout theme script, stale-bundle recovery, shadcn chart CSS) — all static strings, no user input; no eval/new Function
+- Command exec: child_process only in instrumentation (realtime spawn) + admin-gated db-fix
+- db-setup endpoint: timing-safe token compare, prod-disabled unless ALLOW_DB_SETUP=1 (C-5)
+- Existing layers verified: sliding-window rate limits (per-IP/per-email/per-user/2FA), 2FA gate, CSRF, refresh-token rotation w/ families, IDOR property isolation (H-1), full auth-cache key fix (C-1), generic auth errors
+
+**Hardening added (request #2):**
+1. **Persistent account lockout** — new AuthUser columns `failedLoginAttempts` + `lockedUntil`; 5 consecutive failures → 15-min DB-level lock (423 + Retry-After + retryAfter JSON). Survives restarts and IP rotation; resets on success; admin password-reset clears it. UI: login page maps 423 to the amber live-countdown banner + disabled submit (same UX as 429).
+2. **Password audit trail** — new `lastPasswordChangedAt` column, set on ALL 4 password-write paths (self-change, admin reset, forgot-password reset, user-create). "When was the password last changed" is now a one-line DB query.
+3. **Content-Security-Policy** — added to proxy.ts on every response: default-src 'self'; object-src 'none'; base-uri/form-action/frame-ancestors locked; 'unsafe-eval' only in dev (Turbopack HMR), dropped in production.
+4. FallbackUser interface extended with optional lockout fields (fallback users unaffected).
+
+**Verification:** lint 0 errors (106 warnings baseline); schema-sync 1362 columns OK; lockout E2E — 5 bad passwords → 6th attempt with CORRECT password returns 423 "locked, 15 minute(s)" (browser shows live countdown "Account temporarily locked … 14m 42s", disabled button); counter reset on success verified in DB; CSP header present on pages + API; superadmin full UI login → property select → dashboard (0 page/console errors); both admin accounts 200 post-restart.

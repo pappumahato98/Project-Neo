@@ -22,6 +22,9 @@ export interface FallbackUser {
   active: boolean
   passwordHash: string
   twoFactorEnabled: boolean
+  // Lockout state (in-memory fallback users never persist these)
+  failedLoginAttempts?: number
+  lockedUntil?: Date | null
 }
 
 // Pre-hashed passwords: admin123, gm123, staff123
