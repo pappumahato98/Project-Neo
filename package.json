@@ -6,7 +6,7 @@
     "dev": "node scripts/dev-wrapper.js dev -p 3000 -H 0.0.0.0",
     "dev:webpack": "node scripts/dev-wrapper.js dev -p 3000 -H 0.0.0.0 --webpack",
     "build": "node scripts/setup-prisma.js && NODE_OPTIONS='--max-old-space-size=2048' prisma generate && NODE_OPTIONS='--max-old-space-size=2048' next build",
-    "start": "node scripts/setup-prisma.js 2>&1; prisma generate 2>&1; node scripts/fix-schema.js 2>&1; node scripts/db-push-force.js 2>&1; node scripts/auto-seed.js 2>&1; node scripts/emergency-admin-reset.js 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
+    "start": "node scripts/setup-prisma.js 2>&1; prisma generate 2>&1; node scripts/fix-schema.js 2>&1; node scripts/db-push-force.js 2>&1; node scripts/auto-seed.js 2>&1; exec next start -H 0.0.0.0 -p ${PORT:-3000}",
     "postinstall": "node -r ./scripts/force-env.js scripts/setup-prisma.js && prisma generate",
     "lint": "eslint .",
     "db:push": "node -r ./scripts/force-env.js -e 'require(\"child_process\").execSync(\"prisma db push\", {stdio: \"inherit\", env: {...process.env}})'",
