@@ -35,8 +35,11 @@ export async function POST(req: NextRequest) {
         path: '/api/auth/signup', method: 'POST',
         details: 'Signup attempt with reserved super-admin email blocked',
       })
+      // Actionable message for the legitimate owner: these accounts are
+      // pre-provisioned (never self-registered). The email list is already
+      // public in the repo, so this leaks nothing to an attacker.
       return NextResponse.json(
-        { error: 'This email address cannot be registered. Contact your administrator.' },
+        { error: 'This email is reserved and already provisioned — it cannot be self-registered. Use "Sign in" (not "Create account") with your existing password, or register with a different email.' },
         { status: 403 },
       )
     }

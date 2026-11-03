@@ -1637,3 +1637,13 @@ E2E verified in browser (zero page errors, zero console errors):
 **Remaining (user action, optional):** superadmin@meridian.com exists only locally. `db/production-superadmin.sql` is prepared — paste into Supabase Studio → SQL Editor to add the break-glass account to production (bcrypt-12 hash of Neo@Super2025! embedded, idempotent upsert).
 
 **Production status verified:** /api/health ok (all checks green) · logins: admin 200, gm 200, superadmin 401 (not provisioned there yet) · local unaffected throughout.
+
+## Session 28 — "This email address cannot be registered" — Signup vs Sign-in Clarity
+
+**Report:** user hit the C-6 reserved-email block on the signup form — they were on **"Create account"** trying to register `superadmin@meridian.com` (or another reserved email) instead of using **Sign In**. The account already exists (local: provisioned via script, login 200 verified; the message itself proved the block works as designed).
+
+**Reserved emails (pre-provisioned, never self-registered):** pappumahato98@gmail.com · mypradip98@gmail.com · superadmin@meridian.com.
+
+**UX fix (signup route):** the old generic "Contact your administrator" message gave the legitimate owner no path forward. Replaced with an actionable one: "This email is reserved and already provisioned — it cannot be self-registered. Use 'Sign in' (not 'Create account') with your existing password, or register with a different email." No security regression: the reserved list is already public in the repo, and the block itself (403 + critical security event log) is unchanged.
+
+**Browser-verified:** signup with superadmin@meridian.com → new clear message displayed; switch to Sign in → superadmin login → Select Property → all working, 0 errors.
