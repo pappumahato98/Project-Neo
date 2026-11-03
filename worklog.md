@@ -1625,3 +1625,15 @@ E2E verified in browser (zero page errors, zero console errors):
 **Fix (fallback-users.ts):** added P2022 to the retryable transient-error list. Now a P2022 goes through queryWithRetry's exponential backoff (giving schema-sync time to add the column); if retries exhaust, the route falls into the DB_UNREACHABLE 503 path — which the login page already handles with the friendly "Database is starting up. Retrying…" auto-retry UX instead of a dead-end error.
 
 **Verification:** PRAGMA confirms all 3 columns present + 23 users + superadmin active; superadmin 200, admin 200; browser E2E superadmin → property → Dashboard (0 errors); lint 0 errors. Realtime :3004 healthy.
+
+## Session 27 — Production Login Outage (P2022 on Render) — Root-Fixed via schema-patches
+
+**Report:** user's log showed `prisma:error — column AuthUser.failedLoginAttempts does not exist` with `[auth] DB connection error (attempt 1/2), retrying…` and "Fallback auth is DISABLED in production" — that last line proved the errors came from the **Render production deployment**, not local (local was healthy: 23 users, all columns, logins 200).
+
+**Root cause chain:** Render auto-deploy resumed and deployed the Session 23-26 code (login route now selects the 3 new lockout columns). But production's Supabase Postgres never received those columns because `src/lib/schema-patches.json` — the list the boot-time self-healing sync uses to ALTER missing columns — was **never regenerated** after the schema change (the generator's own docstring warns "RUN THIS AFTER EVERY prisma/schema.prisma CHANGE"; missed in Session 23). Every production login → P2022 → retry (8ade7bd fix working) → 503 DB_UNREACHABLE.
+
+**Fix:** `bun run db:schema-patches` regenerated the file (104 models, 1365 columns; +failedLoginAttempts/+lockedUntil/+lastPasswordChangedAt) → pushed `199e7e9` → Render redeployed in ~2 min → boot sync ran `ALTER TABLE "AuthUser" ADD COLUMN IF NOT EXISTS …` → **production login restored** (gm@meridian.com 200 verified live, admin@meridian.com/admin123 200 — user had run the Session 22 recovery SQL).
+
+**Remaining (user action, optional):** superadmin@meridian.com exists only locally. `db/production-superadmin.sql` is prepared — paste into Supabase Studio → SQL Editor to add the break-glass account to production (bcrypt-12 hash of Neo@Super2025! embedded, idempotent upsert).
+
+**Production status verified:** /api/health ok (all checks green) · logins: admin 200, gm 200, superadmin 401 (not provisioned there yet) · local unaffected throughout.
