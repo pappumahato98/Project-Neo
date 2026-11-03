@@ -121,6 +121,8 @@ const FALLBACK_USERS: FallbackUser[] = [
  * Prisma error codes (transient schema mismatch):
  *   P2010 — Raw query failed (column missing → sync will add it)
  *   P2021 — Table does not exist (sync creates tables)
+ *   P2022 — Column does not exist (schema-sync adds it at boot; seen when
+ *           the sandbox restores an old DB snapshot mid-flight)
  *   P2024 — Connection pool timeout (PgBouncer exhaustion, transient)
  *
  * NOT connection errors (do NOT match):
@@ -140,6 +142,10 @@ export function isDatabaseError(error: unknown): boolean {
     if (code === 'P2010') return true
     // P2021 (table does not exist) — schema sync may not have run yet.
     if (code === 'P2021') return true
+    // P2022 (column does not exist) — schema-sync will ALTER TABLE it in
+    // at boot. Retryable: the login route's queryWithRetry backoff gives
+    // the sync time to finish instead of erroring to the user.
+    if (code === 'P2022') return true
     // P2024 (connection pool timeout) — PgBouncer exhaustion on Vercel.
     // Transient — withPoolRetry handles retry with backoff.
     if (code === 'P2024') return true

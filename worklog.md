@@ -1615,3 +1615,13 @@ E2E verified in browser (zero page errors, zero console errors):
 **Recovery:** ran the Session-24 script — `bun run recover` completed all 5 steps in one command (env rebuilt → seed → superadmin provisioned → no middleware conflict → realtime restarted). Killed the pre-reset dev-server processes (holding stale secrets) and started fresh. Verified: superadmin 200, admin 200; browser E2E superadmin → property → Dashboard heading rendered, 0 page/console errors.
 
 **Note:** the script is now the canonical response to any sudden "invalid" or "service error" login failure — ~30 seconds end-to-end.
+
+## Session 26 — P2022 Schema-Sync Window Hardening ("Authentication service error")
+
+**Report:** login failed with `[auth] Database schema/query error: PrismaClientKnownRequestError — The column AuthUser.failedLoginAttempts does not exist` (P2022).
+
+**Root cause:** the sandbox restored an OLD database snapshot — it still had 23 users but predated Session 23's security columns (failedLoginAttempts / lockedUntil / lastPasswordChangedAt). The boot-time schema-sync heals this via ALTER TABLE (self-healed within seconds — verified columns present after), but the user's login hit the brief window before sync finished. `isDatabaseError()` treated P2010/P2021/P2024 as retryable but NOT P2022, so the login route's queryWithRetry threw straight through to the "Authentication service error. Please contact administrator." branch instead of retrying.
+
+**Fix (fallback-users.ts):** added P2022 to the retryable transient-error list. Now a P2022 goes through queryWithRetry's exponential backoff (giving schema-sync time to add the column); if retries exhaust, the route falls into the DB_UNREACHABLE 503 path — which the login page already handles with the friendly "Database is starting up. Retrying…" auto-retry UX instead of a dead-end error.
+
+**Verification:** PRAGMA confirms all 3 columns present + 23 users + superadmin active; superadmin 200, admin 200; browser E2E superadmin → property → Dashboard (0 errors); lint 0 errors. Realtime :3004 healthy.
