@@ -1607,3 +1607,11 @@ E2E verified in browser (zero page errors, zero console errors):
 **New: `bun run recover`** — `scripts/recover-sandbox.sh` repairs the entire reset signature in one command: ① rebuild .env if JWT_SECRET missing, ② re-seed only if 0 users, ③ re-provision superadmin (idempotent), ④ remove stale middleware conflict, ⑤ restart realtime :3004. Prints both login credential pairs at the end.
 
 **Current logins (local):** `superadmin@meridian.com / Neo@Super2025!` (break-glass, bypasses all role checks) · `admin@meridian.com / admin123`.
+
+## Session 25 — Fifth Sandbox Reset ("Authentication service error") — `bun run recover` FTW
+
+**Report:** login showed "Authentication service error. Please contact administrator." — that message maps to the login route's DB_SCHEMA_ERROR branch (non-connection DB failure). Actual cause: fifth sandbox reset, same signature (`.env` 1 line, `authUser.count() === 0` — the schema query fails against an empty/rebuilt DB).
+
+**Recovery:** ran the Session-24 script — `bun run recover` completed all 5 steps in one command (env rebuilt → seed → superadmin provisioned → no middleware conflict → realtime restarted). Killed the pre-reset dev-server processes (holding stale secrets) and started fresh. Verified: superadmin 200, admin 200; browser E2E superadmin → property → Dashboard heading rendered, 0 page/console errors.
+
+**Note:** the script is now the canonical response to any sudden "invalid" or "service error" login failure — ~30 seconds end-to-end.
