@@ -1594,3 +1594,16 @@ E2E verified in browser (zero page errors, zero console errors):
 4. FallbackUser interface extended with optional lockout fields (fallback users unaffected).
 
 **Verification:** lint 0 errors (106 warnings baseline); schema-sync 1362 columns OK; lockout E2E — 5 bad passwords → 6th attempt with CORRECT password returns 423 "locked, 15 minute(s)" (browser shows live countdown "Account temporarily locked … 14m 42s", disabled button); counter reset on success verified in DB; CSP header present on pages + API; superadmin full UI login → property select → dashboard (0 page/console errors); both admin accounts 200 post-restart.
+
+## Session 24 — Fourth Sandbox Reset + One-Command Recovery Script
+
+**Report:** "superadmin@meridian.com — invalid" — hours after Session 23. Diagnosis: fourth sandbox reset. Same signature: `.env` wiped to DATABASE_URL-only, `authUser.count() === 0`. Plus two NEW reset side-effects discovered this time:
+
+1. **Stale `src/middleware.ts` restored** (dated Aug 27) alongside `src/proxy.ts` → Next.js 16 aborts: "Both middleware file and proxy file are detected" — dev server would not boot at all.
+2. **Zombie next-server** held port 3000 (EADDRINUSE loop via dev-wrapper auto-restart) — required kill -9 by PID + killing the dev-wrapper parent.
+
+**Recovery performed:** rebuilt `.env` (fresh secrets) → `db:seed` (22 users) → `db/create-superadmin.mjs` → removed stale `src/middleware.ts` → killed zombie/wrapper processes → clean `bun run dev` → realtime restarted with new env. Verified: superadmin 200 + admin 200 via API; browser E2E superadmin → property select → full dashboard sidebar (0 page/console errors). `proxy.ts` confirmed active in request logs (4ms).
+
+**New: `bun run recover`** — `scripts/recover-sandbox.sh` repairs the entire reset signature in one command: ① rebuild .env if JWT_SECRET missing, ② re-seed only if 0 users, ③ re-provision superadmin (idempotent), ④ remove stale middleware conflict, ⑤ restart realtime :3004. Prints both login credential pairs at the end.
+
+**Current logins (local):** `superadmin@meridian.com / Neo@Super2025!` (break-glass, bypasses all role checks) · `admin@meridian.com / admin123`.

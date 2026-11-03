@@ -21,7 +21,8 @@
     "db:switch-postgres": "node scripts/switch-db.js postgres",
     "db:switch-status": "node scripts/switch-db.js status",
     "vercel-build": "prisma generate && next build",
-    "db:superadmin": "node db/create-superadmin.mjs"
+    "db:superadmin": "node db/create-superadmin.mjs",
+    "recover": "bash scripts/recover-sandbox.sh"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.0",
