@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { getOrCreatePosSetting, ensurePosTables, normPrefix } from '@/lib/pos-shared'
+import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix } from '@/lib/pos-shared'
 
 /**
  * POS settings + floor-plan + outlet management — /api/pos/settings
@@ -62,7 +62,10 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-    return NextResponse.json({ settings, tables, outlets }, { headers: NO_STORE })
+    return NextResponse.json(
+      { settings, tables: dedupeTables(tables), outlets },
+      { headers: NO_STORE },
+    )
   } catch (err) {
     console.error('[pos-settings:GET]', err)
     return bad('Could not load POS settings', 500)

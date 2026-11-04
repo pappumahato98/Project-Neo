@@ -59,13 +59,27 @@ export async function getOrCreatePosSetting(propertyId: string) {
   return settings
 }
 
-/** Default floor plan per outlet type — seeded once per property. */
+/**
+ * Default floor plan per outlet type — seeded once per property.
+ *
+ * Race-safe: the property-level count is only a fast path; inside the
+ * seeding pass each outlet is re-checked individually (heals partial seeds)
+ * and its createMany tolerates P2002 — when two concurrent first-load
+ * requests (terminal + settings + kitchen views all call this) race, the
+ * loser's batch is rejected by the PosTable [outletId, number] unique index
+ * instead of silently double-inserting the floor plan.
+ */
 export async function ensurePosTables(propertyId: string): Promise<void> {
   const count = await db.posTable.count({ where: { propertyId } })
   if (count > 0) return
 
   const outlets = await db.outlet.findMany({ where: { propertyId }, orderBy: { createdAt: 'asc' } })
   for (const outlet of outlets) {
+    // Re-check per outlet: another concurrent request may have just seeded
+    // it, or a previous pass was interrupted mid-way (partial seed).
+    const already = await db.posTable.count({ where: { outletId: outlet.id } })
+    if (already > 0) continue
+
     const rows: { number: number; seats: number; zone: string | null }[] = []
     if (outlet.type === 'restaurant') {
       for (let n = 1; n <= 12; n++) rows.push({ number: n, seats: 4, zone: n <= 8 ? 'Main Hall' : 'Terrace' })
@@ -79,9 +93,34 @@ export async function ensurePosTables(propertyId: string): Promise<void> {
       for (let n = 1; n <= 6; n++) rows.push({ number: n, seats: 4, zone: null })
     }
     if (rows.length > 0) {
-      await db.posTable.createMany({
-        data: rows.map((r) => ({ ...r, outletId: outlet.id, propertyId })),
-      })
+      try {
+        await db.posTable.createMany({
+          data: rows.map((r) => ({ ...r, outletId: outlet.id, propertyId })),
+        })
+      } catch (err) {
+        // P2002 = another request seeded this outlet first (unique index
+        // rejected the duplicate batch) — the floor plan is in place.
+        if ((err as { code?: string }).code !== 'P2002') throw err
+      }
     }
   }
+}
+
+/**
+ * Keep one row per (outletId, number) — the terminal's table picker feeds
+ * Radix Select, which requires unique option values. Deployments that were
+ * double-seeded before the boot-time unique-index healing ran (or that
+ * haven't restarted through it yet) still return duplicate floor-plan rows;
+ * this guards every API response against them.
+ */
+export function dedupeTables<T extends { id: string; outletId: string; number: number }>(rows: T[]): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const t of rows) {
+    const key = `${t.outletId}::${t.number}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(t)
+  }
+  return out
 }

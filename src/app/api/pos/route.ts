@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
-import { getOrCreatePosSetting, ensurePosTables, normPrefix, normBillNo } from '@/lib/pos-shared'
+import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -391,7 +391,9 @@ export async function GET(request: NextRequest) {
           menuItems,
           openOrders: openOrders.map(serializeOrder),
           inHouseGuests,
-          tables,
+          // dedupe legacy double-seeded floor plans — Radix Select in the
+          // terminal requires unique table numbers per outlet
+          tables: dedupeTables(tables),
           reservations,
           settings,
         },

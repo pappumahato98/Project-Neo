@@ -156,6 +156,9 @@ function categoryMeta(name: string): { icon: React.ElementType; tile: string } {
  * Annotate the outlet's PosTable rows with live occupancy (open orders) and
  * today's bookings; when the outlet has no PosTable rows, derive numbers
  * 1–12 plus any occupied table so the selector always has options.
+ * Duplicate numbers per outlet are collapsed (legacy double-seeded floor
+ * plans) — the Table Number Select feeds Radix Select, which breaks
+ * selection outright when two options share the same value.
  */
 function buildLiveTables(
   allTables: PosTable[],
@@ -163,18 +166,18 @@ function buildLiveTables(
   occupiedByTable: Map<number, PosOrder>,
   todayBookedByTable: Map<number, PosReservation>,
 ): PosTable[] {
-  const rows = allTables.filter((t) => t.outletId === outletId)
-  if (rows.length > 0) {
-    return rows
-      .map((t) => {
-        let status = t.status
-        if (occupiedByTable.has(t.number)) status = 'occupied'
-        else if (todayBookedByTable.has(t.number)) status = 'reserved'
-        else if (status === 'occupied' || status === 'reserved') status = 'available'
-        return { ...t, status }
-      })
-      .sort((a, b) => a.number - b.number)
+  const rows: PosTable[] = []
+  const seen = new Set<number>()
+  for (const t of allTables) {
+    if (t.outletId !== outletId || seen.has(t.number)) continue
+    seen.add(t.number)
+    let status = t.status
+    if (occupiedByTable.has(t.number)) status = 'occupied'
+    else if (todayBookedByTable.has(t.number)) status = 'reserved'
+    else if (status === 'occupied' || status === 'reserved') status = 'available'
+    rows.push({ ...t, status })
   }
+  if (rows.length > 0) return rows.sort((a, b) => a.number - b.number)
   const nums = new Set<number>(Array.from({ length: 12 }, (_, i) => i + 1))
   for (const n of occupiedByTable.keys()) nums.add(n)
   return Array.from(nums)

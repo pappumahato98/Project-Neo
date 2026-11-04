@@ -262,6 +262,13 @@ const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
   StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
   FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
+  // POS floor plan / settings — the count-then-seed race in ensurePosTables()
+  // could double-insert the default floor plan on deployments where these
+  // tables were created WITHOUT the unique constraint (Postgres path),
+  // which made every table appear twice and broke the terminal's table
+  // picker (Radix Select requires unique option values).
+  PosTable: [['PosTable_outletId_number_key', ['outletId', 'number']]],
+  PosSetting: [['PosSetting_propertyId_key', ['propertyId']]],
 }
 
 /** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
@@ -442,6 +449,41 @@ async function syncSchema() {
             errors++
           }
         }
+      }
+    }
+
+    // ── Unique-constraint healing (both providers) ─────────────────────
+    // Deployments that created PosTable/PosSetting BEFORE their unique
+    // constraints were added to UNIQUE_CONSTRAINTS may carry duplicate rows
+    // (double-seeded floor plans / forked bill-counter settings). Dedupe
+    // first (keep the lowest id per natural key), then create the unique
+    // index so the race can never duplicate rows again. Non-fatal.
+    const uniqueHealing: [string, string][] = [
+      [
+        'PosTable',
+        `DELETE FROM "PosTable" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosTable" GROUP BY "outletId", "number")`,
+      ],
+      [
+        'PosTable',
+        `CREATE UNIQUE INDEX IF NOT EXISTS "PosTable_outletId_number_key" ON "PosTable"("outletId", "number")`,
+      ],
+      [
+        'PosSetting',
+        `DELETE FROM "PosSetting" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosSetting" GROUP BY "propertyId")`,
+      ],
+      [
+        'PosSetting',
+        `CREATE UNIQUE INDEX IF NOT EXISTS "PosSetting_propertyId_key" ON "PosSetting"("propertyId")`,
+      ],
+    ]
+    for (const [table, sql] of uniqueHealing) {
+      try {
+        await db.$executeRawUnsafe(sql)
+      } catch (err) {
+        console.warn(
+          `[schema-sync] ⚠️ Unique healing skipped for ${table}:`,
+          err instanceof Error ? err.message : String(err),
+        )
       }
     }
 
