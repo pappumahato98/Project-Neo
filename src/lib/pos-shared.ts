@@ -8,7 +8,30 @@ import { db } from '@/lib/db'
  *      defaults on first use; safe under concurrent first requests.
  *  ensurePosTables — seeds a default floor plan per outlet the first time
  *      the property has no PosTable rows at all.
+ *  normPrefix / normBillNo — bill-number hygiene: a prefix saved with a
+ *      trailing dash ("POS-83/84-") must never produce "POS-83/84--0004"
+ *      when the number is appended ("prefix" + "-" + "0004").
  */
+
+/**
+ * Normalize a bill/KOT prefix — trim, cap the length, then strip trailing
+ * dashes/spaces so `prefix + '-' + number` can never contain a double dash.
+ */
+export function normPrefix(prefix: string | null | undefined, fallback: string, maxLen = 12): string {
+  const v = String(prefix ?? '').trim().slice(0, maxLen).replace(/[\s-]+$/, '')
+  return v || fallback
+}
+
+/**
+ * Normalize a stored bill number for display/return — collapses repeated
+ * dashes ("POS-83/84--0004" → "POS-83/84-0004") so historical rows saved
+ * before the prefix fix still render clean on receipts and tables.
+ * (string in → clean string out; null/undefined passes through as null)
+ */
+export function normBillNo(no: string | null | undefined): string | null {
+  if (!no) return no ?? null
+  return no.replace(/-{2,}/g, '-')
+}
 
 export async function getOrCreatePosSetting(propertyId: string) {
   let settings = await db.posSetting.findUnique({ where: { propertyId } })

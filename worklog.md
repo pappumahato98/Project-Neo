@@ -1665,3 +1665,22 @@ E2E verified in browser (zero page errors, zero console errors):
 **Environment note:** 6th sandbox reset before this session (ancient DB snapshot missing even `passwordHash` → `prisma db push --force-reset` + reseed + recover script). Dev server crash-looped once during the session (instrumentation edge-runtime noise + wrapper); clean restart resolved it.
 
 **Verification:** lint 0 errors (109 warnings baseline+3) · full browser E2E for all 5 fixes · 0 page/console errors.
+
+## Session 30 — POS Polish Round 2: Bill-Number Hygiene + Money Formatting (continue-if-pending)
+
+**Context:** user said "continue if pending". Session 29's 5 POS fixes were already committed & pushed (`8d70791` = origin/main, clean tree). Re-analysis of the user's "Ticket settled" screenshot surfaced three residual defects that round didn't cover:
+
+1. **Malformed bill number `POS-83/84--0004`** (double dash) — the user's PRODUCTION prefix was saved with a trailing dash, and `assignBillNo` blindly concatenated `prefix + '-' + number`. Also affected: KOT ticket numbers and the bill-prefix preview.
+2. **`Rs 282.5` money truncation** — `fmt()` used only `maximumFractionDigits: 2`, so 282.5 rendered without the trailing zero while the thermal receipt showed `282.50` (visible mismatch in the user's screenshot, right panel vs receipt).
+3. **Payment Records "Receipt" column showed order-ID suffixes** (`#7JM142HF9`) instead of the real bill number — the payments view's order select never included `billNo`.
+
+**Fixes (3 layers of defense for bill numbers):**
+- `src/lib/pos-shared.ts` — new `normPrefix()` (trim → cap → strip trailing dashes/spaces) and `normBillNo()` (collapse `--` → `-` so historical malformed rows still display clean).
+- **Generator:** `assignBillNo` normalizes both the stored prefix and any pre-existing billNo kept across unsettle/resettle.
+- **Save path:** `save_settings` normalizes billPrefix/kotPrefix on write (typed "POS-83/84-" → stored "POS-83/84").
+- **Display/serialization:** `serializeOrder` + `serializePayment` + analyzer view (pos route) and all 7 report-row sites (reports route) return normalized billNos; payments view select now includes `billNo`; SettlementView ledger + CSV export show it; `BillPrint`'s `ticketNo()` normalizes the KOT prefix in both preview and thermal print.
+- **Money:** `fmt()` now keeps whole rupees compact (`Rs 400`) but always shows both decimals for fractional amounts (`Rs 282.50`) — single change, fixes every one of the ~150 POS money displays (PaymentSheet, Settlement, Terminal, Orders, Reports).
+
+**Browser E2E (agent-browser, admin@meridian.com):** Terminal → T2 + Dal Bhat Set → totals show `Rs 84.50` / `Rs 734.50` → Confirm Payment → "Settle Rs 734.50" → settled receipt shows **"Bill INV-0003"** with 2-decimal money and panel `Cash Rs 734.50` ✓ → New sale (terminal path) leaves a fresh ticket on the Terminal tab ✓ → new T4 ticket via Send to Kitchen → Settlement → Pending lists it with `Rs 508.50` → settle → **"Bill INV-0004"** → **New sale navigates back to POS Terminal tab** ✓ → Settled Bills table: INV-0001…0010, all Paid · method, no unpaid zombies ✓ → Payment Records "Receipt" column now shows INV-0001…INV-0004 ✓ → Settings: typed prefix "POS-83/84-" → saved → DB stores `POS-83/84` (trailing dash stripped; next bill would be POS-83/84-0005) → restored INV ✓ → Bill Preview dialog renders "Bill No: INV-0004" thermal layout ✓. 0 console/page errors, 0 non-200 API calls, mobile viewport clean (pinned order bar, no h-scroll).
+
+**Verification:** lint 0 errors (109 warnings baseline) · `tsc --noEmit` clean · dev :3000 + realtime :3004 healthy.

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import NepaliDate from 'nepali-date-converter'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { normBillNo } from '@/lib/pos-shared'
 import type {
   BillWiseRow,
   CancelRow,
@@ -154,7 +155,7 @@ export async function GET(request: NextRequest) {
       const orders = (await fetchSettled()).sort((a, b) => settleTime(a) - settleTime(b))
       const rows: BillWiseRow[] = orders.map((o) => ({
         id: o.id,
-        billNo: o.billNo,
+        billNo: normBillNo(o.billNo),
         createdAt: o.createdAt.toISOString(),
         settledAt: o.settledAt?.toISOString() ?? null,
         outletName: o.outlet?.name ?? null,
@@ -292,7 +293,7 @@ export async function GET(request: NextRequest) {
       const rows: SettlementRow[] = payments.map((p) => ({
         id: p.id,
         createdAt: p.createdAt.toISOString(),
-        billNo: p.order?.billNo ?? null,
+        billNo: normBillNo(p.order?.billNo ?? null),
         outletName: p.order?.outlet?.name ?? null,
         method: p.method as SettlementRow['method'],
         amount: p.amount,
@@ -347,7 +348,7 @@ export async function GET(request: NextRequest) {
             : active.filter((i) => i.isComplimentary).reduce((s, i) => s + i.unitPrice * i.quantity, 0)
           return {
             id: o.id,
-            billNo: o.billNo,
+            billNo: normBillNo(o.billNo),
             createdAt: o.createdAt.toISOString(),
             outletName: o.outlet?.name ?? null,
             guestName: o.guestName,
@@ -378,7 +379,7 @@ export async function GET(request: NextRequest) {
           const subtotal = round2(itemsValue(o, true))
           return {
             id: o.id,
-            billNo: o.billNo,
+            billNo: normBillNo(o.billNo),
             createdAt: o.createdAt.toISOString(),
             outletName: o.outlet?.name ?? null,
             guestName: o.guestName,
@@ -454,7 +455,7 @@ export async function GET(request: NextRequest) {
         createdAt: (o.cancelledAt ?? o.createdAt).toISOString(),
         outletName: o.outlet?.name ?? null,
         tableNumber: o.tableNumber,
-        billNo: o.billNo,
+        billNo: normBillNo(o.billNo),
         name: `Table ${o.tableNumber ?? '—'} — ${o.guestName ?? 'Guest'}`,
         quantity: o.items.reduce((s, i) => s + i.quantity, 0),
         value: round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),
@@ -496,7 +497,7 @@ export async function GET(request: NextRequest) {
           voidedAt: o.voidedAt?.toISOString() ?? null,
           outletName: o.outlet?.name ?? null,
           tableNumber: o.tableNumber,
-          billNo: o.billNo,
+          billNo: normBillNo(o.billNo),
           value: round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),
           reason: o.voidReason,
           serverName: o.serverName,
@@ -636,7 +637,7 @@ export async function GET(request: NextRequest) {
     const rows: SalesRegisterRow[] = orders.map((o, i) => ({
       sn: i + 1,
       bsDate: toBs(o.settledAt ?? o.createdAt),
-      billNo: o.billNo,
+      billNo: normBillNo(o.billNo),
       outletName: o.outlet?.name ?? null,
       party: o.guestName ?? 'Walk-in',
       taxableAmount: round2(o.totalAmount - o.taxAmount),

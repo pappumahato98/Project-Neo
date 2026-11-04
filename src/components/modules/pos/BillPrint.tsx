@@ -30,6 +30,12 @@ function bsDateOf(iso: string | null | undefined): string {
   }
 }
 
+/** Ticket number — prefix normalized so a saved "KOT-" never renders "KOT--ABC123". */
+function ticketNo(prefix: string | null | undefined, orderId: string): string {
+  const p = (prefix ?? 'KOT').trim().replace(/[\s-]+$/, '') || 'KOT'
+  return `${p}-${orderId.slice(-6).toUpperCase()}`
+}
+
 export interface BillPrintDialogProps {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -97,7 +103,7 @@ export function BillPrintDialog({
 
     // ── meta grid ──
     if (isKot) {
-      L.push(row('Ticket:', `${settings?.kotPrefix ?? 'KOT'}-${order.id.slice(-6).toUpperCase()}`))
+      L.push(row('Ticket:', ticketNo(settings?.kotPrefix, order.id)))
       L.push(row('Time:', fmtTime(order.createdAt)))
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
@@ -225,7 +231,7 @@ export function BillPrintDialog({
             <div className="mt-2 grid grid-cols-2 gap-x-3 border-y border-dashed border-neutral-400 py-1.5 text-[10px]">
               {isKot ? (
                 <>
-                  <span>Ticket: {(settings?.kotPrefix ?? 'KOT')}-{order.id.slice(-6).toUpperCase()}</span>
+                  <span>Ticket: {ticketNo(settings?.kotPrefix, order.id)}</span>
                   <span className="text-right">{fmtTime(order.createdAt)}</span>
                   <span>Table: {order.tableNumber ?? '—'}</span>
                   <span className="text-right">{ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}</span>

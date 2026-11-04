@@ -542,7 +542,7 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
       ['Time', 'Receipt', 'Outlet', 'Method', 'Amount', 'Tendered', 'Change', 'Reference', 'Customer / Card', 'Cashier', 'Status'],
       ...payments.map((p) => [
         new Date(p.createdAt).toLocaleString(),
-        p.order ? p.order.id.slice(-8).toUpperCase() : p.orderId.slice(-8).toUpperCase(),
+        p.order?.billNo ?? (p.order ? p.order.id : p.orderId).slice(-8).toUpperCase(),
         p.order?.outletName ?? '',
         PAYMENT_METHOD_MAP[p.method]?.label ?? p.method,
         p.amount,
@@ -720,7 +720,7 @@ function PaymentRecordsTab({ pid, action }: { pid: string | undefined; action: P
                         </span>
                       </td>
                       <td className="py-2.5 pr-3 font-mono text-[11px] font-semibold">
-                        #{p.order ? p.order.id.slice(-8).toUpperCase() : p.orderId.slice(-8).toUpperCase()}
+                        {p.order?.billNo ?? `#${(p.order ? p.order.id : p.orderId).slice(-8).toUpperCase()}`}
                       </td>
                       <td className="py-2.5 pr-3">
                         <span className="font-medium">{p.order?.outletName ?? '—'}</span>

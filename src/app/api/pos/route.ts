@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
-import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
+import { getOrCreatePosSetting, ensurePosTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -67,11 +67,13 @@ function bad(message: string, status = 400) {
 }
 
 /** Flatten Prisma includes into the client-friendly PosOrder shape. */
-function serializeOrder<T extends { outlet?: { name: string } | null; items: { menuItem?: { name: string } | null }[] }>(
+function serializeOrder<T extends { outlet?: { name: string } | null; items: { menuItem?: { name: string } | null }[]; billNo?: string | null }>(
   o: T,
 ) {
   return {
     ...o,
+    // bill-number hygiene: collapse "--" from prefixes saved with a trailing dash
+    billNo: normBillNo(o.billNo),
     outletName: o.outlet?.name ?? null,
     items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
   }
@@ -81,6 +83,7 @@ function serializeOrder<T extends { outlet?: { name: string } | null; items: { m
 function serializePayment<
   T extends {
     order?: {
+      billNo?: string | null
       outlet?: { name: string } | null
       items: { menuItem?: { name: string } | null }[]
     } | null
@@ -92,6 +95,7 @@ function serializePayment<
     order: order
       ? {
           ...order,
+          billNo: normBillNo(order.billNo),
           outletName: order.outlet?.name ?? null,
           items: order.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
         }
@@ -152,9 +156,10 @@ async function releaseTable(
  * (unsettle → resettle reuses the same number). Read-then-increment is fine.
  */
 async function assignBillNo(propertyId: string, order: { billNo: string | null }): Promise<string> {
-  if (order.billNo) return order.billNo
+  if (order.billNo) return normBillNo(order.billNo) ?? order.billNo // keep forever — but display-clean
   const settings = await getOrCreatePosSetting(propertyId)
-  const billNo = `${settings.billPrefix}-${String(settings.billNextNo).padStart(4, '0')}`
+  const prefix = normPrefix(settings.billPrefix, 'INV') // "POS-83/84-" → "POS-83/84"
+  const billNo = `${prefix}-${String(settings.billNextNo).padStart(4, '0')}`
   await db.posSetting.update({ where: { id: settings.id }, data: { billNextNo: { increment: 1 } } })
   return billNo
 }
@@ -499,7 +504,7 @@ export async function GET(request: NextRequest) {
 
       const rows = orders.map((o) => ({
         id: o.id,
-        billNo: o.billNo,
+        billNo: normBillNo(o.billNo),
         outletName: o.outlet?.name ?? null,
         orderType: o.orderType,
         tableNumber: o.tableNumber,
@@ -617,7 +622,7 @@ export async function GET(request: NextRequest) {
           include: {
             order: {
               select: {
-                id: true, orderType: true, tableNumber: true, guestName: true,
+                id: true, billNo: true, orderType: true, tableNumber: true, guestName: true,
                 status: true, paymentStatus: true, totalAmount: true, taxAmount: true,
                 discountAmount: true, serverName: true,
                 outlet: { select: { name: true } },

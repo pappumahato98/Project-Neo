@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { getOrCreatePosSetting, ensurePosTables } from '@/lib/pos-shared'
+import { getOrCreatePosSetting, ensurePosTables, normPrefix } from '@/lib/pos-shared'
 
 /**
  * POS settings + floor-plan + outlet management — /api/pos/settings
@@ -84,12 +84,11 @@ export async function POST(request: NextRequest) {
     if (action === 'save_settings') {
       const data: Record<string, unknown> = {}
       if (body.billPrefix !== undefined) {
-        const v = String(body.billPrefix ?? '').trim().slice(0, 12)
-        data.billPrefix = v === '' ? 'INV' : v
+        // normalize: "POS-83/84- " → "POS-83/84" (never a double dash in bill numbers)
+        data.billPrefix = normPrefix(String(body.billPrefix ?? ''), 'INV')
       }
       if (body.kotPrefix !== undefined) {
-        const v = String(body.kotPrefix ?? '').trim().slice(0, 12)
-        data.kotPrefix = v === '' ? 'KOT' : v
+        data.kotPrefix = normPrefix(String(body.kotPrefix ?? ''), 'KOT')
       }
       if (body.enableServiceCharge !== undefined) {
         data.enableServiceCharge = Boolean(body.enableServiceCharge)

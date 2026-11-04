@@ -214,6 +214,7 @@ export interface PosPayment {
   createdAt: string
   order: {
     id: string
+    billNo: string | null
     orderType: PosOrderType
     tableNumber: number | null
     guestName: string | null
@@ -559,7 +560,13 @@ export interface ReportResponse {
 // ─── Formatting ───────────────────────────────────────────────────
 
 export function fmt(n: number): string {
-  return `Rs ${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+  const v = Number(n || 0)
+  // Money hygiene: whole rupees stay compact ("Rs 400"), fractional amounts
+  // always show both decimals ("Rs 282.50") — never the truncated "Rs 282.5"
+  // that mismatched the thermal receipt's 282.50.
+  return `Rs ${Number.isInteger(v)
+    ? v.toLocaleString('en-IN')
+    : v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 export function elapsedMinutes(iso: string): number {
