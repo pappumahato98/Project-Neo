@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 import {
   Banknote, CreditCard, Wallet, NotebookPen, BedDouble, Search, Loader2,
   Download, X, Undo2, ReceiptText, CalendarClock, User, Phone, Hash,
-  Clock, CheckCircle2, RotateCcw, XCircle, Hourglass,
+  Clock, CheckCircle2, RotateCcw, XCircle, Hourglass, Printer,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -43,7 +43,7 @@ import {
   PAYMENT_STATUS_LABEL, paymentMethodOf,
   type PosOrder, type PosPayment, type PaymentFilters, type PaymentMethod,
 } from './pos-data'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { BillPrintDialog } from './BillPrint'
 import { PaymentSheet } from './PaymentSheet'
 
@@ -73,6 +73,7 @@ type InnerTab = 'pending' | 'bills' | 'records'
 
 export function SettlementView({ serverName }: { serverName?: string }) {
   const { activeProperty } = usePropertyStore()
+  const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
   const action = usePosAction(pid)
 
@@ -480,6 +481,7 @@ export function SettlementView({ serverName }: { serverName?: string }) {
         busy={busy}
         cashierName={serverName}
         onViewPayments={() => { setPayOpen(false); setInnerTab('records') }}
+        onNewSale={() => navigateTo('pos', 'terminal')}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: (res) => { onSuccess(res); toast.success('Bill settled — payment recorded in the ledger') },

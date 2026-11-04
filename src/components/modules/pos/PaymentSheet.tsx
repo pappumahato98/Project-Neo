@@ -78,7 +78,7 @@ function round2(n: number): number {
 }
 
 export function PaymentSheet({
-  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName,
+  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName, onNewSale,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -89,6 +89,8 @@ export function PaymentSheet({
   onSettle: SettleFn
   onViewPayments: () => void
   cashierName?: string
+  /** Extra behaviour after “New sale” — e.g. navigate back to the POS terminal */
+  onNewSale?: () => void
 }) {
   const [step, setStep] = React.useState<'pay' | 'done'>('pay')
   const [method, setMethod] = React.useState<PaymentMethod>('cash')
@@ -589,6 +591,7 @@ export function PaymentSheet({
                     order={order}
                     payments={settledDrafts}
                     cashier={cashierName}
+                    billNo={settledBillNo ?? order.billNo}
                   />
                 </div>
               </div>
@@ -596,10 +599,10 @@ export function PaymentSheet({
 
             <div className="flex flex-col gap-2 border-l border-border bg-muted/30 p-4">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Next</p>
-              <Button className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={() => onOpenChange(false)}>
+              <Button className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={() => { onOpenChange(false); onNewSale?.() }}>
                 New sale
               </Button>
-              <Button variant="outline" className="gap-1.5" onClick={() => printReceipt(order, settledDrafts, cashierName)}>
+              <Button variant="outline" className="gap-1.5" onClick={() => printReceipt(order, settledDrafts, cashierName, settledBillNo ?? order.billNo)}>
                 <Printer className="size-4" /> Print receipt
               </Button>
               <Button variant="outline" className="gap-1.5" onClick={onViewPayments}>
@@ -636,11 +639,13 @@ export function PaymentSheet({
 // ─── receipt ─────────────────────────────────────────────────────
 
 function ReceiptBody({
-  order, payments, cashier,
+  order, payments, cashier, billNo,
 }: {
   order: PosOrder
   payments: DraftPayment[]
   cashier?: string
+  /** the printed bill number (INV-0001 style) — set on settlement */
+  billNo?: string | null
 }) {
   const items = order.items.filter((i) => i.status !== 'voided')
   const net = round2(order.totalAmount - order.taxAmount)
@@ -650,8 +655,10 @@ function ReceiptBody({
       <div className="text-center">
         <p className="text-sm font-bold tracking-wide">{order.outletName ?? 'Outlet'}</p>
         <p className="text-[10px] text-gray-500">Meridian Grand Hotel &amp; Spa</p>
-        <p className="mt-1 text-[10px] text-gray-500">
-          Receipt #{order.id.slice(-8).toUpperCase()} · {now.toLocaleDateString()} {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        {/* Bill number FIRST — what the guest and the books reference */}
+        <p className="mt-1 text-[12px] font-bold">Bill {billNo ?? `#${order.id.slice(-8).toUpperCase()}`}</p>
+        <p className="text-[10px] text-gray-500">
+          {now.toLocaleDateString()} {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </p>
         <p className="text-[10px] text-gray-500">
           {ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}
@@ -707,7 +714,7 @@ function ReceiptBody({
 }
 
 /** Print the receipt through a hidden iframe (keeps the app DOM untouched). */
-function printReceipt(order: PosOrder, payments: DraftPayment[], cashier?: string): void {
+function printReceipt(order: PosOrder, payments: DraftPayment[], cashier?: string, billNo?: string | null): void {
   const items = order.items.filter((i) => i.status !== 'voided')
   const lines: string[] = []
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -716,7 +723,8 @@ function printReceipt(order: PosOrder, payments: DraftPayment[], cashier?: strin
 
   lines.push('<div class="c title">MERIDIAN GRAND HOTEL &amp; SPA</div>')
   lines.push(`<div class="c">${esc(order.outletName ?? 'Outlet')}</div>`)
-  lines.push(`<div class="c sm">Receipt #${esc(order.id.slice(-8).toUpperCase())} · ${new Date().toLocaleString()}</div>`)
+  lines.push(`<div class="c sm b">Bill ${esc(billNo ?? '#' + order.id.slice(-8).toUpperCase())}</div>`)
+  lines.push(`<div class="c sm">${new Date().toLocaleString()}</div>`)
   lines.push(`<div class="c sm">${esc(ORDER_TYPE_LABEL[order.orderType] ?? order.orderType)}${order.tableNumber ? ` · Table ${order.tableNumber}` : ''}${order.guestName ? ` · ${esc(order.guestName)}` : ''}</div>`)
   lines.push(rule)
   for (const i of items) lines.push(row(`${i.quantity}x ${i.name}`, i.totalPrice.toFixed(2)))

@@ -445,6 +445,10 @@ export async function GET(request: NextRequest) {
       const and: Record<string, unknown>[] = [
         { propertyId },
         { status: { in: ['closed', 'refunded'] } },
+        // A 'closed' + 'unpaid' order is a zombie state (bad seed / legacy
+        // data) — it was never actually paid, so it must NOT appear in the
+        // Settled Bills tab with an "Unpaid" badge.
+        { paymentStatus: { not: 'unpaid' } },
       ]
       if (outletId && outletId !== 'all') and.push({ outletId })
 

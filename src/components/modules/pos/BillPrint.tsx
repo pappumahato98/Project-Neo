@@ -66,26 +66,128 @@ export function BillPrintDialog({
 
   const handlePrint = () => {
     onPrinted?.()
-    window.print()
+    printThermal()
+  }
+
+  /**
+   * Thermal print — standalone document in a hidden iframe.
+   *
+   * `window.print()` + CSS visibility hacks (the previous approach) leak the
+   * dialog padding, page margins and dark-mode colors into the print output,
+   * so what the printer produced never matched the on-screen preview. This
+   * builds a clean 80mm monochrome document (same content/layout as the
+   * preview sheet) and prints it in isolation — WYSIWYG on 58/80mm thermal
+   * printers.
+   */
+  function printThermal() {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    const row = (l: string, r: string) => `<div class="r"><span>${esc(l)}</span><span>${esc(r)}</span></div>`
+    const rule = '<div class="rule"></div>'
+    const L: string[] = []
+
+    // ── header ──
+    if (settings?.printHeader) {
+      L.push(`<div class="c pre">${esc(settings.printHeader)}</div>`)
+    } else {
+      L.push('<div class="c title">MERIDIAN GRAND</div>')
+      L.push('<div class="c sm">Kathmandu, Nepal · VAT Reg. 601234567</div>')
+    }
+    L.push(`<div class="c sm u">${esc(order.outletName ?? 'Outlet')}</div>`)
+    L.push(`<div class="c b">${esc(ticketTitle)}</div>`)
+
+    // ── meta grid ──
+    if (isKot) {
+      L.push(row('Ticket:', `${settings?.kotPrefix ?? 'KOT'}-${order.id.slice(-6).toUpperCase()}`))
+      L.push(row('Time:', fmtTime(order.createdAt)))
+      L.push(row('Table:', String(order.tableNumber ?? '—')))
+      L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
+      L.push(row('Steward:', order.serverName ?? '—'))
+    } else {
+      L.push(`<div class="b">Bill No: ${esc(order.billNo ?? 'DRAFT')}</div>`)
+      L.push(row('Date:', new Date(order.settledAt ?? order.createdAt).toLocaleDateString('en-GB')))
+      L.push(row('Time:', fmtTime(order.settledAt ?? order.createdAt)))
+      L.push(row('Table:', String(order.tableNumber ?? '—')))
+      if (order.guestName) L.push(row('Guest:', `${order.guestName}${order.guestCount > 1 ? ` (Pax ${order.guestCount})` : ''}`))
+      if (order.guestPhone) L.push(row('Phone:', order.guestPhone))
+      L.push(row('Server:', order.serverName ?? '—'))
+      if (bs) L.push(row('Date (BS):', bs))
+    }
+    L.push(rule)
+
+    // ── items ──
+    if (isKot) {
+      for (const i of activeItems) {
+        L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
+      }
+    } else {
+      L.push('<div class="r h"><span>ITEM</span><span class="h3">QTY&nbsp;&nbsp;RATE&nbsp;&nbsp;&nbsp;&nbsp;AMT</span></div>')
+      for (const i of activeItems) {
+        L.push(
+          `<div class="i"><span class="nm">${esc(i.name ?? 'Item')}${i.isComplimentary ? ' **COMP**' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
+          `<span class="nums">${i.quantity}&nbsp;&nbsp;${i.unitPrice.toFixed(0)}&nbsp;&nbsp;${(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</span></div>`,
+        )
+      }
+    }
+    L.push(rule)
+
+    // ── totals (bills only) ──
+    if (!isKot) {
+      L.push(row('Subtotal', subtotal.toFixed(2)))
+      if (discount > 0) L.push(row('Discount', `-${discount.toFixed(2)}`))
+      if (serviceCharge > 0) L.push(row('Service Charge', serviceCharge.toFixed(2)))
+      L.push(row('VAT', tax.toFixed(2)))
+      if (Math.abs(roundOff) >= 0.01) L.push(row('Round Off', roundOff.toFixed(2)))
+      L.push(`<div class="r total"><span>TOTAL</span><span>Rs ${total.toFixed(2)}</span></div>`)
+      L.push(`<div class="c sm">${esc(PAYMENT_STATUS_LABEL[order.paymentStatus] ?? order.paymentStatus)}${order.resettleCount ? ` · resettled ×${order.resettleCount}` : ''}</div>`)
+    }
+
+    // ── footer ──
+    L.push(rule)
+    if (settings?.printFooter) {
+      L.push(`<div class="c pre sm">${esc(settings.printFooter)}</div>`)
+    } else {
+      L.push(`<div class="c sm">${isKot ? '— prepare in sequence —' : 'Thank you for dining with us!'}</div>`)
+    }
+    if (order.isComplimentary) L.push('<div class="c b">** COMPLIMENTARY **</div>')
+    if (order.splitFromId) L.push('<div class="c sm">split bill</div>')
+    if (order.mergedFrom) L.push('<div class="c sm">merged bill</div>')
+
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      @page { size: 80mm auto; margin: 0; }
+      * { box-sizing: border-box; }
+      body { font-family: 'Courier New', monospace; font-size: 11px; color: #000; background: #fff; margin: 0; padding: 5mm 4mm 8mm; width: 80mm; }
+      .c { text-align: center; } .title { font-weight: bold; font-size: 14px; }
+      .sm { font-size: 10px; } .b { font-weight: bold; } .u { text-transform: uppercase; text-decoration: underline; }
+      .pre { white-space: pre-wrap; font-family: 'Courier New', monospace; }
+      .r { display: flex; justify-content: space-between; gap: 6px; }
+      .r span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .h { font-size: 9px; } .h3 { font-size: 9px; }
+      .rule { border-top: 1px dashed #000; margin: 5px 0; }
+      .i { display: flex; justify-content: space-between; gap: 6px; margin: 1px 0; }
+      .i .qty { font-weight: bold; font-size: 13px; min-width: 18px; }
+      .i .nm { flex: 1; overflow: hidden; }
+      .i .nums { white-space: nowrap; }
+      .note { font-size: 9px; font-style: italic; }
+      .total { font-weight: bold; font-size: 14px; margin-top: 3px; }
+    </style></head><body>${L.join('\n')}</body></html>`
+
+    const iframe = document.createElement('iframe')
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
+    document.body.appendChild(iframe)
+    const doc = iframe.contentDocument
+    if (!doc) { iframe.remove(); return }
+    doc.open()
+    doc.write(html)
+    doc.close()
+    window.setTimeout(() => {
+      iframe.contentWindow?.focus()
+      iframe.contentWindow?.print()
+      window.setTimeout(() => iframe.remove(), 1000)
+    }, 80)
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* print isolation — only the thermal sheet is printed */}
-      <style>{`
-        @media print {
-          body * { visibility: hidden !important; }
-          .pos-print-sheet, .pos-print-sheet * { visibility: visible !important; }
-          .pos-print-sheet {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 80mm !important;
-            max-width: 80mm !important;
-            box-shadow: none !important;
-          }
-        }
-      `}</style>
       <DialogContent className="max-w-[400px] p-0 overflow-hidden">
         <DialogHeader className="px-4 pt-4 pb-2">
           <DialogTitle className="flex items-center gap-2 text-base">

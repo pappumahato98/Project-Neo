@@ -318,8 +318,25 @@ async function main() {
     const outlet = pick(outlets)
     const outletItems = allMenuItems.filter(m => m.outletId === outlet.id)
     if (outletItems.length === 0) continue
+    // 'closed' orders must look genuinely SETTLED — paymentStatus, settledAt,
+    // settledBy and a bill number. A 'closed' + 'unpaid' order shows up in the
+    // Settlement "Settled Bills" tab with an UNPAID badge (confusing zombie state).
+    const status = pick(['closed','closed','closed','served','ready','in_progress','open','voided'])
+    const isClosed = status === 'closed'
+    const serverName = pick(['Ramesh','Sunita','Pramila'])
     const order = await db.posOrder.create({
-      data: { outletId: outlet.id, status: pick(['closed','closed','closed','served','ready','in_progress','open','voided']), tableNumber: Math.random() > 0.5 ? rand(1, 15) : null, serverName: pick(['Ramesh','Sunita','Pramila']), guestCount: rand(1, 4), totalAmount: 0, propertyId: prop1.id }
+      data: {
+        outletId: outlet.id,
+        status,
+        paymentStatus: isClosed ? pick(['paid_cash','paid_cash','paid_card','paid_wallet']) : 'unpaid',
+        settledAt: isClosed ? new Date(Date.now() - rand(0, 6) * 3600_000) : null,
+        settledBy: isClosed ? serverName : null,
+        tableNumber: Math.random() > 0.5 ? rand(1, 15) : null,
+        serverName,
+        guestCount: rand(1, 4),
+        totalAmount: 0,
+        propertyId: prop1.id,
+      }
     })
     let total = 0
     for (let j = 0; j < rand(1, 4); j++) {
@@ -328,7 +345,11 @@ async function main() {
       total += item.price * qty
       await db.orderItem.create({ data: { orderId: order.id, menuItemId: item.id, quantity: qty, unitPrice: item.price, totalPrice: item.price * qty, status: pick(['served','ready','in_progress']), propertyId: prop1.id }})
     }
-    await db.posOrder.update({ where: { id: order.id }, data: { totalAmount: total } })
+    const taxAmount = Math.round(total * 0.13 * 100) / 100
+    await db.posOrder.update({
+      where: { id: order.id },
+      data: { totalAmount: total + taxAmount, taxAmount, ...(isClosed ? { billNo: `INV-${String(1000 + i).slice(1)}` } : {}) },
+    })
   }
   console.log('  ✅ POS orders')
 

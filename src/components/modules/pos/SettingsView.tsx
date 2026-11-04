@@ -15,7 +15,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash, Store,
+  Armchair, Hash, Store, BookOpen,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -34,11 +34,12 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { EmptyState, ErrorState, FieldError, type FieldRule } from '@/components/shared/states'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
-  type PosOutlet, type PosTable, type TaxConfig,
+  type PosOutlet, type PosTable, type PosMenuItem, type TaxConfig,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
@@ -395,6 +396,13 @@ export function SettingsView() {
               onError: (e: Error) => toast.error(e.message || opts.error),
             })
           }
+        />
+
+        {/* ── Menu & Categories ── */}
+        <MenuCard
+          outlets={outlets}
+          menuItems={terminal.data?.menuItems ?? []}
+          busy={busy}
         />
 
         {/* ── Tables & Floor ── */}
@@ -994,5 +1002,422 @@ function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; o
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// ─── Menu & Categories card ─────────────────────────────────────────
+
+function MenuCard({
+  outlets,
+  menuItems,
+  busy,
+}: {
+  outlets: PosOutlet[]
+  menuItems: PosMenuItem[]
+  busy: boolean
+}) {
+  const queryClient = useQueryClient()
+  const [outletId, setOutletId] = React.useState('')
+  const [tab, setTab] = React.useState<'items' | 'categories'>('items')
+  const [saving, setSaving] = React.useState(false)
+  const [editItem, setEditItem] = React.useState<PosMenuItem | null>(null)
+  const [deleteItem, setDeleteItem] = React.useState<PosMenuItem | null>(null)
+  const [deleteCat, setDeleteCat] = React.useState<string | null>(null)
+  const [newItem, setNewItem] = React.useState({ name: '', category: '', price: '' })
+
+  React.useEffect(() => {
+    if (!outletId && outlets.length > 0) setOutletId(outlets[0].id)
+  }, [outlets, outletId])
+
+  const items = React.useMemo(
+    () => menuItems.filter((m) => m.outletId === outletId),
+    [menuItems, outletId],
+  )
+  const categories = React.useMemo(() => {
+    const map = new Map<string, number>()
+    for (const m of items) map.set(m.category, (map.get(m.category) ?? 0) + 1)
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [items])
+
+  function onChanged() {
+    void queryClient.invalidateQueries({ queryKey: ['pos'] })
+  }
+
+  async function api(url: string, init: RequestInit): Promise<Record<string, unknown>> {
+    const res = await fetch(url, init)
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Request failed')
+    return data
+  }
+
+  async function addItem() {
+    if (!newItem.name || !newItem.price || !outletId) {
+      toast.error('Name and price are required')
+      return
+    }
+    setSaving(true)
+    try {
+      await api('/api/pos/menu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outletId,
+          name: newItem.name,
+          category: newItem.category.trim() || 'General',
+          price: Number(newItem.price),
+        }),
+      })
+      toast.success(`${newItem.name} added`)
+      setNewItem({ name: '', category: '', price: '' })
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not add item')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function patchItem(item: PosMenuItem, body: Record<string, unknown>) {
+    try {
+      await api(`/api/pos/menu?id=${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update item')
+    }
+  }
+
+  async function removeItem(item: PosMenuItem) {
+    try {
+      const res = await api(`/api/pos/menu?id=${item.id}`, { method: 'DELETE' })
+      if (res.softDeleted) {
+        toast.info(`${item.name} has order history — marked unavailable instead. Re-enable anytime with the toggle.`)
+      } else {
+        toast.success(`${item.name} deleted`)
+      }
+      setDeleteItem(null)
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not delete item')
+    }
+  }
+
+  async function renameCategory(from: string) {
+    const to = window.prompt(`Rename category "${from}" to:`, from)
+    if (!to || to.trim() === '' || to === from) return
+    const targets = items.filter((m) => m.category === from)
+    setSaving(true)
+    try {
+      for (const m of targets) {
+        await api(`/api/pos/menu?id=${m.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category: to.trim() }),
+        })
+      }
+      toast.success(`Category "${from}" renamed to "${to.trim()}" (${targets.length} items)`)
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not rename category')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function removeCategory(cat: string) {
+    const targets = items.filter((m) => m.category === cat)
+    setSaving(true)
+    try {
+      for (const m of targets) {
+        await api(`/api/pos/menu?id=${m.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ category: 'General' }),
+        })
+      }
+      toast.success(`Category "${cat}" deleted — ${targets.length} item(s) moved to "General"`)
+      setDeleteCat(null)
+      onChanged()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not delete category')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <BookOpen className="size-4 text-rose-600" /> Menu &amp; Categories
+        </CardTitle>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'items' | 'categories')}>
+          <TabsList className="h-8">
+            <TabsTrigger value="items" className="px-3 text-xs">Food Items</TabsTrigger>
+            <TabsTrigger value="categories" className="px-3 text-xs">Categories</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-[11px] text-muted-foreground">
+          Items with order history are hidden (marked unavailable) instead of hard-deleted — flip the
+          toggle to bring them back anytime. Categories are per-outlet.
+        </p>
+
+        <Select value={outletId} onValueChange={setOutletId}>
+          <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Outlet" /></SelectTrigger>
+          <SelectContent>
+            {outlets.map((o) => (
+              <SelectItem key={o.id} value={o.id} disabled={o.active === false}>
+                {o.name}{o.active === false ? ' (inactive)' : ''}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {tab === 'items' ? (
+          <>
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {items.map((m) => (
+                <div key={m.id} className={cn('flex items-center gap-2 rounded-xl border border-border px-3 py-2', !m.available && 'opacity-60')}>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold">
+                      {m.name}
+                      {!m.available && <Badge variant="secondary" className="ml-1.5 text-[9px]">hidden</Badge>}
+                    </p>
+                    <p className="truncate text-[10px] text-muted-foreground">
+                      {m.category} · Rs {m.price.toLocaleString('en-IN')} · VAT {(m.taxRate * 100).toFixed(0)}%
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Switch
+                      checked={m.available}
+                      onCheckedChange={(v) => patchItem(m, { available: v })}
+                      aria-label={`Show ${m.name}`}
+                      disabled={busy || saving}
+                    />
+                    <button
+                      onClick={() => setEditItem(m)}
+                      className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                      aria-label={`Edit ${m.name}`}
+                    >
+                      <Pencil className="size-3" />
+                    </button>
+                    <button
+                      onClick={() => setDeleteItem(m)}
+                      className="rounded-md border border-border p-1.5 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
+                      aria-label={`Delete ${m.name}`}
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {items.length === 0 && (
+                <EmptyState
+                  size="sm"
+                  icon={BookOpen}
+                  title="No menu items"
+                  description="Add the first item with the form below — it appears in the terminal immediately."
+                />
+              )}
+            </div>
+
+            {/* add item inline form */}
+            <div className="rounded-xl border border-dashed border-border p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                <Plus className="size-3.5" /> Add food item
+              </p>
+              <div className="grid grid-cols-[1fr_1fr_90px_auto] gap-2">
+                <Input
+                  value={newItem.name}
+                  onChange={(e) => setNewItem((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Item name"
+                  className="h-8 text-xs"
+                  aria-label="Item name"
+                />
+                <Input
+                  value={newItem.category}
+                  onChange={(e) => setNewItem((f) => ({ ...f, category: e.target.value }))}
+                  placeholder="Category"
+                  className="h-8 text-xs"
+                  aria-label="Category"
+                />
+                <Input
+                  type="number" min={0}
+                  value={newItem.price}
+                  onChange={(e) => setNewItem((f) => ({ ...f, price: e.target.value }))}
+                  placeholder="Price"
+                  className="h-8 text-xs"
+                  aria-label="Price"
+                />
+                <Button size="sm" className="h-8 gap-1 text-xs" onClick={addItem} disabled={saving || busy || !outletId}>
+                  {saving ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />} Add
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            {categories.map(([cat, count]) => (
+              <div key={cat} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold">{cat}</p>
+                  <p className="text-[10px] text-muted-foreground">{count} item{count === 1 ? '' : 's'}</p>
+                </div>
+                <button
+                  onClick={() => renameCategory(cat)}
+                  className="rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+                  aria-label={`Rename ${cat}`}
+                  disabled={saving}
+                >
+                  <Pencil className="size-3" />
+                </button>
+                <button
+                  onClick={() => setDeleteCat(cat)}
+                  className="rounded-md border border-border p-1.5 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
+                  aria-label={`Delete ${cat}`}
+                  disabled={saving}
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </div>
+            ))}
+            {categories.length === 0 && (
+              <EmptyState
+                size="sm"
+                icon={BookOpen}
+                title="No categories"
+                description="Categories appear here once the outlet has menu items."
+              />
+            )}
+          </div>
+        )}
+      </CardContent>
+
+      {/* edit item dialog */}
+      <Dialog open={!!editItem} onOpenChange={(v) => !v && setEditItem(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Edit item</DialogTitle>
+            <DialogDescription>Update the name, category or price.</DialogDescription>
+          </DialogHeader>
+          {editItem && <EditMenuItemForm item={editItem} onDone={() => setEditItem(null)} onSaved={() => { setEditItem(null); onChanged() }} />}
+        </DialogContent>
+      </Dialog>
+
+      {/* delete item confirm */}
+      <Dialog open={!!deleteItem} onOpenChange={(v) => !v && setDeleteItem(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete {deleteItem?.name}?</DialogTitle>
+            <DialogDescription>
+              If the item has order history it will be hidden (unavailable) instead — re-enable it
+              anytime with the toggle. Otherwise it is permanently removed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteItem(null)} disabled={busy}>Cancel</Button>
+            <Button
+              className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700"
+              disabled={busy}
+              onClick={() => { if (deleteItem) void removeItem(deleteItem) }}
+            >
+              <Trash2 className="size-4" /> Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* delete category confirm */}
+      <Dialog open={!!deleteCat} onOpenChange={(v) => !v && setDeleteCat(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete category &quot;{deleteCat}&quot;?</DialogTitle>
+            <DialogDescription>
+              The category is removed and its items move to &quot;General&quot; — no items are deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteCat(null)} disabled={busy}>Cancel</Button>
+            <Button
+              className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700"
+              disabled={busy}
+              onClick={() => { if (deleteCat) void removeCategory(deleteCat) }}
+            >
+              <Trash2 className="size-4" /> Delete category
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  )
+}
+
+function EditMenuItemForm({
+  item,
+  onDone,
+  onSaved,
+}: {
+  item: PosMenuItem
+  onDone: () => void
+  onSaved: () => void
+}) {
+  const [name, setName] = React.useState(item.name)
+  const [category, setCategory] = React.useState(item.category)
+  const [price, setPrice] = React.useState(String(item.price))
+  const [saving, setSaving] = React.useState(false)
+
+  async function save() {
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/pos/menu?id=${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          category: category.trim() || 'General',
+          price: Number(price),
+        }),
+      })
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        throw new Error(data.error ?? 'Could not update item')
+      }
+      toast.success(`${name.trim()} updated`)
+      onSaved()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update item')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <Label className="text-xs">Name</Label>
+        <Input value={name} onChange={(e) => setName(e.target.value)} className="h-9 text-xs" />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1.5">
+          <Label className="text-xs">Category</Label>
+          <Input value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 text-xs" />
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs">Price (Rs)</Label>
+          <Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 text-xs" />
+        </div>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onDone} disabled={saving}>Cancel</Button>
+        <Button className="bg-orange-500 text-white hover:bg-orange-600" onClick={save} disabled={saving || !name.trim() || !price}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save
+        </Button>
+      </DialogFooter>
+    </div>
   )
 }

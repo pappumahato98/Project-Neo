@@ -1647,3 +1647,21 @@ E2E verified in browser (zero page errors, zero console errors):
 **UX fix (signup route):** the old generic "Contact your administrator" message gave the legitimate owner no path forward. Replaced with an actionable one: "This email is reserved and already provisioned — it cannot be self-registered. Use 'Sign in' (not 'Create account') with your existing password, or register with a different email." No security regression: the reserved list is already public in the repo, and the block itself (403 + critical security event log) is unchanged.
 
 **Browser-verified:** signup with superadmin@meridian.com → new clear message displayed; switch to Sign in → superadmin login → Select Property → all working, 0 errors.
+
+## Session 29 — POS Module: 5 Issues Fixed (thermal print · settled bills · receipt/new-sale · settings deletions · reservation suggest)
+
+**User report (5 items + screenshot of the "Ticket settled" success view):**
+
+1. **Thermal print (BillPrint.tsx)** — Bill Preview used `window.print()` + CSS visibility hacks, which leaked dialog padding, page margins and dark-mode colors onto the thermal output (preview ≠ print). REWROTE: standalone 80mm monochrome document in a hidden iframe — `@page { size: 80mm auto; margin: 0 }`, Courier 11px, same content/layout as the on-screen preview (header, Bill No, meta grid, items with Qty/Rate/Amt, totals with Round Off, BS date, footer). WYSIWYG on 58/80mm printers. KOT/BOT variant included.
+
+2. **Settlement → Settled Bills showing UNPAID bills** — root cause: seed created `status:'closed'` orders with default `paymentStatus:'unpaid'` (zombie state) → they appeared in the Settled Bills tab with "Unpaid" badges. Fixed 3 layers: ① seed.js now assigns paymentStatus/settledAt/settledBy/billNo/taxAmount to closed orders; ② `db/fix-closed-unpaid.mjs` repairs existing DB rows (9 repaired); ③ API `view=bills` guards `paymentStatus != 'unpaid'`. Verified: 0 unpaid badges, all bills show Paid · Cash/Card/Wallet.
+
+3. **Receipt bill number + New Sale navigation** — the settled receipt showed "Receipt #DAN69D1V" (order-id suffix) instead of the real bill number. Now the receipt preview AND thermal print show **"Bill INV-0002"** prominently (from settle response / order.billNo). "New sale" previously only closed the dialog and left you on the Settlement tab — new `onNewSale` prop navigates to the POS Terminal tab (wired in SettlementView + OrdersView). Browser-verified: settle → "Bill INV-0002" on receipt → New sale → POS Terminal selected.
+
+4. **Settings deletions (tables/outlets/food items/categories)** — delete buttons already existed for tables/outlets but the seeded outlets have order history (delete correctly blocked → deactivate path) and the Menu manager lived only inside the Terminal. ADDED a full **"Menu & Categories" card** to POS Settings: outlet picker, food-item list with edit (name/category/price)/availability toggle/delete (soft-delete with re-enable for history items), inline add-item form, and a Categories tab with rename + delete (items move to "General"). Verified: items render, category list works, delete confirm flow clean, 0 console errors.
+
+5. **Reservation shadow + booking suggest** — reserved tables now show the booking details inline in the table picker ("T3 Reserved 4 · David Chen · 07:00 PM · 3p" with full tooltip), a "Today's bookings" panel under the table select lists upcoming reservations (time · guest · pax), and selecting a reserved table PREFILLS the guest details from the booking (name, phone, pax, notes) with a "booking applied" toast. Verified end-to-end: created booking for David Chen (T3, 3 pax) → table shows Reserved + details → selecting T3 prefills "David Chen" in Customer Name.
+
+**Environment note:** 6th sandbox reset before this session (ancient DB snapshot missing even `passwordHash` → `prisma db push --force-reset` + reseed + recover script). Dev server crash-looped once during the session (instrumentation edge-runtime noise + wrapper); clean restart resolved it.
+
+**Verification:** lint 0 errors (109 warnings baseline+3) · full browser E2E for all 5 fixes · 0 page/console errors.

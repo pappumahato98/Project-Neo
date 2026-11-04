@@ -305,6 +305,11 @@ export function TerminalView({
   const todayBookedCount = outletReservations.filter(
     (r) => r.status === 'booked' && new Date(r.reservedAt).getTime() >= startOfTodayMs,
   ).length
+  // upcoming bookings for the outlet, soonest first — shown under the table
+  // picker so the cashier sees the day's reservations at a glance
+  const todayUpcoming = outletReservations
+    .filter((r) => r.status === 'booked' && new Date(r.reservedAt).getTime() >= startOfTodayMs)
+    .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
 
   /**
    * Live tables for the outlet — PosTable rows annotated with live
@@ -408,6 +413,24 @@ export function TerminalView({
     setTableNumber(n)
     setActiveOrderId(null)
     setGuest(null)
+    // Booking suggest: picking a table with an active reservation pre-fills
+    // the guest details from the booking (name, pax, notes) so the cashier
+    // doesn't re-type what the reservation already knows.
+    const resv = todayBookedByTable.get(n)
+    if (resv) {
+      setPreGuestDetails({
+        guestName: resv.guestName || '',
+        guestPhone: resv.guestPhone || '',
+        guestCount: resv.partySize || 2,
+        notes: resv.notes || '',
+      })
+      setGuestCount(resv.partySize || 2)
+      toast.success(
+        `Table ${n} — booking applied: ${resv.guestName || 'Guest'}, ${resv.partySize} pax` +
+        (resv.notes ? ` (${resv.notes})` : ''),
+      )
+      return
+    }
     setPreGuestDetails((d) => d ?? { guestName: '', guestPhone: '', guestCount, notes: '' })
     toast.info(`Table ${n} — enter guest details`)
   }
@@ -1242,7 +1265,8 @@ export function TerminalView({
                       <SelectContent>
                         {liveTables.map((t) => {
                           const occ = occupiedByTable.get(t.number)
-                          const reserved = !occ && (todayBookedByTable.has(t.number) || t.status === 'reserved')
+                          const resv = todayBookedByTable.get(t.number)
+                          const reserved = !occ && (resv || t.status === 'reserved')
                           const state = occ ? 'Occupied' : reserved ? 'Reserved' : t.status === 'dirty' ? 'Dirty' : 'Available'
                           return (
                             <SelectItem key={t.id} value={String(t.number)} className="text-[13px]">
@@ -1263,12 +1287,40 @@ export function TerminalView({
                                 <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
                                   <Users className="size-3" />{t.seats}
                                 </span>
+                                {/* booking details shadow the reserved block */}
+                                {resv && !occ && (
+                                  <span
+                                    className="max-w-[170px] truncate text-[10px] text-violet-600 dark:text-violet-400"
+                                    title={`${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${resv.guestPhone ? ` · ${resv.guestPhone}` : ''}`}
+                                  >
+                                    {resv.guestName} · {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize}p
+                                  </span>
+                                )}
                               </span>
                             </SelectItem>
                           )
                         })}
                       </SelectContent>
                     </Select>
+                    {/* today's upcoming bookings for this outlet */}
+                    {todayUpcoming.length > 0 && (
+                      <div className="rounded-lg border border-violet-200 bg-violet-50/60 px-2.5 py-2 text-[11px] dark:border-violet-900 dark:bg-violet-950/40">
+                        <p className="mb-1 font-semibold text-violet-700 dark:text-violet-300">
+                          Today’s bookings ({todayUpcoming.length})
+                        </p>
+                        <ul className="space-y-0.5">
+                          {todayUpcoming.slice(0, 4).map((r) => (
+                            <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
+                              <CalendarClock className="size-3 shrink-0" />
+                              <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
+                              <span className="truncate">
+                                {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 )}
 
