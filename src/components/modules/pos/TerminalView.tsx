@@ -163,7 +163,7 @@ function categoryMeta(name: string): { icon: React.ElementType; tile: string } {
 function buildLiveTables(
   allTables: PosTable[],
   outletId: string | undefined,
-  occupiedByTable: Map<number, PosOrder>,
+  occupiedByTable: Map<number, PosOrder[]>,
   todayBookedByTable: Map<number, PosReservation>,
 ): PosTable[] {
   const rows: PosTable[] = []
@@ -284,10 +284,16 @@ export function TerminalView({
 
   // ── live outlet context ──
   const outletOrders = openOrders.filter((o) => o.outletId === outlet?.id)
-  const occupiedByTable = new Map<number, PosOrder>()
+  // a table can hold SEVERAL open bills (split bills kept on the same table)
+  // — one entry per table so the picker shows the count and opens the newest
+  const occupiedByTable = new Map<number, PosOrder[]>()
   const roomServiceByReservation = new Map<string, PosOrder>()
   for (const o of outletOrders) {
-    if (o.orderType === 'dine_in' && o.tableNumber != null) occupiedByTable.set(o.tableNumber, o)
+    if (o.orderType === 'dine_in' && o.tableNumber != null) {
+      const list = occupiedByTable.get(o.tableNumber) ?? []
+      list.push(o)
+      occupiedByTable.set(o.tableNumber, list)
+    }
     if (o.reservationId) roomServiceByReservation.set(o.reservationId, o)
   }
 
@@ -391,7 +397,9 @@ export function TerminalView({
     setCart([])
     setDiscountPct(0)
     setPreGuestDetails(null)
-    if (order.tableNumber != null) setTableNumber(order.tableNumber)
+    // always mirror the ticket's real table — a null table must clear any
+    // stale selection, otherwise the panel shows a table the bill isn't at
+    setTableNumber(order.tableNumber ?? null)
     if (order.orderType !== 'dine_in') setOrderType(order.orderType === 'room_service' ? 'room_service' : 'take_away')
     else setOrderType('dine_in')
     if (order.orderType === 'room_service' && order.reservationId) {
@@ -401,16 +409,24 @@ export function TerminalView({
   }
 
   /** Table picked in the "Table Number" select — occupied tables open their
-   *  ticket; available tables start a new ticket. The unsaved cart draft and
+   *  ticket (the newest one when a table holds several split bills);
+   *  available tables start a new ticket. The unsaved cart draft and
    *  discount SURVIVE the selection: the mock's flow picks items first and
    *  chooses the table after ("French Fries" already in cart while the table
    *  select still reads "Select Table"), so only the loaded-ticket pointer
    *  and any room-service guest are detached here. */
   function selectTable(n: number) {
     const existing = occupiedByTable.get(n)
-    if (existing) {
-      loadTicket(existing)
-      toast.info(`Table ${n} — opened existing ticket`)
+    if (existing && existing.length > 0) {
+      // newest bill at that table (openOrders arrive oldest-first)
+      const newest = existing.reduce((a, b) =>
+        new Date(a.createdAt).getTime() >= new Date(b.createdAt).getTime() ? a : b)
+      loadTicket(newest)
+      toast.info(
+        existing.length > 1
+          ? `Table ${n} — ${existing.length} open bills, opened the newest`
+          : `Table ${n} — opened existing ticket`,
+      )
       return
     }
     setTableNumber(n)
@@ -637,13 +653,23 @@ export function TerminalView({
     )
   }
 
-  function handleSplit(itemIds: string[], guestName?: string) {
+  function handleSplit(itemIds: string[], guestName?: string, toTableNumber?: number) {
     if (!activeOrder) return
     action.mutate(
-      { action: 'split_order', orderId: activeOrder.id, itemIds, guestName: guestName || undefined },
+      {
+        action: 'split_order',
+        orderId: activeOrder.id,
+        itemIds,
+        guestName: guestName || undefined,
+        ...(toTableNumber != null ? { toTableNumber } : {}),
+      },
       {
         onSuccess: () => {
-          toast.success('Bill split — new ticket created')
+          toast.success(
+            toTableNumber != null
+              ? `Bill split — new ticket at Table ${toTableNumber}`
+              : 'Bill split — new ticket created',
+          )
           setSplitDlg(false)
         },
         onError: (e: Error) => toast.error(e.message || 'Could not split bill'),
@@ -1255,6 +1281,21 @@ export function TerminalView({
                       value={activeTable != null ? String(activeTable) : ''}
                       onValueChange={(v) => {
                         const n = Number(v)
+                        // a saved dine-in ticket WITHOUT a table can be seated
+                        // right here — the pick assigns the table directly
+                        if (activeOrder && activeOrder.tableNumber == null && !occupiedByTable.has(n)) {
+                          action.mutate(
+                            { action: 'transfer_table', orderId: activeOrder.id, toTableNumber: n },
+                            {
+                              onSuccess: () => {
+                                toast.success(`Ticket seated at Table ${n}`)
+                                setTableNumber(n)
+                              },
+                              onError: (e: Error) => toast.error(e.message || 'Could not assign the table'),
+                            },
+                          )
+                          return
+                        }
                         if (activeOrder && !occupiedByTable.has(n)) {
                           toast.info('Saved tickets move via ⋯ → Transfer table')
                           return
@@ -1270,9 +1311,14 @@ export function TerminalView({
                           const occ = occupiedByTable.get(t.number)
                           const resv = todayBookedByTable.get(t.number)
                           const reserved = !occ && (resv || t.status === 'reserved')
-                          const state = occ ? 'Occupied' : reserved ? 'Reserved' : t.status === 'dirty' ? 'Dirty' : 'Available'
+                          const state = occ
+                            ? occ.length > 1 ? `Occupied · ${occ.length} bills` : 'Occupied'
+                            : reserved ? 'Reserved' : t.status === 'dirty' ? 'Dirty' : 'Available'
+                          const occTitle = occ
+                            ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)} · ${ticketTitle(o)}`).join('\n')
+                            : undefined
                           return (
-                            <SelectItem key={t.id} value={String(t.number)} className="text-[13px]">
+                            <SelectItem key={t.id} value={String(t.number)} className="text-[13px]" title={occTitle}>
                               <span className="inline-flex items-center gap-2">
                                 <span className="font-semibold">T{t.number}</span>
                                 <span className={cn(
@@ -1611,7 +1657,7 @@ export function TerminalView({
         presetGuest={guest}
         busy={busy}
         cashierName={serverName}
-        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'settlement') }}
+        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: (res) => { onSuccess(res); resetTicket() },
@@ -1644,6 +1690,7 @@ export function TerminalView({
         open={splitDlg}
         onOpenChange={setSplitDlg}
         order={activeOrder}
+        tables={liveTables}
         busy={busy}
         onSplit={handleSplit}
       />

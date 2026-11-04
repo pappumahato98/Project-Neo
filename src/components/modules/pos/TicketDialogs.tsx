@@ -345,19 +345,25 @@ export function TransferTableDialog({
 // ─── 3 · Split bill ───────────────────────────────────────────────
 
 export function SplitBillDialog({
-  open, onOpenChange, order, busy, onSplit,
+  open, onOpenChange, order, tables, busy, onSplit,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   order: PosOrder | null
+  /** the order's outlet tables WITH live status — used to pick the table the
+   *  split ticket moves to (split table); occupied tables are not offered */
+  tables: PosTable[]
   busy: boolean
-  onSplit: (itemIds: string[], guestName?: string) => void
+  onSplit: (itemIds: string[], guestName?: string, toTableNumber?: number) => void
 }) {
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
   const [guestName, setGuestName] = React.useState('')
+  // null = keep the ticket at the source table (or no table when the source
+  // has none); a number = move the split ticket to that table
+  const [toTable, setToTable] = React.useState<number | null>(null)
 
   React.useEffect(() => {
-    if (open) { setSelected(new Set()); setGuestName('') }
+    if (open) { setSelected(new Set()); setGuestName(''); setToTable(null) }
   }, [open])
 
   if (!order) return null
@@ -366,6 +372,11 @@ export function SplitBillDialog({
   const selectedSubtotal = items
     .filter((i) => selected.has(i.id))
     .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+  // split-table targets: free (or dirty) tables of this outlet, minus the
+  // source table itself — an occupied table belongs to another party
+  const tableTargets = order.orderType === 'dine_in'
+    ? tables.filter((t) => t.number !== order.tableNumber && (t.status === 'available' || t.status === 'dirty'))
+    : []
 
   function toggle(id: string, disabled: boolean) {
     if (disabled) return
@@ -380,7 +391,7 @@ export function SplitBillDialog({
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (selected.size === 0) { toast.error('Select at least one item to split off'); return }
-    onSplit(Array.from(selected), guestName.trim() || undefined)
+    onSplit(Array.from(selected), guestName.trim() || undefined, toTable ?? undefined)
   }
 
   return (
@@ -446,6 +457,54 @@ export function SplitBillDialog({
               className="h-8 text-xs"
             />
           </div>
+
+          {/* split table — where does the new ticket sit? */}
+          {order.orderType === 'dine_in' && (
+            <div className="space-y-1.5">
+              <Label className="text-xs">New bill’s table</Label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setToTable(null)}
+                  aria-pressed={toTable == null}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
+                    toTable == null
+                      ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
+                      : 'border-border bg-card hover:border-orange-300',
+                  )}
+                >
+                  {order.tableNumber != null ? `T${order.tableNumber} · same table` : 'No table'}
+                </button>
+                {tableTargets.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setToTable(t.number)}
+                    aria-pressed={toTable === t.number}
+                    title={`Table ${t.number} · ${t.seats} seats${t.status === 'dirty' ? ' · dirty' : ''}`}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
+                      toTable === t.number
+                        ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
+                        : 'border-border bg-card hover:border-orange-300',
+                    )}
+                  >
+                    T{t.number}
+                    <span className="flex items-center gap-0.5 text-[9px] font-normal opacity-70">
+                      <Users className="size-2.5" />{t.seats}
+                    </span>
+                    {t.status === 'dirty' && <span className="text-[9px] font-normal opacity-70">dirty</span>}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                Pick another table to move the split bill there (split table), or keep it at
+                {order.tableNumber != null ? ` T${order.tableNumber} — both bills stay on the same table.` : ' no table.'}
+              </p>
+            </div>
+          )}
 
           <Separator />
           <div className="flex items-center justify-between text-xs">

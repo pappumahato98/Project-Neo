@@ -107,6 +107,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'kitchen', label: 'Kitchen Display' },
       { id: 'orders', label: 'Orders' },
       { id: 'settlement', label: 'Settlement' },
+      { id: 'payments', label: 'Payments' },
       { id: 'reports', label: 'Reports' },
       { id: 'settings', label: 'Settings' },
     ],

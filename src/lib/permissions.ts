@@ -245,6 +245,7 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     kitchen: 'Kitchen Display',
     orders: 'Restaurant',
     settlement: 'Revenue Reports',
+    payments: 'Revenue Reports',
     reports: 'Revenue Reports',
     settings: 'Restaurant',
   },

@@ -2,13 +2,14 @@
 
 import * as React from 'react'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Settings2, Wallet } from 'lucide-react'
+import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Settings2, Wallet, CreditCard } from 'lucide-react'
 import { useNavigationStore, useAuthStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
 import { KitchenView } from './KitchenView'
 import { OrdersView } from './OrdersView'
 import { SettlementView } from './SettlementView'
+import { PaymentsView } from './PaymentsView'
 import { ReportsView } from './ReportsView'
 import { SettingsView } from './SettingsView'
 
@@ -17,6 +18,7 @@ const POS_TABS = [
   { id: 'kitchen', label: 'Kitchen Display', icon: ChefHat },
   { id: 'orders', label: 'Orders', icon: ReceiptText },
   { id: 'settlement', label: 'Settlement', icon: Wallet },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
@@ -48,7 +50,7 @@ export function PosModule() {
       >
         {/* single compact row: module tabs + terminal quick actions */}
         <div className="flex flex-wrap items-center gap-2">
-          <TabsList className="grid w-full grid-cols-6 sm:w-auto sm:inline-grid">
+          <TabsList className="grid w-full grid-cols-7 sm:w-auto sm:inline-grid">
             {POS_TABS.map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 px-2 sm:px-3">
                 <tab.icon className="h-4 w-4 shrink-0" />
@@ -73,6 +75,9 @@ export function PosModule() {
         </TabsContent>
         <TabsContent value="settlement" forceMount className={cn('min-h-0 flex-1', activeTab !== 'settlement' && 'hidden')}>
           <SettlementView serverName={serverName} />
+        </TabsContent>
+        <TabsContent value="payments" forceMount className={cn('min-h-0 flex-1', activeTab !== 'payments' && 'hidden')}>
+          <PaymentsView />
         </TabsContent>
         <TabsContent value="reports" forceMount className={cn('min-h-0 flex-1', activeTab !== 'reports' && 'hidden')}>
           <ReportsView />

@@ -385,6 +385,32 @@ export async function GET(request: NextRequest) {
           folioBalance: r.folios[0].balance,
         }))
 
+      // ── floor-status heal — reconcile stale PosTable statuses with the live
+      //    order feed: a table with an open dine-in ticket IS occupied, and a
+      //    table still marked occupied with no open order is available again.
+      //    'dirty' and 'reserved' rows keep their state (only an 'occupied'
+      //    row with no order resets). Keeps the DB agreeing with what the
+      //    terminal shows, so every view answers occupancy the same way. ──
+      const serving = new Set(
+        openOrders
+          .filter((o) => o.orderType === 'dine_in' && o.tableNumber != null)
+          .map((o) => `${o.outletId ?? ''}:${o.tableNumber}`),
+      )
+      const healedTables = await Promise.all(
+        tables.map(async (t) => {
+          const busyTable = serving.has(`${t.outletId ?? ''}:${t.number}`)
+          if (busyTable && t.status !== 'occupied') {
+            await db.posTable.updateMany({ where: { id: t.id }, data: { status: 'occupied' } })
+            return { ...t, status: 'occupied' }
+          }
+          if (!busyTable && t.status === 'occupied') {
+            await db.posTable.updateMany({ where: { id: t.id }, data: { status: 'available' } })
+            return { ...t, status: 'available' }
+          }
+          return t
+        }),
+      )
+
       return NextResponse.json(
         {
           outlets: outlets.map((o) => ({ id: o.id, name: o.name, code: o.code, type: o.type })),
@@ -393,7 +419,7 @@ export async function GET(request: NextRequest) {
           inHouseGuests,
           // dedupe legacy double-seeded floor plans — Radix Select in the
           // terminal requires unique table numbers per outlet
-          tables: dedupeTables(tables),
+          tables: dedupeTables(healedTables),
           reservations,
           settings,
         },
@@ -1299,12 +1325,35 @@ export async function POST(request: NextRequest) {
       const items = await db.orderItem.findMany({ where: { id: { in: itemIds }, orderId, propertyId } })
       if (items.length !== itemIds.length) return bad('Some items do not belong to this order')
 
+      // Split table — where the new ticket sits. Without toTableNumber the
+      // split bill shares the source table (classic same-table split); with it
+      // the new bill moves to another table (party split across two tables).
+      let toTable = order.orderType === 'dine_in' ? order.tableNumber : null
+      if (body.toTableNumber != null && String(body.toTableNumber) !== '') {
+        const n = Number(body.toTableNumber)
+        if (!Number.isFinite(n) || n <= 0) return bad('toTableNumber must be a positive number')
+        if (order.orderType !== 'dine_in') return bad('Only dine-in tickets can hold a table')
+        if (n !== order.tableNumber) {
+          const clash = await db.posOrder.findFirst({
+            where: {
+              propertyId,
+              outletId: order.outletId ?? undefined,
+              tableNumber: n,
+              id: { not: order.id },
+              status: { notIn: TERMINAL_STATUSES },
+            },
+          })
+          if (clash) return bad(`Table ${n} is already occupied by another open ticket`)
+        }
+        toTable = n
+      }
+
       const newOrder = await db.posOrder.create({
         data: {
           propertyId,
           outletId: order.outletId,
           orderType: order.orderType,
-          tableNumber: order.tableNumber,
+          tableNumber: toTable,
           guestName: body.guestName ? String(body.guestName) : `${order.guestName ?? 'Guest'} (B)`,
           guestCount: 1,
           serverName: order.serverName,
@@ -1314,8 +1363,22 @@ export async function POST(request: NextRequest) {
       })
       await db.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { orderId: newOrder.id } })
 
+      // the split bill's table is now serving a guest — mark it occupied
+      if (order.outletId && toTable != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: order.outletId, number: toTable },
+          data: { status: 'occupied' },
+        })
+      }
+
       const [parent, child] = await Promise.all([recomputeOrder(orderId), recomputeOrder(newOrder.id)])
-      await logActivity(propertyId, orderId, 'order_split', `Split ${itemIds.length} item(s) to bill ${newOrder.id.slice(-6)}`, postedBy)
+      await logActivity(
+        propertyId,
+        orderId,
+        'order_split',
+        `Split ${itemIds.length} item(s) to bill ${newOrder.id.slice(-6)}${toTable != null ? ` · T${toTable}` : ''}`,
+        postedBy,
+      )
       await logActivity(propertyId, newOrder.id, 'order_split', `Split from bill ${order.billNo ?? orderId.slice(-6)}`, postedBy)
       return NextResponse.json(
         { order: child ? serializeOrder(child) : null, source: parent ? serializeOrder(parent) : null },

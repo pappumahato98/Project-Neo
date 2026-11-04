@@ -4,7 +4,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, ChevronDown, ChevronRight, CircleOff, Undo2, ReceiptText, Filter, ChefHat,
-  RotateCcw, XCircle, BarChart3, Hourglass, CheckCircle2,
+  RotateCcw, XCircle, BarChart3, Hourglass, CheckCircle2, Armchair,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -95,6 +95,29 @@ export function OrdersView({ serverName }: { serverName?: string }) {
     .filter((o) => o.status === 'closed')
     .reduce((s, o) => s + o.totalAmount, 0)
   const refundedCount = orders.filter((o) => o.status === 'refunded').length
+
+  // ── live floor status — occupied tables from the terminal feed, so the
+  //    page always answers "which tables are running right now" no matter
+  //    which date/status filters are active on the list below ──
+  const floorByOutlet = React.useMemo(() => {
+    const byOutlet = new Map<string, { outletName: string; byTable: Map<number, { count: number; value: number; oldest: number }> }>()
+    for (const o of terminal.data?.openOrders ?? []) {
+      if (o.orderType !== 'dine_in' || o.tableNumber == null) continue
+      const name = o.outletName ?? 'Outlet'
+      let entry = byOutlet.get(name)
+      if (!entry) { entry = { outletName: name, byTable: new Map() }; byOutlet.set(name, entry) }
+      const t = entry.byTable.get(o.tableNumber) ?? { count: 0, value: 0, oldest: new Date(o.createdAt).getTime() }
+      t.count += 1
+      t.value += o.totalAmount
+      t.oldest = Math.min(t.oldest, new Date(o.createdAt).getTime())
+      entry.byTable.set(o.tableNumber, t)
+    }
+    return Array.from(byOutlet.values())
+  }, [terminal.data?.openOrders])
+  const occupiedTableCount = floorByOutlet.reduce((s, f) => s + f.byTable.size, 0)
+  const noTableOpen = (terminal.data?.openOrders ?? []).filter(
+    (o) => o.orderType === 'dine_in' && o.tableNumber == null && OPENISH.includes(o.status),
+  ).length
 
   function openBillPrint(order: PosOrder, mode: 'bill' | 'kot') {
     setBillOrder(order)
@@ -220,6 +243,46 @@ export function OrdersView({ serverName }: { serverName?: string }) {
         <Stat icon={Undo2} label="Refunded" value={String(refundedCount)} tone={refundedCount > 0 ? 'text-rose-600' : 'text-muted-foreground'} />
       </div>
 
+      {/* floor status — live table occupancy, independent of the list filters */}
+      <div className="rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <Armchair className="size-3.5" /> Floor status
+          </p>
+          {occupiedTableCount === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              {noTableOpen > 0
+                ? `No tables occupied — ${noTableOpen} open dine-in ticket${noTableOpen === 1 ? '' : 's'} without a table.`
+                : 'No tables occupied right now.'}
+            </p>
+          ) : (
+            floorByOutlet.map((f) => (
+              <span key={f.outletName} className="inline-flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-foreground">{f.outletName}</span>
+                {Array.from(f.byTable.entries()).map(([table, t]) => (
+                  <span
+                    key={table}
+                    title={`${t.count} open bill${t.count === 1 ? '' : 's'} · ${fmt(t.value)} · since ${new Date(t.oldest).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                  >
+                    T{table}
+                    {t.count > 1 && <span className="rounded-full bg-amber-600 px-1 text-[9px] font-bold leading-none text-white">{t.count}</span>}
+                  </span>
+                ))}
+              </span>
+            ))
+          )}
+          {noTableOpen > 0 && (
+            <span
+              title="Open dine-in tickets with no table assigned — seat them from the terminal's Order Details"
+              className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+            >
+              {noTableOpen} no-table ticket{noTableOpen === 1 ? '' : 's'}
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* list */}
       {isError ? (
         // ③ Error State — orders query failed
@@ -284,7 +347,19 @@ export function OrdersView({ serverName }: { serverName?: string }) {
                       <p className="truncate text-xs font-medium">
                         {o.outletName ?? 'Outlet'}
                         <span className="ml-1.5 font-normal text-muted-foreground">
-                          {o.tableNumber ? `T${o.tableNumber}` : ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
+                          {o.tableNumber != null
+                            ? `T${o.tableNumber}`
+                            : o.orderType === 'dine_in'
+                              ? ''
+                              : ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
+                          {o.orderType === 'dine_in' && o.tableNumber == null && (
+                            <span
+                              title="Dine-in ticket without a table — assign one from the terminal's Order Details"
+                              className="ml-1 rounded-full bg-rose-100 px-1.5 py-px text-[9px] font-semibold text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                            >
+                              no table
+                            </span>
+                          )}
                           {o.guestName ? ` · ${o.guestName}` : ''}
                         </span>
                       </p>
@@ -447,7 +522,7 @@ export function OrdersView({ serverName }: { serverName?: string }) {
         presetGuest={null}
         busy={busy}
         cashierName={serverName}
-        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'settlement') }}
+        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
         onNewSale={() => navigateTo('pos', 'terminal')}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
