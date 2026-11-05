@@ -19,6 +19,10 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     // React rules
     "react-hooks/exhaustive-deps": "warn",
     "react-hooks/purity": "off",
+    // New in eslint-config-next 16.4.x (React Compiler heuristics): flags
+    // setState-in-effect used extensively here for timers/store sync —
+    // legitimate pattern, downgraded to warn to match exhaustive-deps.
+    "react-hooks/set-state-in-effect": "warn",
     "react/no-unescaped-entities": "off",
     "react/display-name": "off",
     "react/prop-types": "off",
