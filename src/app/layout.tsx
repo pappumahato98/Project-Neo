@@ -21,6 +21,10 @@ export const viewport: Viewport = {
   maximumScale: 5,
   userScalable: true,
   viewportFit: "cover",
+  // Resize the layout viewport when the on-screen keyboard opens (Chromium).
+  // Combined with min-h-dvh on auth screens, this keeps the login form and
+  // submit button visible above the keyboard instead of trapped below it.
+  interactiveWidget: "resizes-content",
 };
 
 export const metadata: Metadata = {

@@ -816,11 +816,11 @@ export function LoginPage() {
   /* ─── Sign In View ─────────────────────────────────────────── */
   if (view === 'signin') {
     return (
-      <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 sm:p-6 overflow-y-auto relative`}>
+      <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
         <GridPattern />
 
         {/* Main Split Card */}
-        <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-0 rounded-[2rem] lg:rounded-[2.5rem] overflow-visible">
+        <div className="relative z-10 w-full max-w-5xl my-auto grid grid-cols-1 lg:grid-cols-2 gap-0 lg:gap-0 rounded-[2rem] lg:rounded-[2.5rem] overflow-visible">
 
           {/* ─── LEFT PANEL: Login Form ─── */}
           <div className={leftPanelBase + ' p-6 sm:p-8 lg:p-10 flex flex-col justify-center'}>
@@ -1144,9 +1144,9 @@ export function LoginPage() {
   /* ─── Two-Factor Authentication View ─────────────────────────── */
   if (view === 'two-factor') {
     return (
-      <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+      <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
         <GridPattern />
-        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
           <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col items-center gap-3 text-center">
@@ -1257,9 +1257,9 @@ export function LoginPage() {
   if (view === 'signup') {
     if (signUpSuccess) {
       return (
-        <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+        <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
           <GridPattern />
-          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
             <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
             <div className="relative z-10 text-center space-y-4 py-4">
               <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-green-500/20 border border-green-400/30">
@@ -1286,9 +1286,9 @@ export function LoginPage() {
     }
 
     return (
-      <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+      <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
         <GridPattern />
-        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-lg w-full relative z-10'}>
+        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-lg w-full relative z-10 my-auto'}>
           <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col items-center gap-3 text-center">
@@ -1513,9 +1513,9 @@ export function LoginPage() {
   if (view === 'forgot') {
     if (forgotSuccess) {
       return (
-        <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+        <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
           <GridPattern />
-          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
             <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
             <div className="relative z-10 text-center space-y-4 py-4">
               <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-green-500/20 border border-green-400/30">
@@ -1542,9 +1542,9 @@ export function LoginPage() {
     }
 
     return (
-      <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+      <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
         <GridPattern />
-        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
           <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col items-center gap-3 text-center">
@@ -1619,9 +1619,9 @@ export function LoginPage() {
   if (view === 'reset') {
     if (resetSuccess) {
       return (
-        <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+        <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
           <GridPattern />
-          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+          <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
             <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
             <div className="relative z-10 text-center space-y-4 py-4">
               <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-green-500/20 border border-green-400/30">
@@ -1648,9 +1648,9 @@ export function LoginPage() {
     }
 
     return (
-      <div className={`min-h-screen flex items-center justify-center ${gradientBg} p-4 overflow-y-auto relative`}>
+      <div className={`min-h-dvh w-full flex flex-col items-center overflow-y-auto ${gradientBg} px-4 py-6 sm:px-6 sm:py-8 relative`}>
         <GridPattern />
-        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10'}>
+        <div className={leftPanelBase + ' p-8 sm:p-10 max-w-md w-full relative z-10 my-auto'}>
           <div className="absolute inset-0 bg-gradient-to-t from-purple-900/30 to-transparent pointer-events-none" />
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col items-center gap-3 text-center">
