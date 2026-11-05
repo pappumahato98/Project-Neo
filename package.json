@@ -1,6 +1,7 @@
 {
-  "name": "nextjs_tailwind_shadcn_ts",
-  "version": "0.2.0",
+  "name": "fixoria-hotel-pms",
+  "version": "1.0.0",
+  "description": "Fixoria — Multi-tenant Hotel Property Management System (Meridian Hotel PMS) for Nepal: reservations, front desk, POS, accounting, HR/payroll, Nepal compliance (VAT/CBMS)",
   "private": true,
   "scripts": {
     "dev": "node scripts/dev-wrapper.js dev -p 3000 -H 0.0.0.0",

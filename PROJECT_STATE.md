@@ -1,21 +1,22 @@
-# PROJECT_STATE.md — Meridian Hotel PMS
+# PROJECT_STATE.md — Fixoria / Meridian Hotel PMS
 
-> **Last Updated:** 2025-06-18 (Session continuation)
-> **Latest Commit:** `b883d16` — docs: add PROJECT_STATE.md for cross-session continuity
-> **Previous Feature Commit:** `4f9a5ac` — fix(housekeeping): improve board view columns, sticky header, comments, bulk actions
-> **Total Source Code:** ~80,779 lines across all `src/` files
-> **Module View Code:** ~57,928 lines across 93 module view files
-> **API Route Code:** ~9,556 lines across 66 API route files
+> **Last Updated:** 2025-11-05 (Docs refresh — codebase stats brought up to date)
+> **Latest Commit:** `8b9c4a5` — auth page scroll fix (min-h-dvh + flex-col/my-auto across all 8 auth views)
+> **Total Source Code:** ~192,800 lines across 588 files in `src/`
+> **Module View Code:** 168 module view files across 19 modules
+> **API Route Code:** 238 route files across 87 endpoint domains
+> **Database:** 104 Prisma models (prisma/schema.prisma)
 > **GitHub:** `https://github.com/pappumahato98/Project-Neo` | **Branch:** `main`
-> **GitHub Token:** `***REDACTED***`
+>
+> ⚠️ **README.md is now the authoritative project documentation** (refreshed Nov 2025). Sections 4–6 below were refreshed; deeper sections (10+) retain historical detail for continuity.
 
 ---
 
 ## 1. PROJECT OVERVIEW
 
-**Meridian Hotel** is a full-featured Hotel Property Management System (PMS) built for a **4-star, 48-room hotel in Kathmandu, Nepal**. Features NPR currency, Bikram Sambat calendar, 13% VAT + 10% service charge, and Nepal-specific business rules.
+**Fixoria (Meridian Hotel)** is a full-featured, multi-tenant Hotel Property Management System (PMS) built for a **4-star, 48-room hotel in Kathmandu, Nepal**. Features NPR currency, Bikram Sambat calendar, 13% VAT + 10% service charge, CBMS/VAT e-filing compliance, and Nepal-specific business rules.
 
-**Single-page application** — all 17 modules render at the `/` route and switch via Zustand navigation state. Only `/login` is a separate route.
+**Single-page application** — all 19 modules render at the `/` route and switch via Zustand navigation state. Only `/login` is a separate route.
 
 ---
 
@@ -27,14 +28,14 @@
 | Language | TypeScript | 5 | Strict typing throughout |
 | UI Components | shadcn/ui (New York style) | — | 48 component files |
 | Styling | Tailwind CSS | 4 | No inline styles, use `cn()` |
-| Database | SQLite via Prisma ORM | 6 | `prisma/schema.prisma` |
-| Server State | TanStack React Query | — | 30s stale time, 1 retry |
+| Database | SQLite via Prisma ORM (switchable to Postgres/Supabase/Neon) | 6 | `prisma/schema.prisma`, 104 models |
+| Server State | TanStack React Query | — | 2min stale time, placeholder data |
 | Client State | Zustand (localStorage persist) | 5 | 7 stores defined |
 | Forms | React Hook Form + Zod | 7 + 4 | Validation schemas |
 | Charts | Recharts | — | Dashboard + reports |
 | Animations | Framer Motion | — | Page transitions, hovers |
 | Icons | Lucide React | — | Only icon library |
-| Real-time | Socket.io (mini-service) | — | Port 3004, currently disabled |
+| Real-time | Socket.io (mini-service) | — | Port 3004, property-scoped channels |
 | Runtime | Bun | — | `bun run dev` |
 | Reverse Proxy | Caddy | — | Caddyfile config |
 
@@ -51,126 +52,120 @@ src/
 │   ├── globals.css           # Tailwind v4 + CSS vars + neon button glow classes
 │   ├── error.tsx             # Error boundary
 │   ├── not-found.tsx         # 404 page
-│   └── api/                  # 66 API route files (see §5)
+│   └── api/                  # 238 API route files across 87 domains (see §5)
 ├── components/
-│   ├── modules/              # 17 feature modules, 93 view files
-│   │   ├── dashboard/        # 1 file
-│   │   ├── front-desk/       # 23 files (largest module)
-│   │   ├── rooms/            # 5 files
-│   │   ├── operations/       # 5 files
-│   │   ├── pos/              # 11 files (includes pos-types.ts)
-│   │   ├── housekeeping/     # 4 files
-│   │   ├── crm/              # 4 files
-│   │   ├── hr/               # 7 files
-│   │   ├── events/           # 3 files
-│   │   ├── accounting/       # 4 files
-│   │   ├── inventory/        # 7 files
-│   │   ├── maintenance/      # 3 files
-│   │   ├── revenue/          # 4 files
-│   │   ├── channel-manager/  # 3 files
+│   ├── modules/              # 19 feature modules, 168 view files
+│   │   ├── front-desk/       # 25 files (largest module)
+│   │   ├── pos/              # 22 files (incl. pos-types.ts)
+│   │   ├── accounting/       # 20 files
+│   │   ├── hr/               # 19 files
+│   │   ├── admin/            # 18 files (user mgmt, flags, keys, webhooks, backups)
+│   │   ├── staff/            # 9 files (staff portal)
+│   │   ├── rooms/            # 8 files
+│   │   ├── inventory/        # 8 files
 │   │   ├── help/             # 7 files
-│   │   ├── settings/         # 1 file
+│   │   ├── housekeeping/     # 5 files
+│   │   ├── operations/       # 5 files
+│   │   ├── crm/              # 4 files
+│   │   ├── revenue/          # 4 files
+│   │   ├── events/           # 3 files
+│   │   ├── maintenance/      # 3 files
+│   │   ├── channel-manager/  # 3 files
+│   │   ├── dashboard/        # 2 files
+│   │   ├── settings/         # 2 files
 │   │   └── profile/          # 1 file
 │   ├── ui/                   # 48 shadcn/ui components
-│   ├── shared/               # 8 shared components
-│   ├── layout/               # AppShell, SidebarNav, Header (3 files)
-│   ├── auth/                 # LoginPage component (1 file)
-│   └── providers/            # QueryClient + realtime providers (2 files)
-├── hooks/                    # 5 custom hooks
-├── lib/                      # 13 utility/library files
+│   ├── shared/               # 23 shared components (states, dialogs, realtime provider)
+│   ├── layout/               # AppShell, SidebarNav, Header
+│   ├── auth/                 # LoginPage component (8 auth views)
+│   └── providers.tsx         # QueryClient + theme + auth bootstrap
+├── hooks/                    # 10 custom hooks
+├── lib/                      # api, auth (JWT/CSRF), supabase, nepali-calendar,
+│                             # nepal-compliance, accounting, email, export, cache
+└── stores/                   # Zustand stores (in src/lib/store.ts)
 prisma/
-├── schema.prisma             # 42 data models
-├── seed.ts                   # Demo data seeder (~777 lines)
-├── seed-auth.ts              # Auth user seeder
-└── (migrations)
+├── schema.prisma             # 104 data models
+├── seed.js                   # Demo data seeder
+└── schema-patches.json       # Runtime column-healing patches
 mini-services/
-└── realtime-service/         # Socket.io service (port 3004, disabled)
-db/
-└── custom.db                 # SQLite database file
+└── realtime-service/         # Socket.io service (port 3004, active)
+db/                           # SQLite database files
 ```
 
 ---
 
-## 4. DATABASE MODELS (42 total in prisma/schema.prisma)
+## 4. DATABASE MODELS (104 total in prisma/schema.prisma)
 
 | Category | Models |
 |----------|--------|
-| **Auth** | AuthUser, ActivityLog |
+| **Auth & Security** | AuthUser, RefreshToken, PasswordReset, ActivityLog, SecurityEvent, ApiKey, FeatureFlag, WebhookSubscription, WebhookDelivery |
 | **Property** | Property, SystemSetting |
-| **Rooms** | RoomType, Room, RoomRestriction |
-| **Rates** | RatePlan, DailyRate, RoomRatePosting |
-| **Guests** | Guest, BookingContact, GuestDocument |
-| **Reservations** | Reservation, WaitlistEntry, RoomMoveLog, WakeUpCall |
+| **Rooms & Rates** | RoomType, Room, RoomRestriction, RoomMoveLog, RatePlan, DailyRate, RoomRatePosting |
+| **Guests & Reservations** | Guest, BookingContact, GuestDocument, WaitlistEntry, WakeUpCall |
 | **Folio** | Folio, FolioTransaction, FolioPayment |
-| **POS** | Outlet, MenuItem, PosOrder, OrderItem |
-| **Housekeeping** | HkTask, LostFound |
+| **POS** | Outlet, MenuItem, TaxConfiguration, PosOrder, OrderItem, PosPayment, PosSetting, PosTable, PosReservation, PosActivity, Recipe, RecipeIngredient |
+| **Housekeeping** | HkTask, HkInspectionAudit, LostFound, HkWorkFlow |
 | **Events** | Event |
-| **HR** | Employee, Attendance, Payroll |
+| **HR & Staff** | Employee, Department, Attendance, Payroll, LeaveRequest, OvertimeEntry, SalaryStructure, BenefitPlan, DeductionType, EmployeeBenefit, EmployeeDeduction, PerformanceReview, TrainingSession, TrainingEnrollment, ShiftExchange, ShiftAssignment, JobPosting, JobApplication, EmployeeDocument, Grievance, DisciplinaryAction, StaffAnnouncement, StaffDocument, StaffShift, StaffPerformance |
 | **Operations** | NightAudit, CashierShift |
-| **Inventory** | InventoryItem, Vendor, Requisition |
-| **Maintenance** | WorkOrder, Asset |
-| **Accounting** | LedgerAccount, JournalEntry, JournalEntryLine |
-| **Channels** | Channel |
+| **Inventory & Procurement** | InventoryItem, StockMovement, Vendor, PurchaseOrder, Requisition, GoodsReceivedNote, GoodsReceivedNoteLine |
+| **Accounting & Finance** | LedgerAccount, JournalEntry, JournalEntryLine, AccountingPeriod, Reconciliation, Budget, CostCenter, CostAllocation, ProfitCenter, Invoice, InvoiceLineItem, TaxReturn, TaxDeduction, BankAccount, BankTransaction, BankTransfer |
+| **Assets & Maintenance** | WorkOrder, FixedAsset, AssetDisposal, DepreciationEntry, Asset |
+| **CRM & Marketing** | Campaign, LoyaltyTransaction, CompetitorRate, Channel |
 | **Support** | SupportTicket |
 
 ---
 
-## 5. API ROUTES (66 endpoint files)
+## 5. API ROUTES (238 route files across 87 endpoint domains)
 
-| Domain | Endpoints |
-|--------|-----------|
-| **Auth** | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `PUT /api/auth/profile`, `PUT /api/auth/password`, `GET /api/auth/activity-log` |
-| **Dashboard** | `GET /api/dashboard` |
-| **Reservations** | `GET/POST /api/reservations`, `GET/PATCH/DELETE /api/reservations/[id]`, `GET/POST /api/reservations/[id]/check-in` |
-| **Rooms** | `GET /api/rooms` |
-| **Calendar** | `GET /api/calendar` |
-| **Front Desk** | `GET /api/front-desk/dashboard`, `GET /api/front-desk/search`, `GET /api/front-desk/reports` |
-| **Check-In** | `POST /api/check-in` |
-| **Folio** | `GET/POST /api/folio`, `GET/PATCH/DELETE /api/folio/[id]`, `POST /api/folio/[id]/split` |
-| **Guest Ledger** | `GET /api/guest-ledger`, `GET /api/guest-ledger/[id]` |
-| **Room Rate Posting** | `GET/POST /api/room-rate-posting`, `GET/PATCH/DELETE /api/room-rate-posting/[id]`, `GET /api/room-rate-posting/list`, `GET /api/room-rate-posting/pending`, `POST /api/room-rate-posting/bulk-post`, `GET /api/room-rate-posts`, `GET /api/room-rate-posts/pending` |
-| **Room Moves** | `POST /api/room-moves` |
-| **Housekeeping** | `GET/POST /api/housekeeping`, `GET /api/housekeeping/rooms` |
-| **POS** | `GET/POST /api/pos` |
-| **Events** | `GET/POST /api/events`, `GET/PATCH/DELETE /api/events/[id]`, `GET/POST /api/banquet-orders` |
-| **Operations** | `GET/POST /api/operations` |
-| **Revenue** | `GET /api/revenue` |
-| **HR** | `GET/POST /api/employees`, `GET/PATCH/DELETE /api/employees/[id]`, `GET/POST /api/attendance`, `GET /api/payroll` |
-| **Accounting** | `GET/POST /api/accounting`, `GET/PATCH/DELETE /api/accounting/[id]` |
-| **Inventory** | `GET/POST /api/inventory`, `GET/PATCH/DELETE /api/inventory/[id]`, `GET/POST /api/requisitions`, `GET/POST /api/vendors` |
-| **Maintenance** | `GET/POST /api/work-orders`, `GET/PATCH/DELETE /api/work-orders/[id]`, `GET/POST /api/assets` |
-| **Channels** | `GET/POST /api/channels`, `GET/PATCH/DELETE /api/channels/[id]`, `GET /api/channel-bookings` |
-| **Support** | `GET/POST /api/support-tickets`, `GET/PATCH/DELETE /api/support-tickets/[id]` |
-| **Settings** | `GET/PUT /api/settings`, `POST /api/settings/reset` |
-| **Waitlist** | `GET/POST /api/waitlist`, `GET/PATCH/DELETE /api/waitlist/[id]` |
-| **Wake-Up Calls** | `GET/POST /api/wake-up-calls`, `GET/PATCH/DELETE /api/wake-up-calls/[id]` |
-| **Guests** | `GET/POST /api/guests`, `GET/PATCH/DELETE /api/guests/[id]` |
-| **Guest Documents** | `GET/POST /api/guest-documents`, `GET/PATCH/DELETE /api/guest-documents/[id]` |
-| **Root** | `GET /api/route` (catch-all) |
+Full domain listing is maintained in **README.md → API Endpoints**. Summary by area:
+
+| Area | Domains |
+|------|---------|
+| **Auth & Security** (20 endpoints) | `auth/*` — login, logout, me, refresh, profile, password, signup, verify-2fa, setup-2fa, sessions, users, security-events, activity-log, device-tracking, oauth, forgot/reset-password, property-preference |
+| **Front Desk & Reservations** | reservations, check-in, departures, calendar, front-desk, room-moves, waitlist, wake-up-calls, guests, guest-documents, guest-ledger, folio (+split/email) |
+| **Rooms & Rates** | rooms (+status/restrictions), room-types, rate-plans (+daily-rates), room-rate-posting, room-rate-posts |
+| **POS & Outlets** | pos (+[id], menu, tax-config, settings, reports, daily-sales), outlets, outlets/menu-items |
+| **Operations** | operations, cashier-shift (+breakdown), schedules |
+| **Accounting & Finance** (20+ domains) | accounting, accounts, bank-accounts (+transactions/transfers), cash-flow, trial-balance, reconciliation, periods, budget, cost-centers, cost-allocations, profit-centers, invoices, tax-returns, tds-deductions, reports (P&L, balance-sheet, VAT, AR/AP aging, night-audit) |
+| **Nepal Compliance** | nepal-compliance/* — cbms-status, vat-register, tax-calculate, payroll-preview, leave-entitlement, invoice-cancel, audit-log |
+| **Inventory & Procurement** | inventory (+grn, recipes, movements, purchase-orders), requisitions, vendors |
+| **HR & Payroll** (15+ domains) | employees (+benefits/deductions), attendance, payroll (+payslip), leave, overtime, salary-structures, performance, training, shift-exchange, recruitment (+applications), departments, grievances, disciplinary-actions, employee-documents |
+| **Staff Portal** | staff/dashboard, staff/shifts, staff/announcements |
+| **Maintenance & Assets** | work-orders, assets, fixed-assets (+disposals/depreciation) |
+| **CRM & Marketing** | campaigns, loyalty, competitors |
+| **Events & Banquet** | events, banquet-orders |
+| **Channels** | channels, channel-bookings |
+| **Admin** (12 domains) | admin/* — users, staff-permissions, api-keys, feature-flags, audit-logs, security, cache, database, backup, db-fix, db-sync, apply-schema, system |
+| **Webhooks** | webhooks (+[id]/deliveries), webhooks/events |
+| **Support & Settings** | support-tickets, settings (+reset), properties |
+| **System & Infra** | health, ping, seed, db-setup, config/realtime, drive/*, neon, audit-trail, security-events, revenue, dashboard (+kpis/alerts/activity) |
 
 ---
 
-## 6. MODULES (17 modules, 93 view files)
+## 6. MODULES (19 modules, 168 view files)
 
-| # | Module | Folder | Views | Key Features | API Data? |
+| # | Module | Folder | Files | Key Features | API Data? |
 |---|--------|--------|-------|-------------|-----------|
-| 1 | **Dashboard** | `dashboard/` | 1: DashboardModule | KPIs, room status grid, VIP alerts, revenue chart, activity feed, quick actions | ✅ |
-| 2 | **Front Desk** | `front-desk/` | 23 files, 18+ views: FrontDeskDashboard, NewReservationPage, ReservationsView, CheckInPage (Lookup/Process/Wizard), CheckInLookup, ArrivalsView, InHouseView, DeparturesView (overdue badge), FolioView (split folio), GuestLedgerView, CalendarView, ReservationCalendarView, ReportsView, WaitlistView, WakeUpCallsView, GuestDirectoryView, RoomRatePostingPage/Dialog, SettlementView (multi-folio), QuickSearch | Most complex module. Check-in wizard (3 steps), dual-column layout, stay calendar, receipt printing, CSV export, bulk select, hamburger menus | ✅ (all 18+ views) |
-| 3 | **Rooms** | `rooms/` | 4: RoomBoard, RoomTypesView, RestrictionsView, RoomDetailDrawer | Drag-drop room board, room type management, floor plans, restriction rules | ✅ |
-| 4 | **Operations** | `operations/` | 4: NightAuditView, DayCloseView, CashierView, ShiftHandoverView | Night audit workflow, day-end close, cashier shift management, shift handover notes | ✅ |
-| 5 | **POS** | `pos/` | 11: RestaurantView, BarView, SpaView, BusinessCenterView, KitchenDisplayView, RoomServiceView, TableReservationsView, OrderHistoryView, DailySalesReportView + pos-types.ts + PosModule | 6 outlets (Restaurant, Bar, Spa, Business Center, Room Service, Kitchen Display), order management, post-charge-to-room, daily sales reports | ✅ |
-| 6 | **Housekeeping** | `housekeeping/` | 3: TaskBoardView (3 modes: table/kanban/attendant), InspectionView, LostFoundView | Table view with sticky header, 7 filter types, bulk actions (7 buttons), 3-dot action menu, row selection. Kanban columns. Attendant grouping. Cross-invalidates room status on task completion. | ✅ |
-| 7 | **CRM** | `crm/` | 3: GuestProfilesView, LoyaltyView, CampaignsView | Guest profiles with stay history, loyalty points, marketing campaigns | ✅ |
-| 8 | **HR** | `hr/` | 6: EmployeesView, DepartmentsView, AttendanceView, PayrollView, SchedulesView, PerformanceView | Staff management, department tree, attendance tracking, payroll processing, shift scheduling, KPIs | ✅ |
-| 9 | **Events** | `events/` | 2: EventsView, BanquetOrdersView | Event management, BEO (Banquet Event Orders) | ✅ |
-| 10 | **Accounting** | `accounting/` | 3: LedgerView, JournalView, FinancialReportsView | General ledger, double-entry journal, P&L/balance sheet reports | ✅ |
-| 11 | **Inventory** | `inventory/` | 6: InventoryDashboardView, StockView, VendorsView, RequisitionsView, StockAdjustmentsView, PurchaseOrdersView | Stock levels, vendor management, requisition workflow, stock adjustments, PO tracking | ✅ |
-| 12 | **Maintenance** | `maintenance/` | 2: WorkOrdersView, AssetRegisterView | Work order lifecycle, asset register with maintenance schedules | ✅ |
-| 13 | **Revenue** | `revenue/` | 3: DemandCalendarView, PricingView, RateIntelligenceView | Demand forecasting, dynamic pricing rules, rate intelligence/competitor analysis | ✅ |
-| 14 | **Channel Manager** | `channel-manager/` | 2: ChannelsView, BookingsView | OTA channel management (Booking.com, Agoda, etc.), booking synchronization | ✅ |
-| 15 | **Help** | `help/` | 6: GettingStartedView, KeyboardShortcutsView, UserManualView, FaqView, ContactSupportView, HelpSupportPage | Onboarding, shortcuts reference, user manual, FAQ, contact form | Static content |
-| 16 | **Settings** | `settings/` | 1: SettingsModule (via SettingsDialog) | 1100+ line dialog: Property, Tax, Policies, Payments, Display, Locale, Security, Backup, Notifications, Integrations, Email/Print, Room defaults | ✅ |
-| 17 | **Profile** | `profile/` | 1: ProfileModule | User avatar upload, personal info editing, password change | ✅ |
+| 1 | **Dashboard** | `dashboard/` | 2 | KPIs, room status grid, VIP alerts, revenue chart, activity feed, alerts center | ✅ |
+| 2 | **Front Desk** | `front-desk/` | 25 | Check-in wizard (3 steps), reservations, arrivals/departures/in-house, folio (split), guest ledger, calendar, reports, waitlist, wake-up calls, guest directory, room rate posting, settlement, quick search | ✅ |
+| 3 | **Rooms** | `rooms/` | 8 | Drag-drop room board, room types, restrictions, floor plans, room moves | ✅ |
+| 4 | **Operations** | `operations/` | 5 | Night audit, day close, cashier shifts (float/variance/breakdown), shift handover | ✅ |
+| 5 | **POS** | `pos/` | 22 | 6 outlets (Restaurant, Bar, Spa, Business Center, KDS, Room Service), table management (split/merge, PosTable), payments (split bill, separate checkout), payment ledger, thermal print, tax config, daily sales | ✅ |
+| 6 | **Housekeeping** | `housekeeping/` | 5 | Task board (table/kanban/attendant), inspections, lost & found, workflow | ✅ |
+| 7 | **CRM** | `crm/` | 4 | Guest profiles, loyalty, campaigns, competitor rate intelligence | ✅ |
+| 8 | **HR & Payroll** | `hr/` | 19 | Employees, departments, attendance, payroll (Nepal tax), leave, overtime, salary structures, benefits/deductions, performance, training, shift exchange, recruitment, grievances, disciplinary actions, documents | ✅ |
+| 9 | **Staff Portal** | `staff/` | 9 | Staff dashboard, shifts, scheduling, announcements, communication, documents, attendance, performance | ✅ |
+| 10 | **Events** | `events/` | 3 | Event booking, BEO, channel bookings | ✅ |
+| 11 | **Accounting** | `accounting/` | 20 | Chart of accounts, journals, vouchers, P&L/balance sheet/trial balance/cash flow, periods, reconciliation, budget, cost centers, invoices, VAT returns, TDS, bank accounts, AR/AP aging, Nepal compliance | ✅ |
+| 12 | **Inventory** | `inventory/` | 8 | Stock dashboard, levels, movements, GRN, recipes, vendors, requisitions, POs | ✅ |
+| 13 | **Maintenance** | `maintenance/` | 3 | Work orders, fixed assets & depreciation, disposals | ✅ |
+| 14 | **Revenue** | `revenue/` | 4 | Demand calendar, pricing rules, rate intelligence, rate plans | ✅ |
+| 15 | **Channel Manager** | `channel-manager/` | 3 | OTA channels (Booking.com, Expedia), channel bookings | ✅ |
+| 16 | **Admin** | `admin/` | 18 | User management, roles & permissions, feature flags, API keys, webhooks, audit log, security, cache, database management, backup/restore, import/export, email, integrations (Drive), system config & logs, licenses | ✅ |
+| 17 | **Profile** | `profile/` | 1 | Avatar upload, personal info, password change | ✅ |
+| 18 | **Help** | `help/` | 7 | Getting started, shortcuts, manual, FAQ, contact support, help dialog | Static content |
+| 19 | **Settings** | `settings/` | 2 | SettingsModule + NepalStandardsTab: Property, Tax, Policies, Payments, Display, Locale, Security, Backup, Notifications, Integrations | ✅ |
 
 **All data views use real backend API data via `useQuery` + `apiFetch()`. Zero mock/hardcoded data.**
 
@@ -234,11 +229,11 @@ db/
 
 ---
 
-## 9. SHARED COMPONENTS (8 in src/components/shared/)
+## 9. SHARED COMPONENTS (22 items in src/components/shared/)
 
 | Component | File | Purpose |
 |-----------|------|---------|
-| `SettingsDialog` | `SettingsDialog.tsx` | 1100+ line comprehensive settings modal (10 sections) |
+| `SettingsDialog` | `SettingsDialog.tsx` | Comprehensive settings modal (10 sections) |
 | `RoomTypeBedBadge` | `room-type-bed-badge.tsx` | Room type + bed config badge with pax count |
 | `DualCalendar` | `dual-calendar.tsx` | AD + BS side-by-side calendar date picker |
 | `StatusBadge` | `status-badge.tsx` | Colored status badges with variants |
@@ -246,6 +241,15 @@ db/
 | `KeyboardShortcutsDialog` | `keyboard-shortcuts-dialog.tsx` | Keyboard shortcut reference modal |
 | `HelpSupportDialog` | `help-support-dialog.tsx` | In-app help dialog |
 | `Illustrations` | `illustrations.tsx` | SVG illustrations for empty states |
+| `EmptyState` / `ErrorState` / `LoadingState` | `empty-state.tsx`, `error-state.tsx`, `loading-state.tsx` + `states/` | 10-state UX system primitives |
+| `NetworkStatusManager` / `network-status-banner` | `network-status-*.tsx` | Offline + slow-network global banners, auto refetch |
+| `SessionExpiredDialog` | `session-expired` (in `states/`) | Fired by lib/api.ts on final 401 |
+| `StaleBundleRecovery` | `stale-bundle-recovery.tsx` | Auto-reload on chunk-load failures |
+| `NotificationBell` | `notification-bell.tsx` | Header notification center |
+| `PropertySelectorDialog` | `property-selector-dialog.tsx` | Multi-property switcher |
+| `PropertyWelcomeOverlay` | `PropertyWelcomeOverlay.tsx` | Property welcome overlay |
+| `AvatarPicker` | `avatar-picker.tsx` | Avatar selection with upload |
+| `TruncatedCell` | `truncated-cell.tsx` | Table cell truncation (sm/md/lg/xl/2xl/full) |
 
 ---
 
