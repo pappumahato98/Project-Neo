@@ -8,7 +8,7 @@ import {
   Sun, Moon, LogOut, Settings,
   HelpCircle, Clock,
   Shield, Mail, Phone, MapPin, Calendar,
-  Globe, ChevronRight,
+  Globe, ChevronRight, ChevronLeft, ChevronsUpDown,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -19,6 +19,7 @@ import { setAccessToken, setCsrfToken } from '@/lib/supabase/client'
 import { DualCalendarDisplay } from '@/components/shared/dual-calendar'
 import { NotificationBell } from '@/components/shared/notification-bell'
 import { NAV_ITEMS, getSubModuleLabel, getDefaultSubModule } from '@/lib/navigation'
+import { POS_PAGES } from '@/lib/pos-pages'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -628,6 +629,85 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
   )
 }
 
+// ─── POS Page Navigator ─────────────────────────────────────────
+
+/**
+ * The POS module's page tabs, relocated into the app header: a compact
+ * ‹ [icon] current page › navigator. The arrows step through the pages
+ * sequentially (wrapping around); the pill itself opens the full page
+ * list for direct jumps.
+ */
+function PosPageNav({ activeSubModule }: { activeSubModule: string | null }) {
+  const navigateTo = useNavigationStore((s) => s.navigateTo)
+  const idx = Math.max(0, POS_PAGES.findIndex((p) => p.id === activeSubModule))
+  const current = POS_PAGES[idx]
+  const CurrentIcon = current.icon
+
+  const step = (delta: 1 | -1) => {
+    const next = POS_PAGES[(idx + delta + POS_PAGES.length) % POS_PAGES.length]
+    navigateTo('pos', next.id)
+  }
+
+  return (
+    <nav aria-label="POS pages" className="flex min-w-0 items-center gap-1">
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-8 shrink-0 rounded-lg"
+        onClick={() => step(-1)}
+        aria-label={`Previous page — ${POS_PAGES[(idx - 1 + POS_PAGES.length) % POS_PAGES.length].label}`}
+      >
+        <ChevronLeft className="size-4" />
+      </Button>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`POS page — ${current.label}. Open the page list`}
+            className="flex h-8 min-w-0 items-center gap-2 rounded-lg bg-muted px-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted/70"
+          >
+            <CurrentIcon className="size-4 shrink-0 text-orange-600" aria-hidden />
+            <span className="truncate">{current.label}</span>
+            <span className="hidden shrink-0 rounded-full bg-background px-1.5 py-px text-[10px] font-bold leading-4 text-muted-foreground sm:inline">
+              {idx + 1}/{POS_PAGES.length}
+            </span>
+            <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-52">
+          {POS_PAGES.map((p) => {
+            const Icon = p.icon
+            const active = p.id === current.id
+            return (
+              <DropdownMenuItem
+                key={p.id}
+                onClick={() => navigateTo('pos', p.id)}
+                aria-current={active ? 'page' : undefined}
+                className={cn('gap-2', active && 'font-semibold')}
+              >
+                <Icon className="size-4 shrink-0 text-orange-600" />
+                <span className="flex-1">{p.label}</span>
+                {active && <span className="size-1.5 shrink-0 rounded-full bg-orange-600" aria-hidden />}
+              </DropdownMenuItem>
+            )
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-8 shrink-0 rounded-lg"
+        onClick={() => step(1)}
+        aria-label={`Next page — ${POS_PAGES[(idx + 1) % POS_PAGES.length].label}`}
+      >
+        <ChevronRight className="size-4" />
+      </Button>
+    </nav>
+  )
+}
+
 // ─── AppHeader ────────────────────────────────────────────────────────
 export function AppHeader() {
   const { setSearchOpen, activeModule, activeSubModule } = useNavigationStore()
@@ -642,8 +722,13 @@ export function AppHeader() {
       <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-3 md:px-6">
         {/* Mobile sidebar toggle — hamburger menu */}
         <SidebarTrigger className="-ml-1 md:hidden" />
-        {/* Page Name / Breadcrumb Navigation */}
-        <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />
+        {/* Page name — the POS module swaps the breadcrumb for its arrow
+            page navigator (‹ POS Terminal ›) */}
+        {activeModule === 'pos' ? (
+          <PosPageNav activeSubModule={activeSubModule} />
+        ) : (
+          <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />
+        )}
 
         {/* Dual Calendar Date (hidden on small screens) */}
         {showDualCalendar && (
