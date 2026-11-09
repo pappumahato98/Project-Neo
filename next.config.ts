@@ -4,6 +4,12 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL
 
 const isVercel = !!process.env.VERCEL
 
+// Dev chunks are served under /_next/static/ with mutable content — a
+// long-lived immutable header there makes browsers reuse STALE chunks
+// after every edit (Next.js warns: "can break development behavior").
+// Only apply CDN-ready caching in production builds.
+const isProd = process.env.NODE_ENV === 'production'
+
 const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
@@ -81,8 +87,9 @@ const nextConfig: NextConfig = {
     // Only apply cpus/workerThreads limits on non-Vercel (Vercel manages its own resources)
     ...(isVercel ? {} : { cpus: 1, workerThreads: false }),
   },
-  // CDN-ready response headers for static assets
+  // CDN-ready response headers for static assets (production only — see isProd)
   async headers() {
+    if (!isProd) return []
     return [
       {
         source: '/_next/static/:path*',
