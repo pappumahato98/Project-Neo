@@ -92,6 +92,12 @@ export interface PosOrder {
   tableNumber: number | null
   guestName: string | null
   guestPhone?: string | null
+  // ── customer info (terminal · Customer Info tab) ──
+  guestId?: string | null // linked CRM Guest profile
+  guestAddress?: string | null // billing address for VAT invoices
+  panVatNo?: string | null // customer PAN / VAT number
+  companyId?: string | null // linked corporate account
+  companyName?: string | null // denormalised for receipts
   notes?: string | null
   reservationId: string | null
   folioId: string | null
@@ -159,6 +165,37 @@ export interface PosReservation {
   status: string // booked | seated | completed | cancelled | no_show
   notes: string | null
   orderId: string | null
+}
+
+// ─── Companies & CRM guest directory ───────────────────────────
+
+/** Corporate / city-ledger account — the Customer Info tab's company combobox. */
+export interface PosCompany {
+  id: string
+  name: string
+  address: string | null
+  panVatNo: string | null
+  phone: string | null
+  email: string | null
+  contactPerson: string | null
+  active: boolean
+}
+
+/** A CRM Guest profile row as returned by /api/guests (search directory). */
+export interface GuestDirectoryEntry {
+  id: string
+  firstName: string
+  lastName: string
+  email: string | null
+  phone: string | null
+  vipLevel: string
+  nationality: string | null
+  address: string | null
+  city: string | null
+  country: string | null
+  panVatNo: string | null
+  totalStays: number
+  loyaltyPoints: number
 }
 
 // ─── POS settings ─────────────────────────────────────────────────
@@ -825,6 +862,46 @@ export function useDailySales(pid: string | undefined, date: string) {
     queryKey: ['pos', pid, 'daily-sales', date],
     queryFn: () => apiFetch<DailySalesData>(`/api/pos/daily-sales?date=${date}`),
     enabled: !!pid,
+  })
+}
+
+/** Corporate accounts for the Customer Info tab's company combobox. */
+export function useCompanies(pid: string | undefined) {
+  return useQuery({
+    queryKey: ['pos', pid, 'companies'],
+    queryFn: () => apiFetch<{ companies: PosCompany[] }>('/api/companies'),
+    enabled: !!pid,
+    staleTime: 60000,
+  })
+}
+
+/** Create a company on the fly from the combobox "+" / "Create company" row. */
+export function useCompanyCreate(pid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: { name: string; address?: string; panVatNo?: string; phone?: string }) =>
+      apiFetch<{ company: PosCompany; existed?: boolean }>('/api/companies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'companies'] })
+    },
+  })
+}
+
+/** CRM Guest profile directory — searched live from the real-time database
+ *  when the cashier links a customer in the Customer Info tab. */
+export function useGuestDirectory(pid: string | undefined, search: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['pos', pid, 'guest-directory', search],
+    queryFn: () =>
+      apiFetch<{ guests: GuestDirectoryEntry[] }>(
+        `/api/guests${search ? `?search=${encodeURIComponent(search)}` : ''}`,
+      ),
+    enabled: !!pid && enabled,
+    staleTime: 30000,
   })
 }
 

@@ -4,6 +4,7 @@ import * as React from 'react'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { UtensilsCrossed, ChefHat, ReceiptText, BarChart3, Settings2, Wallet, CreditCard } from 'lucide-react'
 import { useNavigationStore, useAuthStore } from '@/lib/store'
+import { usePosRealtime } from '@/hooks/use-pos-realtime'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
 import { KitchenView } from './KitchenView'
@@ -28,6 +29,13 @@ export function PosModule() {
   const { user } = useAuthStore()
   const activeTab = POS_TABS.some((t) => t.id === activeSubModule) ? (activeSubModule as string) : 'terminal'
   const serverName = user ? `${user.firstName} ${user.lastName}`.trim() : undefined
+
+  // Live POS updates — /api/pos mutations broadcast `pos:changed` through
+  // the socket.io mini-service (port 3004); this hook subscribes to the
+  // property room and invalidates the POS caches instantly on every
+  // terminal, kitchen display and report view. Degrades to polling when
+  // the realtime service is unreachable.
+  usePosRealtime()
 
   // Quick actions (Reservations · Menu) rendered by TerminalView into the
   // tab row — right-aligned next to the module tabs, on the user's request.

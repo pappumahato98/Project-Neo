@@ -1,58 +1,50 @@
 'use client'
 
 /**
- * TerminalView — the POS terminal, redesigned per the user's mock
- * ("Pos Design.jpg"): a light two-column workspace.
+ * TerminalView — the POS terminal: a three-column workspace.
  *
- *   LEFT (≈65%)                        RIGHT (≈35%)
- *   ┌─ Order Line ────────────┐        ┌─ Order Details ─────────┐
- *   │ [All Orders (N)]        │        │ Customer Information    │
- *   │ [Dine In][Take Away]    │        │  [Customer Name]        │
- *   │ [Room Service]          │        │  [Table Number ▾]       │
- *   ├─ Menu List ─────────────┤        │ Order Items   [Reset]   │
- *   │ [🔍 Search anything…]   │        │  · line items w/ qty    │
- *   │ Categories (chips)      │        │ Sub Total               │
- *   │ Most Ordered (item grid)│        │ Discount · VAT · Total  │
- *   └─────────────────────────┘        │ [Send] [Confirm Payment]│
- *                                      └─────────────────────────┘
+ *   LEFT (≈24%)              CENTER (≈41%)                RIGHT (35%)
+ *   ┌─[Outlet ▾]─────┐        ┌─ Order Line ─────────┐     ┌─ Order Details ─────┐
+ *   │ [Table|Cust.Info]│      │ [All Orders (N)]     │     │ ticket ctx        ⋮ │
+ *   │ ─ TABLE tab ─   │        │ [Dine][Take][Room]   │     │ Order Items [Reset] │
+ *   │  occupied tiles │        ├─ Menu List ─────────┤     │  · line items + qty │
+ *   │  pax · runtime  │        │ [🔍 Search anything] │     │ Sub Total            │
+ *   │  reserved tiles │        │ Categories (tiles)   │     │ Discount · VAT      │
+ *   │  merge badges   │        │ Item tiles           │     │ Total Amount         │
+ *   │  zones · seats  │        └──────────────────────┘     │ [Send] [Confirm Pay] │
+ *   │ ─ CUSTOMER tab ─│                                     └─────────────────────┘
+ *   │  guest CRM link │
+ *   │  name · phone   │      Table selection, guest details and the room picker
+ *   │  address · PAN  │      live in the LEFT rail (TerminalLeftPanel); the
+ *   │  company (＋)   │      right column is the pure bill — items, totals,
+ *   │  pax · room     │      Send to Kitchen / Confirm Payment.
+ *   └────────────────┘
  *
- * Red-marked areas of the mock are REMOVED (user request):
- *   ✂ the order-queue cards row under the Order Line tabs
- *   ✂ the Dine In / Take Away / Delivery segmented tabs in Order Details
- *   ✂ the "Payment Details / Payment Method" block (method is chosen in
- *     the payment sheet opened by Confirm Payment)
- *
- * The "All Orders (N)" tab opens the live open-tickets popover (the mock's
- * removed card row, on demand) and the type tabs select the order type for
- * the new ticket. Everything else — KOT/BOT printing, split/merge/transfer,
- * comp/cancel, reservations, menu manager, the 5-method payment sheet —
- * keeps working exactly as before. Mobile stacks the columns and pins a
- * compact order bar (total + Confirm Payment) to the bottom of the module.
+ * Mobile stacks the columns table-first (Tables+Customer rail → Order Line →
+ * Menu → Order Details) and pins a compact order bar (total + Confirm
+ * Payment) to the bottom of the module.
  */
 
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
+  UtensilsCrossed, Search, Plus, Minus, Trash2,
   Banknote, Send, Loader2, BookOpen, ConciergeBell, CalendarClock, UserRound,
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
   EllipsisVertical, RotateCcw, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
-  Users, RefreshCw, ListOrdered,
+  RefreshCw, ListOrdered,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select'
 import {
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui/popover'
@@ -69,6 +61,10 @@ import {
   type CartLine, type PosOrder, type PosOrderItem, type InHouseGuest,
   type PosMenuItem, type PosOutlet, type PosReservation, type PosTable,
 } from './pos-data'
+import {
+  TerminalLeftPanel, EMPTY_CUSTOMER_DRAFT,
+  type CustomerDraft, type GuestProfilePick,
+} from './TerminalLeftPanel'
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog } from './BillPrint'
 import {
@@ -80,13 +76,6 @@ import { usePropertyStore, useNavigationStore } from '@/lib/store'
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
-}
-
-const OUTLET_ICONS: Record<string, React.ElementType> = {
-  restaurant: UtensilsCrossed,
-  bar: Wine,
-  spa: Sparkles,
-  business_center: Briefcase,
 }
 
 /** Order type → pill icon + tile gradient (queue popover, ticket rows). */
@@ -232,8 +221,11 @@ export function TerminalView({
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
   // open-tickets popover (the mock's queue, on demand)
   const [queueOpen, setQueueOpen] = React.useState(false)
-  // pre-order guest details captured in Customer Information
   const [preGuestDetails, setPreGuestDetails] = React.useState<GuestDetailsValues | null>(null)
+  // billing-identity draft for an unsent ticket — Customer Info tab fields
+  // (guest profile link, address, PAN/VAT, company) that travel with the
+  // create_order payload; saved tickets read/sync these fields directly
+  const [custExtra, setCustExtra] = React.useState<CustomerDraft>(EMPTY_CUSTOMER_DRAFT)
   // two-step "Reset Order" (mock link) — arm for 2.5s to avoid accidents
   const [resetArmed, setResetArmed] = React.useState(false)
 
@@ -341,6 +333,7 @@ export function TerminalView({
       setTableNumber(null)
       setGuest(null)
       setPreGuestDetails(null)
+      setCustExtra(EMPTY_CUSTOMER_DRAFT)
     }
   }, [openOrders, activeOrderId])
 
@@ -397,6 +390,9 @@ export function TerminalView({
     setCart([])
     setDiscountPct(0)
     setPreGuestDetails(null)
+    // the Customer Info tab now reads the saved ticket's own fields —
+    // clear the new-ticket draft so stale values don't bleed through
+    setCustExtra(EMPTY_CUSTOMER_DRAFT)
     // always mirror the ticket's real table — a null table must clear any
     // stale selection, otherwise the panel shows a table the bill isn't at
     setTableNumber(order.tableNumber ?? null)
@@ -479,22 +475,83 @@ export function TerminalView({
     })
   }
 
-  /** Name/phone edited while a SAVED ticket is loaded → sync to the server. */
-  function syncGuestField(field: 'guestName' | 'guestPhone', value: string) {
+  /** Customer Info tab draft patch — unsent ticket only. */
+  function patchCustExtra(patch: Partial<CustomerDraft>) {
+    setCustExtra((d) => ({ ...d, ...patch }))
+  }
+
+  /** Customer Info tab edit on a SAVED ticket → sync to the server
+   *  (update_guest: name / phone / pax / address / PAN-VAT / company). */
+  function syncCustomer(patch: Record<string, unknown>) {
     if (!activeOrder) return
     action.mutate(
       {
         action: 'update_guest',
         orderId: activeOrder.id,
-        guestCount: activeOrder.guestCount,
-        ...(field === 'guestName' ? { guestName: value || undefined } : {}),
-        ...(field === 'guestPhone' ? { guestPhone: value || undefined } : {}),
+        ...patch,
       },
       {
-        onSuccess: () => toast.success('Guest details updated'),
-        onError: (e: Error) => toast.error(e.message || 'Could not update guest details'),
+        onSuccess: () => toast.success('Customer info updated'),
+        onError: (e: Error) => toast.error(e.message || 'Could not update customer info'),
       },
     )
+  }
+
+  /** A CRM Guest profile was picked in the Customer Info tab — pre-order
+   *  tickets capture the values into the draft; saved tickets sync every
+   *  billing field to the server in one update_guest call. */
+  function handleApplyGuestProfile(p: GuestProfilePick) {
+    if (activeOrder) {
+      action.mutate(
+        {
+          action: 'update_guest',
+          orderId: activeOrder.id,
+          guestId: p.guestId,
+          guestName: p.guestName || null,
+          guestPhone: p.guestPhone || null,
+          guestAddress: p.guestAddress || null,
+          panVatNo: p.panVatNo || null,
+        },
+        {
+          onSuccess: () => toast.success(`Guest profile linked — ${p.guestName}`),
+          onError: (e: Error) => toast.error(e.message || 'Could not link guest profile'),
+        },
+      )
+      return
+    }
+    setPreGuestDetails((d) => {
+      const base: GuestDetailsValues = d ?? { guestName: '', guestPhone: '', guestCount, notes: '' }
+      return { ...base, guestName: p.guestName, guestPhone: p.guestPhone }
+    })
+    setCustExtra((d) => ({ ...d, guestId: p.guestId, guestAddress: p.guestAddress, panVatNo: p.panVatNo }))
+    toast.success(`Guest profile linked — ${p.guestName}`)
+  }
+
+  /** Table tile picked in the left rail — occupied tables open their ticket
+   *  (newest when several split bills share the table); a tableless saved
+   *  dine-in ticket gets seated at the picked table; available tables start
+   *  a new ticket. */
+  function handleTablePanelSelect(n: number) {
+    if (activeOrder && activeOrder.orderType === 'dine_in') {
+      if (activeOrder.tableNumber == null && !occupiedByTable.has(n)) {
+        action.mutate(
+          { action: 'transfer_table', orderId: activeOrder.id, toTableNumber: n },
+          {
+            onSuccess: () => {
+              toast.success(`Ticket seated at Table ${n}`)
+              setTableNumber(n)
+            },
+            onError: (e: Error) => toast.error(e.message || 'Could not assign the table'),
+          },
+        )
+        return
+      }
+      if (activeOrder.tableNumber !== n && !occupiedByTable.has(n)) {
+        toast.info('Saved tickets move via ⋯ → Transfer table')
+        return
+      }
+    }
+    selectTable(n)
   }
 
   /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
@@ -525,7 +582,7 @@ export function TerminalView({
   function resetTicket() {
     setCart([]); setDiscountPct(0); setActiveOrderId(null)
     setTableNumber(null); setGuest(null); setGuestCount(2)
-    setPreGuestDetails(null)
+    setPreGuestDetails(null); setCustExtra(EMPTY_CUSTOMER_DRAFT)
   }
 
   /** Mock's red "Reset Order" link — two-step arm to avoid accidents. */
@@ -568,6 +625,12 @@ export function TerminalView({
           : preGuestDetails?.guestName || null,
         guestPhone: orderType === 'room_service' ? undefined : preGuestDetails?.guestPhone || undefined,
         guestCount: orderType === 'dine_in' ? (preGuestDetails?.guestCount ?? guestCount) : 1,
+        // billing identity from the Customer Info tab
+        guestId: custExtra.guestId || undefined,
+        guestAddress: custExtra.guestAddress || undefined,
+        panVatNo: custExtra.panVatNo || undefined,
+        companyId: custExtra.companyId || undefined,
+        companyName: custExtra.companyName || undefined,
         notes: preGuestDetails?.notes || undefined,
         serverName,
       })
@@ -851,12 +914,6 @@ export function TerminalView({
     return <LoadingState variant="terminal" className="h-full" />
   }
 
-  const activeTable = activeOrder?.tableNumber ?? tableNumber
-  const activeGuestName =
-    activeOrder?.guestName
-    ?? (orderType === 'room_service' ? guest?.guestName : preGuestDetails?.guestName)
-    ?? ''
-
   /** Compact title for an open ticket (queue rows, ticket context line). */
   function ticketTitle(o: PosOrder): string {
     const who = o.guestName || (o.orderType === 'take_away' ? 'Take-away' : 'Walk-in')
@@ -874,10 +931,39 @@ export function TerminalView({
 
   return (
     <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
-      {/* ══ THE WORKSPACE — mock layout: left (Order Line + Menu List) 65% · right (Order Details) 35% ══ */}
-      <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[1.85fr_1fr] xl:gap-4">
+      {/* ══ THE WORKSPACE — 3-column terminal: left rail (Tables + Customer
+          Info tabs) · center (Order Line + Menu List) · right 35% (Order
+          Details). Mobile stacks table-first with a pinned order bar. ══ */}
+      <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[0.68fr_1.18fr_1fr] xl:gap-4">
 
-        {/* ── LEFT COLUMN ── */}
+        {/* ── LEFT COLUMN · TABLES + CUSTOMER INFO (tabbed rail) ── */}
+        <TerminalLeftPanel
+          outlets={outlets}
+          outlet={outlet}
+          onOutletChange={(v) => { setOutletId(v); setCategory(''); resetTicket() }}
+          tables={liveTables}
+          occupiedByTable={occupiedByTable}
+          todayBookedByTable={todayBookedByTable}
+          upcoming={todayUpcoming}
+          selectedTable={tableNumber}
+          activeOrder={activeOrder}
+          onSelectTable={handleTablePanelSelect}
+          pid={pid}
+          orderType={orderType}
+          draft={custExtra}
+          draftName={preGuestDetails?.guestName ?? ''}
+          draftPhone={preGuestDetails?.guestPhone ?? ''}
+          guestCount={guestCount}
+          inHouseGuests={inHouseGuests}
+          roomGuest={guest}
+          onPatchPreGuest={updatePreGuest}
+          onPatchDraft={patchCustExtra}
+          onSyncCustomer={syncCustomer}
+          onSelectRoomGuest={selectGuestForRoomService}
+          onApplyGuestProfile={handleApplyGuestProfile}
+        />
+
+        {/* ── CENTER COLUMN · ORDER LINE + MENU LIST ── */}
         <div className="flex min-h-0 flex-col gap-3 lg:gap-4">
 
           {/* ── PANEL · ORDER LINE (queue counter + order-type tabs) ── */}
@@ -1032,30 +1118,13 @@ export function TerminalView({
             <div className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Menu List</h3>
               <div className="ml-auto flex items-center gap-1.5">
-                {/* outlet picker — the mock's filter position; filters which menu shows */}
-                <Select
-                  value={outlet?.id}
-                  onValueChange={(v) => { setOutletId(v); setCategory(''); resetTicket() }}
+                {/* outlet context — picked in the left rail above the tabs */}
+                <Badge
+                  variant="outline"
+                  className="hidden max-w-[180px] truncate rounded-lg bg-muted/50 px-2.5 text-[11px] font-semibold text-muted-foreground sm:inline-flex"
                 >
-                  <SelectTrigger
-                    aria-label="Outlet"
-                    className="h-8 w-auto max-w-[170px] gap-1.5 rounded-lg bg-muted/50 px-2.5 text-xs font-semibold"
-                  >
-                    <SelectValue placeholder="Outlet" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {outlets.map((o) => {
-                      const Icon = OUTLET_ICONS[o.type] ?? UtensilsCrossed
-                      return (
-                        <SelectItem key={o.id} value={o.id} className="text-xs">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Icon className="size-3.5 text-blue-600" /> {o.name}
-                          </span>
-                        </SelectItem>
-                      )
-                    })}
-                  </SelectContent>
-                </Select>
+                  {outlet?.name ?? 'Outlet'}
+                </Badge>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1121,7 +1190,10 @@ export function TerminalView({
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
                   {search ? `Results — “${search}”` : activeCategory || 'Most Ordered'}
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                {/* adaptive columns — tiles never shrink below ~132px so the
+                    price + qty row always fits, whatever width the center
+                    column gets between viewports */}
+                <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(132px,1fr))]">
                   {visibleMenu.map((item) => {
                     const meta = categoryMeta(item.category)
                     const ItemIcon = meta.icon
@@ -1153,8 +1225,8 @@ export function TerminalView({
                         </div>
                         <div className="p-2.5">
                           <p className="truncate text-[13px] font-semibold text-foreground" title={item.name}>{item.name}</p>
-                          <div className="mt-1 flex items-center justify-between gap-1">
-                            <span className="text-[13px] font-bold text-foreground">{fmt(item.price)}</span>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-1 gap-y-1">
+                            <span className="text-[12px] font-bold text-foreground">{fmt(item.price)}</span>
                             <span className="flex items-center gap-1">
                               {qty > 0 && (
                                 <>
@@ -1256,172 +1328,9 @@ export function TerminalView({
             </DropdownMenu>
           </div>
 
-          {/* scrollable body — customer info + order items */}
+          {/* scrollable body — order items (customer info lives in the left rail) */}
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-auto px-4 py-3.5">
-            {/* ── Customer Information (mock section) ── */}
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">Customer Information</p>
-              <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">Customer Name</Label>
-                  <Input
-                    id="pos-customer-name"
-                    value={activeOrder ? activeOrder.guestName ?? '' : preGuestDetails?.guestName ?? ''}
-                    placeholder="Anna Jones"
-                    className="h-9 rounded-lg bg-muted/40 text-[13px]"
-                    onChange={(e) => { if (!activeOrder) updatePreGuest({ guestName: e.target.value }) }}
-                    onBlur={(e) => { if (activeOrder && e.target.value !== (activeOrder.guestName ?? '')) syncGuestField('guestName', e.target.value) }}
-                  />
-                </div>
-
-                {orderType === 'dine_in' && (
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] font-medium text-muted-foreground">Table Number</Label>
-                    <Select
-                      value={activeTable != null ? String(activeTable) : ''}
-                      onValueChange={(v) => {
-                        const n = Number(v)
-                        // a saved dine-in ticket WITHOUT a table can be seated
-                        // right here — the pick assigns the table directly
-                        if (activeOrder && activeOrder.tableNumber == null && !occupiedByTable.has(n)) {
-                          action.mutate(
-                            { action: 'transfer_table', orderId: activeOrder.id, toTableNumber: n },
-                            {
-                              onSuccess: () => {
-                                toast.success(`Ticket seated at Table ${n}`)
-                                setTableNumber(n)
-                              },
-                              onError: (e: Error) => toast.error(e.message || 'Could not assign the table'),
-                            },
-                          )
-                          return
-                        }
-                        if (activeOrder && !occupiedByTable.has(n)) {
-                          toast.info('Saved tickets move via ⋯ → Transfer table')
-                          return
-                        }
-                        selectTable(n)
-                      }}
-                    >
-                      <SelectTrigger className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium" aria-label="Table number">
-                        <SelectValue placeholder="Select Table" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {liveTables.map((t) => {
-                          const occ = occupiedByTable.get(t.number)
-                          const resv = todayBookedByTable.get(t.number)
-                          const reserved = !occ && (resv || t.status === 'reserved')
-                          const state = occ
-                            ? occ.length > 1 ? `Occupied · ${occ.length} bills` : 'Occupied'
-                            : reserved ? 'Reserved' : t.status === 'dirty' ? 'Dirty' : 'Available'
-                          const occTitle = occ
-                            ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)} · ${ticketTitle(o)}`).join('\n')
-                            : undefined
-                          return (
-                            <SelectItem key={t.id} value={String(t.number)} className="text-[13px]" title={occTitle}>
-                              <span className="inline-flex items-center gap-2">
-                                <span className="font-semibold">T{t.number}</span>
-                                <span className={cn(
-                                  'rounded-full px-1.5 py-px text-[10px] font-semibold',
-                                  occ
-                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                                    : reserved
-                                      ? 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300'
-                                      : t.status === 'dirty'
-                                        ? 'bg-muted text-muted-foreground'
-                                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-                                )}>
-                                  {state}
-                                </span>
-                                <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
-                                  <Users className="size-3" />{t.seats}
-                                </span>
-                                {/* booking details shadow the reserved block */}
-                                {resv && !occ && (
-                                  <span
-                                    className="max-w-[170px] truncate text-[10px] text-violet-600 dark:text-violet-400"
-                                    title={`${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${resv.guestPhone ? ` · ${resv.guestPhone}` : ''}`}
-                                  >
-                                    {resv.guestName} · {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize}p
-                                  </span>
-                                )}
-                              </span>
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                    {/* today's upcoming bookings for this outlet */}
-                    {todayUpcoming.length > 0 && (
-                      <div className="rounded-lg border border-violet-200 bg-violet-50/60 px-2.5 py-2 text-[11px] dark:border-violet-900 dark:bg-violet-950/40">
-                        <p className="mb-1 font-semibold text-violet-700 dark:text-violet-300">
-                          Today’s bookings ({todayUpcoming.length})
-                        </p>
-                        <ul className="space-y-0.5">
-                          {todayUpcoming.slice(0, 4).map((r) => (
-                            <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
-                              <CalendarClock className="size-3 shrink-0" />
-                              <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
-                              <span className="truncate">
-                                {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {orderType === 'room_service' && (
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] font-medium text-muted-foreground">Room / Guest</Label>
-                    <Select
-                      value={guest?.reservationId ?? (activeOrder?.reservationId ?? '')}
-                      onValueChange={(v) => {
-                        const g = inHouseGuests.find((x) => x.reservationId === v)
-                        if (g) selectGuestForRoomService(g)
-                      }}
-                    >
-                      <SelectTrigger className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium" aria-label="Room or in-house guest">
-                        <SelectValue placeholder="Select Room" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {inHouseGuests.map((g) => (
-                          <SelectItem key={g.reservationId} value={g.reservationId} className="text-[13px]">
-                            <span className="inline-flex items-center gap-2">
-                              <BedDouble className="size-3.5 text-violet-600" />
-                              <span className="font-semibold">Room {g.roomNumber}</span>
-                              <span className="text-[11px] text-muted-foreground">{g.guestName}</span>
-                            </span>
-                          </SelectItem>
-                        ))}
-                        {inHouseGuests.length === 0 && (
-                          <p className="px-2 py-3 text-center text-xs text-muted-foreground">No in-house guests</p>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                {orderType === 'take_away' && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pos-customer-phone" className="text-[11px] font-medium text-muted-foreground">Phone</Label>
-                    <Input
-                      id="pos-customer-phone"
-                      type="tel"
-                      value={activeOrder ? activeOrder.guestPhone ?? '' : preGuestDetails?.guestPhone ?? ''}
-                      placeholder="98X-XXX-XXXX"
-                      className="h-9 rounded-lg bg-muted/40 text-[13px]"
-                      onChange={(e) => { if (!activeOrder) updatePreGuest({ guestPhone: e.target.value }) }}
-                      onBlur={(e) => { if (activeOrder && e.target.value !== (activeOrder.guestPhone ?? '')) syncGuestField('guestPhone', e.target.value) }}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* ── Order Items (mock section) ── */}
+            {/* ── Order Items ── */}
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">Order Items</p>

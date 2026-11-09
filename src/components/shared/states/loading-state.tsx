@@ -131,23 +131,21 @@ export function LoadingState({
 
   if (variant === 'terminal') {
     // POS terminal skeleton — a structural mirror of TerminalView's real
-    // workspace so the cold-start placeholder lines up 1:1 with the loaded
-    // page (no jarring pane reshuffle when data arrives):
+    // three-column workspace so the cold-start placeholder lines up 1:1 with
+    // the loaded page (no jarring pane reshuffle when data arrives):
     //
-    //   LEFT (≈65%, 1.85fr)              RIGHT (≈35%, 1fr)
-    //   ┌─ Order Line ─────────┐          ┌─ Order Details ────────┐
-    //   │ title ⋮              │          │ title · sub ⋮          │
-    //   │ [All Orders][Dine…]  │          │ CUSTOMER INFORMATION   │
-    //   ├─ Menu List ──────────┤          │  [name] [table no.]    │
-    //   │ title [outlet] ⋮     │          │ ORDER ITEMS   [reset]  │
-    //   │ ( search pill )      │          │  · item rows w/ qty    │
-    //   │ CATEGORIES tiles     │          ├─ totals ───────────────┤
-    //   │ MOST ORDERED tiles   │          │ Sub/Discount/VAT/Total │
-    //   └──────────────────────┘          │ [Send] [Confirm Pay]   │
-    //                                     └────────────────────────┘
+    //   LEFT (≈24%, 0.68fr)      CENTER (≈41%, 1.18fr)   RIGHT (35%, 1fr)
+    //   ┌─[Outlet ▾]────────┐    ┌─ Order Line ──────┐    ┌─ Order Details ─┐
+    //   │ [Table][Customer] │    │ [All Orders][…]   │    │ title · sub ⋮   │
+    //   │ status chips      │    ├─ Menu List ───────┤    │ ORDER ITEMS     │
+    //   │ ZONE header       │    │ ( search pill )   │    │  · item rows    │
+    //   │ [T ][T ][T ] ×2   │    │ CATEGORY tiles    │    ├─ totals ────────┤
+    //   │ bookings strip    │    │ ITEM tiles        │    │ Sub/VAT/Total   │
+    //   └───────────────────┘    └───────────────────┘    │ [Send][Confirm] │
+    //                                                     └─────────────────┘
     //
-    // Mobile keeps the real page's stacking order (Order Line → Menu List
-    // → Order Details) plus the pinned compact order bar.
+    // Mobile keeps the real page's stacking order (Tables + Customer rail →
+    // Order Line → Menu List → Order Details) plus the pinned order bar.
     return (
       <div
         role="status"
@@ -155,9 +153,55 @@ export function LoadingState({
         aria-label="Loading terminal"
         className={cn('flex flex-col gap-3 lg:h-full lg:min-h-0', className)}
       >
-        <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[1.85fr_1fr] xl:gap-4">
+        <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[0.68fr_1.18fr_1fr] xl:gap-4">
 
-          {/* ── LEFT COLUMN ── */}
+          {/* ── LEFT COLUMN · TABLES + CUSTOMER INFO RAIL ── */}
+          <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full">
+            {/* outlet header */}
+            <div className="border-b border-border px-3 pb-2.5 pt-3.5">
+              <div className="mb-1.5 h-2.5 w-10 animate-pulse rounded bg-muted" />
+              <div className="h-9 animate-pulse rounded-lg bg-muted" />
+            </div>
+            {/* tabs */}
+            <div className="px-3 pb-2 pt-2.5">
+              <div className="grid h-9 grid-cols-2 animate-pulse gap-1 rounded-lg bg-muted/60" />
+            </div>
+            {/* table tab content */}
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 pt-1">
+              {/* status chips */}
+              <div className="flex flex-wrap gap-1.5">
+                <div className="h-5 w-16 animate-pulse rounded-full bg-muted" />
+                <div className="h-5 w-17 animate-pulse rounded-full bg-muted" />
+                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
+              </div>
+              {/* zone group */}
+              <div>
+                <div className="h-2.5 w-16 animate-pulse rounded bg-muted" />
+                <div className="mt-1.5 grid grid-cols-3 gap-2 lg:grid-cols-2 xl:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div key={i} className="flex min-h-[92px] flex-col gap-1.5 rounded-xl border border-border p-2">
+                      <div className="flex items-center justify-between">
+                        <div className="h-3.5 w-7 animate-pulse rounded bg-muted" />
+                        <div className="h-2.5 w-5 animate-pulse rounded bg-muted" />
+                      </div>
+                      <div className="h-2.5 w-4/5 animate-pulse rounded bg-muted" />
+                      <div className="h-2.5 w-3/5 animate-pulse rounded bg-muted" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+              {/* bookings strip */}
+              <div className="rounded-xl border border-border px-2.5 py-2">
+                <div className="mb-1.5 h-2.5 w-24 animate-pulse rounded bg-muted" />
+                <div className="space-y-1">
+                  <div className="h-2.5 w-full animate-pulse rounded bg-muted" />
+                  <div className="h-2.5 w-4/5 animate-pulse rounded bg-muted" />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ── CENTER COLUMN · ORDER LINE + MENU LIST ── */}
           <div className="flex min-h-0 flex-col gap-3 lg:gap-4">
 
             {/* ── PANEL · ORDER LINE — header + All Orders pill + type tabs ── */}
@@ -178,7 +222,7 @@ export function LoadingState({
             <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-1">
               <div className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
                 <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-                <div className="ml-auto h-8 w-[130px] animate-pulse rounded-lg bg-muted" />
+                <div className="ml-auto h-5 w-20 animate-pulse rounded-lg bg-muted" />
                 <div className="size-8 animate-pulse rounded-md bg-muted" />
               </div>
               <div className="px-4 pb-3">
@@ -203,7 +247,7 @@ export function LoadingState({
                 {/* Most Ordered item tiles */}
                 <div>
                   <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
-                  <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                  <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(132px,1fr))]">
                     {Array.from({ length: 4 }).map((_, i) => (
                       <div key={i} className="overflow-hidden rounded-xl border border-border">
                         <div className="aspect-[5/3] animate-pulse bg-muted" />
@@ -222,7 +266,7 @@ export function LoadingState({
             </section>
           </div>
 
-          {/* ── RIGHT COLUMN · ORDER DETAILS ── */}
+          {/* ── RIGHT COLUMN · ORDER DETAILS (35%) ── */}
           <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full">
             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -233,18 +277,6 @@ export function LoadingState({
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
-              {/* Customer Information */}
-              <div>
-                <div className="h-2.5 w-32 animate-pulse rounded bg-muted" />
-                <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
-                  {[0, 1].map((i) => (
-                    <div key={i} className="space-y-1.5">
-                      <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
-                      <div className="h-9 animate-pulse rounded-lg bg-muted" />
-                    </div>
-                  ))}
-                </div>
-              </div>
               {/* Order Items */}
               <div>
                 <div className="flex items-center justify-between">

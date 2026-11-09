@@ -3,6 +3,7 @@ import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
+import { broadcast } from '@/lib/realtime-broadcast'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -710,6 +711,27 @@ export async function GET(request: NextRequest) {
 // ─── POST actions ───────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
+  const response = await handlePosPost(request)
+
+  // ── Realtime push — every successful POS mutation fires `pos:changed`
+  //    through the socket.io mini-service so every connected terminal,
+  //    kitchen display and report view invalidates its caches instantly
+  //    (table occupancy, open tickets, payments). Fire-and-forget: when the
+  //    realtime service is down this no-ops and 8–30s polling takes over. ──
+  if (response.ok) {
+    try {
+      const propertyId = await resolvePropertyId(request)
+      const body = (await request.clone().json().catch(() => ({}))) as { action?: string }
+      void broadcast('pos:changed', { propertyId, action: body.action ?? '' })
+    } catch {
+      // property resolution failed — the mutation itself already succeeded
+    }
+  }
+
+  return response
+}
+
+async function handlePosPost(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -770,6 +792,13 @@ export async function POST(request: NextRequest) {
           orderType,
           tableNumber: orderType === 'dine_in' && body.tableNumber != null ? Number(body.tableNumber) : null,
           guestName: body.guestName ? String(body.guestName) : null,
+          guestPhone: body.guestPhone ? String(body.guestPhone) : null,
+          // customer info captured in the terminal's Customer Info tab
+          guestId: body.guestId ? String(body.guestId) : null,
+          guestAddress: body.guestAddress ? String(body.guestAddress) : null,
+          panVatNo: body.panVatNo ? String(body.panVatNo) : null,
+          companyId: body.companyId ? String(body.companyId) : null,
+          companyName: body.companyName ? String(body.companyName) : null,
           reservationId: body.reservationId ? String(body.reservationId) : null,
           folioId: body.folioId ? String(body.folioId) : null,
           guestCount: Number(body.guestCount ?? 1) || 1,
@@ -1193,7 +1222,28 @@ export async function POST(request: NextRequest) {
         const v = body.notes == null ? '' : String(body.notes).trim()
         data.notes = v === '' ? null : v
       }
-      if (Object.keys(data).length === 0) return bad('Nothing to update — provide guestName, guestPhone, guestCount or notes')
+      // ── Customer Info tab fields (billing identity for VAT invoices) ──
+      if (body.guestId !== undefined) {
+        const v = body.guestId == null ? '' : String(body.guestId).trim()
+        data.guestId = v === '' ? null : v
+      }
+      if (body.guestAddress !== undefined) {
+        const v = body.guestAddress == null ? '' : String(body.guestAddress).trim()
+        data.guestAddress = v === '' ? null : v
+      }
+      if (body.panVatNo !== undefined) {
+        const v = body.panVatNo == null ? '' : String(body.panVatNo).trim()
+        data.panVatNo = v === '' ? null : v
+      }
+      if (body.companyId !== undefined) {
+        const v = body.companyId == null ? '' : String(body.companyId).trim()
+        data.companyId = v === '' ? null : v
+      }
+      if (body.companyName !== undefined) {
+        const v = body.companyName == null ? '' : String(body.companyName).trim()
+        data.companyName = v === '' ? null : v
+      }
+      if (Object.keys(data).length === 0) return bad('Nothing to update — provide guestName, guestPhone, guestCount, notes, guestId, guestAddress, panVatNo, companyId or companyName')
 
       await db.posOrder.update({
         where: { id: orderId },
