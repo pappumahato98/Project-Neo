@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { withErrorDetail } from '@/lib/api-error-detail'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
@@ -720,7 +721,7 @@ export async function GET(request: NextRequest) {
     return bad('Unknown view. Use terminal | kitchen | orders | payments | bills | analyzer.')
   } catch (err) {
     console.error('[pos:GET]', err)
-    return bad('Could not load POS data', 500)
+    return bad(withErrorDetail('Could not load POS data', err), 500)
   }
 }
 
@@ -1969,7 +1970,7 @@ async function handlePosPost(request: NextRequest) {
     return bad('Unknown action')
   } catch (err) {
     console.error('[pos:POST]', err)
-    return bad('POS action failed', 500)
+    return bad(withErrorDetail('POS action failed', err), 500)
   }
 }
 

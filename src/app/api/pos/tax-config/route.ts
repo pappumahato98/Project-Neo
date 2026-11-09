@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withErrorDetail } from '@/lib/api-error-detail'
 
 /**
  * Tax configuration API.
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ configs }, { headers: NO_STORE })
   } catch (err) {
     console.error('[pos/tax-config:GET]', err)
-    return bad('Could not load tax configuration', 500)
+    return bad(withErrorDetail('Could not load tax configuration', err), 500)
   }
 }
 

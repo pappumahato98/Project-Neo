@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withErrorDetail } from '@/lib/api-error-detail'
 
 /**
  * Menu manager API — CRUD for outlet menu items.
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ items }, { headers: NO_STORE })
   } catch (err) {
     console.error('[pos/menu:GET]', err)
-    return bad('Could not load menu', 500)
+    return bad(withErrorDetail('Could not load menu', err), 500)
   }
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withErrorDetail } from '@/lib/api-error-detail'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix } from '@/lib/pos-shared'
 
 /**
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
     )
   } catch (err) {
     console.error('[pos-settings:GET]', err)
-    return bad('Could not load POS settings', 500)
+    return bad(withErrorDetail('Could not load POS settings', err), 500)
   }
 }
 

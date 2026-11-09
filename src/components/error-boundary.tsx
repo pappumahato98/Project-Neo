@@ -160,13 +160,13 @@ export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProp
                   The <strong>{this.props.moduleLabel}</strong> module encountered an error.
                 </p>
               </div>
-              {process.env.NODE_ENV === 'development' && this.state.error && (
+              {this.state.error && (
                 <details className="rounded-lg border bg-muted/50 p-3 text-left">
                   <summary className="cursor-pointer text-xs font-medium">
                     Technical Details
                   </summary>
                   <pre className="mt-2 text-xs overflow-auto max-h-32 whitespace-pre-wrap break-words text-destructive">
-                    {this.state.error.message}
+                    {this.state.error.message.slice(0, 500)}
                   </pre>
                 </details>
               )}
