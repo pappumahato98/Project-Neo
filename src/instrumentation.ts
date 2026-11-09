@@ -207,7 +207,7 @@ function startKeepAlive() {
 }
 
 // ─── Self-Healing Schema Sync ──────────────────────────────────────────
-// Comprehensive: covers ALL 99 tables and 1,283 non-id columns from the Prisma schema.
+// Comprehensive: covers ALL 105 tables and 1,379 non-id columns from the Prisma schema.
 // Data loaded from schema-patches.json (auto-generated from schema).
 // On server start:
 //   1. Checks which tables exist → creates missing ones with ALL columns
@@ -269,6 +269,9 @@ const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   // picker (Radix Select requires unique option values).
   PosTable: [['PosTable_outletId_number_key', ['outletId', 'number']]],
   PosSetting: [['PosSetting_propertyId_key', ['propertyId']]],
+  // POS bill-to companies (Customer Info tab) — inline-create race in the
+  // terminal's '+' button could double-insert the same company name.
+  PosCompany: [['PosCompany_propertyId_name_key', ['propertyId', 'name']]],
 }
 
 /** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
@@ -379,6 +382,8 @@ async function syncSchema() {
         `CREATE INDEX IF NOT EXISTS "Room_propertyId_idx" ON "Room"("propertyId")`,
         `CREATE INDEX IF NOT EXISTS "Guest_propertyId_idx" ON "Guest"("propertyId")`,
         `CREATE INDEX IF NOT EXISTS "Folio_propertyId_idx" ON "Folio"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "PosCompany_propertyId_idx" ON "PosCompany"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_companyId_idx" ON "PosOrder"("companyId")`,
       ]
       for (const idxSQL of indexes) {
         try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
@@ -390,6 +395,10 @@ async function syncSchema() {
         `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_reservationId_fkey" FOREIGN KEY ("reservationId") REFERENCES "Reservation"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
         `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_folioId_fkey"`,
         `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_folioId_fkey" FOREIGN KEY ("folioId") REFERENCES "Folio"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_companyId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "PosCompany"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosCompany" DROP CONSTRAINT IF EXISTS "PosCompany_propertyId_fkey"`,
+        `ALTER TABLE "PosCompany" ADD CONSTRAINT "PosCompany_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE`,
       ]
       for (const fkSQL of fks) {
         try { await db.$executeRawUnsafe(fkSQL) } catch { /* non-fatal */ }
