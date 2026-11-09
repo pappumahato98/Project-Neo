@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
-import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 import { broadcast } from '@/lib/realtime-broadcast'
+import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -68,14 +68,21 @@ function bad(message: string, status = 400) {
 }
 
 /** Flatten Prisma includes into the client-friendly PosOrder shape. */
-function serializeOrder<T extends { outlet?: { name: string } | null; items: { menuItem?: { name: string } | null }[]; billNo?: string | null }>(
-  o: T,
-) {
+function serializeOrder<
+  T extends {
+    outlet?: { name: string } | null
+    items: { menuItem?: { name: string } | null }[]
+    billNo?: string | null
+    company?: { name: string } | null
+  },
+>(o: T) {
   return {
     ...o,
     // bill-number hygiene: collapse "--" from prefixes saved with a trailing dash
     billNo: normBillNo(o.billNo),
     outletName: o.outlet?.name ?? null,
+    companyName: o.company?.name ?? null,
+    company: undefined,
     items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
   }
 }
@@ -108,7 +115,11 @@ function serializePayment<
 async function loadOrder(orderId: string) {
   return db.posOrder.findUnique({
     where: { id: orderId },
-    include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+    include: {
+      items: { include: { menuItem: { select: { name: true } } } },
+      outlet: { select: { name: true } },
+      company: { select: { name: true } },
+    },
   })
 }
 
@@ -346,7 +357,7 @@ export async function GET(request: NextRequest) {
       const now = new Date()
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
-      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings] = await Promise.all([
+      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings, companies] = await Promise.all([
         db.outlet.findMany({ where: { propertyId, active: true }, orderBy: { createdAt: 'asc' } }),
         db.menuItem.findMany({
           where: { propertyId },
@@ -354,7 +365,7 @@ export async function GET(request: NextRequest) {
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
-          include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+          include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
         db.reservation.findMany({
@@ -374,6 +385,10 @@ export async function GET(request: NextRequest) {
           orderBy: { reservedAt: 'asc' },
         }),
         getOrCreatePosSetting(propertyId),
+        db.posCompany.findMany({
+          where: { propertyId, active: true },
+          orderBy: { name: 'asc' },
+        }),
       ])
 
       const inHouseGuests = checkedIn
@@ -423,6 +438,7 @@ export async function GET(request: NextRequest) {
           tables: dedupeTables(healedTables),
           reservations,
           settings,
+          companies,
         },
         { headers: NO_STORE },
       )
@@ -793,12 +809,10 @@ async function handlePosPost(request: NextRequest) {
           tableNumber: orderType === 'dine_in' && body.tableNumber != null ? Number(body.tableNumber) : null,
           guestName: body.guestName ? String(body.guestName) : null,
           guestPhone: body.guestPhone ? String(body.guestPhone) : null,
-          // customer info captured in the terminal's Customer Info tab
-          guestId: body.guestId ? String(body.guestId) : null,
-          guestAddress: body.guestAddress ? String(body.guestAddress) : null,
-          panVatNo: body.panVatNo ? String(body.panVatNo) : null,
+          customerAddress: body.customerAddress ? String(body.customerAddress) : null,
+          customerPanVat: body.customerPanVat ? String(body.customerPanVat) : null,
           companyId: body.companyId ? String(body.companyId) : null,
-          companyName: body.companyName ? String(body.companyName) : null,
+          crmGuestId: body.crmGuestId ? String(body.crmGuestId) : null,
           reservationId: body.reservationId ? String(body.reservationId) : null,
           folioId: body.folioId ? String(body.folioId) : null,
           guestCount: Number(body.guestCount ?? 1) || 1,
@@ -806,6 +820,26 @@ async function handlePosPost(request: NextRequest) {
           status: 'open',
         },
       })).id
+
+      // reuse: refresh the customer info captured in the Customer Info tab
+      // (name / phone / address / PAN-VAT / company / CRM link) BEFORE the
+      // items land so the serialized response carries the fresh values
+      if (existing) {
+        const patch: Record<string, unknown> = {}
+        if (body.guestName !== undefined) patch.guestName = body.guestName ? String(body.guestName) : null
+        if (body.guestPhone !== undefined) patch.guestPhone = body.guestPhone ? String(body.guestPhone) : null
+        if (body.customerAddress !== undefined) patch.customerAddress = body.customerAddress ? String(body.customerAddress) : null
+        if (body.customerPanVat !== undefined) patch.customerPanVat = body.customerPanVat ? String(body.customerPanVat) : null
+        if (body.companyId !== undefined) patch.companyId = body.companyId ? String(body.companyId) : null
+        if (body.crmGuestId !== undefined) patch.crmGuestId = body.crmGuestId ? String(body.crmGuestId) : null
+        if (body.notes !== undefined) patch.notes = body.notes ? String(body.notes) : null
+        if (Object.keys(patch).length > 0) {
+          await db.posOrder.update({
+            where: { id: existing.id },
+            data: patch as Parameters<typeof db.posOrder.update>[0]['data'],
+          })
+        }
+      }
 
       await addItemsToOrder(orderId, rawItems, propertyId)
       const order = await recomputeOrder(orderId)
@@ -1222,28 +1256,26 @@ async function handlePosPost(request: NextRequest) {
         const v = body.notes == null ? '' : String(body.notes).trim()
         data.notes = v === '' ? null : v
       }
-      // ── Customer Info tab fields (billing identity for VAT invoices) ──
-      if (body.guestId !== undefined) {
-        const v = body.guestId == null ? '' : String(body.guestId).trim()
-        data.guestId = v === '' ? null : v
+      // ── Customer Info tab fields ──
+      if (body.customerAddress !== undefined) {
+        const v = body.customerAddress == null ? '' : String(body.customerAddress).trim()
+        data.customerAddress = v === '' ? null : v
       }
-      if (body.guestAddress !== undefined) {
-        const v = body.guestAddress == null ? '' : String(body.guestAddress).trim()
-        data.guestAddress = v === '' ? null : v
-      }
-      if (body.panVatNo !== undefined) {
-        const v = body.panVatNo == null ? '' : String(body.panVatNo).trim()
-        data.panVatNo = v === '' ? null : v
+      if (body.customerPanVat !== undefined) {
+        const v = body.customerPanVat == null ? '' : String(body.customerPanVat).trim()
+        data.customerPanVat = v === '' ? null : v
       }
       if (body.companyId !== undefined) {
         const v = body.companyId == null ? '' : String(body.companyId).trim()
         data.companyId = v === '' ? null : v
       }
-      if (body.companyName !== undefined) {
-        const v = body.companyName == null ? '' : String(body.companyName).trim()
-        data.companyName = v === '' ? null : v
+      if (body.crmGuestId !== undefined) {
+        const v = body.crmGuestId == null ? '' : String(body.crmGuestId).trim()
+        data.crmGuestId = v === '' ? null : v
       }
-      if (Object.keys(data).length === 0) return bad('Nothing to update — provide guestName, guestPhone, guestCount, notes, guestId, guestAddress, panVatNo, companyId or companyName')
+      if (Object.keys(data).length === 0) {
+        return bad('Nothing to update — provide guestName, guestPhone, guestCount, notes, customerAddress, customerPanVat, companyId or crmGuestId')
+      }
 
       await db.posOrder.update({
         where: { id: orderId },
@@ -1252,6 +1284,150 @@ async function handlePosPost(request: NextRequest) {
       await logActivity(propertyId, orderId, 'guest_updated', `Updated ${Object.keys(data).join(', ')}`, postedBy)
       const updated = await loadOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── create_company (Customer Info tab '+' button) ──
+    if (action === 'create_company') {
+      const name = String(body.name ?? '').trim()
+      if (!name) return bad('Company name is required')
+
+      // upsert semantics — a company with the same name just wakes up
+      const existingCompany = await db.posCompany.findFirst({
+        where: { propertyId, name },
+      })
+      if (existingCompany) {
+        if (existingCompany.active) return bad(`“${name}” already exists`, 409)
+        const revived = await db.posCompany.update({
+          where: { id: existingCompany.id },
+          data: { active: true } })
+        return NextResponse.json({ company: revived }, { headers: NO_STORE })
+      }
+
+      const company = await db.posCompany.create({
+        data: {
+          propertyId,
+          name,
+          address: body.address ? String(body.address).trim() : null,
+          panVatNo: body.panVatNo ? String(body.panVatNo).trim() : null,
+          phone: body.phone ? String(body.phone).trim() : null,
+          contactPerson: body.contactPerson ? String(body.contactPerson).trim() : null,
+        },
+      })
+      await logActivity(propertyId, null, 'company_created', `Company “${name}” created`, postedBy)
+      return NextResponse.json({ company }, { headers: NO_STORE })
+    }
+
+    // ── merge_tables (Table tab — join tables for a big party) ──
+    // Moves every open dine-in bill from the source tables onto the primary
+    // table (merging them into the primary's newest bill), then frees the
+    // source tables. The floor plan instantly reflects one big party.
+    if (action === 'merge_tables') {
+      const outletId = String(body.outletId ?? '')
+      const primaryTableNumber = Number(body.primaryTableNumber)
+      const sourceTableNumbers = Array.isArray(body.sourceTableNumbers)
+        ? (body.sourceTableNumbers as unknown[]).map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
+        : []
+      if (!outletId || !Number.isFinite(primaryTableNumber) || primaryTableNumber <= 0 || sourceTableNumbers.length === 0) {
+        return bad('outletId, primaryTableNumber and at least one sourceTableNumber are required')
+      }
+      if (sourceTableNumbers.includes(primaryTableNumber)) {
+        return bad('The primary table cannot also be a source')
+      }
+
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
+      if (!outlet) return bad('Outlet not found', 404)
+
+      const openAtTables = await db.posOrder.findMany({
+        where: {
+          propertyId,
+          outletId,
+          orderType: 'dine_in',
+          tableNumber: { in: [primaryTableNumber, ...sourceTableNumbers] },
+          status: { notIn: TERMINAL_STATUSES },
+        },
+        orderBy: { createdAt: 'asc' },
+      })
+      for (const o of openAtTables) {
+        if (isTerminal(o.status)) return bad(`Order ${o.billNo ?? o.id.slice(-6)} is already closed`)
+      }
+
+      const primaryOrders = openAtTables.filter((o) => o.tableNumber === primaryTableNumber)
+      const target = primaryOrders.length > 0
+        ? primaryOrders.reduce((a, b) => (new Date(a.createdAt).getTime() >= new Date(b.createdAt).getTime() ? a : b))
+        : null
+
+      const sourceOrders = openAtTables.filter((o) => o.tableNumber !== primaryTableNumber)
+      const movedTables: number[] = []
+
+      for (const src of sourceOrders) {
+        if (target) {
+          // fold this bill into the primary bill (same semantics as merge_orders)
+          await db.orderItem.updateMany({ where: { orderId: src.id }, data: { orderId: target.id } })
+          let mergedIds: string[] = []
+          try {
+            const parsed: unknown = target.mergedFrom ? JSON.parse(target.mergedFrom) : []
+            if (Array.isArray(parsed)) mergedIds = parsed.map(String)
+          } catch { mergedIds = [] }
+          await db.posOrder.update({
+            where: { id: src.id },
+            data: {
+              status: 'voided',
+              voidedAt: new Date(),
+              voidReason: `Table merged into T${primaryTableNumber}`,
+            },
+          })
+          await db.posOrder.update({
+            where: { id: target.id },
+            data: { mergedFrom: JSON.stringify([...mergedIds, src.id]) },
+          })
+        } else {
+          // no bill at the primary yet — just move the ticket over
+          await db.posOrder.update({
+            where: { id: src.id },
+            data: { tableNumber: primaryTableNumber },
+          })
+        }
+        if (src.tableNumber != null) movedTables.push(src.tableNumber)
+      }
+
+      // free the source tables + stamp them for the floor plan
+      for (const n of sourceTableNumbers) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId, number: n },
+          data: { status: 'available', notes: `Merged into T${primaryTableNumber}` },
+        })
+      }
+      await db.posTable.updateMany({
+        where: { propertyId, outletId, number: primaryTableNumber },
+        data: { status: 'occupied' },
+      })
+
+      if (target) await recomputeOrder(target.id)
+      await logActivity(
+        propertyId,
+        target?.id ?? null,
+        'tables_merged',
+        `Tables ${sourceTableNumbers.map((n) => `T${n}`).join(', ')} merged into T${primaryTableNumber} · ${sourceOrders.length} bill${sourceOrders.length === 1 ? '' : 's'} moved`,
+        postedBy,
+      )
+      const updated = target ? await loadOrder(target.id) : null
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null, movedTables }, { headers: NO_STORE })
+    }
+
+    // ── update_table_features (Table tab — feature chips editor) ──
+    if (action === 'update_table_features') {
+      const tableId = String(body.tableId ?? '')
+      const features = body.features == null ? '' : String(body.features).trim()
+      if (!tableId) return bad('tableId is required')
+
+      const table = await db.posTable.findFirst({ where: { id: tableId, propertyId } })
+      if (!table) return bad('Table not found', 404)
+
+      await db.posTable.update({
+        where: { id: tableId },
+        data: { features: features === '' ? null : features },
+      })
+      return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
     // ── transfer_table ──

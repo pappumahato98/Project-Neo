@@ -13,11 +13,7 @@ import { Loader2 } from 'lucide-react'
  *  - `inline` → spinner + label on a single line
  *  - `page`   → centered spinner with a label (module-level loading)
  *  - `detail` → title bar + text lines (detail drawers / panels)
- *  - `terminal` → POS terminal skeleton mirroring the live TerminalView
- *    workspace: left column = Order Line (queue tabs) + Menu List (search,
- *    category tiles, item tiles), right column = Order Details (customer
- *    info, order items, totals, Send / Confirm Payment); mobile stacks the
- *    columns and pins the compact order bar, exactly like the real page.
+ *  - `terminal` → 3-pane POS terminal skeleton (tables / menu / order)
  *
  * **Accessibility:** aria-busy="true", role="status", spinner has sr-only label.
  * **Anti-flash:** pass `delay` (ms) to suppress the skeleton entirely for
@@ -130,213 +126,104 @@ export function LoadingState({
   }
 
   if (variant === 'terminal') {
-    // POS terminal skeleton — a structural mirror of TerminalView's real
-    // three-column workspace so the cold-start placeholder lines up 1:1 with
-    // the loaded page (no jarring pane reshuffle when data arrives):
-    //
-    //   LEFT (≈24%, 0.68fr)      CENTER (≈41%, 1.18fr)   RIGHT (35%, 1fr)
-    //   ┌─[Outlet ▾]────────┐    ┌─ Order Line ──────┐    ┌─ Order Details ─┐
-    //   │ [Table][Customer] │    │ [All Orders][…]   │    │ title · sub ⋮   │
-    //   │ status chips      │    ├─ Menu List ───────┤    │ ORDER ITEMS     │
-    //   │ ZONE header       │    │ ( search pill )   │    │  · item rows    │
-    //   │ [T ][T ][T ] ×2   │    │ CATEGORY tiles    │    ├─ totals ────────┤
-    //   │ bookings strip    │    │ ITEM tiles        │    │ Sub/VAT/Total   │
-    //   └───────────────────┘    └───────────────────┘    │ [Send][Confirm] │
-    //                                                     └─────────────────┘
-    //
-    // Mobile keeps the real page's stacking order (Tables + Customer rail →
-    // Order Line → Menu List → Order Details) plus the pinned order bar.
+    // 3-column POS terminal skeleton, mirroring the live workspace:
+    //   left  — Table / Customer Info tabs + floor-plan card grid
+    //   center — Order Line pills + Menu List (search pill, category + item tiles)
+    //   right (≈35%) — Order Details (items, totals, Send / Confirm Payment)
     return (
-      <div
-        role="status"
-        aria-busy="true"
-        aria-label="Loading terminal"
-        className={cn('flex flex-col gap-3 lg:h-full lg:min-h-0', className)}
-      >
-        <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[0.68fr_1.18fr_1fr] xl:gap-4">
-
-          {/* ── LEFT COLUMN · TABLES + CUSTOMER INFO RAIL ── */}
-          <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full">
-            {/* outlet header */}
-            <div className="border-b border-border px-3 pb-2.5 pt-3.5">
-              <div className="mb-1.5 h-2.5 w-10 animate-pulse rounded bg-muted" />
-              <div className="h-9 animate-pulse rounded-lg bg-muted" />
+      <div role="status" aria-busy="true" aria-label="Loading terminal" className={cn('flex h-full min-h-0 flex-col gap-3', className)}>
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4">
+          {/* left — tabs + table grid */}
+          <div className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
+            <div className="flex shrink-0 gap-1 border-b border-border bg-muted/40 p-1.5">
+              <div className="h-8 w-[86px] animate-pulse rounded-lg bg-muted" />
+              <div className="h-8 w-[132px] animate-pulse rounded-lg bg-muted" />
             </div>
-            {/* tabs */}
-            <div className="px-3 pb-2 pt-2.5">
-              <div className="grid h-9 grid-cols-2 animate-pulse gap-1 rounded-lg bg-muted/60" />
-            </div>
-            {/* table tab content */}
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 pt-1">
-              {/* status chips */}
-              <div className="flex flex-wrap gap-1.5">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-muted" />
-                <div className="h-5 w-17 animate-pulse rounded-full bg-muted" />
-                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
+            <div className="p-3">
+              <div className="flex items-center justify-between">
+                <div className="h-2.5 w-28 animate-pulse rounded bg-muted" />
+                <div className="h-7 w-16 animate-pulse rounded-lg bg-muted" />
               </div>
-              {/* zone group */}
-              <div>
-                <div className="h-2.5 w-16 animate-pulse rounded bg-muted" />
-                <div className="mt-1.5 grid grid-cols-3 gap-2 lg:grid-cols-2 xl:grid-cols-3">
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div key={i} className="flex min-h-[92px] flex-col gap-1.5 rounded-xl border border-border p-2">
-                      <div className="flex items-center justify-between">
-                        <div className="h-3.5 w-7 animate-pulse rounded bg-muted" />
-                        <div className="h-2.5 w-5 animate-pulse rounded bg-muted" />
-                      </div>
-                      <div className="h-2.5 w-4/5 animate-pulse rounded bg-muted" />
-                      <div className="h-2.5 w-3/5 animate-pulse rounded bg-muted" />
-                    </div>
-                  ))}
-                </div>
-              </div>
-              {/* bookings strip */}
-              <div className="rounded-xl border border-border px-2.5 py-2">
-                <div className="mb-1.5 h-2.5 w-24 animate-pulse rounded bg-muted" />
-                <div className="space-y-1">
-                  <div className="h-2.5 w-full animate-pulse rounded bg-muted" />
-                  <div className="h-2.5 w-4/5 animate-pulse rounded bg-muted" />
-                </div>
+              <div className="mt-2.5 h-12 animate-pulse rounded-xl bg-muted/70" />
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="h-[76px] animate-pulse rounded-xl bg-muted" />
+                ))}
               </div>
             </div>
-          </section>
-
-          {/* ── CENTER COLUMN · ORDER LINE + MENU LIST ── */}
-          <div className="flex min-h-0 flex-col gap-3 lg:gap-4">
-
-            {/* ── PANEL · ORDER LINE — header + All Orders pill + type tabs ── */}
-            <section className="rounded-2xl border border-border bg-card shadow-sm">
-              <div className="flex items-center justify-between gap-2 px-4 pb-2.5 pt-3.5">
-                <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-                <div className="size-8 animate-pulse rounded-md bg-muted" />
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3.5">
-                <div className="h-9 w-[118px] animate-pulse rounded-lg bg-muted" />
-                <div className="h-9 w-[86px] animate-pulse rounded-lg bg-muted" />
-                <div className="h-9 w-[104px] animate-pulse rounded-lg bg-muted" />
-                <div className="h-9 w-[122px] animate-pulse rounded-lg bg-muted" />
-              </div>
-            </section>
-
-            {/* ── PANEL · MENU LIST — header + search pill + category/item tiles ── */}
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-1">
-              <div className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
-                <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-                <div className="ml-auto h-5 w-20 animate-pulse rounded-lg bg-muted" />
-                <div className="size-8 animate-pulse rounded-md bg-muted" />
-              </div>
-              <div className="px-4 pb-3">
-                <div className="h-10 animate-pulse rounded-full bg-muted" />
-              </div>
-              <div className="min-h-0 flex-1 space-y-4 px-4 pb-4">
-                {/* Categories */}
-                <div>
-                  <div className="h-2.5 w-20 animate-pulse rounded bg-muted" />
-                  <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {Array.from({ length: 3 }).map((_, i) => (
-                      <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border p-2.5">
-                        <div className="size-9 shrink-0 animate-pulse rounded-lg bg-muted" />
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="h-3 w-4/5 animate-pulse rounded bg-muted" />
-                          <div className="h-2.5 w-1/2 animate-pulse rounded bg-muted" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                {/* Most Ordered item tiles */}
-                <div>
-                  <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
-                  <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(132px,1fr))]">
-                    {Array.from({ length: 4 }).map((_, i) => (
-                      <div key={i} className="overflow-hidden rounded-xl border border-border">
-                        <div className="aspect-[5/3] animate-pulse bg-muted" />
-                        <div className="space-y-1.5 p-2.5">
-                          <div className="h-3 w-4/5 animate-pulse rounded bg-muted" />
-                          <div className="flex items-center justify-between">
-                            <div className="h-3 w-10 animate-pulse rounded bg-muted" />
-                            <div className="size-6 animate-pulse rounded-full bg-muted" />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
           </div>
-
-          {/* ── RIGHT COLUMN · ORDER DETAILS (35%) ── */}
-          <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full">
+          {/* center — order line pills + menu list */}
+          <div className="flex min-h-0 flex-col gap-3 xl:gap-4">
+            <div className="rounded-2xl border bg-card p-3.5 shadow-sm">
+              <div className="flex items-center justify-between pb-2.5">
+                <div className="h-4 w-20 animate-pulse rounded bg-muted" />
+                <div className="size-7 animate-pulse rounded-md bg-muted" />
+              </div>
+              <div className="flex gap-1.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-9 w-28 animate-pulse rounded-lg bg-muted" />
+                ))}
+              </div>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col rounded-2xl border bg-card p-3.5 shadow-sm">
+              <div className="flex items-center justify-between pb-2.5">
+                <div className="h-4 w-24 animate-pulse rounded bg-muted" />
+                <div className="h-8 w-32 animate-pulse rounded-lg bg-muted" />
+              </div>
+              <div className="h-10 animate-pulse rounded-full bg-muted" />
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />
+                ))}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="aspect-[5/3] animate-pulse rounded-xl bg-muted" />
+                ))}
+              </div>
+            </div>
+          </div>
+          {/* right — order details (≈35%) */}
+          <div className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="h-4 w-28 animate-pulse rounded bg-muted" />
+              <div className="space-y-1.5">
+                <div className="h-4 w-24 animate-pulse rounded bg-muted" />
                 <div className="h-2.5 w-40 animate-pulse rounded bg-muted" />
               </div>
-              <div className="size-8 shrink-0 animate-pulse rounded-md bg-muted" />
+              <div className="size-7 shrink-0 animate-pulse rounded-md bg-muted" />
             </div>
-
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
-              {/* Order Items */}
-              <div>
-                <div className="flex items-center justify-between">
-                  <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
-                  <div className="h-2.5 w-16 animate-pulse rounded bg-muted" />
-                </div>
-                <div className="mt-2 space-y-2">
-                  {Array.from({ length: 3 }).map((_, i) => (
-                    <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border p-2">
-                      <div className="size-10 shrink-0 animate-pulse rounded-lg bg-muted" />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="h-3 w-2/3 animate-pulse rounded bg-muted" />
-                        <div className="h-2.5 w-1/3 animate-pulse rounded bg-muted" />
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <div className="size-6.5 animate-pulse rounded-full bg-muted" />
-                        <div className="h-3 w-4 animate-pulse rounded bg-muted" />
-                        <div className="size-6.5 animate-pulse rounded-full bg-muted" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* totals + primary actions */}
-            <div className="space-y-2.5 border-t border-border px-4 py-3.5">
-              <div className="space-y-1.5">
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="flex items-center justify-between">
-                    <div className="h-2.5 w-16 animate-pulse rounded bg-muted" />
-                    <div className="h-3 w-14 animate-pulse rounded bg-muted" />
+            <div className="flex-1 space-y-2 px-4 py-3.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border p-2">
+                  <div className="size-10 shrink-0 animate-pulse rounded-lg bg-muted" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-3 animate-pulse rounded bg-muted" style={{ maxWidth: '72%' }} />
+                    <div className="h-2.5 w-1/3 animate-pulse rounded bg-muted" />
                   </div>
-                ))}
-                <div className="mt-1 flex items-center justify-between border-t border-border pt-2">
-                  <div className="h-3.5 w-24 animate-pulse rounded bg-muted" />
-                  <div className="h-5 w-20 animate-pulse rounded bg-muted" />
+                  <div className="h-6 w-14 shrink-0 animate-pulse rounded-full bg-muted" />
                 </div>
+              ))}
+            </div>
+            <div className="space-y-2 border-t border-border px-4 py-3.5">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="flex items-center justify-between">
+                  <div className="h-3 w-20 animate-pulse rounded bg-muted" />
+                  <div className="h-3 w-12 animate-pulse rounded bg-muted" />
+                </div>
+              ))}
+              <div className="flex items-center justify-between pt-1">
+                <div className="h-4 w-24 animate-pulse rounded bg-muted" />
+                <div className="h-6 w-20 animate-pulse rounded bg-muted" />
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 pt-1">
                 <div className="h-10 flex-1 animate-pulse rounded-lg bg-muted" />
-                <div className="h-10 animate-pulse rounded-lg bg-muted" style={{ flex: 1.6 }} />
+                <div className="h-10 flex-[1.6] animate-pulse rounded-lg bg-muted" />
               </div>
             </div>
-          </section>
-        </div>
-
-        {/* mobile order bar — mirrors the real pinned total + Confirm Payment */}
-        <div
-          className="sticky bottom-0 z-20 -mx-3 pb-2 pt-2 lg:hidden"
-          style={{ background: 'linear-gradient(to top, var(--background) 60%, transparent)' }}
-        >
-          <div className="flex items-center gap-3 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 shadow-lg backdrop-blur">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
-              <div className="h-4 w-20 animate-pulse rounded bg-muted" />
-            </div>
-            <div className="h-9 w-36 shrink-0 animate-pulse rounded-lg bg-muted" />
           </div>
         </div>
+        {/* mobile pinned order bar */}
+        <div className="h-[60px] animate-pulse rounded-2xl border bg-card lg:hidden" />
       </div>
     )
   }

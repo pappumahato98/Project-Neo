@@ -42,11 +42,7 @@ export async function GET(request: NextRequest) {
         where,
         select: {
           id: true, firstName: true, lastName: true, email: true, phone: true,
-          vipLevel: true, nationality: true,
-          // billing fields — the POS terminal's Customer Info tab autofills
-          // address / PAN-VAT when a CRM guest profile is linked to a ticket
-          address: true, city: true, country: true, panVatNo: true,
-          totalStays: true, loyaltyPoints: true,
+          vipLevel: true, nationality: true, address: true, city: true, country: true,
           createdAt: true, updatedAt: true,
         },
         // Limit results when searching to prevent flooding with single-char queries
@@ -103,7 +99,6 @@ export async function POST(request: NextRequest) {
         city: city || null,
         country: country || null,
         vipLevel: vipLevel || 'none',
-        panVatNo: body.panVatNo ? String(body.panVatNo) : null,
       },
     }))
 

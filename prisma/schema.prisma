@@ -113,7 +113,6 @@ model Property {
   roomRestrictions       RoomRestriction[]
   dailyRates             DailyRate[]
   guests                 Guest[]
-  companies              Company[]
   folios                 Folio[]
   folioTransactions      FolioTransaction[]
   folioPayments          FolioPayment[]
@@ -128,6 +127,7 @@ model Property {
   posPayments            PosPayment[]
   posTables              PosTable[]
   posReservations        PosReservation[]
+  posCompanies           PosCompany[]
   posActivities          PosActivity[]
   posSetting             PosSetting?
   taxConfigurations      TaxConfiguration[]
@@ -348,16 +348,12 @@ model Guest {
   totalStays    Int       @default(0)
   totalRevenue  Float     @default(0)
   lastStayAt    DateTime?
-  // billing identity — linked from the POS Customer Info tab (VAT invoices)
-  panVatNo      String? // PAN / VAT registration number for tax invoices
-  companyId     String? // corporate account the guest bills to
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   reservations        Reservation[]
   folios              Folio[]
   loyaltyTransactions LoyaltyTransaction[]
-  company             Company? @relation(fields: [companyId], references: [id])
   propertyId          String               @default("prop-001")
   property            Property             @relation(fields: [propertyId], references: [id])
 
@@ -368,32 +364,6 @@ model Guest {
   @@index([phone])
   @@index([vipLevel])
   @@index([idNumber])
-  @@index([companyId])
-}
-
-// ─── COMPANIES (corporate / city-ledger accounts) ─────────────
-// Created from the POS terminal's Customer Info tab (company combobox
-// with a "+" quick-create) and reused for VAT billing and credit sales.
-model Company {
-  id            String    @id @default(cuid())
-  name          String
-  address       String?
-  panVatNo      String? // company PAN / VAT number for tax invoices
-  phone         String?
-  email         String?
-  contactPerson String?
-  notes         String?
-  active        Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  guests       Guest[]
-  propertyId   String   @default("prop-001")
-  property     Property @relation(fields: [propertyId], references: [id])
-
-  @@unique([name, propertyId])
-  @@index([propertyId])
-  @@index([panVatNo])
 }
 
 // ─── RESERVATIONS ──────────────────────────────────────────────
@@ -607,12 +577,6 @@ model PosOrder {
   tableNumber    Int?
   guestName      String?
   guestPhone     String?
-  // ── customer info (POS terminal · Customer Info tab) ──
-  guestId        String? // linked CRM Guest profile
-  guestAddress   String? // billing address for VAT invoices
-  panVatNo       String? // customer PAN / VAT number
-  companyId      String? // linked corporate account
-  companyName    String? // denormalised for receipts / reports
   notes          String?
   reservationId  String?
   folioId        String?
@@ -634,6 +598,12 @@ model PosOrder {
   isComplimentary Boolean   @default(false)
   compReason     String?
   compBy         String?
+  // ── extended customer info (Customer Info tab) ──
+  customerAddress String? // customer / company address for the bill
+  customerPanVat  String? // PAN / VAT registration no. (Nepal tax)
+  companyId       String? // PosCompany the bill is billed to
+  crmGuestId      String? // Guest CRM profile the customer is linked to
+  company         PosCompany? @relation(fields: [companyId], references: [id])
   cancelledAt    DateTime?
   cancelReason   String?
   splitFromId    String? // parent order this bill was split from
@@ -659,8 +629,6 @@ model PosOrder {
   @@index([billNo])
   @@index([reservationId])
   @@index([folioId])
-  @@index([companyId])
-  @@index([guestId])
   @@index([propertyId, status])
   @@index([propertyId, createdAt])
   @@index([propertyId, settledAt])
@@ -763,6 +731,7 @@ model PosTable {
   seats     Int      @default(4)
   zone      String? // Main Hall, Terrace, VIP…
   status    String   @default("available") // available | occupied | reserved | dirty
+  features  String? // comma-separated table features: Window,VIP,Outdoor,Booth…
   notes     String?
   createdAt DateTime @default(now())
 
@@ -796,6 +765,29 @@ model PosReservation {
   @@index([propertyId, reservedAt])
   @@index([status])
   @@index([outletId])
+}
+
+// ─── POS COMPANIES (Customer Info tab) ────────────────────────
+// Bill-to companies for restaurant / bar charges — picked from a dropdown
+// in the terminal's Customer Info tab, or created inline via the '+' button.
+// The PAN/VAT no. prints on the bill for corporate tax-exempt claims.
+model PosCompany {
+  id            String   @id @default(cuid())
+  name          String
+  address       String?
+  panVatNo      String? // PAN / VAT registration number
+  phone         String?
+  contactPerson String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  propertyId String     @default("prop-001")
+  property  Property    @relation(fields: [propertyId], references: [id])
+  orders    PosOrder[]
+
+  @@unique([propertyId, name])
+  @@index([propertyId])
 }
 
 // ─── POS ACTIVITY TRAIL (ticket analyzer + audit) ──────────────
