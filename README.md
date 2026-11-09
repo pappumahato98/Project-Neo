@@ -73,7 +73,8 @@ Fixoria is a single-page application that covers every aspect of hotel operation
 | UI Components | shadcn/ui (New York style, 48 components) |
 | Styling | Tailwind CSS 4 |
 | Icons | Lucide React |
-| Animations | Framer Motion |
+| Animations | Tailwind CSS transitions (no runtime animation lib) |
+| Toasts | Sonner |
 | Charts | Recharts |
 
 ### Data & State
@@ -83,7 +84,7 @@ Fixoria is a single-page application that covers every aspect of hotel operation
 | Database | SQLite via Prisma 6 ORM (default) — switchable to PostgreSQL / Supabase / Neon via `db:switch-*` scripts |
 | Server State | TanStack React Query 5 (2min stale time, placeholder data) |
 | Client State | Zustand 5 with localStorage persistence (auth, settings, property, navigation stores) |
-| Forms | React Hook Form 7 + Zod 4 |
+| Forms | React Hook Form 7 (shadcn form primitives; most forms use controlled inputs) |
 | Real-time | Socket.io (mini-service on port 3004, property-scoped channels) |
 | Cache | In-memory + optional Redis (ioredis) |
 | Auth | JWT (jose) + bcryptjs + rotating refresh tokens + CSRF + 2FA (TOTP/backup codes) + Supabase integration |

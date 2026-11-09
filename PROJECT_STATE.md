@@ -31,9 +31,10 @@
 | Database | SQLite via Prisma ORM (switchable to Postgres/Supabase/Neon) | 6 | `prisma/schema.prisma`, 104 models |
 | Server State | TanStack React Query | — | 2min stale time, placeholder data |
 | Client State | Zustand (localStorage persist) | 5 | 7 stores defined |
-| Forms | React Hook Form + Zod | 7 + 4 | Validation schemas |
+| Forms | React Hook Form | 7 | shadcn form primitives; most forms use controlled inputs |
 | Charts | Recharts | — | Dashboard + reports |
-| Animations | Framer Motion | — | Page transitions, hovers |
+| Animations | Tailwind CSS transitions | — | Hovers, panels, skeleton pulses |
+| Toasts | Sonner | 2 | 133 importing files |
 | Icons | Lucide React | — | Only icon library |
 | Real-time | Socket.io (mini-service) | — | Port 3004, property-scoped channels |
 | Runtime | Bun | — | `bun run dev` |
