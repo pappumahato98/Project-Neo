@@ -1432,17 +1432,64 @@ async function handlePosPost(request: NextRequest) {
     }
 
     // ── transfer_table ──
+    // Two destinations from the Table Transfer menu:
+    //   • another table (toTableNumber) — the classic move
+    //   • Room Service (toRoomService + reservationId) — the ticket converts
+    //     to a room-service order charged to the guest's folio and the
+    //     table is CLEARED (released) for the next party
     if (action === 'transfer_table') {
       const orderId = String(body.orderId ?? '')
       const toTableNumber = Number(body.toTableNumber)
+      const toRoomService = body.toRoomService === true
       const reason = body.reason ? String(body.reason).trim() : ''
-      if (!orderId || !Number.isFinite(toTableNumber) || toTableNumber <= 0) {
-        return bad('orderId and a positive toTableNumber are required')
-      }
+      if (!orderId) return bad('orderId is required')
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
       if (!order) return bad('Order not found', 404)
       if (isTerminal(order.status)) return bad('Order is already closed')
       if (order.orderType !== 'dine_in') return bad('Only dine-in orders can change tables')
+
+      // ── Transfer to Room Service — clear the table, charge the folio ──
+      if (toRoomService) {
+        const reservationId = String(body.reservationId ?? '')
+        if (!reservationId) return bad('reservationId is required for a room-service transfer')
+        const reservation = await db.reservation.findFirst({
+          where: { id: reservationId, propertyId, status: 'checked_in' },
+          include: {
+            room: { select: { number: true } },
+            guest: { select: { firstName: true, lastName: true } },
+            folios: { where: { status: 'open' }, select: { id: true }, take: 1 },
+          },
+        })
+        if (!reservation) return bad('In-house guest not found — the guest must be checked in', 404)
+        const folioId = reservation.folios[0]?.id ?? null
+        const fromTable = order.tableNumber
+        const roomLabel = reservation.room?.number ?? '—'
+        const reservationGuestName =
+          `${reservation.guest?.firstName ?? ''} ${reservation.guest?.lastName ?? ''}`.trim()
+        const guestName = order.guestName ?? (reservationGuestName || null)
+
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: { orderType: 'room_service', tableNumber: null, reservationId, folioId, guestName },
+        })
+        // the table is cleared for the next party
+        if (order.outletId && fromTable != null) {
+          await releaseTable(propertyId, order.outletId, fromTable)
+        }
+        await logActivity(
+          propertyId,
+          orderId,
+          'table_transferred',
+          `T${fromTable ?? '—'} → Room ${roomLabel} (room service, table cleared)${reason ? `: ${reason}` : ''}`,
+          postedBy,
+        )
+        const updatedRs = await loadOrder(orderId)
+        return NextResponse.json({ order: updatedRs ? serializeOrder(updatedRs) : null }, { headers: NO_STORE })
+      }
+
+      if (!Number.isFinite(toTableNumber) || toTableNumber <= 0) {
+        return bad('orderId and a positive toTableNumber are required')
+      }
 
       const clash = await db.posOrder.findFirst({
         where: {

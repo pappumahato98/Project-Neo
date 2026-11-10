@@ -9,14 +9,15 @@
  *   LEFT (fixed)                    CENTER (flex)                  RIGHT (≈35%)
  *   ┌─ Tabs ─────────────┐        ┌─ Menu List ─────────┐        ┌─ Order Details ─────────┐
  *   │ [Table][Customer]  │        │ [🔍 Search anything…]│        │ (ticket context + ⋯)    │
- *   │                    │        │ Categories (tiles)   │        │ Order Items    [Reset]   │
+ *   │                    │        │ Categories (tiles)   │        │ Order Items  [Cancel][⟲] │
  *   │ Table tab:         │        │ Items (tiles)        │        │  · server lines w/ qty   │
  *   │  · occupied → Pax  │        └──────────────────────┘        │  · cart lines (new)      │
  *   │    + running time  │                                        │ Sub Total                │
  *   │  · reserved → name │                                        │ Discount · VAT · Total   │
- *   │    + time          │                                        │ [Send] [Confirm Payment] │
- *   │  · Table Merge     │                                        └─────────────────────────┘
- *   │  · Table Feature   │
+ *   │    + time          │                                        │ [Generate Bill]          │
+ *   │  · ☰ table actions │                                        │ [Send] [Confirm Payment] │
+ *   │    Grouping · Split│                                        └─────────────────────────┘
+ *   │    Transfer · Resv │
  *   │ Customer Info tab: │      The order-line tabs (All Orders · order type) + quick
  *   │  · Name · Phone    │      actions render in the toolbar row below the app
  *   │  · Address         │      header via `onRegisterToolbar` (PosModule hosts the
@@ -25,10 +26,13 @@
  *   │    (name / PAN + ＋)│
  *   └────────────────────┘
  *
- * Everything from the earlier iterations — KOT/BOT printing, split/merge/
- * transfer, comp/cancel, reservations, menu manager, the 5-method payment
- * sheet — keeps working exactly as before; the customer-info fields persist
- * to the real-time DB with the create_order payload.
+ * Table actions (☰, was the lone Merge button): Table Grouping (merge),
+ * Table Splitting, Table Transfer (another table OR Room Service with the
+ * table cleared) and Table Reservation. Order/item cancellation requires a
+ * reason and only applies to PUNCHED (sent) tickets — unsent cart lines are
+ * removed locally. "Generate Bill" prints the customer bill for the punched
+ * ticket. The floor plan reconciles with the Orders audit view: every
+ * occupied/booked table number appears even without a PosTable row.
  */
 
 import * as React from 'react'
@@ -40,7 +44,7 @@ import {
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
   EllipsisVertical, RotateCcw, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
-  Users, RefreshCw, ListOrdered, Timer, Pencil, Link2, X,
+  Users, RefreshCw, ListOrdered, Timer, Pencil, Link2, X, Menu,
   Building2, MapPin, Phone, FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -186,6 +190,13 @@ function categoryMeta(name: string): { icon: React.ElementType; tile: string } {
  * Duplicate numbers per outlet are collapsed (legacy double-seeded floor
  * plans) — the Table Number Select feeds Radix Select, which breaks
  * selection outright when two options share the same value.
+ *
+ * AUDIT RECONCILIATION — open orders and bookings can sit at table numbers
+ * that have no PosTable row (legacy floor plans, transfers to higher
+ * numbers, outlets that were never seeded). The Orders page's "Floor
+ * status" derives those tables from the ORDER feed, so every occupied or
+ * reserved number is unioned in here as a derived row — the terminal's
+ * left column and the audit view can never disagree on the table count.
  */
 function buildLiveTables(
   allTables: PosTable[],
@@ -193,6 +204,18 @@ function buildLiveTables(
   occupiedByTable: Map<number, PosOrder[]>,
   todayBookedByTable: Map<number, PosReservation>,
 ): PosTable[] {
+  const derivedId = (n: number) => `derived-${outletId ?? 'outlet'}-${n}`
+  const derivedRow = (n: number, status: string): PosTable => ({
+    id: derivedId(n),
+    outletId: outletId ?? '',
+    number: n,
+    seats: 4,
+    zone: null,
+    status,
+    features: null,
+    notes: null,
+  })
+
   const rows: PosTable[] = []
   const seen = new Set<number>()
   for (const t of allTables) {
@@ -204,20 +227,27 @@ function buildLiveTables(
     else if (status === 'occupied' || status === 'reserved') status = 'available'
     rows.push({ ...t, status })
   }
+  // union in occupied / booked numbers that have no PosTable row so the
+  // floor plan answers exactly what the Orders audit shows
+  for (const n of occupiedByTable.keys()) {
+    if (seen.has(n)) continue
+    seen.add(n)
+    rows.push(derivedRow(n, 'occupied'))
+  }
+  for (const n of todayBookedByTable.keys()) {
+    if (seen.has(n)) continue
+    seen.add(n)
+    rows.push(derivedRow(n, 'reserved'))
+  }
   if (rows.length > 0) return rows.sort((a, b) => a.number - b.number)
   const nums = new Set<number>(Array.from({ length: 12 }, (_, i) => i + 1))
   for (const n of occupiedByTable.keys()) nums.add(n)
   return Array.from(nums)
     .sort((a, b) => a - b)
-    .map((n) => ({
-      id: `derived-${outletId ?? 'outlet'}-${n}`,
-      outletId: outletId ?? '',
-      number: n,
-      seats: 4,
-      zone: null,
-      status: occupiedByTable.has(n) ? 'occupied' : todayBookedByTable.has(n) ? 'reserved' : 'available',
-      notes: null,
-    }))
+    .map((n) => derivedRow(
+      n,
+      occupiedByTable.has(n) ? 'occupied' : todayBookedByTable.has(n) ? 'reserved' : 'available',
+    ))
 }
 
 export function TerminalView({
@@ -762,6 +792,32 @@ export function TerminalView({
     )
   }
 
+  /** Table Transfer → Room Service — the table clears and the ticket charges
+   *  to the picked in-house guest's folio (converts to a room-service order). */
+  function handleTransferToRoom(reservationId: string, reason?: string) {
+    if (!activeOrder) return
+    action.mutate(
+      {
+        action: 'transfer_table',
+        orderId: activeOrder.id,
+        toRoomService: true,
+        reservationId,
+        reason: reason || undefined,
+      },
+      {
+        onSuccess: () => {
+          const g = inHouseGuests.find((x) => x.reservationId === reservationId)
+          toast.success(`Ticket moved to Room ${g?.roomNumber ?? ''} — room service, table cleared`)
+          setTableNumber(null)
+          setOrderType('room_service')
+          if (g) setGuest(g)
+          setTransferDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not transfer to room service'),
+      },
+    )
+  }
+
   function handleSplit(itemIds: string[], guestName?: string, toTableNumber?: number) {
     if (!activeOrder) return
     action.mutate(
@@ -1050,7 +1106,7 @@ export function TerminalView({
         onSuccess: (res) => {
           const moved = (res as { movedTables?: number[] }).movedTables?.length ?? 0
           toast.success(
-            `Tables merged into T${primaryTableNumber}` +
+            `Tables grouped under T${primaryTableNumber}` +
             (moved > 0 ? ` — ${moved} bill${moved > 1 ? 's' : ''} moved` : ''),
           )
           setMergeTablesDlg(false)
@@ -1334,7 +1390,7 @@ export function TerminalView({
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto">
-                {/* status legend + table-merge action */}
+                {/* status legend + table-actions hamburger */}
                 <div className="flex items-center justify-between gap-2 px-3 pt-3">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-muted-foreground">
                     <span className="inline-flex items-center gap-1">
@@ -1350,21 +1406,62 @@ export function TerminalView({
                       {reservedTableCount} resv
                     </span>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
-                    onClick={() => setMergeTablesDlg(true)}
-                    disabled={liveTables.length < 2}
-                    title="Join tables for a big party"
-                  >
-                    <Merge className="size-3.5" /> Merge
-                  </Button>
+
+                  {/* table actions — three-line hamburger (was the lone Merge button) */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
+                      aria-label="Table actions"
+                      title="Table actions — grouping, splitting, transfer, reservation"
+                    >
+                      <Menu className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-60">
+                      <DropdownMenuItem
+                        onClick={() => setMergeTablesDlg(true)}
+                        disabled={liveTables.length < 2}
+                      >
+                        <Link2 className="size-4" />
+                        <span className="flex-1">Table Grouping</span>
+                        <span className="text-[10px] text-muted-foreground">merge</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setSplitDlg(true)}
+                        disabled={!activeOrder}
+                      >
+                        <Scissors className="size-4" />
+                        <span className="flex-1">Table Splitting</span>
+                        <span className="text-[10px] text-muted-foreground">bill / party</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setTransferDlg(true)}
+                        disabled={!activeOrder}
+                      >
+                        <ArrowRightLeft className="size-4" />
+                        <span className="flex-1">Table Transfer</span>
+                        <span className="text-[10px] text-muted-foreground">table / room</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => setResvDlg(true)}>
+                        <CalendarClock className="size-4" />
+                        <span className="flex-1">Table Reservation</span>
+                        {todayBookedCount > 0 && (
+                          <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
+                            {todayBookedCount}
+                          </span>
+                        )}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
 
                 {/* context strip — the table this ticket is on + Pax stepper */}
                 {orderType === 'dine_in' && (
-                  <div className="mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+                  <div className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
                     {activeTable != null ? (
                       <>
                         <div className="min-w-0">
@@ -1385,7 +1482,7 @@ export function TerminalView({
                         <div className="flex shrink-0 items-center gap-1.5">
                           <span className="text-[10px] font-semibold text-muted-foreground">Pax</span>
                           <button
-                            className="flex size-6 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                            className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
                             aria-label="Fewer guests"
                             onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) - 1)}
                           >
@@ -1395,7 +1492,7 @@ export function TerminalView({
                             {activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount}
                           </span>
                           <button
-                            className="flex size-6 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                            className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
                             aria-label="More guests"
                             onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) + 1)}
                           >
@@ -1728,7 +1825,7 @@ export function TerminalView({
           aria-label="Menu list"
           className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-1"
         >
-            <div className="flex items-center gap-2 px-4 pb-2.5 pt-3.5">
+            <div className="flex items-center gap-2 px-4 py-3">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Menu List</h3>
               <div className="ml-auto flex items-center gap-1.5">
                 {/* outlet picker — the mock's filter position; filters which menu shows */}
@@ -1925,13 +2022,13 @@ export function TerminalView({
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setSplitDlg(true)}>
-                  <Scissors className="size-4" /> Split bill
+                  <Scissors className="size-4" /> Table splitting
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setMergeDlg(true)}>
                   <Merge className="size-4" /> Merge bills
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTransferDlg(true)}>
-                  <ArrowRightLeft className="size-4" /> Transfer table
+                  <ArrowRightLeft className="size-4" /> Table transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => { setCompMode('order'); setCompDlg(true) }}>
@@ -1941,14 +2038,14 @@ export function TerminalView({
                   <Gift className="size-4" /> Comp item…
                 </DropdownMenuItem>
                 <DropdownMenuItem className="text-rose-600 focus:text-rose-600" onClick={() => setCancelOrderDlg(true)}>
-                  <XCircle className="size-4" /> Cancel ticket
+                  <XCircle className="size-4" /> Cancel order
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'kot')}>
                   <ChefHat className="size-4" /> Print KOT
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'bill')}>
-                  <ReceiptText className="size-4" /> Print bill
+                  <ReceiptText className="size-4" /> Generate bill
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1988,18 +2085,33 @@ export function TerminalView({
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">Order Items</p>
-                {itemCount > 0 && (
-                  <button
-                    onClick={onResetOrder}
-                    className={cn(
-                      'inline-flex items-center gap-1 text-[11px] font-semibold transition-colors',
-                      resetArmed ? 'rounded-md bg-rose-600 px-2 py-1 text-white' : 'text-rose-600 hover:text-rose-700',
-                    )}
-                  >
-                    <RotateCcw className="size-3" />
-                    {resetArmed ? 'Confirm reset?' : 'Reset Order'}
-                  </button>
-                )}
+                <div className="flex items-center gap-2.5">
+                  {/* Order cancellation — only for a PUNCHED ticket (already sent
+                      to the kitchen); unsent cart lines are just removed locally */}
+                  {activeOrder && (
+                    <button
+                      onClick={() => setCancelOrderDlg(true)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 transition-colors hover:text-rose-700 disabled:opacity-50 dark:text-rose-400"
+                      title="Cancel the punched order with a reason"
+                    >
+                      <XCircle className="size-3" />
+                      Cancel Order
+                    </button>
+                  )}
+                  {itemCount > 0 && (
+                    <button
+                      onClick={onResetOrder}
+                      className={cn(
+                        'inline-flex items-center gap-1 text-[11px] font-semibold transition-colors',
+                        resetArmed ? 'rounded-md bg-rose-600 px-2 py-1 text-white' : 'text-rose-600 hover:text-rose-700',
+                      )}
+                    >
+                      <RotateCcw className="size-3" />
+                      {resetArmed ? 'Confirm reset?' : 'Reset Order'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-2 space-y-2">
@@ -2164,6 +2276,20 @@ export function TerminalView({
               </div>
             </div>
 
+            {/* billing — generate the customer bill (print preview) for the
+                punched ticket before or without settling */}
+            {activeOrder && (
+              <Button
+                variant="outline"
+                className="h-9 w-full gap-1.5 rounded-lg text-[12px] font-semibold"
+                disabled={busy || itemCount === 0}
+                onClick={() => openBillPrint(activeOrder, 'bill')}
+              >
+                <ReceiptText className="size-4" />
+                Generate Bill
+              </Button>
+            )}
+
             <div className="flex gap-2">
               {cart.length > 0 && (
                 <Button
@@ -2221,6 +2347,7 @@ export function TerminalView({
         busy={busy}
         cashierName={serverName}
         onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
+        onGenerateBill={(o) => { setPayOpen(false); openBillPrint(o, 'bill') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: (res) => { onSuccess(res); resetTicket() },
@@ -2245,8 +2372,10 @@ export function TerminalView({
         onOpenChange={setTransferDlg}
         order={activeOrder}
         tables={liveTables}
+        inHouseGuests={inHouseGuests}
         busy={busy}
         onTransfer={handleTransfer}
+        onTransferToRoom={handleTransferToRoom}
       />
 
       <SplitBillDialog
@@ -2547,16 +2676,17 @@ function MergeTablesForm({
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 text-base">
-          <Merge className="size-4 text-blue-600" /> Merge tables
+          <Link2 className="size-4 text-blue-600" /> Table grouping
         </DialogTitle>
         <DialogDescription className="text-xs">
-          Join tables for a big party — open bills on the source tables fold into the primary table&apos;s bill.
+          Join tables into one group for a big party — open bills on the grouped tables fold into the
+          primary table&apos;s bill.
         </DialogDescription>
       </DialogHeader>
 
       <p className="text-[11px] leading-snug text-muted-foreground">
         <span className="font-semibold text-foreground">Tap once</span> to set the primary table (where the party
-        sits), <span className="font-semibold text-foreground">tap again on others</span> to merge them in.
+        sits), <span className="font-semibold text-foreground">tap again on others</span> to group them in.
       </p>
 
       <div className="grid grid-cols-3 gap-2">
@@ -2583,7 +2713,7 @@ function MergeTablesForm({
               <span className="flex items-center justify-between gap-1">
                 <span className={cn('text-[13px] font-bold', isPrimary ? 'text-white' : 'text-foreground')}>T{t.number}</span>
                 {isPrimary && <span className="text-[9px] font-bold uppercase tracking-wide">Primary</span>}
-                {isSource && <span className="text-[9px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">Merge</span>}
+                {isSource && <span className="text-[9px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">Group</span>}
               </span>
               <span className={cn('mt-0.5 block truncate text-[10px]', isPrimary ? 'text-blue-100' : 'text-muted-foreground')}>
                 {isOccupied && occ
@@ -2607,10 +2737,10 @@ function MergeTablesForm({
           disabled={busy || primary == null || sources.length === 0}
           onClick={() => primary != null && onMerge(primary, sources)}
         >
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <Merge className="size-4" />}
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
           {primary != null && sources.length > 0
-            ? `Merge T${sources.join(', T')} → T${primary}`
-            : 'Merge tables'}
+            ? `Group T${sources.join(', T')} → T${primary}`
+            : 'Group tables'}
         </Button>
       </div>
     </>

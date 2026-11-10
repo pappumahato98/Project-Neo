@@ -22,7 +22,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Banknote, CreditCard, Wallet, NotebookPen, BedDouble, X, Plus, Loader2,
-  Printer, ArrowRight, Search,
+  Printer, ArrowRight, ReceiptText, Search,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -78,7 +78,7 @@ function round2(n: number): number {
 }
 
 export function PaymentSheet({
-  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName, onNewSale,
+  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName, onNewSale, onGenerateBill,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -91,6 +91,8 @@ export function PaymentSheet({
   cashierName?: string
   /** Extra behaviour after “New sale” — e.g. navigate back to the POS terminal */
   onNewSale?: () => void
+  /** Billing — open the printable customer bill for this ticket (pre-settlement review) */
+  onGenerateBill?: (order: PosOrder) => void
 }) {
   const [step, setStep] = React.useState<'pay' | 'done'>('pay')
   const [method, setMethod] = React.useState<PaymentMethod>('cash')
@@ -403,6 +405,27 @@ export function PaymentSheet({
                         />
                         {/* ⑨ Form Validation — inline field error */}
                         {amountError && <FieldError>{amountError}</FieldError>}
+                        {/* quick amount chips — "Half" splits the balance for
+                            split settlements on every method (except charge-to-room,
+                            which must cover the full ticket) */}
+                        {method !== 'room_charge' && remaining > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setAmountStr(String(round2(remaining / 2)))}
+                              className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium hover:border-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950"
+                            >
+                              ½ {fmt(round2(remaining / 2))}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAmountStr(String(round2(remaining)))}
+                              className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-medium hover:border-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950"
+                            >
+                              Full {fmt(remaining)}
+                            </button>
+                          </div>
+                        )}
                         {method === 'cash' && (
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
                             {[remaining, Math.ceil(remaining / 100) * 100, Math.ceil(remaining / 500) * 500, Math.ceil(remaining / 1000) * 1000]
@@ -410,6 +433,7 @@ export function PaymentSheet({
                               .map((v) => (
                                 <button
                                   key={v}
+                                  type="button"
                                   onClick={() => {
                                     // chips are quick CASH-RECEIVED values: the applied
                                     // amount stays at the remaining balance so change
@@ -555,6 +579,17 @@ export function PaymentSheet({
                 {/* footer actions */}
                 <div className="flex items-center gap-2 border-t border-border bg-card p-4">
                   <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
+                  {onGenerateBill && (
+                    <Button
+                      variant="outline"
+                      className="gap-1.5"
+                      disabled={busy}
+                      onClick={() => onGenerateBill(order)}
+                      title="Generate the customer bill — printable preview"
+                    >
+                      <ReceiptText className="size-4" /> Bill
+                    </Button>
+                  )}
                   <div className="flex-1" />
                   <Button
                     className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"

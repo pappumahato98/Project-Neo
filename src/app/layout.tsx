@@ -68,7 +68,10 @@ export default function RootLayout({
         style={{ fontFamily: "'Inter', sans-serif" }}
       >
         <Providers>{children}</Providers>
-        <Toaster />
+        {/* POS-first toast placement — the terminal's action feedback lands
+            top-center where the cashier's eyes already are (order toolbar),
+            never covering the payment sheet footer or the order bar. */}
+        <Toaster position="top-center" />
         {/* Stale-bundle auto-recovery (pre-hydration layer).
             Catches chunk/dynamic-import failures that happen before React mounts.
             Shares the 'meridian-stale-reload' session guard with the

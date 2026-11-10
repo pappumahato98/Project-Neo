@@ -23,7 +23,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, ArrowRightLeft, CalendarClock, Check, Clock, Gift, Loader2,
+  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, CalendarClock, Check, Clock, Gift, Loader2,
   Merge, Scissors, Trash2, UserRound, Users, UserX, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -43,6 +43,7 @@ import {
 import {
   fmt, fmtTime, ORDER_TYPE_LABEL,
   type PosOrder, type PosOutlet, type PosReservation, type PosTable,
+  type InHouseGuest,
 } from './pos-data'
 
 // ─── shared helpers ───────────────────────────────────────────────
@@ -88,6 +89,55 @@ function ReasonField({
     </div>
   )
 }
+
+/** Quick-pick chips for the reason field — one tap fills the textarea, the
+ *  cashier can still edit or type a custom reason below the chips. */
+function ReasonChips({
+  reasons, onPick, active,
+}: {
+  reasons: string[]
+  onPick: (v: string) => void
+  active: string
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {reasons.map((r) => (
+        <button
+          key={r}
+          type="button"
+          aria-pressed={active === r}
+          onClick={() => onPick(r)}
+          className={cn(
+            'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+            active === r
+              ? 'border-rose-400 bg-rose-50 text-rose-700 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-300'
+              : 'border-border text-muted-foreground hover:border-rose-300 hover:text-foreground',
+          )}
+        >
+          {r}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Common cancellation reasons (Nepal F&B) — order-level. */
+const CANCEL_ORDER_REASONS = [
+  'Guest cancelled',
+  'Wrong order punched',
+  'Duplicate ticket',
+  'Guest walked out',
+  'Kitchen cannot serve',
+]
+
+/** Common cancellation reasons — item-level. */
+const CANCEL_ITEM_REASONS = [
+  'Wrong item punched',
+  'Kitchen out of stock',
+  'Guest changed mind',
+  'Duplicate item',
+  'Returned — quality',
+]
 
 function ticketLabel(order: PosOrder): string {
   if (order.tableNumber != null) return `Table ${order.tableNumber}`
@@ -227,10 +277,10 @@ export function GuestDetailsDialog({
   )
 }
 
-// ─── 2 · Transfer table ───────────────────────────────────────────
+// ─── 2 · Table transfer (another table, or Room Service) ──────────
 
 export function TransferTableDialog({
-  open, onOpenChange, order, tables, busy, onTransfer,
+  open, onOpenChange, order, tables, inHouseGuests, busy, onTransfer, onTransferToRoom,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -238,14 +288,21 @@ export function TransferTableDialog({
   /** the order's outlet tables WITH live status (occupied/reserved/…) — the
    *  dialog itself disables the current, occupied and reserved tables */
   tables: PosTable[]
+  /** in-house guests — the Room Service destination (folio charge) */
+  inHouseGuests: InHouseGuest[]
   busy: boolean
   onTransfer: (toTableNumber: number, reason?: string) => void
+  /** room-service transfer — the table is cleared and the ticket charges to
+   *  the picked guest's folio */
+  onTransferToRoom: (reservationId: string, reason?: string) => void
 }) {
+  const [mode, setMode] = React.useState<'table' | 'room'>('table')
   const [selected, setSelected] = React.useState<number | null>(null)
+  const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
   const [reason, setReason] = React.useState('')
 
   React.useEffect(() => {
-    if (open) { setSelected(null); setReason('') }
+    if (open) { setMode('table'); setSelected(null); setRoomGuest(null); setReason('') }
   }, [open])
 
   if (!order) return null
@@ -259,6 +316,11 @@ export function TransferTableDialog({
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (mode === 'room') {
+      if (!roomGuest) { toast.error('Pick the in-house guest to move the ticket to'); return }
+      onTransferToRoom(roomGuest.reservationId, reason.trim() || undefined)
+      return
+    }
     if (selected == null) { toast.error('Pick a table to transfer to'); return }
     onTransfer(selected, reason.trim() || undefined)
   }
@@ -268,56 +330,122 @@ export function TransferTableDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <ArrowRightLeft className="size-4 text-orange-500" /> Transfer table
+            <ArrowRightLeft className="size-4 text-orange-500" /> Table transfer
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table. Dirty tables can be reused.
+            Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table, or send the
+            guests up as Room Service (their table is cleared for the next party).
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
-          <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
-            {zones.length === 0 && (
-              <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                No tables configured for this outlet
-              </p>
-            )}
-            {zones.map(({ zone, tables: zoneTables }) => (
-              <div key={zone}>
-                <p className="mb-1 text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/70">{zone}</p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {zoneTables.map((t) => {
-                    const ok = canTransfer(t)
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        disabled={!ok || busy}
-                        onClick={() => setSelected(t.number)}
-                        aria-label={`Table ${t.number}, ${t.seats} seats, ${t.status}`}
-                        className={cn(
-                          'flex h-16 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-semibold transition-all',
-                          ok
-                            ? selected === t.number
-                              ? 'border-orange-400 bg-orange-50 text-orange-700 ring-2 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
-                              : 'border-border bg-card hover:border-orange-400'
-                            : 'cursor-not-allowed border-border bg-muted/50 opacity-50',
-                        )}
-                      >
-                        <span>T{t.number}</span>
-                        <span className="flex items-center gap-0.5 text-[9px] font-normal opacity-70">
-                          <Users className="size-2.5" />{t.seats}
-                        </span>
-                        {t.status === 'dirty' && <Badge variant="outline" className="px-1 text-[8px]">dirty</Badge>}
-                        {t.status === 'occupied' && <span className="text-[8px] font-normal">occupied</span>}
-                        {t.status === 'reserved' && <span className="text-[8px] font-normal">reserved</span>}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+          {/* destination switch — Another table · Room Service */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1" role="tablist" aria-label="Transfer destination">
+            {(['table', 'room'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                onClick={() => setMode(m)}
+                className={cn(
+                  'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all',
+                  mode === m
+                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {m === 'table' ? <Armchair className="size-3.5" /> : <BedDouble className="size-3.5" />}
+                {m === 'table' ? 'Another table' : 'Room Service'}
+              </button>
             ))}
           </div>
+
+          {mode === 'table' ? (
+            <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
+              {zones.length === 0 && (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No tables configured for this outlet
+                </p>
+              )}
+              {zones.map(({ zone, tables: zoneTables }) => (
+                <div key={zone}>
+                  <p className="mb-1 text-[9px] font-semibold uppercase tracking-widest text-muted-foreground/70">{zone}</p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {zoneTables.map((t) => {
+                      const ok = canTransfer(t)
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          disabled={!ok || busy}
+                          onClick={() => setSelected(t.number)}
+                          aria-label={`Table ${t.number}, ${t.seats} seats, ${t.status}`}
+                          className={cn(
+                            'flex h-16 flex-col items-center justify-center gap-0.5 rounded-xl border text-xs font-semibold transition-all',
+                            ok
+                              ? selected === t.number
+                                ? 'border-orange-400 bg-orange-50 text-orange-700 ring-2 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
+                                : 'border-border bg-card hover:border-orange-400'
+                              : 'cursor-not-allowed border-border bg-muted/50 opacity-50',
+                          )}
+                        >
+                          <span>T{t.number}</span>
+                          <span className="flex items-center gap-0.5 text-[9px] font-normal opacity-70">
+                            <Users className="size-2.5" />{t.seats}
+                          </span>
+                          {t.status === 'dirty' && <Badge variant="outline" className="px-1 text-[8px]">dirty</Badge>}
+                          {t.status === 'occupied' && <span className="text-[8px] font-normal">occupied</span>}
+                          {t.status === 'reserved' && <span className="text-[8px] font-normal">reserved</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {inHouseGuests.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No in-house guests — check the guest in at Front Desk first
+                </p>
+              ) : (
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {inHouseGuests.map((g) => (
+                    <button
+                      key={g.reservationId}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setRoomGuest(g)}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded-lg border p-2.5 text-left text-xs transition-colors',
+                        roomGuest?.reservationId === g.reservationId
+                          ? 'border-orange-400 bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950'
+                          : 'border-border hover:border-orange-300',
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                          <BedDouble className="size-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-semibold">Room {g.roomNumber}</span>
+                          <span className="block truncate text-[11px] text-muted-foreground">{g.guestName}</span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground">Folio {fmt(g.folioBalance)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="flex items-start gap-1.5 rounded-lg bg-violet-50 p-2 text-[11px] leading-relaxed text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
+                <BedDouble className="mt-0.5 size-3.5 shrink-0" />
+                The ticket converts to Room Service charged to the guest&apos;s folio, and{' '}
+                {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is cleared immediately.
+              </p>
+            </div>
+          )}
 
           <ReasonField
             value={reason}
@@ -331,9 +459,11 @@ export function TransferTableDialog({
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" className="gap-1.5" disabled={busy || selected == null}>
+            <Button type="submit" size="sm" className="gap-1.5" disabled={busy || (mode === 'table' ? selected == null : !roomGuest)}>
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowRightLeft className="size-3.5" />}
-              {selected != null ? `Transfer to T${selected}` : 'Transfer'}
+              {mode === 'room'
+                ? (roomGuest ? `Move to Room ${roomGuest.roomNumber}` : 'Move to room')
+                : (selected != null ? `Transfer to T${selected}` : 'Transfer')}
             </Button>
           </DialogFooter>
         </form>
@@ -399,10 +529,11 @@ export function SplitBillDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Scissors className="size-4 text-orange-500" /> Split bill
+            <Scissors className="size-4 text-orange-500" /> Table splitting
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Move the ticked items onto a brand-new ticket. Tax and service settle per bill — subtotal shown is pre-tax.
+            Split the party — move the ticked items onto a brand-new ticket, optionally at another table.
+            Tax and service settle per bill; subtotal shown is pre-tax.
           </DialogDescription>
         </DialogHeader>
 
@@ -751,25 +882,32 @@ export function CancelOrderDialog({
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <XCircle className="size-4 text-rose-500" /> Cancel ticket
+            <XCircle className="size-4 text-rose-500" /> Cancel order
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Cancels the whole open ticket for {ticketLabel(order)} — {fmt(order.totalAmount)}.
+            Cancels the whole punched ticket for {ticketLabel(order)} — {fmt(order.totalAmount)} · {order.items.filter((i) => i.status !== 'voided').length} item(s) already sent.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
           <p className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] leading-relaxed text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            This cancels every item on the open ticket. Only unpaid tickets can be cancelled — settled bills must be refunded instead.
+            Only punched orders can be cancelled — every sent item is voided with the reason below. Settled bills must be refunded instead.
           </p>
 
-          <ReasonField
-            value={reason}
-            onChange={setReason}
-            label="Reason"
-            placeholder="e.g. Guest walked out before ordering"
-          />
+          <div className="space-y-1.5">
+            <Label className="text-xs">
+              Reason <span className="text-rose-500">*</span>
+            </Label>
+            <ReasonChips reasons={CANCEL_ORDER_REASONS} onPick={setReason} active={reason} />
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Guest walked out before ordering"
+              rows={2}
+              className="text-xs"
+            />
+          </div>
 
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
@@ -777,7 +915,7 @@ export function CancelOrderDialog({
             </Button>
             <Button type="submit" size="sm" variant="destructive" className="gap-1.5" disabled={busy || !reason.trim()}>
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <XCircle className="size-3.5" />}
-              Cancel ticket
+              Cancel order
             </Button>
           </DialogFooter>
         </form>
@@ -824,15 +962,22 @@ export function CancelItemDialog({
         <form onSubmit={submit} className="space-y-3">
           <p className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] leading-relaxed text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            The item is voided from the bill and the reason is logged for the cancel report. Complimentary items cannot be re-comped.
+            Only punched items can be cancelled — the item is voided from the bill and the reason is logged for the cancel report.
           </p>
 
-          <ReasonField
-            value={reason}
-            onChange={setReason}
-            label="Reason"
-            placeholder="e.g. Wrong order fired to kitchen"
-          />
+          <div className="space-y-1.5">
+            <Label className="text-xs">
+              Reason <span className="text-rose-500">*</span>
+            </Label>
+            <ReasonChips reasons={CANCEL_ITEM_REASONS} onPick={setReason} active={reason} />
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Wrong order fired to kitchen"
+              rows={2}
+              className="text-xs"
+            />
+          </div>
 
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>

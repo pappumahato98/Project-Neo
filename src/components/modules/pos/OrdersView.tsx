@@ -524,6 +524,7 @@ export function OrdersView({ serverName }: { serverName?: string }) {
         cashierName={serverName}
         onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
         onNewSale={() => navigateTo('pos', 'terminal')}
+        onGenerateBill={(o) => { setPayOpen(false); openBillPrint(o, 'bill') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: (res) => { onSuccess(res); toast.success('Bill settled — payment recorded in the ledger') },
