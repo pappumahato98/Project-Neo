@@ -329,9 +329,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
 
       {/* Navigation Items */}
-      <SidebarContent>
+      <SidebarContent className="pb-2">
+        {/* The pb-2 above insets the ScrollArea's clip edge from the pinned
+            user footer — a row straddling the fold is cut 8px above the
+            footer border instead of touching it (which read as the footer
+            overlapping the nav). The group's pb-4 keeps the last row clear
+            when scrolled fully to the bottom. */}
         <ScrollArea className="h-full">
-          <SidebarGroup>
+          <SidebarGroup className="pb-4">
             <SidebarGroupContent>
               <SidebarMenu>
                 {filteredNavItems.map((item) => (

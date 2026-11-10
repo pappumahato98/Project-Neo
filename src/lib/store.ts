@@ -177,13 +177,13 @@ export const usePropertyStore = create<PropertyState>()(
   persist(
     (set, get) => ({
       activeProperty: {
-        id: 'prop-1',
+        id: 'prop-001',
         name: 'Meridian Hotel',
         code: 'MH',
         city: 'Kathmandu',
       },
       properties: [
-        { id: 'prop-1', name: 'Meridian Hotel', code: 'MH', city: 'Kathmandu' },
+        { id: 'prop-001', name: 'Meridian Hotel', code: 'MH', city: 'Kathmandu' },
         { id: 'prop-2', name: 'Lakeside Resort Pokhara', code: 'LRP', city: 'Pokhara' },
         { id: 'prop-3', name: 'Himalayan View Hotel', code: 'HVH', city: 'Nagarkot' },
       ],

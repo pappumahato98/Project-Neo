@@ -76,7 +76,10 @@ async function main() {
   console.log('  ✅ Auth users')
 
   // ─── 2. Property ──────────────────────────────────────────
-  const prop1 = await db.property.create({ data: { id: 'prop-1', name: 'Meridian Hotel', code: 'MH', address: 'Thamel, Kathmandu', city: 'Kathmandu', country: 'Nepal', currency: 'NPR', taxRate: 13, serviceCharge: 10, starRating: 5, totalRooms: 81, phone: '+977-1-4567890', email: 'info@meridianhotel.com' }})
+  // id 'prop-001' matches the schema-wide `@default("prop-001")` on 90+
+  // models — any other id silently breaks every createMany that relies on
+  // that default (FK violation on Property).
+  const prop1 = await db.property.create({ data: { id: 'prop-001', name: 'Meridian Hotel', code: 'MH', address: 'Thamel, Kathmandu', city: 'Kathmandu', country: 'Nepal', currency: 'NPR', taxRate: 13, serviceCharge: 10, starRating: 5, totalRooms: 81, phone: '+977-1-4567890', email: 'info@meridianhotel.com' }})
   console.log('  ✅ Property')
 
   // ─── 2b. Employees ─────────────────────────────────────────

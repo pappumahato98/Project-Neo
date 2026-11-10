@@ -1950,7 +1950,9 @@ export function TerminalView({
                         <div className="p-2.5">
                           <p className="truncate text-[13px] font-semibold text-foreground" title={item.name}>{item.name}</p>
                           <div className="mt-1 flex items-center justify-between gap-1">
-                            <span className="text-[13px] font-bold text-foreground">{fmt(item.price)}</span>
+                            {/* nowrap keeps the price on one line — a wrapped
+                                "Rs 1,200" made tiles in the grid uneven */}
+                            <span className="whitespace-nowrap text-[13px] font-bold tabular-nums text-foreground">{fmt(item.price)}</span>
                             <span className="flex items-center gap-1">
                               {qty > 0 && (
                                 <>

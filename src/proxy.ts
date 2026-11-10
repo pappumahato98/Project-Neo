@@ -65,6 +65,12 @@ const PUBLIC_API_ROUTES = [
   '/api/ping',
   '/api/health',
   '/api/config/realtime',
+  // Seed carries its own auth: internal-secret for boot-time ?seed=true and
+  // an empty-DB bootstrap check (admin token required once users exist).
+  // Listing it here is REQUIRED for first-boot — otherwise the edge gate
+  // 401s the request before the route's own bootstrap logic can run (the
+  // instrumentation auto-seed was hitting exactly that).
+  '/api/seed',
 ]
 
 function isPublicApiRoute(pathname: string): boolean {
