@@ -32,7 +32,13 @@ function loadDotEnvOverride() {
     const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/)
     if (match) {
       const [, key, value] = match
-      process.env[key] = value.replace(/^["']|["']$/g, '')
+      const clean = value.replace(/^["']|["']$/g, '')
+      // An EMPTY .env value is a placeholder (e.g. `DATABASE_URL=` in the
+      // Supabase template), NOT an instruction to blank the variable. Keep
+      // whatever the system environment provides — in the sandbox that is
+      // DATABASE_URL=file:…/custom.db, which must select the SQLite provider.
+      if (!clean) continue
+      process.env[key] = clean
     }
   }
 }
@@ -41,7 +47,9 @@ loadDotEnvOverride()
 function main() {
   const dbUrl = process.env.DATABASE_URL || ''
   const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
-  // Default to postgresql (no URL = assume Supabase/PostgreSQL setup)
+  // Default to postgresql only when NO url is set anywhere (production
+  // intent). A system-provided file: URL (sandbox) keeps SQLite — the fix
+  // above stops an empty .env placeholder from blanking it out.
   const isSqlite = dbUrl.startsWith('file:')
   const provider = isSqlite ? 'sqlite' : 'postgresql'
 
