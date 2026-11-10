@@ -3,26 +3,31 @@
 /**
  * TerminalView — the POS terminal workspace.
  *
- *   HEADER (app header)     ‹ [POS Terminal 1/7] ›   ← page navigator (PosPageNav)
- *   TOOLBAR (below header)  [All Orders (N)] [Dine][Take][Room] · · · [New][Reservations][Menu]
+ *   HEADER (app header)     ‹ [POS Terminal 1/7] › [Dine][Take][Room] [+New]  ← PosPageNav + order-type pills
  *
  *   LEFT (fixed)                    CENTER (flex)                  RIGHT (≈35%)
  *   ┌─ Tabs ─────────────┐        ┌─ Menu List ─────────┐        ┌─ Order Details ─────────┐
  *   │ [Table][Customer]  │        │ [🔍 Search anything…]│        │ (ticket context + ⋯)    │
- *   │                    │        │ Categories (tiles)   │        │ Order Items  [Cancel][⟲] │
- *   │ Table tab:         │        │ Items (tiles)        │        │  · server lines w/ qty   │
- *   │  · occupied → Pax  │        └──────────────────────┘        │  · cart lines (new)      │
- *   │    + running time  │                                        │ Sub Total                │
- *   │  · reserved → name │                                        │ Discount · VAT · Total   │
- *   │    + time          │                                        │ [Generate Bill]          │
- *   │  · ☰ table actions │                                        │ [Send] [Confirm Payment] │
+ *   │ [🔍 find table/TA/RS]      │ Categories (tiles)   │        │ Order Items  [Cancel][⟲] │
+ *   │                    │        │ Items (tiles)        │        │  · server lines w/ qty   │
+ *   │ Table tab:         │        └──────────────────────┘        │  · cart lines (new)      │
+ *   │  · table + Pax     │                                        │ ▾ Subtotal·Disc·VAT     │
+ *   │    + Waiter picker │                                        │ Total Amount             │
+ *   │  · reserved → name │                                        │ [Generate Bill]          │
+ *   │  · ⋮ Table Layout  │                                        │ [Send] [Confirm Payment] │
  *   │    Grouping · Split│                                        └─────────────────────────┘
  *   │    Transfer · Resv │
- *   │ Customer Info tab: │      The order-line tabs (All Orders · order type) + quick
- *   │  · Name · Phone    │      actions render in the toolbar row below the app
- *   │  · Address         │      header via `onRegisterToolbar` (PosModule hosts the
- *   │  · Pan/Vat No.     │      node). Mobile stacks the columns Table-first with a
- *   │  · Company search  │      compact order bar pinned to the module bottom.
+ *   │  · table cards w/  │      The order-type pills + New ticket live in the app
+ *   │    Open/Occupied/  │      header after the page navigator (usePosTerminalStore
+ *   │    Served/Reserved │      is the bridge). Double-click a table — or click the
+ *   │  · 2nd click on a  │      active table again — to see ALL its open bills.
+ *   │    table → all its │      Mobile stacks the columns Table-first with a
+ *   │    orders          │      compact order bar pinned to the module bottom.
+ *   │ Customer Info tab: │
+ *   │  · Name · Phone    │
+ *   │  · Address         │
+ *   │  · Pan/Vat No.     │
+ *   │  · Company search  │
  *   │    (name / PAN + ＋)│
  *   └────────────────────┘
  *
@@ -44,8 +49,8 @@ import {
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
   EllipsisVertical, RotateCcw, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
-  Users, RefreshCw, ListOrdered, Timer, Pencil, Link2, X, Menu,
-  Building2, MapPin, Phone, FileText,
+  Users, RefreshCw, Timer, Pencil, Link2, X,
+  Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -74,7 +79,7 @@ import {
   LoadingState, ErrorState, NoResultsState,
 } from '@/components/shared/states'
 import {
-  useTerminalData, usePosAction, cartTotals, fmt, fmtTime, elapsedMinutes,
+  useTerminalData, usePosAction, useSettingsAction, cartTotals, fmt, fmtTime, elapsedMinutes,
   ORDER_TYPE_LABEL,
   type CartLine, type PosOrder, type PosOrderItem, type InHouseGuest,
   type PosMenuItem, type PosOutlet, type PosReservation, type PosTable,
@@ -87,7 +92,8 @@ import {
   MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
-import { usePropertyStore, useNavigationStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
+import { getPosPrefs, setPosPrefs } from '@/lib/pos-prefs'
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -252,30 +258,38 @@ function buildLiveTables(
 
 export function TerminalView({
   serverName,
-  onRegisterToolbar,
 }: {
   serverName?: string
-  /** renders the order-line toolbar row below the app header */
-  onRegisterToolbar?: (node: React.ReactNode) => void
 }) {
   const { activeProperty } = usePropertyStore()
   const { navigateTo } = useNavigationStore()
+  const { user } = useAuthStore()
   const pid = activeProperty?.id
   const { data, isLoading, isError, error, refetch } = useTerminalData(pid)
   const action = usePosAction(pid)
+  const settingsAction = useSettingsAction(pid)
   const queryClient = useQueryClient()
 
-  const outlets = data?.outlets ?? []
+  const outlets = React.useMemo(() => data?.outlets ?? [], [data])
   const menuItems = React.useMemo(() => data?.menuItems ?? [], [data])
   const openOrders = React.useMemo(() => data?.openOrders ?? [], [data])
   const inHouseGuests = React.useMemo(() => data?.inHouseGuests ?? [], [data])
   const allTables = React.useMemo(() => data?.tables ?? [], [data])
   const allReservations = React.useMemo(() => data?.reservations ?? [], [data])
   const settings = data?.settings
+  const waiters = React.useMemo(() => data?.waiters ?? [], [data])
 
   // ── terminal state ──
   const [outletId, setOutletId] = React.useState<string>('')
-  const [orderType, setOrderType] = React.useState<'dine_in' | 'room_service' | 'take_away'>('dine_in')
+  // orderType lives in usePosTerminalStore (single source of truth) — the
+  // header pills and this terminal stay in sync through it without any
+  // effect ping-pong. `setOrderType` is a thin silent-sync helper.
+  const orderType = usePosTerminalStore((s) => s.orderType)
+  const setOrderType = React.useCallback(
+    (t: 'dine_in' | 'room_service' | 'take_away') =>
+      usePosTerminalStore.getState().setOrderType(t),
+    [],
+  )
   const [tableNumber, setTableNumber] = React.useState<number | null>(null)
   const [guest, setGuest] = React.useState<InHouseGuest | null>(null)
   const [guestCount, setGuestCount] = React.useState(2)
@@ -287,12 +301,21 @@ export function TerminalView({
   // PaymentSheet can show its success receipt after the terminal resets
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
-  // open-tickets popover (the mock's queue, on demand)
-  const [queueOpen, setQueueOpen] = React.useState(false)
   // pre-order guest details captured in Customer Information
   const [preGuestDetails, setPreGuestDetails] = React.useState<GuestDetailsValues | null>(null)
   // two-step "Reset Order" (mock link) — arm for 2.5s to avoid accidents
   const [resetArmed, setResetArmed] = React.useState(false)
+  // ── waiter assigned to the ticket — defaults to the signed-in cashier,
+  //    pickable from the active roster in the left column ──
+  const [waiterName, setWaiterName] = React.useState<string>(serverName ?? '')
+  // left column — find table / take-away / room-service by number or name
+  const [tableSearch, setTableSearch] = React.useState('')
+  // Order Details — collapsible VAT / discount / subtotal breakdown
+  const [totalsOpen, setTotalsOpen] = React.useState(false)
+  // all-orders dialog for one table (double-click / second click opens it)
+  const [tableOrdersFor, setTableOrdersFor] = React.useState<number | null>(null)
+  // Table Layout dialog (three-dots menu → Table Layout)
+  const [tableLayoutOpen, setTableLayoutOpen] = React.useState(false)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -448,15 +471,69 @@ export function TerminalView({
     [outletOrders, activeOrder],
   )
 
-  // ── table-card floor stats (Table tab legend) ──
+  // ── table-card floor stats ──
   const occupiedTableCount = Array.from(occupiedByTable.keys()).length
   const reservedTableCount = liveTables.filter(
     (t) => !occupiedByTable.has(t.number) && (todayBookedByTable.has(t.number) || t.status === 'reserved'),
   ).length
-  const freeTableCount = liveTables.length - occupiedTableCount - reservedTableCount
 
   const activeCompanyId = activeOrder ? activeOrder.companyId ?? '' : companyId
   const activeCompany = companies.find((c) => c.id === activeCompanyId)
+
+  // ── user-wise default outlet — POS Settings → Terminal preferences.
+  //    Applied once per mount AND live whenever the preference changes
+  //    (Settings' picker / this terminal's outlet select both fire
+  //    'pos-prefs-changed'): the saved outlet wins when it still exists,
+  //    otherwise the property's first outlet. ──
+  const prefOutletApplied = React.useRef(false)
+  React.useEffect(() => {
+    const apply = () => {
+      const pref = getPosPrefs(user?.id).defaultOutletId
+      if (pref && outlets.some((o) => o.id === pref)) setOutletId(pref)
+      else if (outlets.length > 0) setOutletId(outlets[0].id)
+    }
+    if (outlets.length > 0 && !prefOutletApplied.current) {
+      prefOutletApplied.current = true
+      apply()
+    }
+    // keep the terminal's outlet in step when the pref is edited elsewhere
+    window.addEventListener('pos-prefs-changed', apply)
+    return () => window.removeEventListener('pos-prefs-changed', apply)
+  }, [outlets, user?.id])
+
+  /** Outlet picked in the Menu List — becomes this user's default. */
+  function pickOutlet(v: string) {
+    setOutletId(v)
+    setCategory('')
+    resetTicket()
+    setPosPrefs(user?.id, { defaultOutletId: v })
+  }
+
+  // ── header order-type pills ↔ terminal (usePosTerminalStore) ──
+  // The store is the single source of truth for orderType. USER picks from
+  // the header pills bump typeChangeSignal — the effect below resets the
+  // ticket for the new type. Loading a ticket syncs the type SILENTLY
+  // (setOrderType, no signal) so the pills follow without a reset.
+  const typeChangeSignal = usePosTerminalStore((s) => s.typeChangeSignal)
+  const newTicketSignal = usePosTerminalStore((s) => s.newTicketSignal)
+
+  const lastTypeSignal = React.useRef(typeChangeSignal)
+  React.useEffect(() => {
+    if (typeChangeSignal === lastTypeSignal.current) return
+    lastTypeSignal.current = typeChangeSignal
+    resetTicket()
+    setLeftTab(usePosTerminalStore.getState().orderType === 'dine_in' ? 'table' : 'customer')
+    toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
+  }, [typeChangeSignal])
+
+  // header "New ticket" button — resets the terminal for a fresh order
+  const lastSignal = React.useRef(newTicketSignal)
+  React.useEffect(() => {
+    if (newTicketSignal === lastSignal.current) return
+    lastSignal.current = newTicketSignal
+    resetTicket()
+    toast.success('New ticket started')
+  }, [newTicketSignal])
 
   // reset when data reloads and the active order closed
   React.useEffect(() => {
@@ -536,11 +613,13 @@ export function TerminalView({
     setTableNumber(order.tableNumber ?? null)
     if (order.orderType !== 'dine_in') setOrderType(order.orderType === 'room_service' ? 'room_service' : 'take_away')
     else setOrderType('dine_in')
+    // the ticket's waiter feeds the left-column Waiter picker
+    if (order.serverName) setWaiterName(order.serverName)
     if (order.orderType === 'room_service' && order.reservationId) {
       const g = inHouseGuests.find((x) => x.reservationId === order.reservationId)
       if (g) setGuest(g)
     }
-  }, [inHouseGuests])
+  }, [inHouseGuests, setOrderType])
 
   /** Table picked in the "Table Number" select — occupied tables open their
    *  ticket (the newest one when a table holds several split bills);
@@ -596,10 +675,17 @@ export function TerminalView({
       toast.info(`Room ${g.roomNumber} — opened existing ticket`)
     } else {
       // New room-service ticket — keep the unsaved cart draft (same preserve
-      // semantics as picking an available table).
+      // semantics as picking an available table) and AUTO-FILL the customer
+      // details from the in-house guest so nothing has to be retyped.
       setActiveOrderId(null)
-      setPreGuestDetails(null)
-      toast.info(`Room ${g.roomNumber} — new ticket for ${g.guestName}`)
+      setPreGuestDetails((d) => ({
+        guestName: d?.guestName || g.guestName || '',
+        guestPhone: d?.guestPhone || g.guestPhone || '',
+        guestCount: 1,
+        notes: d?.notes || '',
+      }))
+      setLeftTab('customer')
+      toast.success(`Room ${g.roomNumber} — guest details filled in`)
     }
   }
 
@@ -699,16 +785,17 @@ export function TerminalView({
         reservationId: orderType === 'room_service' ? guest?.reservationId : null,
         folioId: orderType === 'room_service' ? guest?.folioId : null,
         guestName: orderType === 'room_service'
-          ? guest?.guestName
+          ? preGuestDetails?.guestName || guest?.guestName
           : preGuestDetails?.guestName || null,
-        guestPhone: orderType === 'room_service' ? undefined : preGuestDetails?.guestPhone || undefined,
+        guestPhone: preGuestDetails?.guestPhone || undefined,
         guestCount: orderType === 'dine_in' ? (preGuestDetails?.guestCount ?? guestCount) : 1,
         notes: preGuestDetails?.notes || undefined,
         // Customer Info tab capture — persisted to the real-time DB
         customerAddress: customerAddress || null,
         customerPanVat: customerPanVat || null,
         companyId: companyId || null,
-        serverName,
+        // assigned waiter (left column) — falls back to the signed-in cashier
+        serverName: waiterName || serverName,
       })
     }
     action.mutate(payload, {
@@ -1034,6 +1121,21 @@ export function TerminalView({
     }
   }
 
+  /** Waiter picker — drafts carry the name with create_order; saved tickets
+   *  persist it straight away (update_guest → serverName). */
+  function pickWaiter(w: string) {
+    setWaiterName(w)
+    if (activeOrder) {
+      action.mutate(
+        { action: 'update_guest', orderId: activeOrder.id, serverName: w },
+        {
+          onSuccess: () => toast.success(`Waiter assigned — ${w}`),
+          onError: (e: Error) => toast.error(e.message || 'Could not update waiter'),
+        },
+      )
+    }
+  }
+
   /** Company picked from the dropdown — drafts just switch; saved tickets
    *  also persist, and an empty PAN/address autofills from the company. */
   function pickCompany(id: string) {
@@ -1136,177 +1238,6 @@ export function TerminalView({
     )
   }
 
-  // ── order-line toolbar — one row directly below the app header
-  //     (rendered by PosModule). All Orders opens the live queue popover,
-  //     the type pills pick the new ticket's order type, and the quick
-  //     actions (New ticket · Reservations · Menu) sit right-aligned. ──
-  React.useEffect(() => {
-    if (!onRegisterToolbar) return
-    onRegisterToolbar(
-      <div
-        role="toolbar"
-        aria-label="Order line"
-        className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-card p-2 shadow-sm"
-      >
-        {/* All Orders — live open-ticket queue popover */}
-        <Popover open={queueOpen} onOpenChange={setQueueOpen}>
-          <PopoverTrigger asChild>
-            <button
-              className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-all',
-                queueOpen
-                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                  : 'bg-muted/70 text-muted-foreground hover:bg-muted',
-              )}
-            >
-              <ListOrdered className="size-4" />
-              All Orders
-              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold leading-4 text-white">
-                {openOrders.length}
-              </span>
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-[330px] p-0 sm:w-96">
-            <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-foreground">Open tickets</p>
-                <p className="truncate text-[11px] text-muted-foreground">
-                  {openOrders.length} open · {fmt(round2(openOrders.reduce((s, o) => s + o.totalAmount, 0)))}
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1 rounded-lg px-2.5 text-[11px]"
-                onClick={() => { resetTicket(); setQueueOpen(false); toast.success('New ticket started') }}
-              >
-                <Plus className="size-3" /> New
-              </Button>
-            </div>
-            <div className="max-h-80 overflow-y-auto overscroll-y-auto">
-              {openOrders.length === 0 ? (
-                <p className="px-3.5 py-6 text-center text-xs text-muted-foreground">
-                  No open tickets — every bill is settled.
-                </p>
-              ) : (
-                openOrders.map((o) => {
-                  const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
-                  const TypeIcon = meta.icon
-                  const badge = queueBadge(o.status)
-                  return (
-                    <div
-                      key={o.id}
-                      className="group flex w-full items-center gap-2.5 border-b border-border/60 px-3.5 py-2.5 last:border-b-0"
-                    >
-                      <button
-                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                        onClick={() => { loadTicket(o); setQueueOpen(false) }}
-                        title="Open this ticket"
-                      >
-                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                          <TypeIcon className="size-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold text-foreground">{ticketTitle(o)}</span>
-                          <span className="block truncate text-[11px] text-muted-foreground">
-                            {o.outletName ? `${o.outletName} · ` : ''}{o.billNo ?? '—'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
-                          </span>
-                        </span>
-                        <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
-                          {badge.label}
-                        </span>
-                      </button>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          title="Print bill"
-                          aria-label={`Print bill for ${ticketTitle(o)}`}
-                          onClick={() => openBillPrint(o, 'bill')}
-                        >
-                          <ReceiptText className="size-3.5" />
-                        </button>
-                        <button
-                          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          title="Take payment"
-                          aria-label={`Take payment for ${ticketTitle(o)}`}
-                          onClick={() => { setPayOrder(o); setPayOpen(true) }}
-                        >
-                          <Banknote className="size-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </PopoverContent>
-        </Popover>
-
-        {/* order-type pills — same pill style as the header page navigator */}
-        {(['dine_in', 'take_away', 'room_service'] as const).map((t) => {
-          const meta = TYPE_META[t]
-          const TypeIcon = meta.icon
-          const active = orderType === t
-          return (
-            <button
-              key={t}
-              onClick={() => {
-                setOrderType(t)
-                resetTicket()
-                // surface the tab the new order type needs — dine-in
-                // starts at the floor plan, the others at customer info
-                setLeftTab(t === 'dine_in' ? 'table' : 'customer')
-              }}
-              aria-pressed={active}
-              className={cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-all',
-                active
-                  ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                  : 'bg-muted/70 text-muted-foreground hover:bg-muted',
-              )}
-            >
-              <TypeIcon className={cn('size-4', active && 'text-blue-600')} />
-              {ORDER_TYPE_LABEL[t]}
-            </button>
-          )
-        })}
-
-        {/* quick actions — New ticket · Reservations · Menu */}
-        <div className="ml-auto flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 gap-1.5 rounded-lg px-3"
-            onClick={() => { resetTicket(); toast.success('New ticket started') }}
-          >
-            <Plus className="size-3.5" />
-            <span className="hidden sm:inline">New ticket</span>
-            <span className="sm:hidden">New</span>
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3" onClick={() => setResvDlg(true)}>
-            <CalendarClock className="size-3.5" />
-            <span className="hidden sm:inline">Reservations</span>
-            <span className="sm:hidden">Reserve</span>
-            {todayBookedCount > 0 && (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                {todayBookedCount}
-              </span>
-            )}
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3" onClick={() => setMenuMgrOpen(true)}>
-            <BookOpen className="size-3.5" /> Menu
-          </Button>
-        </div>
-      </div>,
-    )
-    return () => onRegisterToolbar(null)
-    // the node closes over live terminal state — re-register on every change
-    // that affects what the toolbar renders or does
-  }, [
-    onRegisterToolbar, orderType, queueOpen, openOrders, todayBookedCount,
-    loadTicket,
-  ])
-
   // ── render ──
   // ③ Error State — terminal data failed to load (with retry)
   if (isError) {
@@ -1346,10 +1277,84 @@ export function TerminalView({
     orderSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  // ── floor-plan interactions ──
+  // Single click selects a table (occupied → opens its newest bill); a
+  // SECOND click on the already-active table — or a double-click — opens
+  // the all-orders dialog listing every open bill sitting at that table.
+
+  function openTableOrders(n: number) {
+    const occ = occupiedByTable.get(n)
+    if (!occ || occ.length === 0) {
+      toast.info(`Table ${n} has no open bills`)
+      return
+    }
+    setTableOrdersFor(n)
+  }
+
+  function handleTableClick(t: PosTable) {
+    // second click on the active table → show all its orders
+    if (orderType === 'dine_in' && activeTable === t.number) {
+      openTableOrders(t.number)
+      return
+    }
+    selectTable(t.number)
+  }
+
+  function handleTableDoubleClick(t: PosTable) {
+    openTableOrders(t.number)
+  }
+
+  // ── left-column search — one digit finds the table, the take-away bill
+  //    or the room-service ticket (matches table no., bill no., room no.,
+  //    guest name and zone). Plain derivations (not useMemo) because this
+  //    code sits after the loading/error early returns. ──
+  const tableQuery = tableSearch.trim().toLowerCase()
+  const searchedTables = tableQuery
+    ? liveTables.filter(
+        (t) =>
+          String(t.number).includes(tableQuery) ||
+          (t.zone ?? '').toLowerCase().includes(tableQuery),
+      )
+    : liveTables
+  const searchedTickets = tableQuery
+    ? outletOrders.filter((o) => {
+        if (o.orderType === 'dine_in' && o.tableNumber != null) return false // tables cover dine-in
+        const room = o.reservationId
+          ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+          : undefined
+        return (
+          (o.billNo ?? '').toLowerCase().includes(tableQuery) ||
+          (o.guestName ?? '').toLowerCase().includes(tableQuery) ||
+          (room ?? '').toLowerCase().includes(tableQuery)
+        )
+      })
+    : []
+
+  /** Status chip language for the table cards. */
+  function tableStatusMeta(t: PosTable): { label: string; cls: string } {
+    const occ = occupiedByTable.get(t.number)
+    if (occ && occ.length > 0) {
+      // every bill at the table already served → "Served"
+      const allServed = occ.every((o) => o.status === 'served')
+      return allServed
+        ? { label: 'Room Served', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' }
+        : { label: 'Occupied', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
+    }
+    if (todayBookedByTable.has(t.number) || t.status === 'reserved') {
+      return { label: 'Reserved', cls: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' }
+    }
+    if (t.status === 'dirty') {
+      return { label: 'Cleaning', cls: 'bg-muted text-muted-foreground' }
+    }
+    return { label: 'Open', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' }
+  }
+
   const vatRate = outletMenu.length > 0 ? Math.round((outletMenu[0].taxRate ?? 0.13) * 100) : 13
 
   return (
-    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
+    <div className="flex flex-col gap-3 pb-16 lg:h-full lg:min-h-0 lg:pb-0">
+      {/* pb-16 on mobile keeps the last table cards clear of the sticky
+          order bar pinned to the module bottom; desktop uses fixed layout */}
       {/* ══ THE WORKSPACE — three columns:
             left (Table / Customer Info tabs, fixed) · center (Order Line + Menu List)
             · right (Order Details, ≈35%). Mobile stacks Table-first. ══ */}
@@ -1390,37 +1395,51 @@ export function TerminalView({
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto">
-                {/* status legend + table-actions hamburger */}
-                <div className="flex items-center justify-between gap-2 px-3 pt-3">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
-                      {freeTableCount} free
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="size-2 rounded-full bg-amber-500" aria-hidden />
-                      {occupiedTableCount} busy
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="size-2 rounded-full bg-violet-500" aria-hidden />
-                      {reservedTableCount} resv
-                    </span>
+                {/* quick-find search + table-actions three-dots menu
+                    (replaced the old free/busy/resv legend) */}
+                <div className="flex items-center gap-1.5 px-3 pt-3">
+                  <div className="relative min-w-0 flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                    <Input
+                      value={tableSearch}
+                      onChange={(e) => setTableSearch(e.target.value)}
+                      placeholder="Find table, takeaway, room…"
+                      aria-label="Find a table, take-away or room-service ticket"
+                      className="h-8 rounded-lg bg-muted/40 pl-8 pr-7 text-[12px]"
+                    />
+                    {tableSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setTableSearch('')}
+                        aria-label="Clear search"
+                        className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
                   </div>
 
-                  {/* table actions — three-line hamburger (was the lone Merge button) */}
+                  {/* table actions — three-dots: Table Layout, grouping,
+                      splitting, transfer, reservation */}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-7 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
+                      className="h-8 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
                       aria-label="Table actions"
-                      title="Table actions — grouping, splitting, transfer, reservation"
+                      title="Table actions — layout, grouping, splitting, transfer, reservation"
                     >
-                      <Menu className="size-3.5" />
+                      <EllipsisVertical className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-60">
+                      <DropdownMenuItem onClick={() => setTableLayoutOpen(true)}>
+                        <LayoutPanelLeft className="size-4" />
+                        <span className="flex-1">Table Layout</span>
+                        <span className="text-[10px] text-muted-foreground">floor plan</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
                       <DropdownMenuItem
                         onClick={() => setMergeTablesDlg(true)}
                         disabled={liveTables.length < 2}
@@ -1459,11 +1478,13 @@ export function TerminalView({
                   </DropdownMenu>
                 </div>
 
-                {/* context strip — the table this ticket is on + Pax stepper */}
-                {orderType === 'dine_in' && (
-                  <div className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-                    {activeTable != null ? (
-                      <>
+                {/* context strip — table + Pax stepper + Waiter picker.
+                    New-ticket flow (no payment yet): pick the table, set the
+                    pax, assign the waiter — all before the items go in. */}
+                <div className="mx-3 mt-3 space-y-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+                  {orderType === 'dine_in' && activeTable != null ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="text-[12px] font-bold text-foreground">Table T{activeTable}</p>
                           <p className="truncate text-[10px] text-muted-foreground">
@@ -1499,19 +1520,77 @@ export function TerminalView({
                             <Plus className="size-3.5" />
                           </button>
                         </div>
-                      </>
-                    ) : (
-                      <p className="text-[11px] leading-snug text-muted-foreground">
-                        Pick a table for this ticket — tap an occupied one to open its bill.
-                      </p>
-                    )}
+                      </div>
+                    </>
+                  ) : orderType === 'dine_in' ? (
+                    <p className="text-[11px] leading-snug text-muted-foreground">
+                      Pick a table — tap an occupied one to open its bill, tap it again to see all its orders.
+                    </p>
+                  ) : null}
+
+                  {/* Waiter — assigned to the ticket (saved tickets persist) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
+                      <UserRound className="size-3" /> Waiter
+                    </span>
+                    <Select value={activeOrder?.serverName ?? waiterName} onValueChange={pickWaiter}>
+                      <SelectTrigger
+                        className="h-7 w-[150px] rounded-lg bg-card px-2 text-[11px] font-semibold"
+                        aria-label="Waiter assigned to this ticket"
+                      >
+                        <SelectValue placeholder="Assign waiter" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Array.from(new Set([activeOrder?.serverName ?? waiterName, ...waiters].filter(Boolean))).map((w) => (
+                          <SelectItem key={w} value={w} className="text-xs">{w}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                )}
+                </div>
 
                 {/* table cards */}
                 <div className="p-3">
+                  {/* search matches — open take-away / room-service tickets */}
+                  {tableQuery && searchedTickets.length > 0 && (
+                    <div className="mb-3 rounded-xl border border-border bg-card p-2">
+                      <p className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Open tickets — “{tableSearch.trim()}”
+                      </p>
+                      <div className="space-y-1">
+                        {searchedTickets.slice(0, 6).map((o) => {
+                          const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
+                          const TypeIcon = meta.icon
+                          const room = o.reservationId
+                            ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+                            : undefined
+                          return (
+                            <button
+                              key={o.id}
+                              onClick={() => { loadTicket(o); setTableSearch('') }}
+                              className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-muted/60"
+                            >
+                              <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
+                                <TypeIcon className="size-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[12px] font-semibold text-foreground">{ticketTitle(o)}</span>
+                                <span className="block truncate text-[10px] text-muted-foreground">
+                                  {room ? `Room ${room} · ` : ''}{fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
+                                </span>
+                              </span>
+                              <span className={cn('shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold', queueBadge(o.status).cls)}>
+                                {queueBadge(o.status).label}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2">
-                    {liveTables.map((t) => {
+                    {searchedTables.map((t) => {
                       const occ = occupiedByTable.get(t.number)
                       const isOccupied = !!occ && occ.length > 0
                       const resv = todayBookedByTable.get(t.number)
@@ -1521,17 +1600,20 @@ export function TerminalView({
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
                       const featureList = (t.features ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+                      const status = tableStatusMeta(t)
                       return (
                         <div key={t.id} className="group relative">
                           <button
-                            onClick={() => selectTable(t.number)}
+                            onClick={() => handleTableClick(t)}
+                            onDoubleClick={() => handleTableDoubleClick(t)}
                             aria-pressed={selected}
                             title={
-                              isOccupied && occ
+                              (isOccupied && occ
                                 ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}`).join('\n')
                                 : resv
                                   ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                  : `T${t.number} · ${t.seats} seats${t.zone ? ` · ${t.zone}` : ''}`
+                                  : `T${t.number} · ${t.seats} seats${t.zone ? ` · ${t.zone}` : ''}`)
+                              + '\nDouble-click (or tap again) to see all orders'
                             }
                             className={cn(
                               'w-full rounded-xl border p-2.5 text-left transition-all',
@@ -1546,15 +1628,17 @@ export function TerminalView({
                                       : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
                             )}
                           >
+                            {/* row 1 — number only (the pencil editor lives
+                                top-right, so no chip collides with it) */}
                             <span className="flex items-center justify-between gap-1">
                               <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
-                              <span
-                                className={cn(
-                                  'size-2 shrink-0 rounded-full',
-                                  isOccupied ? 'bg-amber-500' : isReserved ? 'bg-violet-500' : isDirty ? 'bg-muted-foreground/50' : 'bg-emerald-500',
-                                )}
-                                aria-hidden
-                              />
+                              {/* status chip — Open · Occupied · Room Served ·
+                                  Reserved · Cleaning (own line below) */}
+                            </span>
+                            <span
+                              className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-tight', status.cls)}
+                            >
+                              {status.label}
                             </span>
 
                             {isOccupied && occ ? (
@@ -1584,13 +1668,6 @@ export function TerminalView({
                               </span>
                             )}
 
-                            {isReserved && !resv && (
-                              <span className="mt-1 block text-[10px] font-semibold text-violet-600 dark:text-violet-400">Reserved</span>
-                            )}
-                            {isDirty && (
-                              <span className="mt-1 block text-[10px] font-semibold text-muted-foreground">Cleaning</span>
-                            )}
-
                             {featureList.length > 0 && (
                               <span className="mt-1.5 flex flex-wrap gap-1">
                                 {featureList.map((f) => (
@@ -1615,9 +1692,11 @@ export function TerminalView({
                     })}
                   </div>
 
-                  {liveTables.length === 0 && (
+                  {searchedTables.length === 0 && searchedTickets.length === 0 && (
                     <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                      No tables for this outlet yet.
+                      {tableQuery
+                        ? `Nothing matches “${tableSearch.trim()}” — try a table number, room or bill no.`
+                        : 'No tables for this outlet yet.'}
                     </p>
                   )}
 
@@ -1828,10 +1907,11 @@ export function TerminalView({
             <div className="flex items-center gap-2 px-4 py-3">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Menu List</h3>
               <div className="ml-auto flex items-center gap-1.5">
-                {/* outlet picker — the mock's filter position; filters which menu shows */}
+                {/* outlet picker — the mock's filter position; filters which menu shows.
+                    The pick becomes this user's default outlet (POS Settings). */}
                 <Select
                   value={outlet?.id}
-                  onValueChange={(v) => { setOutletId(v); setCategory(''); resetTicket() }}
+                  onValueChange={pickOutlet}
                 >
                   <SelectTrigger
                     aria-label="Outlet"
@@ -2056,7 +2136,7 @@ export function TerminalView({
           {/* scrollable body — customer summary + order items */}
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-auto px-4 py-3.5">
             {/* ── customer summary — one-glance context of the left column ── */}
-            {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat) && (
+            {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat || (activeOrder?.serverName ?? waiterName)) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {orderType === 'dine_in' && activeTable != null && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
@@ -2067,6 +2147,12 @@ export function TerminalView({
                   <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
                     <UserRound className="size-3 shrink-0 text-blue-600" />
                     <span className="truncate">{activeGuestName}</span>
+                  </span>
+                )}
+                {(activeOrder?.serverName ?? waiterName) && (
+                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Waiter">
+                    <UserRound className="size-3 shrink-0 text-emerald-600" />
+                    <span className="truncate">{activeOrder?.serverName ?? waiterName}</span>
                   </span>
                 )}
                 {activeCompany && (
@@ -2225,54 +2311,82 @@ export function TerminalView({
             </div>
           </div>
 
-          {/* ── totals + primary actions (mock footer) ── */}
+          {/* ── totals + primary actions (mock footer) ──
+              Total always visible; the VAT / Discount / Sub Total breakdown
+              lives behind the dropdown chevron (Order Details request). */}
           <div className="space-y-2.5 border-t border-border bg-card px-4 py-3.5">
             <div className="space-y-1.5 text-[13px]">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Sub Total</span>
-                <span className="font-semibold text-foreground">{fmt(baseSubtotal)}</span>
-              </div>
-              {(activeOrder?.serviceCharge ?? 0) + totals.serviceCharge > 0 && (
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Service Charge ({settings?.serviceChargeRate ?? 10}%)</span>
-                  <span className="font-semibold text-foreground">
-                    {fmt(round2((activeOrder?.serviceCharge ?? 0) + totals.serviceCharge))}
-                  </span>
+              {/* dropdown — expand to view Sub Total · Discount · VAT */}
+              <button
+                type="button"
+                onClick={() => setTotalsOpen((v) => !v)}
+                aria-expanded={totalsOpen}
+                aria-controls="pos-totals-breakdown"
+                className="flex w-full items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <ChevronDown
+                  className={cn('size-4 shrink-0 transition-transform', totalsOpen && 'rotate-180')}
+                  aria-hidden
+                />
+                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                  Subtotal · Discount · VAT
+                </span>
+                <span className="ml-auto text-[12px] font-semibold tabular-nums text-muted-foreground">
+                  {fmt(baseSubtotal)}
+                </span>
+              </button>
+
+              {totalsOpen && (
+                <div id="pos-totals-breakdown" className="space-y-1.5 rounded-xl bg-muted/40 px-3 py-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Sub Total</span>
+                    <span className="font-semibold text-foreground">{fmt(baseSubtotal)}</span>
+                  </div>
+                  {(activeOrder?.serviceCharge ?? 0) + totals.serviceCharge > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Service Charge ({settings?.serviceChargeRate ?? 10}%)</span>
+                      <span className="font-semibold text-foreground">
+                        {fmt(round2((activeOrder?.serviceCharge ?? 0) + totals.serviceCharge))}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      Discount
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={discountPct || ''}
+                        onChange={(e) => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                        placeholder="0"
+                        aria-label="Discount percent"
+                        className="w-11 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                      />
+                      %
+                      {activeOrder && discountPct > 0 && (
+                        <button
+                          onClick={applyDiscount}
+                          disabled={busy || discountAmount <= 0}
+                          className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </span>
+                    <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
+                      {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">VAT ({vatRate}%)</span>
+                    <span className="font-semibold text-foreground">{fmt(round2((activeOrder?.taxAmount ?? 0) + totals.tax))}</span>
+                  </div>
                 </div>
               )}
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-muted-foreground">
-                  Discount
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={discountPct || ''}
-                    onChange={(e) => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
-                    placeholder="0"
-                    aria-label="Discount percent"
-                    className="w-11 rounded-md border border-border bg-muted/40 px-1 py-0.5 text-center text-[11px] font-semibold text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
-                  />
-                  %
-                  {activeOrder && discountPct > 0 && (
-                    <button
-                      onClick={applyDiscount}
-                      disabled={busy || discountAmount <= 0}
-                      className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
-                    >
-                      Apply
-                    </button>
-                  )}
-                </span>
-                <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
-                  {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">VAT ({vatRate}%)</span>
-                <span className="font-semibold text-foreground">{fmt(round2((activeOrder?.taxAmount ?? 0) + totals.tax))}</span>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between border-t border-border pt-2">
+
+              {/* grand total — always visible */}
+              <div className="flex items-baseline justify-between border-t border-border pt-2">
                 <span className="text-sm font-bold text-foreground">Total Amount</span>
                 <span className="text-lg font-extrabold tracking-tight text-foreground">{fmt(grandTotal)}</span>
               </div>
@@ -2481,6 +2595,46 @@ export function TerminalView({
         busy={busy}
         onSave={handleSaveFeatures}
       />
+
+      {/* all open bills at one table — double-click / second click on a table */}
+      <TableOrdersDialog
+        open={tableOrdersFor != null}
+        onOpenChange={(v) => { if (!v) setTableOrdersFor(null) }}
+        tableNumber={tableOrdersFor}
+        orders={tableOrdersFor != null ? occupiedByTable.get(tableOrdersFor) ?? [] : []}
+        onOpen={(o) => { loadTicket(o); setTableOrdersFor(null) }}
+        onPrint={(o) => { setTableOrdersFor(null); openBillPrint(o, 'bill') }}
+        onPay={(o) => { setTableOrdersFor(null); setPayOrder(o); setPayOpen(true) }}
+      />
+
+      {/* floor-plan layout manager — three-dots → Table Layout */}
+      <TableLayoutDialog
+        open={tableLayoutOpen}
+        onOpenChange={setTableLayoutOpen}
+        outletName={outlet?.name}
+        tables={liveTables}
+        occupiedByTable={occupiedByTable}
+        todayBookedByTable={todayBookedByTable}
+        busy={settingsAction.isPending}
+        onAddTable={(payload) =>
+          settingsAction.mutate(
+            { action: 'add_table', outletId: outlet?.id, ...payload },
+            {
+              onSuccess: () => toast.success(`Table ${payload.number} added`),
+              onError: (e: Error) => toast.error(e.message || 'Could not add table'),
+            },
+          )
+        }
+        onUpdateTable={(tableId, status) =>
+          settingsAction.mutate(
+            { action: 'update_table', tableId, status },
+            {
+              onSuccess: () => toast.success('Table status updated'),
+              onError: (e: Error) => toast.error(e.message || 'Could not update table'),
+            },
+          )
+        }
+      />
     </div>
   )
 }
@@ -2511,14 +2665,20 @@ function MenuManagerDialog({
   const items = menuItems.filter((m) => m.outletId === outletId)
 
   async function addItem() {
-    if (!name || !price || !outletId) { toast.error('Name and price are required'); return }
+    // tolerant price — cashiers type "1,200" or "450." ; strip the noise
+    const priceValue = Number(price.replace(/[,_\sRs]/gi, ''))
+    if (!name.trim() || !Number.isFinite(priceValue) || priceValue < 0) {
+      toast.error('Enter an item name and a valid price (e.g. 450 or 1,200)')
+      return
+    }
+    if (!outletId) { toast.error('Pick an outlet first'); return }
     setSaving(true)
     try {
       await apiFetchMutate('/api/pos/menu', {
-        outletId, name, category: category || 'General',
-        price: Number(price), taxRate: (Number(taxRate) || 0) / 100,
+        outletId, name: name.trim(), category: category.trim() || 'General',
+        price: priceValue, taxRate: (Number(taxRate) || 0) / 100,
       })
-      toast.success(`${name} added to menu`)
+      toast.success(`${name.trim()} added to menu`)
       setName(''); setPrice(''); setCategory('')
       onChanged()
     } catch (e) {
@@ -2619,6 +2779,291 @@ async function apiFetchMutate(url: string, body: Record<string, unknown>) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+// ─── Table Orders dialog (double-click / second click on a table) ──
+
+/**
+ * Every open bill sitting at one table. Opens on table double-click or on a
+ * second click of the already-active table — replacing the old "All Orders"
+ * toolbar button with a per-table view (the search box covers take-away /
+ * room-service tickets, the header navigator reaches the Orders audit page).
+ */
+function TableOrdersDialog({
+  open, onOpenChange, tableNumber, orders, onOpen, onPrint, onPay,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  tableNumber: number | null
+  orders: PosOrder[]
+  onOpen: (order: PosOrder) => void
+  onPrint: (order: PosOrder) => void
+  onPay: (order: PosOrder) => void
+}) {
+  const sorted = [...orders].sort((a, b) =>
+    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Armchair className="size-4 text-blue-600" />
+            Table T{tableNumber ?? '—'} — all orders
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {sorted.length} open bill{sorted.length === 1 ? '' : 's'} at this table ·
+            {' '}{fmt(sorted.reduce((s, o) => s + o.totalAmount, 0))} combined
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+          {sorted.map((o) => {
+            const badge = queueBadge(o.status)
+            return (
+              <div
+                key={o.id}
+                className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
+              >
+                <button
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  onClick={() => onOpen(o)}
+                  title="Open this ticket"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-foreground">
+                      {o.billNo ?? 'Unbilled'} · {o.guestName || 'Walk-in'}
+                    </span>
+                    <span className="block truncate text-[11px] text-muted-foreground">
+                      {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
+                    </span>
+                  </span>
+                  <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
+                    {badge.label}
+                  </span>
+                </button>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <button
+                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    aria-label={`Print bill ${o.billNo ?? ''}`}
+                    title="Print bill"
+                    onClick={() => onPrint(o)}
+                  >
+                    <ReceiptText className="size-3.5" />
+                  </button>
+                  <button
+                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    aria-label={`Take payment for ${o.billNo ?? ''}`}
+                    title="Take payment"
+                    onClick={() => onPay(o)}
+                  >
+                    <Banknote className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── Table Layout dialog (three-dots → Table Layout) ──────────────
+
+/**
+ * The outlet's floor plan grouped by zone — every table card shows its live
+ * status (Open · Occupied · Room Served · Reserved · Cleaning), seats and
+ * features. Quick actions: add a table, flip a table's status (dirty ↔
+ * available ↔ reserved). Shared with POS Settings' floor manager via the
+ * same /api/pos/settings actions.
+ */
+function TableLayoutDialog({
+  open, onOpenChange, outletName, tables, occupiedByTable, todayBookedByTable, busy, onAddTable, onUpdateTable,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  outletName?: string
+  tables: PosTable[]
+  occupiedByTable: Map<number, PosOrder[]>
+  todayBookedByTable: Map<number, PosReservation>
+  busy: boolean
+  onAddTable: (payload: { number: number; seats: number; zone?: string | null }) => void
+  onUpdateTable: (tableId: string, status: string) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <TableLayoutForm
+          key={String(open)}
+          outletName={outletName}
+          tables={tables}
+          occupiedByTable={occupiedByTable}
+          todayBookedByTable={todayBookedByTable}
+          busy={busy}
+          onAddTable={onAddTable}
+          onUpdateTable={onUpdateTable}
+          onCancel={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function TableLayoutForm({
+  outletName, tables, occupiedByTable, todayBookedByTable, busy, onAddTable, onUpdateTable, onCancel,
+}: {
+  outletName?: string
+  tables: PosTable[]
+  occupiedByTable: Map<number, PosOrder[]>
+  todayBookedByTable: Map<number, PosReservation>
+  busy: boolean
+  onAddTable: (payload: { number: number; seats: number; zone?: string | null }) => void
+  onUpdateTable: (tableId: string, status: string) => void
+  onCancel: () => void
+}) {
+  const [number, setNumber] = React.useState('')
+  const [seats, setSeats] = React.useState('4')
+  const [zone, setZone] = React.useState('')
+
+  // group tables by zone — unzoned first ("Main Hall" label), then A→Z
+  const zones = React.useMemo(() => {
+    const map = new Map<string, PosTable[]>()
+    for (const t of tables) {
+      const key = t.zone?.trim() || 'Main Hall'
+      const list = map.get(key) ?? []
+      list.push(t)
+      map.set(key, list)
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => (a[0] === 'Main Hall' ? -1 : b[0] === 'Main Hall' ? 1 : a[0].localeCompare(b[0])))
+      .map(([name, list]) => [name, list.sort((a, b) => a.number - b.number)] as const)
+  }, [tables])
+
+  function add() {
+    const n = Number(number)
+    if (!Number.isInteger(n) || n < 1) return
+    const s = Math.max(1, Math.floor(Number(seats) || 4))
+    onAddTable({ number: n, seats: s, zone: zone.trim() || null })
+    setNumber(''); setSeats('4'); setZone('')
+  }
+
+  function tableStatus(t: PosTable): { label: string; cls: string } {
+    const occ = occupiedByTable.get(t.number)
+    if (occ && occ.length > 0) {
+      const allServed = occ.every((o) => o.status === 'served')
+      return allServed
+        ? { label: 'Room Served', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' }
+        : { label: 'Occupied', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
+    }
+    if (todayBookedByTable.has(t.number) || t.status === 'reserved') {
+      return { label: 'Reserved', cls: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' }
+    }
+    if (t.status === 'dirty') return { label: 'Cleaning', cls: 'bg-muted text-muted-foreground' }
+    return { label: 'Open', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' }
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2 text-base">
+          <LayoutPanelLeft className="size-4 text-blue-600" /> Table layout
+          {outletName ? <span className="truncate text-xs font-normal text-muted-foreground">· {outletName}</span> : null}
+        </DialogTitle>
+        <DialogDescription className="text-xs">
+          {tables.length} table{tables.length === 1 ? '' : 's'} across {zones.length} zone{zones.length === 1 ? '' : 's'} —
+          flip a table&apos;s status or add tables to the floor.
+        </DialogDescription>
+      </DialogHeader>
+
+      {/* add-table inline form */}
+      <div className="grid grid-cols-[70px_60px_1fr_auto] gap-1.5">
+        <Input
+          value={number}
+          onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
+          placeholder="No."
+          inputMode="numeric"
+          aria-label="Table number"
+          className="h-8 text-xs"
+        />
+        <Input
+          value={seats}
+          onChange={(e) => setSeats(e.target.value.replace(/\D/g, ''))}
+          placeholder="Seats"
+          inputMode="numeric"
+          aria-label="Seats"
+          className="h-8 text-xs"
+        />
+        <Input
+          value={zone}
+          onChange={(e) => setZone(e.target.value)}
+          placeholder="Zone (Terrace, VIP…)"
+          aria-label="Zone"
+          className="h-8 text-xs"
+        />
+        <Button size="sm" className="h-8 gap-1 text-xs" onClick={add} disabled={busy || !number}>
+          {busy ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />} Add
+        </Button>
+      </div>
+
+      {/* zones */}
+      <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+        {zones.map(([zoneName, list]) => (
+          <div key={zoneName}>
+            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              {zoneName} · {list.length}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {list.map((t) => {
+                const st = tableStatus(t)
+                const featureList = (t.features ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+                return (
+                  <div key={t.id} className="rounded-xl border border-border bg-card p-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
+                      <span className={cn('rounded-full px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide', st.cls)}>
+                        {st.label}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                      {t.seats} seats{featureList.length > 0 ? ` · ${featureList[0]}` : ''}
+                    </p>
+                    {/* status flip — skip live-occupied tables (the order feed owns those) */}
+                    {!occupiedByTable.has(t.number) && (
+                      <div className="mt-1.5 flex gap-1">
+                        {(['available', 'dirty', 'reserved'] as const).map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={busy || t.status === s}
+                            onClick={() => onUpdateTable(t.id, s)}
+                            className="flex-1 rounded-md border border-border px-1 py-0.5 text-[8.5px] font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                          >
+                            {s === 'available' ? 'Open' : s === 'dirty' ? 'Clean' : 'Resv'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+        {tables.length === 0 && (
+          <p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+            No tables yet — add the first one above.
+          </p>
+        )}
+      </div>
+
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" className="h-9" onClick={onCancel}>
+          Close
+        </Button>
+      </div>
+    </>
+  )
 }
 
 // ─── Table Merge dialog (Table tab) ──────────────────────────────

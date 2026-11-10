@@ -9,12 +9,13 @@ import {
   HelpCircle, Clock,
   Shield, Mail, Phone, MapPin, Calendar,
   Globe, ChevronRight, ChevronLeft, ChevronsUpDown,
+  Armchair, ShoppingBag, BedDouble, Plus,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { getAvatarUrl } from '@/lib/avatar-utils'
-import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore, usePreferencesStore } from '@/lib/store'
+import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore, usePreferencesStore, usePosTerminalStore } from '@/lib/store'
 import { setAccessToken, setCsrfToken } from '@/lib/supabase/client'
 import { DualCalendarDisplay } from '@/components/shared/dual-calendar'
 import { NotificationBell } from '@/components/shared/notification-bell'
@@ -653,7 +654,7 @@ function PosPageNav({ activeSubModule }: { activeSubModule: string | null }) {
       <Button
         variant="outline"
         size="icon"
-        className="size-8 shrink-0 rounded-lg"
+        className="hidden size-8 shrink-0 rounded-lg sm:inline-flex"
         onClick={() => step(-1)}
         aria-label={`Previous page — ${POS_PAGES[(idx - 1 + POS_PAGES.length) % POS_PAGES.length].label}`}
       >
@@ -698,13 +699,74 @@ function PosPageNav({ activeSubModule }: { activeSubModule: string | null }) {
       <Button
         variant="outline"
         size="icon"
-        className="size-8 shrink-0 rounded-lg"
+        className="hidden size-8 shrink-0 rounded-lg sm:inline-flex"
         onClick={() => step(1)}
         aria-label={`Next page — ${POS_PAGES[(idx + 1) % POS_PAGES.length].label}`}
       >
         <ChevronRight className="size-4" />
       </Button>
     </nav>
+  )
+}
+
+// ─── POS Order Type Nav ────────────────────────────────────
+
+/**
+ * Dine-In · Take-Away · Room Service pills + New ticket — rendered in the
+ * app header DIRECTLY AFTER the ‹ page › navigator (they used to live in a
+ * toolbar row below the header). Writes to the POS terminal store; the
+ * mounted TerminalView reacts by resetting the ticket for the new type.
+ * Only visible on the POS Terminal page so the other POS pages
+ * (kitchen, orders, reports…) keep a clean header.
+ */
+function PosOrderTypeNav() {
+  const orderType = usePosTerminalStore((s) => s.orderType)
+  const requestOrderType = usePosTerminalStore((s) => s.requestOrderType)
+  const requestNewTicket = usePosTerminalStore((s) => s.requestNewTicket)
+
+  const pills: { id: 'dine_in' | 'take_away' | 'room_service'; label: string; icon: React.ElementType }[] = [
+    { id: 'dine_in', label: 'Dine-In', icon: Armchair },
+    { id: 'take_away', label: 'Take-Away', icon: ShoppingBag },
+    { id: 'room_service', label: 'Room Service', icon: BedDouble },
+  ]
+
+  return (
+    <div role="group" aria-label="Order type" className="flex shrink-0 items-center gap-1">
+      {pills.map((p) => {
+        const Icon = p.icon
+        const active = orderType === p.id
+        return (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => requestOrderType(p.id)}
+            aria-pressed={active}
+            title={`New ${p.label} ticket`}
+            className={cn(
+              'inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all sm:px-3',
+              active
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            <Icon className={cn('size-4 shrink-0', active && 'text-orange-300')} />
+            <span className="hidden sm:inline">{p.label}</span>
+            <span className="sr-only sm:hidden">{p.label}</span>
+          </button>
+        )
+      })}
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 shrink-0 gap-1 rounded-lg px-2.5"
+        onClick={requestNewTicket}
+        title="Start a new empty ticket"
+      >
+        <Plus className="size-3.5" />
+        <span className="hidden lg:inline">New ticket</span>
+        <span className="sr-only lg:hidden">New ticket</span>
+      </Button>
+    </div>
   )
 }
 
@@ -716,6 +778,8 @@ export function AppHeader() {
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'
+  // Order-type pills only on the POS terminal page (after the navigator)
+  const isPosTerminal = activeModule === 'pos' && (activeSubModule ?? 'terminal') === 'terminal'
 
   return (
     <>
@@ -729,6 +793,10 @@ export function AppHeader() {
         ) : (
           <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />
         )}
+
+        {/* Order type — Dine-In / Take-Away / Room Service + New ticket,
+            directly after the page navigator (POS terminal page only) */}
+        {isPosTerminal && <PosOrderTypeNav />}
 
         {/* Dual Calendar Date (hidden on small screens) */}
         {showDualCalendar && (

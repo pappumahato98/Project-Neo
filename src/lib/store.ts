@@ -771,3 +771,38 @@ export const useFrontDeskTabsStore = create<FrontDeskTabsState>()(
     }
   )
 )
+
+// ─── POS Terminal Context State ──────────────────────
+// The order-type pills (Dine-In · Take-Away · Room Service) and the
+// "New ticket" action live in the APP HEADER (right after the ‹ page ›
+// navigator) while the terminal state itself lives in TerminalView.
+// This store is the bridge — and the SINGLE SOURCE OF TRUTH for the
+// active order type:
+//   · setOrderType(t)        — silent sync (a loaded ticket's type)
+//   · requestOrderType(t)    — user pill click: sets the type AND bumps
+//                              typeChangeSignal so the terminal resets
+//                              the ticket for the new type
+//   · requestNewTicket()     — header "+ New ticket": bumps newTicketSignal
+
+export type PosOrderType = 'dine_in' | 'take_away' | 'room_service'
+
+interface PosTerminalState {
+  orderType: PosOrderType
+  /** bumped on every USER-initiated type pick (header pill click) */
+  typeChangeSignal: number
+  /** increments every time the header's "New ticket" button is pressed */
+  newTicketSignal: number
+  setOrderType: (t: PosOrderType) => void
+  requestOrderType: (t: PosOrderType) => void
+  requestNewTicket: () => void
+}
+
+export const usePosTerminalStore = create<PosTerminalState>((set) => ({
+  orderType: 'dine_in',
+  typeChangeSignal: 0,
+  newTicketSignal: 0,
+  setOrderType: (t) => set({ orderType: t }),
+  requestOrderType: (t) =>
+    set((s) => ({ orderType: t, typeChangeSignal: s.typeChangeSignal + 1 })),
+  requestNewTicket: () => set((s) => ({ newTicketSignal: s.newTicketSignal + 1 })),
+}))

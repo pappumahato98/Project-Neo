@@ -138,6 +138,8 @@ export interface InHouseGuest {
   folioId: string
   roomNumber: string
   guestName: string
+  /** in-house guest's phone — auto-fills the Customer Info tab */
+  guestPhone?: string | null
   folioBalance: number
 }
 
@@ -330,6 +332,8 @@ export interface TerminalData {
   reservations: PosReservation[]
   settings: PosSettings
   companies?: PosCompany[]
+  /** assignable waiters / servers (active users) for the Waiter picker */
+  waiters?: string[]
 }
 
 export interface DailySalesData {

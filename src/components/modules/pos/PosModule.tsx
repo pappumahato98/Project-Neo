@@ -19,6 +19,10 @@ import { SettingsView } from './SettingsView'
  * body. Every page stays mounted and is hidden with CSS while inactive,
  * so the POS terminal keeps its cart / ticket state when the cashier
  * hops to Kitchen Display and back.
+ *
+ * The order-type pills (Dine-In · Take-Away · Room Service) and the
+ * New ticket button live in the app header right after the navigator —
+ * they talk to the TerminalView through usePosTerminalStore.
  */
 export function PosModule() {
   const { activeSubModule } = useNavigationStore()
@@ -35,27 +39,15 @@ export function PosModule() {
   // the realtime service is unreachable.
   usePosRealtime()
 
-  // The terminal's order-line toolbar (All Orders · Dine-In / Take-Away /
-  // Room Service · Reservations · Menu) — rendered by TerminalView into
-  // the row directly below the app header, on the user's request.
-  const [terminalToolbar, setTerminalToolbar] = React.useState<React.ReactNode>(null)
-  const registerTerminalToolbar = React.useCallback(
-    (node: React.ReactNode) => setTerminalToolbar(node),
-    [],
-  )
-
   return (
     // Mobile/tablet: natural page flow — the shell's scroll container scrolls
     // the whole module. Desktop (lg+): fixed app layout with internal scrolls.
     <div className="flex flex-col gap-3 p-3 md:p-4 lg:min-h-0 lg:flex-1">
       <h1 className="sr-only">Point of Sale</h1>
 
-      {/* order-line toolbar — one row below the header, terminal page only */}
-      {activeTab === 'terminal' && terminalToolbar}
-
       {/* page bodies — all mounted, hidden while inactive (state survives) */}
       <div className={cn('min-h-0 flex-1', activeTab !== 'terminal' && 'hidden')}>
-        <TerminalView serverName={serverName} onRegisterToolbar={registerTerminalToolbar} />
+        <TerminalView serverName={serverName} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'kitchen' && 'hidden')}>
         <KitchenView />

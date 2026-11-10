@@ -40,6 +40,18 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/**
+ * Tolerant price parsing — cashiers type prices like "1,200", "450.", " 800 "
+ * or paste them from spreadsheets. Strip the noise, then validate, so a
+ * comma never turns into "a valid price is required".
+ */
+function parsePrice(raw: unknown): number {
+  if (typeof raw === 'number') return raw
+  if (typeof raw !== 'string') return Number.NaN
+  const cleaned = raw.replace(/[,\s_]/g, '').replace(/^Rs\.?/i, '').trim()
+  return cleaned === '' ? Number.NaN : Number(cleaned)
+}
+
 export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
@@ -52,9 +64,12 @@ export async function POST(request: NextRequest) {
 
     const outletId = String(body?.outletId ?? '')
     const name = String(body?.name ?? '').trim()
-    const price = Number(body?.price)
-    if (!outletId || !name || !Number.isFinite(price) || price < 0) {
-      return bad('outletId, name and a valid price are required')
+    const price = parsePrice(body?.price)
+    if (!outletId || !name) {
+      return bad('outletId and name are required')
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      return bad('A valid price is required — e.g. 450 or 1,200')
     }
     const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
     if (!outlet) return bad('Outlet not found', 404)
@@ -97,8 +112,16 @@ export async function PATCH(request: NextRequest) {
     const data: Record<string, unknown> = {}
     if (body?.name != null) data.name = String(body.name).trim()
     if (body?.category != null) data.category = String(body.category)
-    if (body?.price != null && Number.isFinite(Number(body.price))) data.price = Number(body.price)
-    if (body?.taxRate != null && Number.isFinite(Number(body.taxRate))) data.taxRate = Number(body.taxRate)
+    if (body?.price != null) {
+      const price = parsePrice(body.price)
+      if (!Number.isFinite(price) || price < 0) return bad('A valid price is required — e.g. 450 or 1,200')
+      data.price = price
+    }
+    if (body?.taxRate != null) {
+      const rate = parsePrice(body.taxRate)
+      if (!Number.isFinite(rate) || rate < 0) return bad('A valid tax rate is required')
+      data.taxRate = rate
+    }
     if (body?.available != null) data.available = Boolean(body.available)
     if (Object.keys(data).length === 0) return bad('Nothing to update')
 

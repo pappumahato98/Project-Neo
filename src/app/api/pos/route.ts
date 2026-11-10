@@ -358,7 +358,7 @@ export async function GET(request: NextRequest) {
       const now = new Date()
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
-      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings, companies] = await Promise.all([
+      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings, companies, staffUsers] = await Promise.all([
         db.outlet.findMany({ where: { propertyId, active: true }, orderBy: { createdAt: 'asc' } }),
         db.menuItem.findMany({
           where: { propertyId },
@@ -373,7 +373,7 @@ export async function GET(request: NextRequest) {
           where: { propertyId, status: 'checked_in' },
           include: {
             room: { select: { number: true } },
-            guest: { select: { firstName: true, lastName: true } },
+            guest: { select: { firstName: true, lastName: true, phone: true } },
             folios: { where: { status: 'open' }, select: { id: true, balance: true }, take: 1 },
           },
         }),
@@ -390,6 +390,15 @@ export async function GET(request: NextRequest) {
           where: { propertyId, active: true },
           orderBy: { name: 'asc' },
         }),
+        // waiters / servers for the terminal's Waiter picker — every active
+        // user is assignable (front-desk, F&B staff, managers). AuthUser is
+        // not property-scoped in this schema, so we take the active roster.
+        db.authUser.findMany({
+          where: { active: true },
+          select: { firstName: true, lastName: true, position: true, department: true },
+          orderBy: [{ firstName: 'asc' }],
+          take: 100,
+        }),
       ])
 
       const inHouseGuests = checkedIn
@@ -399,8 +408,20 @@ export async function GET(request: NextRequest) {
           folioId: r.folios[0].id,
           roomNumber: r.room?.number ?? '—',
           guestName: `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.trim() || 'Guest',
+          // room-service auto-fill — the in-house guest's phone travels with
+          // the reservation so the Customer Info tab fills itself in
+          guestPhone: r.guest?.phone ?? null,
           folioBalance: r.folios[0].balance,
         }))
+
+      // waiter names for the terminal's Waiter picker (unique, sorted)
+      const waiters = Array.from(
+        new Set(
+          staffUsers
+            .map((u) => `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim())
+            .filter((n): n is string => n.length > 0),
+        ),
+      ).sort((a, b) => a.localeCompare(b))
 
       // ── floor-status heal — reconcile stale PosTable statuses with the live
       //    order feed: a table with an open dine-in ticket IS occupied, and a
@@ -440,6 +461,7 @@ export async function GET(request: NextRequest) {
           reservations,
           settings,
           companies,
+          waiters,
         },
         { headers: NO_STORE },
       )
@@ -1245,6 +1267,11 @@ async function handlePosPost(request: NextRequest) {
       if (body.guestName !== undefined) {
         const v = body.guestName == null ? '' : String(body.guestName).trim()
         data.guestName = v === '' ? null : v
+      }
+      // waiter re-assignment on a saved ticket (terminal's Waiter picker)
+      if (body.serverName !== undefined) {
+        const v = body.serverName == null ? '' : String(body.serverName).trim()
+        data.serverName = v === '' ? null : v
       }
       if (body.guestPhone !== undefined) {
         const v = body.guestPhone == null ? '' : String(body.guestPhone).trim()

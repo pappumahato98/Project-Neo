@@ -4,13 +4,14 @@ import React, { useState, useEffect, ComponentType } from 'react'
 import { LayoutDashboard } from 'lucide-react'
 import { useNavigationStore, useAuthStore, usePropertyStore } from '@/lib/store'
 import { NAV_ITEMS } from '@/lib/navigation'
-import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
+import { SidebarProvider, SidebarInset, useSidebar } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/sidebar-nav'
 import { AppHeader } from '@/components/layout/header'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
 import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
+import { getPosPrefs } from '@/lib/pos-prefs'
 import {
   EmptyState,
   ErrorState,
@@ -209,6 +210,31 @@ function PropertyWelcomeOverlayLazy({ onDismiss }: { onDismiss: () => void }) {
   return <OverlayComponent onDismiss={onDismiss} />
 }
 
+// ─── POS Sidebar Auto-Collapse ──────────────────────
+/**
+ * When the user opens the POS module, collapse the sidebar so the
+ * terminal gets the full screen width (cashiers work the floor plan +
+ * menu + order details side by side). Per-user preference — turn it
+ * off in POS Settings → Terminal preferences. Only fires on ENTRY to
+ * the POS module; the user can always expand again with the rail / ⌘B.
+ */
+function PosSidebarAutoCollapse() {
+  const activeModule = useNavigationStore((s) => s.activeModule)
+  const userId = useAuthStore((s) => s.user?.id)
+  const { setOpen, isMobile } = useSidebar()
+
+  useEffect(() => {
+    if (activeModule !== 'pos' || isMobile) return
+    if (getPosPrefs(userId).collapseSidebar) {
+      setOpen(false)
+    }
+    // run on module ENTRY only — not on every sidebar/user change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModule, userId])
+
+  return null
+}
+
 // ─── AppShell ──
 export function AppShell() {
   const { user } = useAuthStore()
@@ -241,6 +267,8 @@ export function AppShell() {
   return (
     <SidebarProvider className="h-svh max-h-svh overflow-hidden">
       <AppSidebar />
+      {/* collapses the sidebar when the POS module opens (user pref) */}
+      <PosSidebarAutoCollapse />
       {/* min-w-0: prevents the flex automatic minimum (min-content) from
           forcing main wider than the viewport when module content has a
           large intrinsic width — which previously caused horizontal overflow

@@ -41,7 +41,8 @@ import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
   type PosOutlet, type PosTable, type PosMenuItem, type TaxConfig,
 } from './pos-data'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useAuthStore } from '@/lib/store'
+import { getPosPrefs, setPosPrefs } from '@/lib/pos-prefs'
 
 const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
   { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
@@ -93,6 +94,32 @@ export function SettingsView() {
       })
     }
   }, [settings, form])
+
+  // ── terminal preferences (per user, this device) ──
+  const { user } = useAuthStore()
+  const [defaultOutletId, setDefaultOutletId] = React.useState('')
+  const [collapseSidebar, setCollapseSidebar] = React.useState(true)
+  React.useEffect(() => {
+    if (!user?.id) return
+    const prefs = getPosPrefs(user.id)
+    setDefaultOutletId(prefs.defaultOutletId)
+    setCollapseSidebar(prefs.collapseSidebar)
+    // one-shot init from localStorage — setState here is intentional
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+  }, [user?.id])
+
+  function saveDefaultOutlet(v: string) {
+    // "none" = follow the property default (first outlet) — stored as ''
+    const outletId = v === 'none' ? '' : v
+    setDefaultOutletId(outletId)
+    setPosPrefs(user?.id, { defaultOutletId: outletId })
+    toast.success(outletId ? 'Default outlet saved — the terminal opens with it' : 'Default outlet cleared — the property default applies')
+  }
+
+  function saveCollapseSidebar(v: boolean) {
+    setCollapseSidebar(v)
+    setPosPrefs(user?.id, { collapseSidebar: v })
+  }
 
   // ── bill counter reset ──
   const [resetOpen, setResetOpen] = React.useState(false)
@@ -382,6 +409,50 @@ export function SettingsView() {
               <Button size="sm" className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={saveSettings} disabled={busy || !form || !!serviceChargeError}>
                 {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save settings
               </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Terminal preferences (per user, this device) ── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Store className="size-4 text-orange-600" /> Terminal preferences
+              <Badge variant="secondary" className="text-[9px]">you · this device</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Default point of sale (outlet)</Label>
+              <Select value={defaultOutletId || 'none'} onValueChange={saveDefaultOutlet}>
+                <SelectTrigger className="h-9 text-xs" aria-label="Default outlet">
+                  <SelectValue placeholder="Property default (first outlet)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none" className="text-xs">Property default (first outlet)</SelectItem>
+                  {outlets.map((o) => (
+                    <SelectItem key={o.id} value={o.id} className="text-xs" disabled={o.active === false}>
+                      {o.name}{o.active === false ? ' (inactive)' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-[10px] text-muted-foreground">
+                Your POS Terminal opens with this outlet. Picking an outlet in the terminal also saves it here.
+              </p>
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold">Collapse sidebar on POS</p>
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  The sidebar folds away whenever you open the POS module, giving the terminal the full screen width.
+                </p>
+              </div>
+              <Switch
+                checked={collapseSidebar}
+                onCheckedChange={saveCollapseSidebar}
+                aria-label="Collapse sidebar when POS opens"
+              />
             </div>
           </CardContent>
         </Card>
@@ -1044,15 +1115,21 @@ function MenuCard({
   }
 
   async function api(url: string, init: RequestInit): Promise<Record<string, unknown>> {
-    const res = await fetch(url, init)
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Request failed')
-    return data
+    // apiFetch attaches the Bearer token + property headers — a raw fetch
+    // here returned 401 “Authentication required” for non-admin sessions
+    const res = await apiFetch<Record<string, unknown>>(url, init)
+    return res
   }
 
   async function addItem() {
-    if (!newItem.name || !newItem.price || !outletId) {
-      toast.error('Name and price are required')
+    // tolerant price — "1,200" / "450." / "Rs 800" all parse
+    const priceValue = Number(newItem.price.replace(/[,_\sRs]/gi, ''))
+    if (!newItem.name.trim() || !Number.isFinite(priceValue) || priceValue < 0) {
+      toast.error('Enter an item name and a valid price (e.g. 450 or 1,200)')
+      return
+    }
+    if (!outletId) {
+      toast.error('Select an outlet first')
       return
     }
     setSaving(true)
@@ -1062,12 +1139,12 @@ function MenuCard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           outletId,
-          name: newItem.name,
+          name: newItem.name.trim(),
           category: newItem.category.trim() || 'General',
-          price: Number(newItem.price),
+          price: priceValue,
         }),
       })
-      toast.success(`${newItem.name} added`)
+      toast.success(`${newItem.name.trim()} added`)
       setNewItem({ name: '', category: '', price: '' })
       onChanged()
     } catch (e) {
@@ -1374,19 +1451,15 @@ function EditMenuItemForm({
   async function save() {
     setSaving(true)
     try {
-      const res = await fetch(`/api/pos/menu?id=${item.id}`, {
+      await apiFetch(`/api/pos/menu?id=${item.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
           category: category.trim() || 'General',
-          price: Number(price),
+          price: Number(price.replace(/[,_\sRs]/gi, '')),
         }),
       })
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string }
-        throw new Error(data.error ?? 'Could not update item')
-      }
       toast.success(`${name.trim()} updated`)
       onSaved()
     } catch (e) {
