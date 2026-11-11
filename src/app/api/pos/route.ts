@@ -26,6 +26,7 @@ import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normB
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · seat_reservation
+ *   add_waiter (supervisor+)
  *
  * close_order takes a payments[] array (split settlements supported):
  *   { action: 'close_order', orderId, payments: [
@@ -792,7 +793,7 @@ async function handlePosPost(request: NextRequest) {
     //                  unsettle_order
     // The recorded approver is always the authenticated identity (postedBy),
     // never client free text.
-    const SUPERVISOR_ACTIONS = new Set(['apply_discount', 'cancel_order'])
+    const SUPERVISOR_ACTIONS = new Set(['apply_discount', 'cancel_order', 'add_waiter'])
     const MANAGER_ACTIONS = new Set(['comp_order', 'comp_item', 'void_order', 'refund_order', 'unsettle_order'])
     if (SUPERVISOR_ACTIONS.has(action) || MANAGER_ACTIONS.has(action)) {
       const neededRoles = MANAGER_ACTIONS.has(action)
@@ -1977,6 +1978,53 @@ async function handlePosPost(request: NextRequest) {
       )
       const updated = await loadOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── add_waiter ('+' beside the Waiter picker) ──
+    // Creates an active staff AuthUser for the new waiter so they appear in
+    // the terminal roster. Supervisors+ only — cashiers cannot mint logins.
+    // A random password is generated (bcrypt-hashed); an admin can reset it
+    // later from Staff Management.
+    if (action === 'add_waiter') {
+      const name = String(body.name ?? '').trim()
+      if (!name) return bad('Waiter name is required')
+      if (name.length > 60) return bad('Name is too long')
+
+      const parts = name.split(/\s+/)
+      const firstName = parts[0]
+      const lastName = parts.slice(1).join(' ') || ''
+      const phone = body.phone ? String(body.phone).trim().slice(0, 20) : null
+
+      // auto email — first.last@staff.local, de-duplicated with a counter
+      const slug = `${firstName}.${lastName || 'waiter'}`.toLowerCase().replace(/[^a-z0-9.]+/g, '')
+      let email = `${slug}@staff.local`
+      for (let i = 2; ; i++) {
+        const clash = await db.authUser.findUnique({ where: { email } })
+        if (!clash) break
+        email = `${slug}${i}@staff.local`
+        if (i > 50) return bad('Could not derive a unique email — add the waiter from Staff Management')
+      }
+
+      const password = crypto.randomUUID().replace(/-/g, '') // random login; admin resets later
+      const bcrypt = (await import('bcryptjs')).default
+      const passwordHash = await bcrypt.hash(password, 10)
+
+      await db.authUser.create({
+        data: {
+          email,
+          passwordHash,
+          firstName,
+          lastName: lastName || '',
+          role: 'staff',
+          department: 'F&B',
+          position: 'Waiter',
+          phone,
+          active: true,
+        },
+      })
+      const waiterName = `${firstName}${lastName ? ` ${lastName}` : ''}`
+      await logActivity(propertyId, null, 'waiter_added', `${waiterName} added to the terminal roster`, postedBy)
+      return NextResponse.json({ ok: true, waiter: waiterName }, { headers: NO_STORE })
     }
 
     // ── create_reservation ──

@@ -771,13 +771,11 @@ export function MergeBillsDialog({
 // ─── 5 · Comp (order / item) ──────────────────────────────────────
 
 export function CompDialog({
-  open, onOpenChange, mode, itemName, busy, onComp,
+  open, onOpenChange, order, busy, onComp,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  mode: 'order' | 'item'
-  /** item name — required context in 'item' mode */
-  itemName?: string
+  order: PosOrder | null
   busy: boolean
   onComp: (payload: { reason: string; approvedBy: string }) => void
 }) {
@@ -788,11 +786,9 @@ export function CompDialog({
     if (open) { setReason(''); setApprovedBy('') }
   }, [open])
 
-  const isItem = mode === 'item'
-
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!reason.trim()) { toast.error('A comp reason is required'); return }
+    if (!reason.trim()) { toast.error('A reason is required for a complimentary order'); return }
     if (!approvedBy.trim()) { toast.error('Manager approval name is required'); return }
     onComp({ reason: reason.trim(), approvedBy: approvedBy.trim() })
   }
@@ -802,31 +798,31 @@ export function CompDialog({
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Gift className="size-4 text-violet-500" /> {isItem ? 'Comp item' : 'Comp ticket'}
+            <Gift className="size-4 text-violet-500" /> Complimentary Order
           </DialogTitle>
           <DialogDescription className="text-xs">
-            {isItem
-              ? `Comp ${itemName ?? 'this item'} — it drops off the billable total and is logged to the audit trail.`
-              : 'Zero out the whole ticket as complimentary — no payment is taken.'}
+            {order
+              ? `Zero out ${ticketLabel(order)} — ${fmt(order.totalAmount)} · ${order.items.filter((i) => i.status !== 'voided').length} item(s) — as complimentary. No payment is taken.`
+              : 'Zero out the whole order as complimentary — no payment is taken.'}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
           <p className="flex items-start gap-1.5 rounded-lg border border-violet-200 bg-violet-50 p-2 text-[11px] leading-relaxed text-violet-700 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-300">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            Comps skip payment, hit revenue reports and are logged to the audit trail with the approving manager.
+            Requires <strong>managerial or admin approval</strong> — comps skip payment, hit revenue reports, and are logged to the audit trail with the reason and approving manager. Only Manager / GM / Admin accounts can complete this action.
           </p>
 
           <ReasonField
             value={reason}
             onChange={setReason}
-            label="Reason"
+            label="Reason (required)"
             placeholder="e.g. Guest complaint — delayed order"
           />
 
           <div className="space-y-1.5">
             <Label className="text-xs" htmlFor="comp-by">
-              Approved by (Manager) <span className="text-rose-500">*</span>
+              Approved by (Manager / Admin) <span className="text-rose-500">*</span>
             </Label>
             <Input
               id="comp-by"
@@ -835,6 +831,9 @@ export function CompDialog({
               placeholder="e.g. S. Karki (F&B Manager)"
               className="h-8 text-xs"
             />
+            <p className="text-[10px] leading-snug text-muted-foreground">
+              The approver is cross-checked against your signed-in account — a cashier token is rejected by the server.
+            </p>
           </div>
 
           <DialogFooter className="gap-2">
@@ -843,7 +842,7 @@ export function CompDialog({
             </Button>
             <Button type="submit" size="sm" className="gap-1.5 bg-violet-600 text-white hover:bg-violet-700" disabled={busy || !reason.trim() || !approvedBy.trim()}>
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Gift className="size-3.5" />}
-              {isItem ? 'Comp item' : 'Comp ticket'}
+              Approve &amp; Comp Order
             </Button>
           </DialogFooter>
         </form>
@@ -1295,6 +1294,87 @@ export function ReservationsDialog({
             </form>
           </section>
         </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── 8 · Add waiter ('+' beside the Waiter picker) ────────────────
+
+export function AddWaiterDialog({
+  open, onOpenChange, busy, onAdd,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  busy: boolean
+  onAdd: (payload: { name: string; phone?: string }) => void
+}) {
+  const [name, setName] = React.useState('')
+  const [phone, setPhone] = React.useState('')
+
+  React.useEffect(() => {
+    if (open) { setName(''); setPhone('') }
+  }, [open])
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!name.trim()) { toast.error('Waiter name is required'); return }
+    onAdd({ name: name.trim(), phone: phone.trim() || undefined })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <UserRound className="size-4 text-blue-600" /> Add waiter
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Creates a staff account for the new waiter and adds them to the terminal roster — they are assigned to this ticket straight away.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor="add-waiter-name">
+              Full name <span className="text-rose-500">*</span>
+            </Label>
+            <Input
+              id="add-waiter-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Bikash Tamang"
+              className="h-8 text-xs"
+              autoFocus
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor="add-waiter-phone">Phone (optional)</Label>
+            <Input
+              id="add-waiter-phone"
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="98XXXXXXXX"
+              className="h-8 text-xs"
+            />
+            <p className="text-[10px] leading-snug text-muted-foreground">
+              A staff login is generated automatically — an admin can set the password later from Staff Management.
+            </p>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" className="gap-1.5 bg-blue-600 text-white hover:bg-blue-700" disabled={busy || !name.trim()}>
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <UserRound className="size-3.5" />}
+              Add waiter
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

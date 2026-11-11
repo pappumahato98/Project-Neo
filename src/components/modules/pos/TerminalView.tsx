@@ -47,7 +47,7 @@ import {
   UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
   Banknote, Send, Loader2, BookOpen, ConciergeBell, CalendarClock, UserRound,
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
-  EllipsisVertical, RotateCcw, Coffee, Croissant, Salad, Soup, Sandwich,
+  EllipsisVertical, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
   Users, RefreshCw, Timer, Pencil, Link2, X,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft,
@@ -88,7 +88,7 @@ import {
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog } from './BillPrint'
 import {
-  CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
+  AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
   MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
@@ -303,8 +303,6 @@ export function TerminalView({
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
   // pre-order guest details captured in Customer Information
   const [preGuestDetails, setPreGuestDetails] = React.useState<GuestDetailsValues | null>(null)
-  // two-step "Reset Order" (mock link) — arm for 2.5s to avoid accidents
-  const [resetArmed, setResetArmed] = React.useState(false)
   // ── waiter assigned to the ticket — NEVER auto-selected: starts empty,
   //    the cashier picks from the active roster in the left column ──
   const [waiterName, setWaiterName] = React.useState<string>('')
@@ -320,6 +318,8 @@ export function TerminalView({
   const [allOrdersOpen, setAllOrdersOpen] = React.useState(false)
   // Table Layout dialog (three-dots menu → Table Layout)
   const [tableLayoutOpen, setTableLayoutOpen] = React.useState(false)
+  // quick-add waiter dialog ('+' beside the Waiter picker)
+  const [addWaiterDlg, setAddWaiterDlg] = React.useState(false)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -327,8 +327,6 @@ export function TerminalView({
   const [splitDlg, setSplitDlg] = React.useState(false)
   const [mergeDlg, setMergeDlg] = React.useState(false)
   const [compDlg, setCompDlg] = React.useState(false)
-  const [compMode, setCompMode] = React.useState<'order' | 'item'>('order')
-  const [compItem, setCompItem] = React.useState<PosOrderItem | null>(null)
   const [cancelOrderDlg, setCancelOrderDlg] = React.useState(false)
   const [cancelItem, setCancelItem] = React.useState<PosOrderItem | null>(null)
   const [resvDlg, setResvDlg] = React.useState(false)
@@ -758,18 +756,6 @@ export function TerminalView({
     setWaiterName('')
   }
 
-  /** Mock's red "Reset Order" link — two-step arm to avoid accidents. */
-  function onResetOrder() {
-    if (!resetArmed) {
-      setResetArmed(true)
-      window.setTimeout(() => setResetArmed(false), 2500)
-      return
-    }
-    setResetArmed(false)
-    resetTicket()
-    toast.success('Order reset')
-  }
-
   const ticketReady =
     cart.length > 0 &&
     outlet &&
@@ -821,8 +807,8 @@ export function TerminalView({
         const round = created?.kotSeq ?? 0
         toast.success(
           activeOrder
-            ? `Items added — KOT round #${round || 1} sent to kitchen`
-            : `Order sent — ticket opened (KOT #${round || 1})`,
+            ? `Items added — KOT round #${round || 1} punched`
+            : `Order punched — ticket opened (KOT #${round || 1})`,
         )
         // the round's kitchen ticket opens right away — new KOT number +
         // the waiter who serves this round; Print logs it (kot_printed).
@@ -970,25 +956,14 @@ export function TerminalView({
   }
 
   function handleComp(payload: { reason: string; approvedBy: string }) {
-    if (compMode === 'item') {
-      if (!compItem) return
-      action.mutate(
-        { action: 'comp_item', itemId: compItem.id, reason: payload.reason },
-        {
-          onSuccess: () => { toast.success('Item comped'); setCompDlg(false); setCompItem(null) },
-          onError: (e: Error) => toast.error(e.message || 'Could not comp item'),
-        },
-      )
-    } else {
-      if (!activeOrder) return
-      action.mutate(
-        { action: 'comp_order', orderId: activeOrder.id, reason: payload.reason, approvedBy: payload.approvedBy },
-        {
-          onSuccess: () => { toast.success('Bill marked complimentary'); setCompDlg(false) },
-          onError: (e: Error) => toast.error(e.message || 'Could not comp ticket'),
-        },
-      )
-    }
+    if (!activeOrder) return
+    action.mutate(
+      { action: 'comp_order', orderId: activeOrder.id, reason: payload.reason, approvedBy: payload.approvedBy },
+      {
+        onSuccess: () => { toast.success('Order marked complimentary'); setCompDlg(false) },
+        onError: (e: Error) => toast.error(e.message || 'Could not comp the order'),
+      },
+    )
   }
 
   function handleCancelOrder(reason: string) {
@@ -1156,6 +1131,31 @@ export function TerminalView({
         },
       )
     }
+  }
+
+  /** '+' beside the Waiter picker — creates a staff account for a new
+   *  waiter (supervisor+ only server-side), refreshes the roster and
+   *  assigns them to the current ticket straight away. */
+  function handleAddWaiter(payload: { name: string; phone?: string }) {
+    action.mutate(
+      { action: 'add_waiter', name: payload.name, phone: payload.phone || undefined },
+      {
+        onSuccess: (res) => {
+          const name = res.waiter || payload.name
+          toast.success(`Waiter added to the roster — ${name}`)
+          setAddWaiterDlg(false)
+          // assign the fresh waiter to the current ticket context
+          setWaiterName(name)
+          if (activeOrder) {
+            action.mutate(
+              { action: 'update_guest', orderId: activeOrder.id, serverName: name },
+              { onError: () => toast.error('Could not assign the new waiter') },
+            )
+          }
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not add waiter'),
+      },
+    )
   }
 
   /** Company picked from the dropdown — drafts just switch; saved tickets
@@ -1396,8 +1396,7 @@ export function TerminalView({
               <TabsTrigger
                 value="table"
                 className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
-                title="Double-click (or click again while active) to see all orders"
-                onClick={() => { if (leftTab === 'table') setAllOrdersOpen(true) }}
+                title="Double-click to see all orders (floor overview)"
                 onDoubleClick={() => setAllOrdersOpen(true)}
               >
                 <Armchair className="size-4" />
@@ -1505,13 +1504,30 @@ export function TerminalView({
 
                 {/* context strip — table + Pax stepper + Waiter picker.
                     New-ticket flow (no payment yet): pick the table, set the
-                    pax, assign the waiter — all before the items go in. */}
-                <div className="mx-3 mt-3 space-y-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+                    pax, assign the waiter — all before the items go in.
+                    While the table is selected but no waiter is assigned yet,
+                    the strip carries an outline glow that guides the cashier
+                    through the required fields (table · pax · waiter). */}
+                {(() => {
+                  const activeWaiter = (activeOrder?.serverName ?? waiterName) || ''
+                  const guideGlow = orderType === 'dine_in' && activeTable != null && !activeWaiter
+                  return (
+                  <div
+                    className={cn(
+                      'mx-3 mt-3 space-y-2 rounded-xl border px-3 py-2.5 transition-all duration-300',
+                      guideGlow
+                        ? 'border-blue-400 bg-blue-50/40 shadow-[0_0_14px_-2px_rgba(59,130,246,0.45)] ring-2 ring-blue-500/40 dark:border-blue-700 dark:bg-blue-950/20'
+                        : 'border-border bg-muted/30',
+                    )}
+                  >
                   {orderType === 'dine_in' && activeTable != null ? (
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-[12px] font-bold text-foreground">Table T{activeTable}</p>
+                          <p className="flex items-center gap-1 text-[12px] font-bold text-foreground">
+                            <Armchair className="size-3.5 shrink-0 text-blue-600" />
+                            Table T{activeTable}
+                          </p>
                           <p className="truncate text-[10px] text-muted-foreground">
                             {(() => {
                               const occ = occupiedByTable.get(activeTable)
@@ -1526,7 +1542,7 @@ export function TerminalView({
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="text-[10px] font-semibold text-muted-foreground">Pax</span>
+                          <span className={cn('text-[10px] font-semibold', guideGlow ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground')}>Pax</span>
                           <button
                             className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
                             aria-label="Fewer guests"
@@ -1551,31 +1567,50 @@ export function TerminalView({
 
                   {/* Waiter — assigned to the ticket (saved tickets persist).
                       Never auto-selected: starts on the placeholder until the
-                      cashier picks from the roster. */}
+                      cashier picks from the roster. Glows while unassigned so
+                      the pre-order flow (table → pax → waiter) is explicit. */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
                       <UserRound className="size-3" /> Waiter
                     </span>
-                    <Select value={(activeOrder?.serverName ?? waiterName) || undefined} onValueChange={pickWaiter}>
-                      <SelectTrigger
-                        className="h-7 w-[150px] rounded-lg bg-card px-2 text-[11px] font-semibold"
-                        aria-label="Waiter assigned to this ticket"
+                    <div className="flex items-center gap-1">
+                      <Select value={(activeOrder?.serverName ?? waiterName) || undefined} onValueChange={pickWaiter}>
+                        <SelectTrigger
+                          className={cn(
+                            'h-7 w-[136px] rounded-lg bg-card px-2 text-[11px] font-semibold transition-shadow',
+                            guideGlow && 'ring-2 ring-blue-500/50 shadow-[0_0_10px_-1px_rgba(59,130,246,0.5)]',
+                          )}
+                          aria-label="Waiter assigned to this ticket"
+                        >
+                          <SelectValue placeholder="Assign waiter" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {waiters.map((w) => (
+                            <SelectItem key={w} value={w} className="text-xs">{w}</SelectItem>
+                          ))}
+                          {activeOrder?.serverName && !waiters.includes(activeOrder.serverName) && (
+                            <SelectItem key={activeOrder.serverName} value={activeOrder.serverName} className="text-xs">
+                              {activeOrder.serverName}
+                            </SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                      {/* quick-add a new waiter to the roster (creates a staff
+                          account — supervisor+ only) */}
+                      <button
+                        type="button"
+                        onClick={() => setAddWaiterDlg(true)}
+                        aria-label="Add a new waiter"
+                        title="Add a new waiter"
+                        className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-blue-300 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
                       >
-                        <SelectValue placeholder="Assign waiter" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {waiters.map((w) => (
-                          <SelectItem key={w} value={w} className="text-xs">{w}</SelectItem>
-                        ))}
-                        {activeOrder?.serverName && !waiters.includes(activeOrder.serverName) && (
-                          <SelectItem key={activeOrder.serverName} value={activeOrder.serverName} className="text-xs">
-                            {activeOrder.serverName}
-                          </SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                  </div>
+                  )
+                })()}
 
                 {/* table cards */}
                 <div className="p-3">
@@ -1641,12 +1676,13 @@ export function TerminalView({
                                 : resv
                                   ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                                   : `T${t.number} · ${t.seats} seats${t.zone ? ` · ${t.zone}` : ''}`)
-                              + '\nDouble-click (or tap again) to see all orders'
+                              + '\nDouble-click to see all orders for this table'
                             }
                             className={cn(
                               'w-full rounded-xl border p-2.5 text-left transition-all',
                               selected
-                                ? 'border-blue-500 bg-blue-50/60 ring-2 ring-blue-500/50 dark:bg-blue-950/30'
+                                ? // selection glow — unmistakable pre-order feedback
+                                  'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
                                 : isOccupied
                                   ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
                                   : isReserved
@@ -2135,11 +2171,8 @@ export function TerminalView({
                   <ArrowRightLeft className="size-4" /> Table transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => { setCompMode('order'); setCompDlg(true) }}>
-                  <Gift className="size-4" /> Comp ticket
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { setCompMode('item'); setCompItem(serverItems[0] ?? null) }}>
-                  <Gift className="size-4" /> Comp item…
+                <DropdownMenuItem onClick={() => setCompDlg(true)}>
+                  <Gift className="size-4" /> Complimentary Order
                 </DropdownMenuItem>
                 <DropdownMenuItem className="text-rose-600 focus:text-rose-600" onClick={() => setCancelOrderDlg(true)}>
                   <XCircle className="size-4" /> Cancel order
@@ -2191,39 +2224,8 @@ export function TerminalView({
               </div>
             )}
 
-            {/* ── Order Items (mock section) ── */}
+            {/* ── Order Items ── */}
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">Order Items</p>
-                <div className="flex items-center gap-2.5">
-                  {/* Order cancellation — only for a PUNCHED ticket (already sent
-                      to the kitchen); unsent cart lines are just removed locally */}
-                  {activeOrder && (
-                    <button
-                      onClick={() => setCancelOrderDlg(true)}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 transition-colors hover:text-rose-700 disabled:opacity-50 dark:text-rose-400"
-                      title="Cancel the punched order with a reason"
-                    >
-                      <XCircle className="size-3" />
-                      Cancel Order
-                    </button>
-                  )}
-                  {itemCount > 0 && (
-                    <button
-                      onClick={onResetOrder}
-                      className={cn(
-                        'inline-flex items-center gap-1 text-[11px] font-semibold transition-colors',
-                        resetArmed ? 'rounded-md bg-rose-600 px-2 py-1 text-white' : 'text-rose-600 hover:text-rose-700',
-                      )}
-                    >
-                      <RotateCcw className="size-3" />
-                      {resetArmed ? 'Confirm reset?' : 'Reset Order'}
-                    </button>
-                  )}
-                </div>
-              </div>
-
               <div className="mt-2 space-y-2">
                 {/* saved (sent) items — server-authoritative qty/cancel */}
                 {serverItems.map((i) => {
@@ -2437,9 +2439,10 @@ export function TerminalView({
                   className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
                   onClick={() => sendOrder()}
                   disabled={!ticketReady || busy}
+                  title="Punch the order — prints the kitchen ticket (KOT)"
                 >
                   {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  Send to Kitchen
+                  Order Punched
                 </Button>
               )}
             </div>
@@ -2529,11 +2532,18 @@ export function TerminalView({
 
       <CompDialog
         open={compDlg}
-        onOpenChange={(v) => { setCompDlg(v); if (!v) setCompItem(null) }}
-        mode={compMode}
-        itemName={compItem?.name}
+        onOpenChange={setCompDlg}
+        order={activeOrder}
         busy={busy}
         onComp={handleComp}
+      />
+
+      {/* quick-add waiter — '+' beside the Waiter picker */}
+      <AddWaiterDialog
+        open={addWaiterDlg}
+        onOpenChange={setAddWaiterDlg}
+        busy={busy}
+        onAdd={handleAddWaiter}
       />
 
       <CancelOrderDialog
@@ -2627,10 +2637,13 @@ export function TerminalView({
         open={allOrdersOpen}
         onOpenChange={setAllOrdersOpen}
         orders={openOrders.filter((o) => o.outletId === outlet?.id)}
+        tables={liveTables}
+        reservations={todayUpcoming}
         inHouseGuests={inHouseGuests}
         onOpen={(o) => { loadTicket(o); setAllOrdersOpen(false) }}
         onPrint={(o) => { setAllOrdersOpen(false); openBillPrint(o, 'bill') }}
         onPay={(o) => { setAllOrdersOpen(false); setPayOrder(o); setPayOpen(true) }}
+        onPickTable={(n) => { setAllOrdersOpen(false); selectTable(n) }}
       />
 
       {/* floor-plan layout manager — three-dots → Table Layout */}
@@ -2895,29 +2908,123 @@ function TableOrdersDialog({
   )
 }
 
-// ─── All Orders dialog (Table tab double-click / re-click) ────────
+// ─── All Orders dialog (Table tab double-click) ─────────────
 
 /**
- * Every open ticket in this outlet — dine-in tables, take-away and room
- * service — with the type tile, table/room, guest, running totals and the
- * same open / print / pay actions as the per-table dialog. Opens on a
- * double-click of the "Table" tab, or a click while the tab is already
- * active.
+ * Floor overview with filter pages — opens on a DOUBLE-CLICK of the
+ * "Table" tab. Pages: All Orders (default — every open ticket: dine-in,
+ * take-away, room service), Open (free tables), Occupied (tables with
+ * running bills), Reservation (today's bookings) and Out of Service
+ * (tables pulled from the floor — cleaning / maintenance).
  */
 function AllOrdersDialog({
-  open, onOpenChange, orders, inHouseGuests, onOpen, onPrint, onPay,
+  open, onOpenChange, orders, tables, reservations, inHouseGuests, onOpen, onPrint, onPay, onPickTable,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   orders: PosOrder[]
+  tables: PosTable[]
+  reservations: PosReservation[]
   inHouseGuests: InHouseGuest[]
   onOpen: (order: PosOrder) => void
   onPrint: (order: PosOrder) => void
   onPay: (order: PosOrder) => void
+  onPickTable: (tableNumber: number) => void
 }) {
   const sorted = [...orders].sort((a, b) =>
     new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   const combined = sorted.reduce((s, o) => s + o.totalAmount, 0)
+
+  const ordersByTable = new Map<number, PosOrder[]>()
+  for (const o of orders) {
+    if (o.tableNumber == null) continue
+    ordersByTable.set(o.tableNumber, [...(ordersByTable.get(o.tableNumber) ?? []), o])
+  }
+  const openTables = tables.filter((t) =>
+    !ordersByTable.has(t.number) && t.status !== 'reserved' && t.status !== 'dirty')
+  const occupiedTables = tables.filter((t) => ordersByTable.has(t.number))
+  const reservedTables = tables.filter((t) => t.status === 'reserved')
+  const oosTables = tables.filter((t) => t.status === 'dirty')
+
+  const listCls = 'max-h-[22rem] space-y-2 overflow-y-auto pr-1'
+  const emptyCls = 'rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground'
+
+  function OrderRow({ o }: { o: PosOrder }) {
+    const badge = queueBadge(o.status)
+    const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
+    const TypeIcon = meta.icon
+    const room = o.reservationId
+      ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+      : undefined
+    return (
+      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5">
+        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
+          <TypeIcon className="size-4" />
+        </span>
+        <button
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          onClick={() => onOpen(o)}
+          title="Open this ticket"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold text-foreground">
+              {o.tableNumber != null ? `T${o.tableNumber}` : room ? `Room ${room}` : ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
+              {' · '}{o.guestName || 'Walk-in'}
+            </span>
+            <span className="block truncate text-[11px] text-muted-foreground">
+              {o.billNo ?? 'Unbilled'} · {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
+              {o.serverName ? ` · ${o.serverName}` : ''}
+            </span>
+          </span>
+          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
+            {badge.label}
+          </span>
+        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label={`Print bill ${o.billNo ?? ''}`}
+            title="Print bill"
+            onClick={() => onPrint(o)}
+          >
+            <ReceiptText className="size-3.5" />
+          </button>
+          <button
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label={`Take payment for ${o.billNo ?? ''}`}
+            title="Take payment"
+            onClick={() => onPay(o)}
+          >
+            <Banknote className="size-3.5" />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  function TableRow({ t, right, onClick }: { t: PosTable; right?: React.ReactNode; onClick?: () => void }) {
+    return (
+      <button
+        className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-blue-300 hover:bg-muted/40"
+        onClick={onClick}
+        title={onClick ? 'Seat / open this table' : undefined}
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+          <Armchair className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-foreground">
+            T{t.number}
+            {t.zone ? <span className="font-normal text-muted-foreground"> · {t.zone}</span> : null}
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {t.seats} seats
+          </span>
+        </span>
+        {right}
+      </button>
+    )
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -2932,68 +3039,142 @@ function AllOrdersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
-          {sorted.map((o) => {
-            const badge = queueBadge(o.status)
-            const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
-            const TypeIcon = meta.icon
-            const room = o.reservationId
-              ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
-              : undefined
-            return (
-              <div
-                key={o.id}
-                className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
-              >
-                <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
-                  <TypeIcon className="size-4" />
-                </span>
-                <button
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  onClick={() => onOpen(o)}
-                  title="Open this ticket"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-foreground">
-                      {o.tableNumber != null ? `T${o.tableNumber}` : room ? `Room ${room}` : ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
-                      {' · '}{o.guestName || 'Walk-in'}
+        <Tabs defaultValue="all" className="gap-3">
+          <TabsList className="h-auto w-full justify-start gap-1 bg-muted/40 p-1">
+            <TabsTrigger value="all" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
+              All Orders
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-blue-500 px-1 text-[9px] font-bold leading-none text-white">{sorted.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="open" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
+              Open
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-sky-500 px-1 text-[9px] font-bold leading-none text-white">{openTables.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="occupied" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
+              Occupied
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white">{occupiedTables.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="reserved" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
+              Reservation
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">{reservedTables.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="oos" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
+              Out of Service
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold leading-none text-white">{oosTables.length}</span>
+            </TabsTrigger>
+          </TabsList>
+
+          {/* page 1 — every open ticket (default) */}
+          <TabsContent value="all" className="mt-0">
+            <div className={listCls}>
+              {sorted.map((o) => <OrderRow key={o.id} o={o} />)}
+              {sorted.length === 0 && (
+                <p className={emptyCls}>No open orders in this outlet</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* page 2 — free tables, ready to seat */}
+          <TabsContent value="open" className="mt-0">
+            <div className={listCls}>
+              {openTables.map((t) => (
+                <TableRow
+                  key={t.id}
+                  t={t}
+                  onClick={() => onPickTable(t.number)}
+                  right={(
+                    <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                      Available
                     </span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {o.billNo ?? 'Unbilled'} · {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
-                      {o.serverName ? ` · ${o.serverName}` : ''}
+                  )}
+                />
+              ))}
+              {openTables.length === 0 && (
+                <p className={emptyCls}>No free tables — every table is occupied, booked or out of service</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* page 3 — occupied tables with running bills */}
+          <TabsContent value="occupied" className="mt-0">
+            <div className={listCls}>
+              {occupiedTables.map((t) => {
+                const occ = ordersByTable.get(t.number) ?? []
+                const total = occ.reduce((s, o) => s + o.totalAmount, 0)
+                const pax = occ.reduce((m, o) => Math.max(m, o.guestCount), 0)
+                const oldest = occ.reduce((a, b) =>
+                  new Date(a.createdAt).getTime() <= new Date(b.createdAt).getTime() ? a : b)
+                return (
+                  <TableRow
+                    key={t.id}
+                    t={t}
+                    onClick={() => onPickTable(t.number)}
+                    right={(
+                      <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                        {occ.length > 1 ? `${occ.length} bills` : fmt(total)} · {elapsedMinutes(oldest.createdAt)}m · {pax} pax
+                      </span>
+                    )}
+                  />
+                )
+              })}
+              {occupiedTables.length === 0 && (
+                <p className={emptyCls}>No occupied tables right now</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* page 4 — today's table reservations */}
+          <TabsContent value="reserved" className="mt-0">
+            <div className={listCls}>
+              {[...reservations]
+                .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
+                .map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                      <CalendarClock className="size-4" />
                     </span>
-                  </span>
-                  <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
-                    {badge.label}
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    aria-label={`Print bill ${o.billNo ?? ''}`}
-                    title="Print bill"
-                    onClick={() => onPrint(o)}
-                  >
-                    <ReceiptText className="size-3.5" />
-                  </button>
-                  <button
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    aria-label={`Take payment for ${o.billNo ?? ''}`}
-                    title="Take payment"
-                    onClick={() => onPay(o)}
-                  >
-                    <Banknote className="size-3.5" />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-          {sorted.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-              No open orders in this outlet
-            </p>
-          )}
-        </div>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold text-foreground">
+                        {r.tableNumber != null ? `T${r.tableNumber} · ` : ''}{r.guestName}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.partySize} pax
+                        {r.guestPhone ? ` · ${r.guestPhone}` : ''}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                      {r.status}
+                    </span>
+                  </div>
+                ))}
+              {reservations.length === 0 && (
+                <p className={emptyCls}>No reservations for this outlet</p>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* page 5 — tables pulled from the floor */}
+          <TabsContent value="oos" className="mt-0">
+            <div className={listCls}>
+              {oosTables.map((t) => (
+                <TableRow
+                  key={t.id}
+                  t={t}
+                  right={(
+                    <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                      Out of Service
+                    </span>
+                  )}
+                />
+              ))}
+              {oosTables.length === 0 && (
+                <p className={emptyCls}>All tables are in service</p>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )

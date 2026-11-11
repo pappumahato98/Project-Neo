@@ -947,7 +947,7 @@ export function usePosAction(pid: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      apiFetch<{ order?: PosOrder; ok?: boolean; billNo?: string | null }>('/api/pos', {
+      apiFetch<{ order?: PosOrder; ok?: boolean; billNo?: string | null; waiter?: string }>('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
