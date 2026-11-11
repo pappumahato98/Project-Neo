@@ -954,7 +954,20 @@ export function usePosAction(pid: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
-      apiFetch<{ order?: PosOrder; ok?: boolean; billNo?: string | null; waiter?: string }>('/api/pos', {
+      apiFetch<{
+        order?: PosOrder
+        ok?: boolean
+        billNo?: string | null
+        waiter?: string
+        /** cancellation ticket issued by cancel_item / cancel_order —
+         *  drives the Cancellation KOT/BOT print (user request) */
+        cancelKot?: {
+          kotSeq: number
+          reason: string
+          scope: 'item' | 'order'
+          items: { name: string; quantity: number }[]
+        }
+      }>('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

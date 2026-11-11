@@ -24,7 +24,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   AlertTriangle, Armchair, ArrowRightLeft, BedDouble, CalendarClock, Check, Clock, Gift, Loader2,
-  Merge, Scissors, Trash2, UserRound, Users, UserX, X, XCircle,
+  Merge, Pencil, Scissors, Trash2, UserRound, Users, UserX, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -801,9 +801,7 @@ export function CompDialog({
             <Gift className="size-4 text-violet-500" /> Complimentary Order
           </DialogTitle>
           <DialogDescription className="text-xs">
-            {order
-              ? `Zero out ${ticketLabel(order)} — ${fmt(order.totalAmount)} · ${order.items.filter((i) => i.status !== 'voided').length} item(s) — as complimentary. No payment is taken.`
-              : 'Zero out the whole order as complimentary — no payment is taken.'}
+            {order ? `Mark ${ticketLabel(order)} (${fmt(order.totalAmount)}) as complimentary.` : 'Mark the order as complimentary.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -838,6 +836,110 @@ export function CompDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── 5b · Rename items (bill presentation) ─────────────────────
+
+/**
+ * Rename Item — set the label that prints on the INVOICE BILL. The original
+ * menu name stays everywhere else: KOT/BOT keep printing it (the kitchen
+ * preps the real item) and the database keeps both names, so any future bill
+ * (re)print shows the renamed label (user request).
+ */
+export function RenameItemsDialog({
+  open, onOpenChange, order, busy, onRename,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  order: PosOrder | null
+  busy: boolean
+  onRename: (itemId: string, displayName: string) => void
+}) {
+  const [edits, setEdits] = React.useState<Record<string, string>>({})
+
+  React.useEffect(() => {
+    if (open) setEdits({})
+  }, [open])
+
+  if (!order) return null
+  const active = order.items.filter((i) => i.status !== 'voided')
+
+  function submitOne(e: React.FormEvent<HTMLFormElement>, itemId: string) {
+    e.preventDefault()
+    const value = (edits[itemId] ?? '').trim()
+    if (!value) { toast.error('Enter a bill name first'); return }
+    onRename(itemId, value)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Pencil className="size-4 text-blue-600" /> Rename Item
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            {ticketLabel(order)} — the new name prints on the invoice bill only. KOT/BOT and records keep the original menu name.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+          {active.map((i) => {
+            const value = edits[i.id] ?? i.displayName ?? ''
+            const dirty = value.trim() !== '' && value.trim() !== (i.displayName ?? '')
+            const renamed = !!i.displayName && i.displayName !== i.name
+            return (
+              <form
+                key={i.id}
+                onSubmit={(e) => submitOne(e, i.id)}
+                className="rounded-xl border border-border bg-card p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-[12px] font-semibold text-foreground" title={i.name}>
+                    {i.name} <span className="font-normal text-muted-foreground">× {i.quantity}</span>
+                  </span>
+                  {renamed && (
+                    <Badge variant="outline" className="shrink-0 gap-1 text-[9px] font-normal text-blue-600">
+                      <Check className="size-3" /> bill name set
+                    </Badge>
+                  )}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <Input
+                    value={value}
+                    onChange={(e) => setEdits((s) => ({ ...s, [i.id]: e.target.value }))}
+                    placeholder={`Bill name (default: ${i.name ?? 'item'})`}
+                    aria-label={`Bill name for ${i.name}`}
+                    className="h-8 text-xs"
+                    maxLength={80}
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="h-8 shrink-0 gap-1 px-2.5 text-[11px]"
+                    disabled={busy || !dirty}
+                  >
+                    {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Pencil className="size-3.5" />}
+                    Save
+                  </Button>
+                </div>
+                {renamed && (
+                  <p className="mt-1 truncate text-[10px] text-muted-foreground">
+                    Bill prints “{i.displayName}” · KOT/BOT prints “{i.name}”
+                  </p>
+                )}
+              </form>
+            )
+          })}
+          {active.length === 0 && (
+            <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+              No punched items on this ticket yet
+            </p>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   )

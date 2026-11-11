@@ -88,6 +88,10 @@ export function BillPrintDialog({
   const activeItems = order.items.filter((i) => i.status !== 'voided')
   const compItems = activeItems.filter((i) => i.isComplimentary)
   const billableItems = activeItems.filter((i) => !i.isComplimentary)
+  // cancellation lines come from the cancel payload (not order.items — the
+  // cancelled rows are already voided by the time the dialog opens)
+  const cancelLines = isCancel ? cancelInfo?.items ?? [] : []
+  const cancelValue = cancelLines.reduce((s, i) => s + (i.quantity ?? 0), 0)
   const subtotal = billableItems.reduce((s, i) => s + i.unitPrice * i.quantity, 0)
   const serviceCharge = order.serviceCharge ?? 0
   const discount = order.discountAmount ?? 0
@@ -131,13 +135,14 @@ export function BillPrintDialog({
     L.push(`<div class="c b">${esc(ticketTitle)}</div>`)
 
     // ── meta grid ──
-    if (isKot) {
-      L.push(row('Ticket:', ticketNo(settings?.kotPrefix, order.id, order.kotSeq)))
-      L.push(row('Time:', fmtTime(order.createdAt)))
+    if (isKot || isCancel) {
+      L.push(row('Ticket:', ticketNo(settings?.kotPrefix, order.id, kotRoundNo)))
+      L.push(row('Time:', fmtTime(isCancel ? new Date().toISOString() : order.createdAt)))
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
       L.push(row('Steward:', order.serverName ?? '—'))
-      if ((order.kotSeq ?? 0) > 1) L.push(row('Round:', `#${order.kotSeq}`))
+      L.push(row('Round:', `#${kotRoundNo}`))
+      L.push(`<div class="c b">** STOP PREPARATION **</div>`)
     } else {
       L.push(`<div class="b">Bill No: ${esc(order.billNo ?? 'DRAFT')}</div>`)
       L.push(row('Date:', new Date(order.settledAt ?? order.createdAt).toLocaleDateString('en-GB')))
@@ -151,7 +156,16 @@ export function BillPrintDialog({
     L.push(rule)
 
     // ── items ──
-    if (isKot) {
+    if (isCancel) {
+      L.push('<div class="r h"><span>CANCELLED ITEM</span><span class="h3">QTY</span></div>')
+      for (const i of cancelLines) {
+        L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}</span></div>`)
+      }
+      L.push(rule)
+      L.push(`<div class="r"><span>CANCELLED QTY</span><span>${cancelValue}</span></div>`)
+      L.push(`<div class="b">REASON:</div>`)
+      L.push(`<div class="c sm pre">${esc(cancelInfo?.reason ?? '')}</div>`)
+    } else if (isKot) {
       for (const i of activeItems) {
         L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
       }
@@ -159,7 +173,7 @@ export function BillPrintDialog({
       L.push('<div class="r h"><span>ITEM</span><span class="h3">QTY&nbsp;&nbsp;RATE&nbsp;&nbsp;&nbsp;&nbsp;AMT</span></div>')
       for (const i of activeItems) {
         L.push(
-          `<div class="i"><span class="nm">${esc(i.name ?? 'Item')}${i.isComplimentary ? ' **COMP**' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
+          `<div class="i"><span class="nm">${esc(billName(i))}${i.isComplimentary ? ' **COMP**' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
           `<span class="nums">${i.quantity}&nbsp;&nbsp;${i.unitPrice.toFixed(0)}&nbsp;&nbsp;${(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</span></div>`,
         )
       }
@@ -167,7 +181,7 @@ export function BillPrintDialog({
     L.push(rule)
 
     // ── totals (bills only) ──
-    if (!isKot) {
+    if (!isKot && !isCancel) {
       L.push(row('Subtotal', subtotal.toFixed(2)))
       if (discount > 0) L.push(row('Discount', `-${discount.toFixed(2)}`))
       if (serviceCharge > 0) L.push(row('Service Charge', serviceCharge.toFixed(2)))
@@ -182,7 +196,7 @@ export function BillPrintDialog({
     if (settings?.printFooter) {
       L.push(`<div class="c pre sm">${esc(settings.printFooter)}</div>`)
     } else {
-      L.push(`<div class="c sm">${isKot ? '— prepare in sequence —' : 'Thank you for dining with us!'}</div>`)
+      L.push(`<div class="c sm">${isCancel ? '— cancellation ticket —' : isKot ? '— prepare in sequence —' : 'Thank you for dining with us!'}</div>`)
     }
     if (order.isComplimentary) L.push('<div class="c b">** COMPLIMENTARY **</div>')
     if (order.splitFromId) L.push('<div class="c sm">split bill</div>')
@@ -227,8 +241,12 @@ export function BillPrintDialog({
       <DialogContent className="max-w-[400px] p-0 overflow-hidden">
         <DialogHeader className="px-4 pt-4 pb-2">
           <DialogTitle className="flex items-center gap-2 text-base">
-            {isKot ? (outletType === 'bar' ? 'Bar Ticket (BOT)' : 'Kitchen Ticket (KOT)') : 'Bill Preview'}
-            {printed && (
+            {isCancel
+              ? (outletType === 'bar' ? 'Cancellation Ticket (BOT)' : 'Cancellation Ticket (KOT)')
+              : isKot
+                ? (outletType === 'bar' ? 'Bar Ticket (BOT)' : 'Kitchen Ticket (KOT)')
+                : 'Bill Preview'}
+            {printed && !isCancel && (
               <Badge variant="outline" className="gap-1 text-[10px] font-normal">
                 <RotateCcw className="h-3 w-3" />
                 Reprint{isKot ? '' : ` ×${order.reprintCount ?? 0}`}
@@ -236,9 +254,11 @@ export function BillPrintDialog({
             )}
           </DialogTitle>
           <DialogDescription className="text-xs">
-            {isKot
-              ? 'Print this ticket for the kitchen / bar preparation queue.'
-              : 'Preview the guest bill — print or reprint the thermal receipt.'}
+            {isCancel
+              ? 'Announce the cancellation to the kitchen / bar — print with the reason.'
+              : isKot
+                ? 'Print this ticket for the kitchen / bar preparation queue.'
+                : 'Preview the guest bill — print or reprint the thermal receipt.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -259,16 +279,15 @@ export function BillPrintDialog({
             </div>
 
             <div className="mt-2 grid grid-cols-2 gap-x-3 border-y border-dashed border-neutral-400 py-1.5 text-[10px]">
-              {isKot ? (
+              {isKot || isCancel ? (
                 <>
-                  <span>Ticket: {ticketNo(settings?.kotPrefix, order.id, order.kotSeq)}</span>
-                  <span className="text-right">{fmtTime(order.createdAt)}</span>
+                  <span>Ticket: {ticketNo(settings?.kotPrefix, order.id, kotRoundNo)}</span>
+                  <span className="text-right">{fmtTime(isCancel ? new Date().toISOString() : order.createdAt)}</span>
                   <span>Table: {order.tableNumber ?? '—'}</span>
                   <span className="text-right">{ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}</span>
                   <span className="col-span-2">Steward: {order.serverName ?? '—'}</span>
-                  {(order.kotSeq ?? 0) > 0 && (
-                    <span className="col-span-2 font-bold">KOT Round #{order.kotSeq}</span>
-                  )}
+                  <span className="col-span-2 font-bold">{(isCancel ? 'CANCEL' : 'KOT')} Round #{kotRoundNo}</span>
+                  {isCancel && <span className="col-span-2 font-bold text-rose-700">** STOP PREPARATION **</span>}
                 </>
               ) : (
                 <>
@@ -285,37 +304,69 @@ export function BillPrintDialog({
             </div>
 
             {/* items */}
-            <table className="mt-2 w-full text-[10px]">
-              <thead>
-                <tr className="border-b border-dashed border-neutral-400">
-                  <th className="w-8 py-0.5 text-left">{isKot ? 'Qty' : 'Qty'}</th>
-                  <th className="py-0.5 text-left">Item</th>
-                  {!isKot && <th className="w-14 py-0.5 text-right">Rate</th>}
-                  {!isKot && <th className="w-14 py-0.5 text-right">Amt</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {activeItems.map((i) => (
-                  <tr key={i.id} className="align-top">
-                    <td className="py-0.5">{isKot ? <span className="text-[13px] font-bold">{i.quantity}</span> : i.quantity}</td>
-                    <td className="py-0.5">
-                      {i.name ?? 'Item'}
-                      {i.isComplimentary && <span className="ml-1 font-bold">** COMP **</span>}
-                      {i.notes && <div className="text-[9px] italic">↳ {i.notes}</div>}
-                      {isKot && i.status === 'served' && <div className="text-[9px] uppercase opacity-60">served</div>}
-                    </td>
-                    {!isKot && <td className="py-0.5 text-right">{i.unitPrice.toFixed(0)}</td>}
-                    {!isKot && <td className="py-0.5 text-right">{(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</td>}
+            {isCancel ? (
+              <div className="mt-2">
+                <table className="w-full text-[10px]">
+                  <thead>
+                    <tr className="border-b border-dashed border-neutral-400">
+                      <th className="w-8 py-0.5 text-left">Qty</th>
+                      <th className="py-0.5 text-left">Cancelled Item</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cancelLines.map((i, idx) => (
+                      <tr key={idx} className="align-top">
+                        <td className="py-0.5 text-[13px] font-bold">{i.quantity}</td>
+                        <td className="py-0.5">{i.name ?? 'Item'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mt-2 flex justify-between border-t border-dashed border-neutral-400 pt-1.5 text-[10px] font-bold">
+                  <span>CANCELLED QTY</span>
+                  <span>{cancelValue}</span>
+                </div>
+                <div className="mt-2 rounded-sm border border-rose-400 bg-rose-50 px-2 py-1.5 text-[10px]">
+                  <span className="font-bold">REASON:</span>{' '}
+                  <span className="italic">{cancelInfo?.reason ?? ''}</span>
+                </div>
+              </div>
+            ) : (
+              <table className="mt-2 w-full text-[10px]">
+                <thead>
+                  <tr className="border-b border-dashed border-neutral-400">
+                    <th className="w-8 py-0.5 text-left">{isKot ? 'Qty' : 'Qty'}</th>
+                    <th className="py-0.5 text-left">Item</th>
+                    {!isKot && <th className="w-14 py-0.5 text-right">Rate</th>}
+                    {!isKot && <th className="w-14 py-0.5 text-right">Amt</th>}
                   </tr>
-                ))}
-                {activeItems.length === 0 && (
-                  <tr><td colSpan={isKot ? 2 : 4} className="py-2 text-center opacity-60">No items</td></tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {activeItems.map((i) => (
+                    <tr key={i.id} className="align-top">
+                      <td className="py-0.5">{isKot ? <span className="text-[13px] font-bold">{i.quantity}</span> : i.quantity}</td>
+                      <td className="py-0.5">
+                        {billName(i)}
+                        {i.isComplimentary && <span className="ml-1 font-bold">** COMP **</span>}
+                        {i.notes && <div className="text-[9px] italic">↳ {i.notes}</div>}
+                        {isKot && i.status === 'served' && <div className="text-[9px] uppercase opacity-60">served</div>}
+                        {!isKot && i.displayName && i.displayName !== i.name && (
+                          <div className="text-[9px] italic opacity-60">bill name</div>
+                        )}
+                      </td>
+                      {!isKot && <td className="py-0.5 text-right">{i.unitPrice.toFixed(0)}</td>}
+                      {!isKot && <td className="py-0.5 text-right">{(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</td>}
+                    </tr>
+                  ))}
+                  {activeItems.length === 0 && (
+                    <tr><td colSpan={isKot ? 2 : 4} className="py-2 text-center opacity-60">No items</td></tr>
+                  )}
+                </tbody>
+              </table>
+            )}
 
             {/* totals — bills only */}
-            {!isKot && (
+            {!isKot && !isCancel && (
               <div className="mt-2 space-y-0.5 border-t border-dashed border-neutral-400 pt-1.5 text-[10px]">
                 <div className="flex justify-between"><span>Subtotal</span><span>{subtotal.toFixed(2)}</span></div>
                 {discount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{discount.toFixed(2)}</span></div>}
@@ -336,7 +387,7 @@ export function BillPrintDialog({
               {settings?.printFooter ? (
                 <pre className="whitespace-pre-wrap font-mono text-[9px]">{settings.printFooter}</pre>
               ) : (
-                <>{isKot ? '— prepare in sequence —' : 'Thank you for dining with us!'}</>
+                <>{isCancel ? '— cancellation ticket —' : isKot ? '— prepare in sequence —' : 'Thank you for dining with us!'}</>
               )}
               {order.isComplimentary && <div className="mt-1 font-bold">** COMPLIMENTARY **</div>}
               {order.splitFromId && <div className="mt-1">split bill</div>}
@@ -349,7 +400,7 @@ export function BillPrintDialog({
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Close</Button>
           <Button size="sm" onClick={handlePrint} className="gap-1.5">
             <Printer className="h-4 w-4" />
-            {printed ? 'Reprint' : 'Print'} {isKot ? 'Ticket' : 'Bill'}
+            {isCancel ? 'Print Cancellation' : printed ? 'Reprint' : 'Print'} {isKot || isCancel ? 'Ticket' : 'Bill'}
           </Button>
         </div>
       </DialogContent>

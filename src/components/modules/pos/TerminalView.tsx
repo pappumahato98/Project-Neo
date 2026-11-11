@@ -86,10 +86,10 @@ import {
   type PosCompany,
 } from './pos-data'
 import { PaymentSheet } from './PaymentSheet'
-import { BillPrintDialog } from './BillPrint'
+import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
   AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
-  MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
+  MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
@@ -329,12 +329,15 @@ export function TerminalView({
   const [compDlg, setCompDlg] = React.useState(false)
   const [cancelOrderDlg, setCancelOrderDlg] = React.useState(false)
   const [cancelItem, setCancelItem] = React.useState<PosOrderItem | null>(null)
+  const [renameDlg, setRenameDlg] = React.useState(false)
   const [resvDlg, setResvDlg] = React.useState(false)
   const [billPrint, setBillPrint] = React.useState<{
     open: boolean
-    mode: 'bill' | 'kot'
+    mode: 'bill' | 'kot' | 'cancel_kot'
     orderId: string | null
     snapshot: PosOrder | null
+    /** cancellation payload — drives the cancel_kot preview (user request) */
+    cancelInfo?: CancelKotInfo | null
   }>({ open: false, mode: 'bill', orderId: null, snapshot: null })
 
   const orderSectionRef = React.useRef<HTMLElement | null>(null)
@@ -979,10 +982,23 @@ export function TerminalView({
 
   function handleCancelOrder(reason: string) {
     if (!activeOrder) return
+    // snapshot BEFORE the cancel — the cancellation ticket prints the
+    // pre-cancel context (table, steward) even though the order turns
+    // cancelled and leaves the open-orders list (user request: cancel →
+    // KOT/BOT with reason).
+    const snapshot = activeOrder
     action.mutate(
       { action: 'cancel_order', orderId: activeOrder.id, reason },
       {
-        onSuccess: () => { toast.success('Ticket cancelled'); setCancelOrderDlg(false); resetTicket() },
+        onSuccess: (res) => {
+          setCancelOrderDlg(false)
+          resetTicket()
+          if (res.cancelKot) {
+            setBillPrint({ open: true, mode: 'cancel_kot', orderId: snapshot.id, snapshot, cancelInfo: res.cancelKot })
+          } else {
+            toast.success('Ticket cancelled')
+          }
+        },
         onError: (e: Error) => toast.error(e.message || 'Could not cancel ticket'),
       },
     )
@@ -993,8 +1009,28 @@ export function TerminalView({
     action.mutate(
       { action: 'cancel_item', itemId: cancelItem.id, reason },
       {
-        onSuccess: () => { toast.success('Item cancelled'); setCancelItem(null) },
+        onSuccess: (res) => {
+          setCancelItem(null)
+          if (res.cancelKot) {
+            const order = res.order ?? activeOrder
+            if (order) setBillPrint({ open: true, mode: 'cancel_kot', orderId: order.id, snapshot: order, cancelInfo: res.cancelKot })
+          } else {
+            toast.success('Item cancelled')
+          }
+        },
         onError: (e: Error) => toast.error(e.message || 'Could not cancel item'),
+      },
+    )
+  }
+
+  /** Rename Item — sets the bill-only label; KOT/BOT and the database keep
+   *  the original menu name (user request). */
+  function handleRenameItem(itemId: string, displayName: string) {
+    action.mutate(
+      { action: 'rename_item', itemId, displayName },
+      {
+        onSuccess: () => toast.success(`Bill name set — “${displayName}”`),
+        onError: (e: Error) => toast.error(e.message || 'Could not rename the item'),
       },
     )
   }
@@ -1004,9 +1040,17 @@ export function TerminalView({
     setBillPrint({ open: true, mode, orderId: order.id, snapshot: order })
   }
 
-  /** Print / reprint from inside the BillPrintDialog → logs print_bill / print_kot. */
+  /** Print / reprint from inside the BillPrintDialog → logs print_bill / print_kot.
+   *  Cancellation tickets log as print_kot — they ARE kitchen tickets. */
   function handlePrinted() {
     if (!billPrint.orderId) return
+    if (billPrint.mode === 'cancel_kot') {
+      action.mutate(
+        { action: 'print_kot', orderId: billPrint.orderId },
+        { onError: () => { /* logged silently — the preview already confirmed */ } },
+      )
+      return
+    }
     action.mutate(
       { action: billPrint.mode === 'kot' ? 'print_kot' : 'print_bill', orderId: billPrint.orderId },
       {
@@ -1690,7 +1734,7 @@ export function TerminalView({
                               + '\nDouble-click to see all orders for this table'
                             }
                             className={cn(
-                              'w-full rounded-xl border p-2.5 text-left transition-all',
+                              'flex w-full min-h-24 flex-col rounded-xl border p-2.5 text-left transition-all',
                               selected
                                 ? // selection glow — unmistakable pre-order feedback
                                   'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
@@ -2226,6 +2270,12 @@ export function TerminalView({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
+                {/* Open Order — jump straight into the menu sheet with this
+                    ticket's details loaded, ready to punch more items */}
+                <DropdownMenuItem onClick={() => setAllOrdersOpen(true)}>
+                  <BookOpen className="size-4" /> Open Order
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setGuestDlg(true)}>
                   <UserRound className="size-4" /> Guest details &amp; notes
                 </DropdownMenuItem>
@@ -2240,6 +2290,11 @@ export function TerminalView({
                   <ArrowRightLeft className="size-4" /> Table transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                {/* Rename Item — bill prints the new label; KOT/BOT + records
+                    keep the original menu name (user request) */}
+                <DropdownMenuItem onClick={() => setRenameDlg(true)}>
+                  <Pencil className="size-4" /> Rename Item
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setCompDlg(true)}>
                   <Gift className="size-4" /> Complimentary Order
                 </DropdownMenuItem>
@@ -2307,6 +2362,13 @@ export function TerminalView({
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[13px] font-semibold text-foreground" title={i.name}>{i.name}</p>
+                        {/* renamed bill label — the invoice prints this name;
+                            KOT/BOT keep the original (user request: Rename Item) */}
+                        {i.displayName && i.displayName !== i.name && (
+                          <p className="truncate text-[10px] italic text-blue-600 dark:text-blue-400" title={`Invoice bill prints “${i.displayName}” · KOT/BOT keeps “${i.name}”`}>
+                            bill: {i.displayName}
+                          </p>
+                        )}
                         <p className="text-[11px] text-muted-foreground">
                           {fmt(i.unitPrice)}{i.notes ? ` · ${i.notes}` : ''}
                         </p>
@@ -2330,6 +2392,16 @@ export function TerminalView({
                           <Plus className="size-3.5" />
                         </button>
                       </div>
+                      {/* rename on the bill — opens the Rename Item dialog */}
+                      <button
+                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        aria-label={`Rename ${i.name} on the bill`}
+                        title="Rename on the bill — KOT/BOT keeps the original name"
+                        disabled={busy}
+                        onClick={() => setRenameDlg(true)}
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Cancel ${i.name}`}
@@ -2658,7 +2730,17 @@ export function TerminalView({
         settings={settings}
         outletType={billPrintOutletType}
         mode={billPrint.mode}
+        cancelInfo={billPrint.cancelInfo}
         onPrinted={handlePrinted}
+      />
+
+      {/* Rename Item — bill-only labels; KOT/BOT keep the original names */}
+      <RenameItemsDialog
+        open={renameDlg}
+        onOpenChange={setRenameDlg}
+        order={activeOrder}
+        busy={busy}
+        onRename={handleRenameItem}
       />
 
       <MenuManagerDialog
@@ -2938,7 +3020,7 @@ function TableOrdersDialog({
             return (
               <div
                 key={o.id}
-                className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
+                className="flex min-h-16 items-center gap-2.5 rounded-xl border border-border bg-card p-3 shadow-sm"
               >
                 <button
                   className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
@@ -2959,20 +3041,20 @@ function TableOrdersDialog({
                 </button>
                 <div className="flex shrink-0 items-center gap-0.5">
                   <button
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     aria-label={`Print bill ${o.billNo ?? ''}`}
                     title="Print bill"
                     onClick={() => onPrint(o)}
                   >
-                    <ReceiptText className="size-3.5" />
+                    <ReceiptText className="size-4" />
                   </button>
                   <button
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     aria-label={`Take payment for ${o.billNo ?? ''}`}
                     title="Take payment"
                     onClick={() => onPay(o)}
                   >
-                    <Banknote className="size-3.5" />
+                    <Banknote className="size-4" />
                   </button>
                 </div>
               </div>
@@ -3037,7 +3119,7 @@ function AllOrdersDialog({
       ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
       : undefined
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
+      <div className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
         <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
           <TypeIcon className="size-5" />
         </span>
@@ -3085,7 +3167,7 @@ function AllOrdersDialog({
   function TableRow({ t, right, onClick }: { t: PosTable; right?: React.ReactNode; onClick?: () => void }) {
     return (
       <button
-        className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-colors hover:border-blue-300 hover:bg-muted/40"
+        className="flex min-h-16 w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-colors hover:border-blue-300 hover:bg-muted/40"
         onClick={onClick}
         title={onClick ? 'Seat / open this table' : undefined}
       >
