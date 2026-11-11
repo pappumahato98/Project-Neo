@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
 
   const t0 = Date.now()
   const counts: Record<string, number> = {}
-  let roomIdsToOccupy: string[] = []
+  const roomIdsToOccupy: string[] = []
 
   try {
     // ── Step 0: Query reference data ───────────────────────────────────────
@@ -1066,7 +1066,7 @@ export async function POST(req: NextRequest) {
 
     // ── r) Ledger Accounts (40+ hospitality accounts) ───────────────
     const existingLedger = await db.ledgerAccount.count()
-    let ledgerMap: Record<string, string> = {}
+    const ledgerMap: Record<string, string> = {}
     if (existingLedger === 0) {
       const accounts = [
         // ASSETS (1xxx)

@@ -345,7 +345,7 @@ export async function POST(req: NextRequest) {
     // ── Step 7: Seed/reset default users ──
     log('Step 7/7: Checking default users...')
     let usersSeeded = 0
-    let usersUpdated = 0
+    const usersUpdated = 0
     try {
       const { db } = await import('@/lib/db')
       const { hash } = await import('bcryptjs')

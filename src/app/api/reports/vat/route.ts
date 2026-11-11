@@ -114,8 +114,8 @@ export async function GET(request: NextRequest) {
         .filter(a => isVATAccount(a.code, a.name))
         .map(a => a.id)
 
-      let outputLines: VATLine[] = []
-      let inputLines: VATLine[] = []
+      const outputLines: VATLine[] = []
+      const inputLines: VATLine[] = []
       let totalOutputVAT = 0
       let totalInputVAT = 0
 

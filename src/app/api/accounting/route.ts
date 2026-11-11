@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Enrich entries with per-line running balance and totals
-    let runningBalance = openingBalance
+    const runningBalance = openingBalance
     const enrichedEntries = entries.map((entry) => {
       let entryDebit = 0
       let entryCredit = 0

@@ -105,7 +105,7 @@ export function SettingsView() {
     setDefaultOutletId(prefs.defaultOutletId)
     setCollapseSidebar(prefs.collapseSidebar)
     // one-shot init from localStorage — setState here is intentional
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+     
   }, [user?.id])
 
   function saveDefaultOutlet(v: string) {

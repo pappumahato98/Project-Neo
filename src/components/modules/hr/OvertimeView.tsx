@@ -113,7 +113,7 @@ function calculateOtHours(startTime: string, endTime: string): number {
   if (!startTime || !endTime) return 0
   const [sh, sm] = startTime.split(':').map(Number)
   const [eh, em] = endTime.split(':').map(Number)
-  let startMinutes = sh * 60 + sm
+  const startMinutes = sh * 60 + sm
   let endMinutes = eh * 60 + em
   // Handle overnight OT (e.g., 22:00 to 02:00)
   if (endMinutes <= startMinutes) endMinutes += 24 * 60

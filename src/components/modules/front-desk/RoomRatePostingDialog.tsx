@@ -148,7 +148,7 @@ export function RoomRatePostingDialog({
     const roomRate = reservation.roomRate || 0
     const rows: NightRow[] = []
 
-    let current = new Date(checkInDate)
+    const current = new Date(checkInDate)
     while (current < checkOutDate) {
       const currentStr = toLocalDateStr(current)
       const isFuture = currentStr > todayStr

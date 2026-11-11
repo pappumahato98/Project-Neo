@@ -90,7 +90,7 @@ export function formatNPR(amount: number): string {
     const lastThree = str.slice(-3)
     const remaining = str.slice(0, -3)
     // Group remaining in pairs from right
-    let groups: string[] = []
+    const groups: string[] = []
     let pos = remaining.length
     while (pos > 0) {
       const start = Math.max(0, pos - 2)
@@ -115,7 +115,7 @@ export function formatNPRDecimal(amount: number): string {
     if (str.length <= 3) return str
     const lastThree = str.slice(-3)
     const remaining = str.slice(0, -3)
-    let groups: string[] = []
+    const groups: string[] = []
     let pos = remaining.length
     while (pos > 0) {
       const start = Math.max(0, pos - 2)
