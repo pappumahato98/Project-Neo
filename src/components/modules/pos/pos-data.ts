@@ -72,6 +72,9 @@ export interface PosOrderItem {
   id: string
   menuItemId: string
   name?: string
+  /** customer-facing label printed on the INVOICE BILL only — the KOT/BOT
+   *  and the database keep the original menu name (user request: Rename Item) */
+  displayName?: string | null
   quantity: number
   unitPrice: number
   totalPrice: number
@@ -80,6 +83,8 @@ export interface PosOrderItem {
   voidReason?: string | null
   isComplimentary?: boolean
   compReason?: string | null
+  /** KOT round that announced this item's cancellation (cancel report) */
+  cancelKotNo?: number | null
 }
 
 export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment'
@@ -522,6 +527,8 @@ export interface CancelRow {
   outletName: string | null
   tableNumber: number | null
   billNo: string | null
+  /** cancellation ticket number issued to the kitchen/bar (KOT-XXXXXX-N) */
+  kotNo?: string | null
   name: string
   quantity: number
   value: number

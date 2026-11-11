@@ -983,6 +983,38 @@ async function handlePosPost(request: NextRequest) {
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
     }
 
+    // ── rename_item (bill presentation) ──
+    // Sets the customer-facing label printed on the INVOICE BILL. The
+    // original menu name is untouched: KOT/BOT keep printing it, the DB
+    // keeps both, and any future bill (re)print shows the renamed label.
+    if (action === 'rename_item') {
+      const itemId = String(body.itemId ?? '')
+      const displayName = String(body.displayName ?? '').trim()
+      if (!itemId) return bad('itemId is required')
+      if (!displayName) return bad('A new bill name is required')
+      if (displayName.length > 80) return bad('Bill name is too long (max 80 chars)')
+      const item = await db.orderItem.findFirst({
+        where: { id: itemId, propertyId },
+        include: { order: true, menuItem: { select: { name: true } } },
+      })
+      if (!item) return bad('Item not found', 404)
+      if (isTerminal(item.order.status)) return bad('Order is already settled')
+      if (displayName === item.menuItem.name) return bad('The bill name matches the original item name')
+
+      await db.orderItem.update({ where: { id: itemId }, data: { displayName } })
+      if (displayName !== (item.displayName ?? '')) {
+        await logActivity(
+          propertyId,
+          item.orderId,
+          'item_renamed',
+          `${item.menuItem.name} → “${displayName}” (bill name)`,
+          postedBy,
+        )
+      }
+      const order = await recomputeOrder(item.orderId)
+      return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
+    }
+
     // ── update_order_status ──
     if (action === 'update_order_status') {
       const orderId = String(body.orderId ?? '')
@@ -1744,8 +1776,18 @@ async function handlePosPost(request: NextRequest) {
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
 
-      // keep quantity — cancel reports value the item at unitPrice × quantity
-      await db.orderItem.update({ where: { id: itemId }, data: { status: 'voided', voidReason: reason } })
+      // keep quantity — cancel reports value the item at unitPrice × quantity.
+      // The cancellation gets its own KOT/BOT round so the kitchen/bar is
+      // formally told to stop preparing, with the reason on the ticket.
+      const kotRound = await db.posOrder.update({
+        where: { id: item.orderId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true },
+      })
+      await db.orderItem.update({
+        where: { id: itemId },
+        data: { status: 'voided', voidReason: reason, cancelKotNo: kotRound.kotSeq },
+      })
       const order = await recomputeOrder(item.orderId)
       await logActivity(
         propertyId,
@@ -1754,7 +1796,25 @@ async function handlePosPost(request: NextRequest) {
         `${item.menuItem.name} × ${item.quantity} — ${reason}`,
         postedBy,
       )
-      return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
+      await logActivity(
+        propertyId,
+        item.orderId,
+        'kot_cancelled',
+        `CANCEL KOT #${kotRound.kotSeq} — ${item.menuItem.name} × ${item.quantity} — ${reason}`,
+        postedBy,
+      )
+      return NextResponse.json(
+        {
+          order: order ? serializeOrder(order) : null,
+          cancelKot: {
+            kotSeq: kotRound.kotSeq,
+            reason,
+            scope: 'item' as const,
+            items: [{ name: item.menuItem.name ?? 'Item', quantity: item.quantity }],
+          },
+        },
+        { headers: NO_STORE },
+      )
     }
 
     // ── cancel_order ──
@@ -1763,21 +1823,55 @@ async function handlePosPost(request: NextRequest) {
       const reason = String(body.reason ?? '').trim()
       if (!orderId) return bad('orderId is required')
       if (!reason) return bad('A cancel reason is required')
-      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { items: { include: { menuItem: { select: { name: true } } } } },
+      })
       if (!order) return bad('Order not found', 404)
       if (order.paymentStatus !== 'unpaid') {
         return bad('Settled orders must be unsettled or refunded, not cancelled')
       }
       if (order.status === 'cancelled') return NextResponse.json({ ok: true }, { headers: NO_STORE })
 
+      // cancellation KOT/BOT — a fresh round number announces the stop to
+      // the kitchen/bar with the reason; every sent item is voided with it.
+      const kotRound = await db.posOrder.update({
+        where: { id: orderId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true },
+      })
+      const cancelledItems = order.items
+        .filter((i) => i.status !== 'voided')
+        .map((i) => ({ name: i.menuItem?.name ?? 'Item', quantity: i.quantity }))
       await db.posOrder.update({
         where: { id: orderId },
-        data: { status: 'cancelled', cancelledAt: new Date(), cancelReason: reason },
+        data: { status: 'cancelled', cancelledAt: new Date(), cancelReason: reason, cancelKotNo: kotRound.kotSeq },
       })
-      await db.orderItem.updateMany({ where: { orderId }, data: { status: 'voided' } })
+      await db.orderItem.updateMany({
+        where: { orderId, status: { not: 'voided' } },
+        data: { status: 'voided', cancelKotNo: kotRound.kotSeq },
+      })
       await releaseTable(propertyId, order.outletId, order.tableNumber)
       await logActivity(propertyId, orderId, 'order_cancelled', reason, postedBy)
-      return NextResponse.json({ ok: true }, { headers: NO_STORE })
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_cancelled',
+        `CANCEL KOT #${kotRound.kotSeq} — whole ticket (${cancelledItems.length} item${cancelledItems.length === 1 ? '' : 's'}) — ${reason}`,
+        postedBy,
+      )
+      return NextResponse.json(
+        {
+          ok: true,
+          cancelKot: {
+            kotSeq: kotRound.kotSeq,
+            reason,
+            scope: 'order' as const,
+            items: cancelledItems,
+          },
+        },
+        { headers: NO_STORE },
+      )
     }
 
     // ── unsettle_order (reopen a settled bill; reverses folio & journal) ──

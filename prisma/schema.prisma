@@ -610,6 +610,9 @@ model PosOrder {
   company         PosCompany? @relation(fields: [companyId], references: [id])
   cancelledAt    DateTime?
   cancelReason   String?
+  // KOT round number that announced the whole-order cancellation to the
+  // kitchen/bar — printed on the cancellation ticket, tracked in reports.
+  cancelKotNo    Int?
   splitFromId    String? // parent order this bill was split from
   mergedFrom     String? // JSON array of source order ids merged into this bill
   voidedAt       DateTime?
@@ -696,6 +699,14 @@ model OrderItem {
   voidReason      String?
   isComplimentary Boolean  @default(false)
   compReason      String?
+  // ── rename (bill presentation) ──
+  // Customer-facing label printed on the INVOICE BILL only. The original
+  // menu name stays on the MenuItem row and keeps printing on KOT/BOT, so
+  // the kitchen always sees the real item; DB keeps both names.
+  displayName     String?
+  // KOT round number that announced this item's CANCELLATION to the
+  // kitchen/bar (null until the item is cancelled) — feeds the cancel report.
+  cancelKotNo     Int?
   createdAt  DateTime @default(now())
 
   propertyId String   @default("prop-001")

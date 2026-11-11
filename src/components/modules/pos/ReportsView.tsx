@@ -928,6 +928,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
               <th className={TH}>Item / Order</th>
               <th className={THR}>Qty</th>
               <th className={THR}>Value</th>
+              <th className={TH}>KOT/BOT</th>
               <th className={TH}>Reason</th>
               <th className={TH}>Server</th>
             </tr>
@@ -946,18 +947,19 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
                 <td className={TD + ' max-w-[200px] truncate font-medium'}>{r.name}</td>
                 <td className={TDR}>{r.quantity}</td>
                 <td className={TDR + ' font-semibold text-rose-600'}>{fmt(r.value)}</td>
+                <td className={TD + ' whitespace-nowrap font-mono text-[10px] text-muted-foreground'} title={r.kotNo ?? undefined}>{r.kotNo ?? '—'}</td>
                 <td className={TD + ' max-w-[200px] truncate text-muted-foreground'}>{r.reason ?? '—'}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.userName ?? '—'}</td>
               </tr>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={9} />}
+            {rows.length === 0 && <EmptyRow colSpan={10} />}
           </tbody>
           {rows.length > 0 && (
             <tfoot>
               <tr>
                 <td className={TF} colSpan={6}>{rows.length} cancellation(s)</td>
                 <td className={TF + ' text-rose-600'}>{fmt(totalValue)}</td>
-                <td className={TF} colSpan={2} />
+                <td className={TF} colSpan={3} />
               </tr>
             </tfoot>
           )}
@@ -1250,8 +1252,8 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
     case 'cancel': {
       const rows = data.rows as CancelRow[]
       return [
-        ['Type', 'Date', 'Outlet', 'Table', 'Item / Order', 'Qty', 'Value', 'Reason', 'Server'],
-        ...rows.map((r) => [r.type, fmtDateTime(r.createdAt), r.outletName, r.tableNumber, r.name, r.quantity, r.value, r.reason, r.userName]),
+        ['Type', 'Date', 'Outlet', 'Table', 'Item / Order', 'Qty', 'Value', 'KOT/BOT', 'Reason', 'Server'],
+        ...rows.map((r) => [r.type, fmtDateTime(r.createdAt), r.outletName, r.tableNumber, r.name, r.quantity, r.value, r.kotNo, r.reason, r.userName]),
       ]
     }
     case 'void': {

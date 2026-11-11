@@ -808,11 +808,6 @@ export function CompDialog({
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
-          <p className="flex items-start gap-1.5 rounded-lg border border-violet-200 bg-violet-50 p-2 text-[11px] leading-relaxed text-violet-700 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-300">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            Requires <strong>managerial or admin approval</strong> — comps skip payment, hit revenue reports, and are logged to the audit trail with the reason and approving manager. Only Manager / GM / Admin accounts can complete this action.
-          </p>
-
           <ReasonField
             value={reason}
             onChange={setReason}
@@ -831,9 +826,6 @@ export function CompDialog({
               placeholder="e.g. S. Karki (F&B Manager)"
               className="h-8 text-xs"
             />
-            <p className="text-[10px] leading-snug text-muted-foreground">
-              The approver is cross-checked against your signed-in account — a cashier token is rejected by the server.
-            </p>
           </div>
 
           <DialogFooter className="gap-2">

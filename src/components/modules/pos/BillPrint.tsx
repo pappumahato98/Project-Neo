@@ -2,8 +2,13 @@
 
 /**
  * BillPrintDialog — thermal-receipt style preview + print for
- *   • Guest Bill   (mode: 'bill')  — with totals, VAT, BS date
- *   • KOT / BOT    (mode: 'kot')   — kitchen (bar) order ticket
+ *   • Guest Bill   (mode: 'bill')       — totals, VAT, BS date; shows the
+ *                                        RENAMED item labels (displayName)
+ *   • KOT / BOT    (mode: 'kot')        — kitchen (bar) order ticket; always
+ *                                        shows the ORIGINAL menu names
+ *   • Cancellation (mode: 'cancel_kot') — KOT/BOT announcing a cancelled
+ *                                        order/item to the kitchen with the
+ *                                        reason (user request)
  * Purely presentational: the caller decides when to log the
  * print_bill / print_kot action via the onPrinted callback.
  */
@@ -20,6 +25,15 @@ import {
   fmt, fmtTime, ORDER_TYPE_LABEL, PAYMENT_STATUS_LABEL,
   type PosOrder, type PosSettings,
 } from './pos-data'
+
+/** Payload returned by cancel_item / cancel_order — drives the
+ *  cancellation ticket (cancelled lines + reason + round number). */
+export interface CancelKotInfo {
+  kotSeq: number
+  reason: string
+  scope: 'item' | 'order'
+  items: { name: string; quantity: number }[]
+}
 
 function bsDateOf(iso: string | null | undefined): string {
   if (!iso) return ''
@@ -47,20 +61,29 @@ export interface BillPrintDialogProps {
   settings?: PosSettings | null
   /** 'bar' outlets print a BOT instead of a KOT */
   outletType?: string | null
-  mode: 'bill' | 'kot'
+  mode: 'bill' | 'kot' | 'cancel_kot'
+  /** cancellation payload — required in 'cancel_kot' mode */
+  cancelInfo?: CancelKotInfo | null
   /** called when the user hits Print — caller logs print_bill / print_kot */
   onPrinted?: () => void
 }
 
 export function BillPrintDialog({
-  open, onOpenChange, order, settings, outletType, mode, onPrinted,
+  open, onOpenChange, order, settings, outletType, mode, cancelInfo, onPrinted,
 }: BillPrintDialogProps) {
   if (!order) return null
 
   const isKot = mode === 'kot'
-  const ticketTitle = isKot
-    ? outletType === 'bar' ? 'BOT — BAR ORDER TICKET' : 'KOT — KITCHEN ORDER TICKET'
-    : 'GUEST BILL'
+  const isCancel = mode === 'cancel_kot'
+  const ticketTitle = isCancel
+    ? outletType === 'bar' ? 'BOT — CANCELLATION' : 'KOT — CANCELLATION'
+    : isKot
+      ? outletType === 'bar' ? 'BOT — BAR ORDER TICKET' : 'KOT — KITCHEN ORDER TICKET'
+      : 'GUEST BILL'
+  // The invoice BILL shows the renamed labels; KOT/BOT (and cancellations)
+  // always show the ORIGINAL menu names so the kitchen preps the real item.
+  const billName = (i: { name?: string; displayName?: string | null }) =>
+    (mode === 'bill' ? i.displayName || i.name : i.name) ?? 'Item'
 
   const activeItems = order.items.filter((i) => i.status !== 'voided')
   const compItems = activeItems.filter((i) => i.isComplimentary)
@@ -73,6 +96,8 @@ export function BillPrintDialog({
   const roundOff = Math.round((subtotal - discount + serviceCharge + tax - total) * 100) / 100
   const bs = bsDateOf(order.settledAt ?? order.createdAt)
   const printed = isKot ? !!order.kotPrintedAt : !!order.billPrintedAt
+  // the cancellation round number replaces the order's round on the ticket
+  const kotRoundNo = isCancel ? cancelInfo?.kotSeq ?? order.kotSeq : order.kotSeq
 
   const handlePrint = () => {
     onPrinted?.()

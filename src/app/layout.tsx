@@ -71,8 +71,10 @@ export default function RootLayout({
         {/* POS-first toast placement — top-right keeps action feedback
             (order sent, ticket opened, guest filled, …) clear of the header
             order-type pills and the Order Details toolbar, and never covers
-            the payment sheet footer or the mobile order bar. */}
-        <Toaster position="top-right" />
+            the payment sheet footer or the mobile order bar.
+            3s duration — POS notifications are glance-and-go confirmations
+            (user request: show only three seconds). */}
+        <Toaster position="top-right" duration={3000} />
         {/* Stale-bundle auto-recovery (pre-hydration layer).
             Catches chunk/dynamic-import failures that happen before React mounts.
             Shares the 'meridian-stale-reload' session guard with the

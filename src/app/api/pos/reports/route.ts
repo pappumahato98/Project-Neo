@@ -419,7 +419,7 @@ export async function GET(request: NextRequest) {
           } as Parameters<typeof db.orderItem.findMany>[0]['where'],
           include: {
             menuItem: { select: { name: true } },
-            order: { select: { tableNumber: true, billNo: true, serverName: true, outlet: { select: { name: true } } } },
+            order: { select: { id: true, tableNumber: true, billNo: true, serverName: true, outlet: { select: { name: true } } } },
           },
         }),
         db.posOrder.findMany({
@@ -443,6 +443,11 @@ export async function GET(request: NextRequest) {
         outletName: it.order?.outlet?.name ?? null,
         tableNumber: it.order?.tableNumber ?? null,
         billNo: it.order?.billNo ?? null,
+        // cancellation ticket issued to the kitchen/bar (user request:
+        // cancel → KOT/BOT with reason, tracked here)
+        kotNo: it.cancelKotNo != null && it.order
+          ? `KOT-${it.order.id.slice(-6).toUpperCase()}-${it.cancelKotNo}`
+          : null,
         name: it.menuItem?.name ?? 'Item',
         quantity: it.quantity,
         value: round2(it.unitPrice * it.quantity),
@@ -456,6 +461,7 @@ export async function GET(request: NextRequest) {
         outletName: o.outlet?.name ?? null,
         tableNumber: o.tableNumber,
         billNo: normBillNo(o.billNo),
+        kotNo: o.cancelKotNo != null ? `KOT-${o.id.slice(-6).toUpperCase()}-${o.cancelKotNo}` : null,
         name: `Table ${o.tableNumber ?? '—'} — ${o.guestName ?? 'Guest'}`,
         quantity: o.items.reduce((s, i) => s + i.quantity, 0),
         value: round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),

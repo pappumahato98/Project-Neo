@@ -50,7 +50,7 @@ import {
   EllipsisVertical, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
   Users, RefreshCw, Timer, Pencil, Link2, X,
-  Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft,
+  Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -765,6 +765,11 @@ export function TerminalView({
         ? guest != null || activeOrder
         : true)
 
+  /** The ticket already carries a KOT/BOT round — it has been punched, so
+   *  further sends are NEW rounds ("Send to Kitchen"), never "Order Punched"
+   *  again (user request: don't show Order Punched after the KOT/BOT). */
+  const alreadyPunched = activeOrder != null && (activeOrder.kotSeq ?? 0) > 0
+
   function sendOrder(
     onSent?: (order: PosOrder | null) => void,
     opts?: { printKot?: boolean },
@@ -805,11 +810,17 @@ export function TerminalView({
         setCart([])
         setPreGuestDetails(null)
         const round = created?.kotSeq ?? 0
-        toast.success(
-          activeOrder
-            ? `Items added — KOT round #${round || 1} punched`
-            : `Order punched — ticket opened (KOT #${round || 1})`,
-        )
+        // No toast when the KOT/BOT dialog opens right away — the printed
+        // ticket IS the confirmation (user request: don't show "order
+        // punched" after the KOT/BOT). The payment-sheet path (printKot
+        // false) still gets a small glance confirmation.
+        if (opts?.printKot === false) {
+          toast.success(
+            activeOrder
+              ? `Items added — KOT round #${round || 1}`
+              : `Order punched (KOT #${round || 1})`,
+          )
+        }
         // the round's kitchen ticket opens right away — new KOT number +
         // the waiter who serves this round; Print logs it (kot_printed).
         // (skipped when the caller follows up with the payment sheet)
@@ -2016,11 +2027,70 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* scrollable menu body — categories + items */}
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-auto px-4 pb-4">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">Categories</p>
-                <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {/* two-column menu body — LEFT rail holds ONLY the categories
+                (width hugs the category text names, user request); RIGHT
+                holds the order items. Mobile (<sm) collapses the rail into
+                a horizontal chip row above the items. */}
+            <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+              {/* mobile — horizontal category chips */}
+              <div
+                className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 sm:hidden"
+                aria-label="Menu categories"
+              >
+                <button
+                  onClick={() => { setCategory(''); setSearch('') }}
+                  aria-pressed={!activeCategory}
+                  className={cn(
+                    'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                    !activeCategory
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-muted text-foreground hover:bg-muted/70',
+                  )}
+                >
+                  All
+                </button>
+                {categories.map((c) => {
+                  const active = !search && activeCategory === c
+                  return (
+                    <button
+                      key={c}
+                      onClick={() => { setCategory(active ? '' : c); setSearch('') }}
+                      aria-pressed={active}
+                      className={cn(
+                        'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                        active
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-muted text-foreground hover:bg-muted/70',
+                      )}
+                    >
+                      {c}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* desktop — vertical categories rail, only as wide as the
+                  longest category name (w-fit) so the item grid keeps the
+                  space (user request: left column = Categories text sized) */}
+              <nav
+                className="hidden w-fit max-w-[230px] shrink-0 flex-col border-r border-border bg-muted/25 sm:flex"
+                aria-label="Menu categories"
+              >
+                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2.5">
+                  <button
+                    onClick={() => { setCategory(''); setSearch('') }}
+                    aria-pressed={!activeCategory}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition-all',
+                      !activeCategory
+                        ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-500/40 dark:bg-blue-950/40 dark:text-blue-300'
+                        : 'text-foreground/80 hover:bg-muted',
+                    )}
+                  >
+                    <LayoutGrid className="size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1">All Items</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{outletMenu.length}</span>
+                  </button>
                   {categories.map((c) => {
                     const meta = categoryMeta(c)
                     const CatIcon = meta.icon
@@ -2032,28 +2102,27 @@ export function TerminalView({
                         onClick={() => { setCategory(active ? '' : c); setSearch('') }}
                         aria-pressed={active}
                         className={cn(
-                          'flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all',
+                          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] font-semibold transition-all',
                           active
-                            ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-500/40 dark:bg-blue-950/30'
-                            : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
+                            ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-500/40 dark:bg-blue-950/40 dark:text-blue-300'
+                            : 'text-foreground/80 hover:bg-muted',
                         )}
                       >
-                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                          <CatIcon className="size-4.5" />
+                        <span className={cn('flex size-6.5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
+                          <CatIcon className="size-3.5" />
                         </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold text-foreground">{c}</span>
-                          <span className="block text-[11px] text-muted-foreground">{count} Items</span>
-                        </span>
+                        <span className="min-w-0 flex-1 truncate" title={c}>{c}</span>
+                        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{count}</span>
                       </button>
                     )
                   })}
                 </div>
-              </div>
+              </nav>
 
-              <div>
+              {/* RIGHT — the order items grid (scrolls independently) */}
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto px-4 pb-4">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
-                  {search ? `Results — “${search}”` : activeCategory || 'Most Ordered'}
+                  {search ? `Results — “${search}”` : activeCategory || 'All Items'}
                 </p>
                 <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
                   {visibleMenu.map((item) => {
@@ -2131,8 +2200,8 @@ export function TerminalView({
                   />
                 )}
               </div>
-          </div>
-        </section>
+            </div>
+          </section>
 
         {/* ── RIGHT COLUMN · ORDER DETAILS ── */}
         <section
@@ -2424,7 +2493,10 @@ export function TerminalView({
             )}
 
             {/* primary actions — Confirm Payment (blue) on the LEFT,
-                Send to Kitchen (green) on the RIGHT */}
+                the green punch button on the RIGHT. "Order Punched" labels
+                ONLY the first send of a ticket — once a KOT/BOT exists the
+                order is already punched, so further rounds read
+                "Send to Kitchen" (user request). */}
             <div className="flex gap-2">
               <Button
                 className="h-10 flex-1 gap-1.5 rounded-lg bg-blue-600 text-[13px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
@@ -2439,10 +2511,14 @@ export function TerminalView({
                   className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
                   onClick={() => sendOrder()}
                   disabled={!ticketReady || busy}
-                  title="Punch the order — prints the kitchen ticket (KOT)"
+                  title={
+                    alreadyPunched
+                      ? 'Send the new items to the kitchen — a new KOT/BOT round prints'
+                      : 'Punch the order — prints the kitchen ticket (KOT)'
+                  }
                 >
                   {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  Order Punched
+                  {alreadyPunched ? 'Send to Kitchen' : 'Order Punched'}
                 </Button>
               )}
             </div>
@@ -2946,7 +3022,11 @@ function AllOrdersDialog({
   const reservedTables = tables.filter((t) => t.status === 'reserved')
   const oosTables = tables.filter((t) => t.status === 'dirty')
 
-  const listCls = 'max-h-[22rem] space-y-2 overflow-y-auto pr-1'
+  // roomy cards — the dialog is 2xl wide and every row is a proper card
+  // (p-3, size-10 icon tiles); table lists flow in a 2-col grid so cards
+  // keep an even, comfortable size (user request: fix the card size).
+  const listCls = 'max-h-[26rem] space-y-2.5 overflow-y-auto pr-1'
+  const gridCls = 'max-h-[26rem] grid gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2'
   const emptyCls = 'rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground'
 
   function OrderRow({ o }: { o: PosOrder }) {
@@ -2957,21 +3037,21 @@ function AllOrdersDialog({
       ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
       : undefined
     return (
-      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5">
-        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
-          <TypeIcon className="size-4" />
+      <div className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
+        <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
+          <TypeIcon className="size-5" />
         </span>
         <button
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
           onClick={() => onOpen(o)}
           title="Open this ticket"
         >
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold text-foreground">
+            <span className="block truncate text-[13.5px] font-semibold text-foreground">
               {o.tableNumber != null ? `T${o.tableNumber}` : room ? `Room ${room}` : ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
               {' · '}{o.guestName || 'Walk-in'}
             </span>
-            <span className="block truncate text-[11px] text-muted-foreground">
+            <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
               {o.billNo ?? 'Unbilled'} · {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
               {o.serverName ? ` · ${o.serverName}` : ''}
             </span>
@@ -2980,22 +3060,22 @@ function AllOrdersDialog({
             {badge.label}
           </span>
         </button>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label={`Print bill ${o.billNo ?? ''}`}
             title="Print bill"
             onClick={() => onPrint(o)}
           >
-            <ReceiptText className="size-3.5" />
+            <ReceiptText className="size-4" />
           </button>
           <button
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label={`Take payment for ${o.billNo ?? ''}`}
             title="Take payment"
             onClick={() => onPay(o)}
           >
-            <Banknote className="size-3.5" />
+            <Banknote className="size-4" />
           </button>
         </div>
       </div>
@@ -3005,19 +3085,19 @@ function AllOrdersDialog({
   function TableRow({ t, right, onClick }: { t: PosTable; right?: React.ReactNode; onClick?: () => void }) {
     return (
       <button
-        className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card p-2.5 text-left transition-colors hover:border-blue-300 hover:bg-muted/40"
+        className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-colors hover:border-blue-300 hover:bg-muted/40"
         onClick={onClick}
         title={onClick ? 'Seat / open this table' : undefined}
       >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
-          <Armchair className="size-4" />
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+          <Armchair className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-semibold text-foreground">
+          <span className="block truncate text-[13.5px] font-semibold text-foreground">
             T{t.number}
             {t.zone ? <span className="font-normal text-muted-foreground"> · {t.zone}</span> : null}
           </span>
-          <span className="block truncate text-[11px] text-muted-foreground">
+          <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
             {t.seats} seats
           </span>
         </span>
@@ -3028,7 +3108,7 @@ function AllOrdersDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <UtensilsCrossed className="size-4 text-blue-600" />
@@ -3075,7 +3155,7 @@ function AllOrdersDialog({
 
           {/* page 2 — free tables, ready to seat */}
           <TabsContent value="open" className="mt-0">
-            <div className={listCls}>
+            <div className={gridCls}>
               {openTables.map((t) => (
                 <TableRow
                   key={t.id}
@@ -3089,14 +3169,14 @@ function AllOrdersDialog({
                 />
               ))}
               {openTables.length === 0 && (
-                <p className={emptyCls}>No free tables — every table is occupied, booked or out of service</p>
+                <p className={cn(emptyCls, 'sm:col-span-2')}>No free tables — every table is occupied, booked or out of service</p>
               )}
             </div>
           </TabsContent>
 
           {/* page 3 — occupied tables with running bills */}
           <TabsContent value="occupied" className="mt-0">
-            <div className={listCls}>
+            <div className={gridCls}>
               {occupiedTables.map((t) => {
                 const occ = ordersByTable.get(t.number) ?? []
                 const total = occ.reduce((s, o) => s + o.totalAmount, 0)
@@ -3117,29 +3197,29 @@ function AllOrdersDialog({
                 )
               })}
               {occupiedTables.length === 0 && (
-                <p className={emptyCls}>No occupied tables right now</p>
+                <p className={cn(emptyCls, 'sm:col-span-2')}>No occupied tables right now</p>
               )}
             </div>
           </TabsContent>
 
           {/* page 4 — today's table reservations */}
           <TabsContent value="reserved" className="mt-0">
-            <div className={listCls}>
+            <div className={gridCls}>
               {[...reservations]
                 .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
                 .map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5"
+                    className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm"
                   >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                      <CalendarClock className="size-4" />
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                      <CalendarClock className="size-5" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-semibold text-foreground">
+                      <span className="block truncate text-[13.5px] font-semibold text-foreground">
                         {r.tableNumber != null ? `T${r.tableNumber} · ` : ''}{r.guestName}
                       </span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
+                      <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
                         {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.partySize} pax
                         {r.guestPhone ? ` · ${r.guestPhone}` : ''}
                       </span>
@@ -3150,14 +3230,14 @@ function AllOrdersDialog({
                   </div>
                 ))}
               {reservations.length === 0 && (
-                <p className={emptyCls}>No reservations for this outlet</p>
+                <p className={cn(emptyCls, 'sm:col-span-2')}>No reservations for this outlet</p>
               )}
             </div>
           </TabsContent>
 
           {/* page 5 — tables pulled from the floor */}
           <TabsContent value="oos" className="mt-0">
-            <div className={listCls}>
+            <div className={gridCls}>
               {oosTables.map((t) => (
                 <TableRow
                   key={t.id}
@@ -3170,7 +3250,7 @@ function AllOrdersDialog({
                 />
               ))}
               {oosTables.length === 0 && (
-                <p className={emptyCls}>All tables are in service</p>
+                <p className={cn(emptyCls, 'sm:col-span-2')}>All tables are in service</p>
               )}
             </div>
           </TabsContent>
