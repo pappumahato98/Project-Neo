@@ -72,9 +72,10 @@ export default function RootLayout({
             (order sent, ticket opened, guest filled, …) clear of the header
             order-type pills and the Order Details toolbar, and never covers
             the payment sheet footer or the mobile order bar.
-            3s duration — POS notifications are glance-and-go confirmations
-            (user request: show only three seconds). */}
-        <Toaster position="top-right" duration={3000} />
+            4s default — POS toasts were vanishing too fast to read (user
+            report: "only 1 second"); the key punch confirmations in the
+            terminal carry their own longer 5s duration. */}
+        <Toaster position="top-right" duration={4000} />
         {/* Stale-bundle auto-recovery (pre-hydration layer).
             Catches chunk/dynamic-import failures that happen before React mounts.
             Shares the 'meridian-stale-reload' session guard with the

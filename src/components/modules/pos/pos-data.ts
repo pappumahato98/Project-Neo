@@ -87,9 +87,12 @@ export interface PosOrderItem {
   compReason?: string | null
   /** KOT round that announced this item's cancellation (cancel report) */
   cancelKotNo?: number | null
+  /** VAT rate of the underlying menu item (0 = non-vatable) — carried from
+   *  the server so the Order Details column can flag non-VAT lines */
+  taxRate?: number | null
 }
 
-export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment'
+export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment' | 'banquet'
 
 export interface PosOrder {
   id: string
@@ -663,6 +666,7 @@ export const ORDER_TYPE_LABEL: Record<string, string> = {
   room_service: 'Room Service',
   take_away: 'Take-Away',
   appointment: 'Appointment',
+  banquet: 'Banquet',
 }
 
 export const ORDER_STATUS_LABEL: Record<string, string> = {
@@ -971,6 +975,12 @@ export function useCrmGuestSearch(search: string) {
  * connected modules too (dashboard revenue tiles, guest folios,
  * front-desk dashboard) — the scoped invalidation is the "slow order
  * punch" fix (see src/lib/pos-light-actions.ts).
+ *
+ * INSTANT ORDER DETAILS (user request: realtime changes must land in the
+ * Order Details column immediately): actions that return the updated
+ * order patch it straight into the terminal cache BEFORE the refetch —
+ * the ticket, its items and totals render on the very next frame while
+ * the heavy terminal GET reconciles in the background.
  */
 export function usePosAction(pid: string | undefined) {
   const queryClient = useQueryClient()
@@ -996,7 +1006,26 @@ export function usePosAction(pid: string | undefined) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }),
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
+      // optimistic patch — the returned order lands in the terminal cache
+      // instantly so the Order Details column never waits for the refetch
+      const patch = data?.order
+      if (patch && pid) {
+        queryClient.setQueryData<TerminalData>(['pos', pid, 'terminal'], (old) => {
+          if (!old) return old
+          const idx = old.openOrders.findIndex((o) => o.id === patch.id)
+          const stillOpen = patch.status !== 'closed' && patch.status !== 'cancelled' && patch.status !== 'voided' && patch.status !== 'refunded'
+          let openOrders: PosOrder[]
+          if (idx >= 0) {
+            openOrders = stillOpen
+              ? old.openOrders.map((o) => (o.id === patch.id ? patch : o))
+              : old.openOrders.filter((o) => o.id !== patch.id)
+          } else {
+            openOrders = stillOpen ? [...old.openOrders, patch] : old.openOrders
+          }
+          return { ...old, openOrders }
+        })
+      }
       if (isLightPosAction(variables?.action)) {
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'terminal'] })
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen'] })

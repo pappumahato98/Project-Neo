@@ -3,6 +3,11 @@
 /**
  * SettingsView — POS configuration.
  *
+ * Two-column layout — left rail lists the POS setting headings (the
+ * rail's width hugs the headings); the right pane shows the active
+ * section's detail. Both columns scroll independently. On mobile the
+ * rail collapses into a horizontally scrollable chip row.
+ *
  *   • Billing & Receipts — bill/KOT prefixes, bill counter (reset),
  *     service charge, rounding, receipt header/footer
  *   • Tables & Floor    — per-outlet table registry with live status
@@ -15,7 +20,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash, Store, BookOpen,
+  Armchair, Hash, Store, BookOpen, LayoutGrid, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -24,7 +29,6 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -55,6 +59,18 @@ function nextBillNo(prefix: string, n: number): string {
   const p = prefix || 'INV'
   return `${p}${p.endsWith('-') ? '' : '-'}${String(n).padStart(4, '0')}`
 }
+
+// ── settings sections: left heading rail → right detail pane ──
+type SectionId = 'billing' | 'terminal' | 'outlets' | 'menu' | 'tables' | 'tax'
+
+type SectionMeta = {
+  label: string
+  icon: LucideIcon
+  desc: string
+  node: React.ReactNode
+}
+
+const SECTION_ORDER: SectionId[] = ['billing', 'terminal', 'outlets', 'menu', 'tables', 'tax']
 
 export function SettingsView() {
   const { activeProperty } = usePropertyStore()
@@ -120,6 +136,9 @@ export function SettingsView() {
     setCollapseSidebar(v)
     setPosPrefs(user?.id, { collapseSidebar: v })
   }
+
+  // ── two-column layout: which settings section is active ──
+  const [section, setSection] = React.useState<SectionId>('billing')
 
   // ── bill counter reset ──
   const [resetOpen, setResetOpen] = React.useState(false)
@@ -290,11 +309,14 @@ export function SettingsView() {
     )
   }
 
-  return (
-    <ScrollArea className="h-full">
-      <div className="grid gap-4 pb-4 lg:grid-cols-2">
-        {/* ── Billing & Receipts ── */}
-        <Card className="lg:col-span-2">
+  // ── two-column layout — heading rail (left) ↔ active section detail (right) ──
+  const sections: Record<SectionId, SectionMeta> = {
+    billing: {
+      label: 'Billing & Receipts',
+      icon: ReceiptText,
+      desc: 'Bill & KOT numbering, service charge, rounding, receipt header/footer',
+      node: (
+        <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm">
               <ReceiptText className="size-4 text-orange-600" /> Billing &amp; Receipts
@@ -412,8 +434,13 @@ export function SettingsView() {
             </div>
           </CardContent>
         </Card>
-
-        {/* ── Terminal preferences (per user, this device) ── */}
+      ),
+    },
+    terminal: {
+      label: 'Terminal Preferences',
+      icon: Store,
+      desc: 'Your default outlet and POS sidebar behaviour',
+      node: (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm">
@@ -456,8 +483,13 @@ export function SettingsView() {
             </div>
           </CardContent>
         </Card>
-
-        {/* ── Outlets ── */}
+      ),
+    },
+    outlets: {
+      label: 'Outlets',
+      icon: LayoutGrid,
+      desc: 'Restaurant, bar, spa and other points of sale',
+      node: (
         <OutletsCard
           outlets={outlets}
           busy={busy}
@@ -468,15 +500,25 @@ export function SettingsView() {
             })
           }
         />
-
-        {/* ── Menu & Categories ── */}
+      ),
+    },
+    menu: {
+      label: 'Menu & Categories',
+      icon: BookOpen,
+      desc: 'Food items and category management per outlet',
+      node: (
         <MenuCard
           outlets={outlets}
           menuItems={terminal.data?.menuItems ?? []}
           busy={busy}
         />
-
-        {/* ── Tables & Floor ── */}
+      ),
+    },
+    tables: {
+      label: 'Tables & Floor',
+      icon: Armchair,
+      desc: 'Floor plan registry with live table status',
+      node: (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-sm">
@@ -595,9 +637,76 @@ export function SettingsView() {
             </div>
           </CardContent>
         </Card>
+      ),
+    },
+    tax: {
+      label: 'Tax Setup',
+      icon: Percent,
+      desc: 'Tax rates applied to new orders',
+      node: <TaxSetupCard pid={pid} />,
+    },
+  }
 
-        {/* ── Tax Setup (ported from TaxConfigView) ── */}
-        <TaxSetupCard pid={pid} />
+  const activeSection = sections[section]
+  const ActiveIcon = activeSection.icon
+
+  return (
+    <>
+      <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
+        {/* LEFT — heading rail: width hugs the headings, scrolls on its own */}
+        <nav
+          role="tablist"
+          aria-label="POS settings sections"
+          className="flex shrink-0 gap-1 overflow-x-auto pb-1 lg:w-fit lg:min-w-[200px] lg:max-w-[260px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1"
+        >
+          {SECTION_ORDER.map((id) => {
+            const s = sections[id]
+            const Icon = s.icon
+            const isActive = id === section
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`pos-settings-tab-${id}`}
+                aria-selected={isActive}
+                aria-current={isActive ? 'true' : undefined}
+                aria-controls="pos-settings-panel"
+                onClick={() => setSection(id)}
+                className={cn(
+                  'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-orange-500/40',
+                  isActive
+                    ? 'bg-orange-50 text-orange-700 ring-1 ring-orange-500/40 dark:bg-orange-950/40 dark:text-orange-300'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                <Icon className="size-4 shrink-0" />
+                {s.label}
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* RIGHT — active section detail, scrolls under the pinned header */}
+        <div
+          role="tabpanel"
+          id="pos-settings-panel"
+          aria-labelledby={`pos-settings-tab-${section}`}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card"
+        >
+          <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400">
+              <ActiveIcon className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold leading-tight">{activeSection.label}</h2>
+              <p className="truncate text-xs text-muted-foreground">{activeSection.desc}</p>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {activeSection.node}
+          </div>
+        </div>
       </div>
 
       {/* ── reset counter dialog ── */}
@@ -652,7 +761,7 @@ export function SettingsView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </ScrollArea>
+    </>
   )
 }
 

@@ -73,7 +73,7 @@ function bad(message: string, status = 400) {
 function serializeOrder<
   T extends {
     outlet?: { name: string } | null
-    items: { menuItem?: { name: string } | null }[]
+    items: { menuItem?: { name: string; taxRate?: number | null } | null }[]
     billNo?: string | null
     company?: { name: string } | null
     deliveryPerson?: { name: string } | null
@@ -88,7 +88,8 @@ function serializeOrder<
     company: undefined,
     deliveryPersonName: o.deliveryPerson?.name ?? null,
     deliveryPerson: undefined,
-    items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
+    // taxRate travels with each line so the terminal can flag non-VAT items
+    items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name, taxRate: menuItem?.taxRate ?? null })),
   }
 }
 
@@ -121,7 +122,7 @@ async function loadOrder(orderId: string) {
   return db.posOrder.findUnique({
     where: { id: orderId },
     include: {
-      items: { include: { menuItem: { select: { name: true } } } },
+      items: { include: { menuItem: { select: { name: true, taxRate: true } } } },
       outlet: { select: { name: true } },
       company: { select: { name: true } },
       deliveryPerson: { select: { name: true } },
@@ -276,7 +277,7 @@ async function recomputeOrder(orderId: string) {
       discountAmount: round2(discount),
       serviceCharge: round2(serviceCharge),
     },
-    include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: true },
+    include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: true },
   })
 }
 
@@ -371,7 +372,7 @@ export async function GET(request: NextRequest) {
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
-          include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
+          include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
         db.reservation.findMany({
@@ -485,7 +486,7 @@ export async function GET(request: NextRequest) {
     if (view === 'kitchen') {
       const orders = await db.posOrder.findMany({
         where: { propertyId, status: { in: ['open', 'in_progress', 'ready'] } },
-        include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'asc' },
       })
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
@@ -517,7 +518,7 @@ export async function GET(request: NextRequest) {
 
       const orders = await db.posOrder.findMany({
         where: where as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
@@ -562,7 +563,7 @@ export async function GET(request: NextRequest) {
 
       const bills = await db.posOrder.findMany({
         where: { AND: and } as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
         orderBy: [{ settledAt: 'desc' }, { createdAt: 'desc' }],
         take: 300,
       })
@@ -709,7 +710,7 @@ export async function GET(request: NextRequest) {
                 status: true, paymentStatus: true, totalAmount: true, taxAmount: true,
                 discountAmount: true, serverName: true,
                 outlet: { select: { name: true } },
-                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true } } } },
+                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true, taxRate: true } } } },
               },
             },
           },
@@ -1025,7 +1026,7 @@ async function handlePosPost(request: NextRequest) {
       if (displayName.length > 80) return bad('Bill name is too long (max 80 chars)')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -1074,7 +1075,7 @@ async function handlePosPost(request: NextRequest) {
 
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { outlet: true, items: { include: { menuItem: { select: { name: true } } } } },
+        include: { outlet: true, items: { include: { menuItem: { select: { name: true, taxRate: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.status === 'closed') return bad('Order is already closed')
@@ -1579,6 +1580,8 @@ async function handlePosPost(request: NextRequest) {
       const orderId = String(body.orderId ?? '')
       const toTableNumber = Number(body.toTableNumber)
       const toRoomService = body.toRoomService === true
+      const toTakeAway = body.toTakeAway === true
+      const toBanquet = body.toBanquet === true
       const reason = body.reason ? String(body.reason).trim() : ''
       if (!orderId) return bad('orderId is required')
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
@@ -1623,6 +1626,57 @@ async function handlePosPost(request: NextRequest) {
         )
         const updatedRs = await loadOrder(orderId)
         return NextResponse.json({ order: updatedRs ? serializeOrder(updatedRs) : null }, { headers: NO_STORE })
+      }
+
+      // ── Transfer to Take-away — the ticket leaves the table and becomes a
+      //    take-away order (user request: more transfer destinations). The
+      //    delivery rider / customer details are completed in Customer Info
+      //    before the next punch; an optional rider can ride along here. ──
+      if (toTakeAway) {
+        const fromTable = order.tableNumber
+        const riderId = body.deliveryPersonId ? String(body.deliveryPersonId) : null
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: {
+            orderType: 'take_away',
+            tableNumber: null,
+            ...(riderId ? { deliveryPersonId: riderId } : {}),
+          },
+        })
+        if (order.outletId && fromTable != null) {
+          await releaseTable(propertyId, order.outletId, fromTable)
+        }
+        await logActivity(
+          propertyId,
+          orderId,
+          'table_transferred',
+          `T${fromTable ?? '—'} → Take-away (table cleared)${reason ? `: ${reason}` : ''}`,
+          postedBy,
+        )
+        const updatedTa = await loadOrder(orderId)
+        return NextResponse.json({ order: updatedTa ? serializeOrder(updatedTa) : null }, { headers: NO_STORE })
+      }
+
+      // ── Transfer to Banquet — the ticket becomes a banquet (event) order
+      //    and the table is freed for the floor (user request). ──
+      if (toBanquet) {
+        const fromTable = order.tableNumber
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: { orderType: 'banquet', tableNumber: null },
+        })
+        if (order.outletId && fromTable != null) {
+          await releaseTable(propertyId, order.outletId, fromTable)
+        }
+        await logActivity(
+          propertyId,
+          orderId,
+          'table_transferred',
+          `T${fromTable ?? '—'} → Banquet (table cleared)${reason ? `: ${reason}` : ''}`,
+          postedBy,
+        )
+        const updatedBq = await loadOrder(orderId)
+        return NextResponse.json({ order: updatedBq ? serializeOrder(updatedBq) : null }, { headers: NO_STORE })
       }
 
       if (!Number.isFinite(toTableNumber) || toTableNumber <= 0) {
@@ -1806,7 +1860,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -1860,7 +1914,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { items: { include: { menuItem: { select: { name: true } } } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.paymentStatus !== 'unpaid') {
@@ -2049,7 +2103,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A comp reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')

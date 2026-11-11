@@ -6,16 +6,22 @@
  * Connects to the realtime mini-service (port 3004, routed by the gateway
  * at /socket.io), subscribes to the active property's room, and on every
  * `pos:changed` event (fired by /api/pos mutations through
- * `notifyPosChanged`) invalidates the relevant React Query caches.
+ * `realtime-broadcast`) invalidates the relevant React Query caches.
  *
  * Result: items added to an order, tables opening/closing, payments, tax
  * edits, etc. appear INSTANTLY on every open view and every connected
  * user (waiter terminal ↔ kitchen display ↔ sales report) — no refresh,
  * no waiting for the polling fallback.
  *
+ * AUTH: the service verifies the app's JWT access token during the
+ * handshake (auth.token / Authorization / ?token=). The in-memory token
+ * from getAccessToken() travels with every (re)connection attempt, and
+ * connect_error refreshes it so a rotated/expired token never wedges the
+ * reconnection loop.
+ *
  * Degrades gracefully: when the realtime service is unreachable (e.g.
  * single-service deployments), the connection gives up after a few
- * attempts and the 30-second polling in `usePosData` keeps data fresh.
+ * attempts and the fast polling in `useTerminalData` keeps data fresh.
  */
 
 import { useEffect } from 'react'
@@ -24,11 +30,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { isLightPosAction } from '@/lib/pos-light-actions'
+import { getAccessToken } from '@/lib/supabase/client'
 
 // ─── Realtime availability store ────────────────────────────────
 // Starts optimistic (true). Flips to false as soon as the socket fails
 // (single-service deployments like Render never run the realtime
-// mini-service). usePosData reads this to switch from the relaxed 30s
+// mini-service). useTerminalData reads this to switch from the relaxed 45s
 // polling fallback to a fast 8s poll so POS views stay near-live even
 // without websocket pushes.
 interface RealtimeState {
@@ -55,9 +62,14 @@ export function usePosRealtime(): { connected: boolean } {
     const socket: Socket = io('/?XTransformPort=3004', {
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionAttempts: 8,
+      reconnectionAttempts: 20,
       reconnectionDelay: 2000,
+      reconnectionDelayMax: 10000,
       timeout: 8000,
+      // JWT handshake — the realtime service rejects anonymous sockets.
+      // Read lazily at connect time; connect_error refreshes it below so a
+      // rotated access token is picked up by the next attempt.
+      auth: { token: getAccessToken() ?? '' },
     })
 
     // (Re)subscribe to the property room — runs on every (re)connect so
@@ -70,10 +82,18 @@ export function usePosRealtime(): { connected: boolean } {
       subscribe()
     })
 
-    // Realtime unreachable (e.g. Render single-service deploy): fall back
-    // to fast polling. First failure is enough to switch — reconnecting
-    // later flips it back.
-    socket.on('connect_error', () => setRealtimeAvailable(false))
+    // Failed handshake / dropped link — fall back to fast polling until a
+    // later attempt succeeds. Refresh the handshake token each time: the
+    // access token rotates every ~15 min and the first attempt often races
+    // the silent-refresh on a cold page load.
+    const refreshAuth = () => {
+      const token = getAccessToken()
+      if (token) {
+        socket.auth = { ...(socket.auth as Record<string, unknown>), token }
+      }
+      setRealtimeAvailable(false)
+    }
+    socket.on('connect_error', refreshAuth)
     socket.on('reconnect_failed', () => setRealtimeAvailable(false))
 
     socket.on('pos:changed', (data: { propertyId?: string; action?: string }) => {

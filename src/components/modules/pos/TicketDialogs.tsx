@@ -26,7 +26,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, Check, Clock, Gift, Loader2,
-  Merge, Pencil, Scissors, Trash2, UserRound, Users, UserX, X, XCircle,
+  Merge, Pencil, PartyPopper, Scissors, ShoppingBag, Trash2, UserRound, Users, UserX, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -45,7 +45,7 @@ import {
 import {
   fmt, fmtTime, ORDER_TYPE_LABEL,
   type PosOrder, type PosOutlet, type PosReservation, type PosTable,
-  type InHouseGuest,
+  type InHouseGuest, type PosDeliveryPerson,
 } from './pos-data'
 
 // ─── shared helpers ───────────────────────────────────────────────
@@ -282,7 +282,8 @@ export function GuestDetailsDialog({
 // ─── 2 · Table transfer (another table, or Room Service) ──────────
 
 export function TransferTableDialog({
-  open, onOpenChange, order, tables, inHouseGuests, busy, onTransfer, onTransferToRoom,
+  open, onOpenChange, order, tables, inHouseGuests, deliveryPersons, busy,
+  onTransfer, onTransferToRoom, onTransferToTakeAway, onTransferToBanquet,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -292,19 +293,29 @@ export function TransferTableDialog({
   tables: PosTable[]
   /** in-house guests — the Room Service destination (folio charge) */
   inHouseGuests: InHouseGuest[]
+  /** take-away riders — optional assignment when converting the ticket */
+  deliveryPersons: PosDeliveryPerson[]
   busy: boolean
   onTransfer: (toTableNumber: number, reason?: string) => void
   /** room-service transfer — the table is cleared and the ticket charges to
    *  the picked guest's folio */
   onTransferToRoom: (reservationId: string, reason?: string) => void
+  /** take-away transfer — the table is cleared and the ticket becomes a
+   *  take-away order (user request: more transfer destinations) */
+  onTransferToTakeAway: (reason?: string, deliveryPersonId?: string) => void
+  /** banquet transfer — the ticket becomes a banquet (event) order and the
+   *  table is freed (user request) */
+  onTransferToBanquet: (reason?: string) => void
 }) {
-  const [mode, setMode] = React.useState<'table' | 'room'>('table')
+  type Mode = 'table' | 'room' | 'takeaway' | 'banquet'
+  const [mode, setMode] = React.useState<Mode>('table')
   const [selected, setSelected] = React.useState<number | null>(null)
   const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
+  const [riderId, setRiderId] = React.useState('')
   const [reason, setReason] = React.useState('')
 
   React.useEffect(() => {
-    if (open) { setMode('table'); setSelected(null); setRoomGuest(null); setReason('') }
+    if (open) { setMode('table'); setSelected(null); setRoomGuest(null); setRiderId(''); setReason('') }
   }, [open])
 
   if (!order) return null
@@ -323,9 +334,24 @@ export function TransferTableDialog({
       onTransferToRoom(roomGuest.reservationId, reason.trim() || undefined)
       return
     }
+    if (mode === 'takeaway') {
+      onTransferToTakeAway(reason.trim() || undefined, riderId || undefined)
+      return
+    }
+    if (mode === 'banquet') {
+      onTransferToBanquet(reason.trim() || undefined)
+      return
+    }
     if (selected == null) { toast.error('Pick a table to transfer to'); return }
     onTransfer(selected, reason.trim() || undefined)
   }
+
+  const DESTINATIONS: { id: Mode; label: string; icon: React.ElementType }[] = [
+    { id: 'table', label: 'Another table', icon: Armchair },
+    { id: 'room', label: 'Room Service', icon: BedDouble },
+    { id: 'takeaway', label: 'Take-away', icon: ShoppingBag },
+    { id: 'banquet', label: 'Banquet', icon: PartyPopper },
+  ]
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -335,32 +361,36 @@ export function TransferTableDialog({
             <ArrowRightLeft className="size-4 text-orange-500" /> Table transfer
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table, or send the
-            guests up as Room Service (their table is cleared for the next party).
+            Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table, send the
+            guests up as Room Service, or convert the ticket to Take-away / Banquet (their
+            table is cleared for the next party).
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
-          {/* destination switch — Another table · Room Service */}
+          {/* destination switch — Another table · Room Service · Take-away · Banquet */}
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1" role="tablist" aria-label="Transfer destination">
-            {(['table', 'room'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all',
-                  mode === m
-                    ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {m === 'table' ? <Armchair className="size-3.5" /> : <BedDouble className="size-3.5" />}
-                {m === 'table' ? 'Another table' : 'Room Service'}
-              </button>
-            ))}
+            {DESTINATIONS.map((d) => {
+              const Icon = d.icon
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === d.id}
+                  onClick={() => setMode(d.id)}
+                  className={cn(
+                    'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all',
+                    mode === d.id
+                      ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {d.label}
+                </button>
+              )
+            })}
           </div>
 
           {mode === 'table' ? (
@@ -406,7 +436,7 @@ export function TransferTableDialog({
                 </div>
               ))}
             </div>
-          ) : (
+          ) : mode === 'room' ? (
             <div className="space-y-2">
               {inHouseGuests.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
@@ -447,6 +477,47 @@ export function TransferTableDialog({
                 {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is cleared immediately.
               </p>
             </div>
+          ) : mode === 'takeaway' ? (
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Delivery person (optional)</Label>
+                <Select value={riderId || undefined} onValueChange={setRiderId}>
+                  <SelectTrigger className="h-9 text-xs" aria-label="Delivery person for the take-away">
+                    <SelectValue placeholder="Assign later in Customer Info" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {deliveryPersons.map((d) => (
+                      <SelectItem key={d.id} value={d.id} className="text-xs">
+                        <span className="inline-flex items-center gap-2">
+                          <Bike className="size-3.5 shrink-0 text-amber-600" />
+                          <span className="font-semibold">{d.name}</span>
+                          {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                        </span>
+                      </SelectItem>
+                    ))}
+                    {deliveryPersons.length === 0 && (
+                      <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                        No delivery persons yet — add one from the terminal
+                      </p>
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 p-2 text-[11px] leading-relaxed text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                <ShoppingBag className="mt-0.5 size-3.5 shrink-0" />
+                The ticket converts to Take-away and{' '}
+                {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is cleared immediately.
+                Rider, customer name, phone and address are completed in the Customer Info tab
+                before the next punch.
+              </p>
+            </div>
+          ) : (
+            <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 p-2.5 text-[11px] leading-relaxed text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+              <PartyPopper className="mt-0.5 size-3.5 shrink-0" />
+              The ticket becomes a <strong>Banquet (event) order</strong> and{' '}
+              {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is freed for the
+              floor immediately. The waiter assignment carries over; settle it like any other ticket.
+            </p>
           )}
 
           <ReasonField
@@ -461,11 +532,20 @@ export function TransferTableDialog({
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" className="gap-1.5" disabled={busy || (mode === 'table' ? selected == null : !roomGuest)}>
+            <Button
+              type="submit"
+              size="sm"
+              className="gap-1.5"
+              disabled={busy || (mode === 'table' ? selected == null : mode === 'room' ? !roomGuest : false)}
+            >
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowRightLeft className="size-3.5" />}
               {mode === 'room'
                 ? (roomGuest ? `Move to Room ${roomGuest.roomNumber}` : 'Move to room')
-                : (selected != null ? `Transfer to T${selected}` : 'Transfer')}
+                : mode === 'takeaway'
+                  ? 'Move to Take-away'
+                  : mode === 'banquet'
+                    ? 'Move to Banquet'
+                    : (selected != null ? `Transfer to T${selected}` : 'Transfer')}
             </Button>
           </DialogFooter>
         </form>

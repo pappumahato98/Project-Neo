@@ -49,7 +49,7 @@ import {
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
   EllipsisVertical, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
-  Users, RefreshCw, Timer, Pencil, Link2, X, Bike,
+  Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -132,6 +132,7 @@ const TYPE_META: Record<string, { icon: React.ElementType; tile: string }> = {
   take_away: { icon: ShoppingBag, tile: 'from-amber-500 to-orange-500' },
   room_service: { icon: BedDouble, tile: 'from-violet-500 to-purple-500' },
   appointment: { icon: ConciergeBell, tile: 'from-teal-500 to-emerald-500' },
+  banquet: { icon: PartyPopper, tile: 'from-rose-500 to-pink-600' },
 }
 
 /** Open-ticket status → the mock's badge language (Waiting / Ready / …). */
@@ -187,6 +188,75 @@ function categoryMeta(name: string): { icon: React.ElementType; tile: string } {
   let hash = 0
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
   return CATEGORY_FALLBACKS[hash % CATEGORY_FALLBACKS.length]
+}
+
+/**
+ * Qty box — plus/minus steppers around a DIRECT-TYPEABLE input (user
+ * request: arrange the quantity by typing OR stepping). The input keeps
+ * its own draft while focused and commits once on blur / Enter, so server
+ * items fire a single mutation and cart lines settle one edit.
+ */
+function QtyBox({
+  value,
+  disabled,
+  allowZero,
+  onCommit,
+  label,
+}: {
+  value: number
+  disabled?: boolean
+  /** cart lines: stepping to 0 removes the line */
+  allowZero?: boolean
+  onCommit: (n: number) => void
+  label: string
+}) {
+  const [text, setText] = React.useState(String(value))
+  const [focused, setFocused] = React.useState(false)
+  // follow external changes (steppers, realtime updates) while not editing
+  React.useEffect(() => {
+    if (!focused) setText(String(value))
+  }, [value, focused])
+  const min = allowZero ? 0 : 1
+  const clamp = (n: number) => Math.max(min, Math.min(9999, n))
+  function commit() {
+    const n = clamp(Math.floor(Number(text.replace(/\D/g, '')) || 0))
+    setText(String(n))
+    if (n !== value) onCommit(n)
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 disabled:opacity-40"
+        aria-label={`Reduce ${label}`}
+        disabled={disabled || value <= min}
+        onClick={() => onCommit(clamp(value - 1))}
+      >
+        <Minus className="size-3" />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={text}
+        disabled={disabled}
+        aria-label={`${label} quantity`}
+        onChange={(e) => setText(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        onFocus={(e) => { setFocused(true); e.target.select() }}
+        onBlur={() => { setFocused(false); commit() }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        className="h-7 w-10 rounded-md border border-border bg-card text-center text-xs font-bold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+      />
+      <button
+        type="button"
+        className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 disabled:opacity-40"
+        aria-label={`Add ${label}`}
+        disabled={disabled || value >= 9999}
+        onClick={() => onCommit(clamp(value + 1))}
+      >
+        <Plus className="size-3.5" />
+      </button>
+    </div>
+  )
 }
 
 /**
@@ -551,7 +621,9 @@ export function TerminalView({
     if (typeChangeSignal === lastTypeSignal.current) return
     lastTypeSignal.current = typeChangeSignal
     resetTicket()
-    setLeftTab(usePosTerminalStore.getState().orderType === 'dine_in' ? 'table' : 'customer')
+    // every type switch lands on the Table tab (user request — the floor
+    // plan is the home panel for dine-in, take-away and room service alike)
+    setLeftTab('table')
     toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
   }, [typeChangeSignal])
 
@@ -627,6 +699,14 @@ export function TerminalView({
         .filter((l) => l.quantity > 0),
     )
   }
+  /** set an absolute quantity on a cart line (QtyBox commit) — 0 removes */
+  function setCartQty(menuItemId: string, n: number) {
+    setCart((c) =>
+      c
+        .map((l) => (l.menuItemId === menuItemId ? { ...l, quantity: n } : l))
+        .filter((l) => l.quantity > 0),
+    )
+  }
 
   const loadTicket = React.useCallback((order: PosOrder) => {
     setActiveOrderId(order.id)
@@ -642,8 +722,13 @@ export function TerminalView({
     // always mirror the ticket's real table — a null table must clear any
     // stale selection, otherwise the panel shows a table the bill isn't at
     setTableNumber(order.tableNumber ?? null)
-    if (order.orderType !== 'dine_in') setOrderType(order.orderType === 'room_service' ? 'room_service' : 'take_away')
-    else setOrderType('dine_in')
+    // banquet tickets keep the dine-in terminal context (waiter flow);
+    // anything else switches the pills to its own type
+    setOrderType(
+      order.orderType === 'room_service' ? 'room_service'
+      : order.orderType === 'take_away' ? 'take_away'
+      : 'dine_in',
+    )
     // the ticket's waiter feeds the left-column Waiter picker
     if (order.serverName) setWaiterName(order.serverName)
     if (order.orderType === 'room_service' && order.reservationId) {
@@ -783,7 +868,9 @@ export function TerminalView({
   }
 
   // ── mandatory context per order type (user request) ──
-  // dine-in: a table (or an already-open ticket)
+  // dine-in: a table (or an already-open ticket) AND a waiter — both must be
+  //          picked before anything can be punched (same rule for the Open
+  //          Order popup, which shares punchItems)
   // room service: an assigned waiter + the in-house room/guest
   // take-away: delivery person + customer name + phone + address
   // An order cannot be punched until these are present — the Send button
@@ -800,6 +887,7 @@ export function TerminalView({
   const missingFields: string[] = []
   if (orderType === 'dine_in') {
     if (tableNumber == null && !activeOrder) missingFields.push('table')
+    if (!assignedWaiter) missingFields.push('waiter')
   } else if (orderType === 'room_service') {
     if (guest == null && !activeOrder?.reservationId) missingFields.push('room / guest')
     if (!assignedWaiter) missingFields.push('assigned waiter')
@@ -829,7 +917,7 @@ export function TerminalView({
   ) {
     if (!outlet || items.length === 0) return
     if (missingFields.length > 0) {
-      toast.error(`Cannot punch yet — add: ${missingFields.join(', ')}`, { duration: 3000 })
+      toast.error(`Cannot punch yet — add: ${missingFields.join(', ')}`, { duration: 5000 })
       return
     }
     const payload: Record<string, unknown> = {
@@ -870,13 +958,13 @@ export function TerminalView({
         setPreGuestDetails(null)
         const round = created?.kotSeq ?? 0
         // KOT/BOT no longer pops up after a punch (user request) — the
-        // small toast IS the confirmation; the kitchen ticket can be
-        // reprinted any time from the ⋯ menu → Print KOT.
+        // toast IS the confirmation and stays long enough to read (5s);
+        // the kitchen ticket can be reprinted any time from ⋯ → Print KOT.
         toast.success(
           activeOrder
             ? `Items sent — KOT round #${round || 1}`
             : `Order punched — KOT #${round || 1}`,
-          { duration: 3000 },
+          { duration: 5000 },
         )
         onSent?.(created ?? null)
       },
@@ -911,7 +999,7 @@ export function TerminalView({
           missingFields.length > 0
             ? `Cannot punch yet — add: ${missingFields.join(', ')}`
             : 'Add items first',
-          { duration: 3000 },
+          { duration: 5000 },
         )
         return
       }
@@ -980,13 +1068,64 @@ export function TerminalView({
       {
         onSuccess: () => {
           const g = inHouseGuests.find((x) => x.reservationId === reservationId)
-          toast.success(`Ticket moved to Room ${g?.roomNumber ?? ''} — room service, table cleared`)
+          toast.success(`Ticket moved to Room ${g?.roomNumber ?? ''} — room service, table cleared`, { duration: 5000 })
           setTableNumber(null)
           setOrderType('room_service')
           if (g) setGuest(g)
           setTransferDlg(false)
         },
         onError: (e: Error) => toast.error(e.message || 'Could not transfer to room service'),
+      },
+    )
+  }
+
+  /** Table Transfer → Take-away — the table clears and the ticket becomes a
+   *  take-away order (user request: more transfer destinations). The rider
+   *  and customer details are completed in the Customer Info tab. */
+  function handleTransferToTakeAway(reason?: string, deliveryPersonId?: string) {
+    if (!activeOrder) return
+    action.mutate(
+      {
+        action: 'transfer_table',
+        orderId: activeOrder.id,
+        toTakeAway: true,
+        reason: reason || undefined,
+        ...(deliveryPersonId ? { deliveryPersonId } : {}),
+      },
+      {
+        onSuccess: () => {
+          toast.success('Ticket moved to Take-away — table cleared', { duration: 5000 })
+          setTableNumber(null)
+          setOrderType('take_away')
+          setDeliveryPersonId(deliveryPersonId ?? '')
+          setLeftTab('customer')
+          setTransferDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not transfer to take-away'),
+      },
+    )
+  }
+
+  /** Table Transfer → Banquet — the ticket becomes a banquet (event) order
+   *  and the table is freed for the floor (user request). */
+  function handleTransferToBanquet(reason?: string) {
+    if (!activeOrder) return
+    action.mutate(
+      {
+        action: 'transfer_table',
+        orderId: activeOrder.id,
+        toBanquet: true,
+        reason: reason || undefined,
+      },
+      {
+        onSuccess: () => {
+          toast.success('Ticket moved to Banquet — table cleared', { duration: 5000 })
+          setTableNumber(null)
+          // banquet keeps the dine-in terminal context (waiter flow)
+          setOrderType('dine_in')
+          setTransferDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not transfer to banquet'),
       },
     )
   }
@@ -1457,6 +1596,7 @@ export function TerminalView({
     if (o.orderType === 'dine_in' && o.tableNumber != null) return `Table ${o.tableNumber} · ${who}`
     if (o.orderType === 'room_service') return `Room service · ${who}`
     if (o.orderType === 'take_away') return `Take away · ${who}`
+    if (o.orderType === 'banquet') return `Banquet · ${who}`
     return who
   }
 
@@ -1536,7 +1676,24 @@ export function TerminalView({
     return { label: 'Open', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' }
   }
 
-  const vatRate = outletMenu.length > 0 ? Math.round((outletMenu[0].taxRate ?? 0.13) * 100) : 13
+  // Outlet VAT percent — the most common non-zero rate among the outlet's
+  // CURATED (non-Custom) menu items. It used to lean on outletMenu[0],
+  // which breaks the moment a non-VAT manual ('Custom') item sorts first
+  // ("VAT 0%" on the toggle and the totals row). Falls back to Nepal's 13%.
+  const rateCounts = new Map<number, number>()
+  for (const m of outletMenu) {
+    if (m.category === 'Custom') continue
+    const r = Math.round((m.taxRate ?? 0) * 100)
+    if (r > 0) rateCounts.set(r, (rateCounts.get(r) ?? 0) + 1)
+  }
+  const vatRate = rateCounts.size > 0
+    ? Array.from(rateCounts.entries()).sort((a, b) => b[1] - a[1])[0][0]
+    : 13
+  // does the ticket hold non-vatable lines? (drives the "vatable only"
+  // hint on the VAT row — the non-VAT amount is excluded from the tax)
+  const hasNonVatLines =
+    serverItems.some((i) => (i.taxRate ?? 0) === 0) ||
+    cart.some((l) => (l.taxRate ?? 0) === 0)
 
   return (
     <div className="flex flex-col gap-3 pb-16 lg:h-full lg:min-h-0 lg:pb-0">
@@ -1552,16 +1709,15 @@ export function TerminalView({
           aria-label="Table and customer info"
           className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
         >
-          {/* Room service / take-away hide the Table tab — Customer Info
-              becomes the only panel (user request). The Tabs value is forced
-              to 'customer' so the hidden table content never shows; dine-in
-              keeps the two-tab layout with the floor plan. */}
+          {/* Table + Customer Info tabs — visible for EVERY order type
+              (user request: take-away & room service keep the Table tab so
+              the floor plan / table search stays reachable; switching the
+              order type in the header jumps straight back to Table). */}
           <Tabs
-            value={orderType === 'dine_in' ? leftTab : 'customer'}
+            value={leftTab}
             onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
-            {orderType === 'dine_in' ? (
             <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
               <TabsTrigger
                 value="table"
@@ -1585,15 +1741,6 @@ export function TerminalView({
                 Customer Info
               </TabsTrigger>
             </TabsList>
-            ) : (
-              <div className="flex h-[42px] shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3">
-                <UserRound className="size-4 shrink-0 text-muted-foreground" />
-                <span className="text-[13px] font-bold text-foreground">Customer Info</span>
-                <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                  {ORDER_TYPE_LABEL[orderType]}
-                </span>
-              </div>
-            )}
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
@@ -2488,10 +2635,13 @@ export function TerminalView({
                   : `New ticket · ${ORDER_TYPE_LABEL[orderType]} · ${outlet?.name ?? ''}`}
               </p>
             </div>
-            {/* ticket operations — the mock's ⋯ keeps every legacy action one click away */}
+            {/* ticket operations — the mock's ⋯ keeps every legacy action one
+                click away. Open on NEW tickets too (Open Order punches into a
+                fresh ticket); ticket-bound actions stay disabled until a
+                ticket exists. */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Ticket actions" disabled={!activeOrder}>
+                <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label="Ticket actions">
                   <EllipsisVertical className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -2499,13 +2649,13 @@ export function TerminalView({
                 {/* Open Order — manual (ad-hoc) item creation popup: type any
                     number of one-off items (VAT / non-VAT each) and punch them
                     straight into this ticket — nothing comes from the menu
-                    database (user request). Requires the ticket context
-                    (table for dine-in) to be set first. */}
+                    database (user request). Dine-in requires the table before
+                    the popup opens; the waiter is enforced at punch time. */}
                 <DropdownMenuItem
                   onClick={() => {
                     if (!outlet) { toast.error('Pick an outlet first'); return }
                     if (orderType === 'dine_in' && tableNumber == null && !activeOrder) {
-                      toast.error('Select a table first — Open Order punches items into a ticket', { duration: 3000 })
+                      toast.error('Select a table first — Open Order punches items into a ticket', { duration: 5000 })
                       return
                     }
                     setManualDlg(true)
@@ -2521,32 +2671,32 @@ export function TerminalView({
                   <UserRound className="size-4" /> Guest details &amp; notes
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setSplitDlg(true)}>
+                <DropdownMenuItem onClick={() => setSplitDlg(true)} disabled={!activeOrder}>
                   <Scissors className="size-4" /> Table splitting
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setMergeDlg(true)}>
+                <DropdownMenuItem onClick={() => setMergeDlg(true)} disabled={!activeOrder}>
                   <Merge className="size-4" /> Merge bills
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setTransferDlg(true)}>
+                <DropdownMenuItem onClick={() => setTransferDlg(true)} disabled={!activeOrder}>
                   <ArrowRightLeft className="size-4" /> Table transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {/* Rename Item — bill prints the new label; KOT/BOT + records
                     keep the original menu name (user request) */}
-                <DropdownMenuItem onClick={() => setRenameDlg(true)}>
+                <DropdownMenuItem onClick={() => setRenameDlg(true)} disabled={!activeOrder}>
                   <Pencil className="size-4" /> Rename Item
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCompDlg(true)}>
+                <DropdownMenuItem onClick={() => setCompDlg(true)} disabled={!activeOrder}>
                   <Gift className="size-4" /> Complimentary Order
                 </DropdownMenuItem>
-                <DropdownMenuItem className="text-rose-600 focus:text-rose-600" onClick={() => setCancelOrderDlg(true)}>
+                <DropdownMenuItem className="text-rose-600 focus:text-rose-600" onClick={() => setCancelOrderDlg(true)} disabled={!activeOrder}>
                   <XCircle className="size-4" /> Cancel order
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'kot')}>
+                <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'kot')} disabled={!activeOrder}>
                   <ChefHat className="size-4" /> Print KOT
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'bill')}>
+                <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'bill')} disabled={!activeOrder}>
                   <ReceiptText className="size-4" /> Generate bill
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -2599,17 +2749,31 @@ export function TerminalView({
             {/* ── Order Items ── */}
             <div>
               <div className="space-y-1.5">
-                {/* saved (sent) items — server-authoritative qty/cancel */}
+                {/* saved (sent) items — server-authoritative qty/cancel.
+                    Each line shows its unit price × qty, and a Non-VAT chip
+                    when the item's tax rate is zero (user request: make the
+                    non-vatable deduction visible in this column). */}
                 {serverItems.map((i) => {
                   const meta = categoryMeta(menuItems.find((m) => m.id === i.menuItemId)?.category ?? '')
                   const ItemIcon = meta.icon
+                  const nonVat = (i.taxRate ?? 0) === 0
                   return (
                     <div key={i.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-1.5">
                       <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
                         <ItemIcon className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-semibold text-foreground" title={i.name}>{i.name}</p>
+                        <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={i.name}>
+                          <span className="truncate">{i.name}</span>
+                          {nonVat && (
+                            <span
+                              className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground"
+                              title="Non-vatable — no VAT is charged on this line"
+                            >
+                              Non-VAT
+                            </span>
+                          )}
+                        </p>
                         {/* renamed bill label — the invoice prints this name;
                             KOT/BOT keep the original (user request: Rename Item) */}
                         {i.displayName && i.displayName !== i.name && (
@@ -2617,29 +2781,16 @@ export function TerminalView({
                             bill: {i.displayName}
                           </p>
                         )}
-                        <p className="text-[11px] text-muted-foreground">
-                          {fmt(i.unitPrice)}{i.notes ? ` · ${i.notes}` : ''}
+                        <p className="text-[11px] tabular-nums text-muted-foreground">
+                          {fmt(i.unitPrice)}{i.quantity > 1 ? ` × ${i.quantity} = ${fmt(round2(i.unitPrice * i.quantity))}` : ''}{i.notes ? ` · ${i.notes}` : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 disabled:opacity-40"
-                          aria-label={`Reduce ${i.name}`}
-                          disabled={busy || i.quantity <= 1}
-                          onClick={() => changeItemQty(i.id, i.quantity - 1)}
-                        >
-                          <Minus className="size-3" />
-                        </button>
-                        <span className="w-4 text-center text-xs font-bold text-foreground">{i.quantity}</span>
-                        <button
-                          className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70 disabled:opacity-40"
-                          aria-label={`Add ${i.name}`}
-                          disabled={busy}
-                          onClick={() => changeItemQty(i.id, i.quantity + 1)}
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                      </div>
+                      <QtyBox
+                        value={i.quantity}
+                        disabled={busy}
+                        label={i.name}
+                        onCommit={(n) => { if (n !== i.quantity) changeItemQty(i.id, n) }}
+                      />
                       {/* rename on the bill — opens the Rename Item dialog */}
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
@@ -2662,11 +2813,12 @@ export function TerminalView({
                   )
                 })}
 
-                {/* unsent cart lines — local steppers, red trash removes */}
+                {/* unsent cart lines — local QtyBox steppers, 0 removes */}
                 {cart.map((l) => {
                   const item = outletMenu.find((m) => m.id === l.menuItemId)
                   const meta = categoryMeta(item?.category ?? '')
                   const ItemIcon = meta.icon
+                  const nonVat = (l.taxRate ?? 0) === 0
                   return (
                     <div key={l.menuItemId} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
                       <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
@@ -2675,27 +2827,26 @@ export function TerminalView({
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={l.name}>
                           <span className="truncate">{l.name}</span>
+                          {nonVat && (
+                            <span
+                              className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground"
+                              title="Non-vatable — no VAT is charged on this line"
+                            >
+                              Non-VAT
+                            </span>
+                          )}
                           <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase text-amber-700 dark:bg-amber-950 dark:text-amber-300">new</span>
                         </p>
-                        <p className="text-[11px] text-muted-foreground">{fmt(l.price)}</p>
+                        <p className="text-[11px] tabular-nums text-muted-foreground">
+                          {fmt(l.price)}{l.quantity > 1 ? ` × ${l.quantity} = ${fmt(round2(l.price * l.quantity))}` : ''}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70"
-                          aria-label={`Reduce ${l.name}`}
-                          onClick={() => bumpCart(l.menuItemId, -1)}
-                        >
-                          <Minus className="size-3" />
-                        </button>
-                        <span className="w-4 text-center text-xs font-bold text-foreground">{l.quantity}</span>
-                        <button
-                          className="flex size-6.5 items-center justify-center rounded-full bg-muted transition-colors hover:bg-muted/70"
-                          aria-label={`Add ${l.name}`}
-                          onClick={() => bumpCart(l.menuItemId, 1)}
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                      </div>
+                      <QtyBox
+                        value={l.quantity}
+                        allowZero
+                        label={l.name}
+                        onCommit={(n) => setCartQty(l.menuItemId, n)}
+                      />
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Remove ${l.name}`}
@@ -2785,7 +2936,9 @@ export function TerminalView({
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">VAT ({vatRate}%)</span>
+                    <span className="text-muted-foreground">
+                      VAT ({vatRate}%{hasNonVatLines ? ' · vatable items only' : ''})
+                    </span>
                     <span className="font-semibold text-foreground">{fmt(round2((activeOrder?.taxAmount ?? 0) + totals.tax))}</span>
                   </div>
                 </div>
@@ -2903,9 +3056,12 @@ export function TerminalView({
         order={activeOrder}
         tables={liveTables}
         inHouseGuests={inHouseGuests}
+        deliveryPersons={deliveryPersons}
         busy={busy}
         onTransfer={handleTransfer}
         onTransferToRoom={handleTransferToRoom}
+        onTransferToTakeAway={handleTransferToTakeAway}
+        onTransferToBanquet={handleTransferToBanquet}
       />
 
       <SplitBillDialog
@@ -3189,7 +3345,10 @@ function ManualItemsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      {/* expanded sheet (user request: fit + expand the Open Order popup) —
+          3xl wide with a taller rows area so a full batch of manual items
+          breathes without scrolling the controls away */}
+      <DialogContent className="max-h-[92vh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <BookOpen className="size-4 text-blue-600" /> Open Order — manual items
@@ -3197,28 +3356,31 @@ function ManualItemsDialog({
           <DialogDescription className="text-xs">
             Type one-off items straight into{' '}
             <span className="font-semibold text-foreground">{contextTitle}</span> — nothing comes from
-            the menu database. Pick VAT or non-Vatable per item, then punch the order.
+            the menu database. Pick VAT or non-Vatable per item (non-VAT lines are excluded from the
+            tax), set the qty by typing or stepping, then punch the order.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
+        <form onSubmit={submit} className="flex min-h-0 flex-col gap-3">
           {/* column captions (desktop) */}
-          <div className="hidden grid-cols-[minmax(0,1fr)_96px_76px_118px_32px] gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:grid">
+          <div className="hidden grid-cols-[minmax(0,1fr)_104px_124px_112px_104px_34px] gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:grid">
             <span>Item name</span>
             <span className="text-right">Price</span>
             <span className="text-center">Qty</span>
             <span className="text-center">VAT</span>
+            <span className="text-right">Amount</span>
             <span />
           </div>
 
-          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
             {rows.map((row, idx) => {
               const p = parsed[idx]
               const priceBad = row.name.length > 0 && (!Number.isFinite(p.price) || p.price < 0)
+              const rowVat = p.vatable && p.price > 0 ? round2(p.price * p.qty * (vatRate / 100)) : 0
               return (
                 <div
                   key={row.key}
-                  className="grid grid-cols-[minmax(0,1fr)_84px_92px] items-center gap-2 rounded-xl border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_96px_76px_118px_32px]"
+                  className="grid grid-cols-[minmax(0,1fr)_96px_124px] items-center gap-2 rounded-xl border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_104px_124px_112px_104px_34px]"
                 >
                   <Input
                     value={row.name}
@@ -3239,21 +3401,33 @@ function ManualItemsDialog({
                     )}
                     aria-label={`Item ${idx + 1} price`}
                   />
-                  {/* qty stepper */}
-                  <div className="flex items-center justify-between gap-1 sm:justify-center">
+                  {/* qty — direct input box + plus/minus steppers (user
+                      request: type the qty or arrange it with +/−) */}
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
                       onClick={() => patchRow(row.key, { qty: Math.max(1, row.qty - 1) })}
                       aria-label={`Item ${idx + 1} fewer`}
                     >
                       <Minus className="size-3" />
                     </button>
-                    <span className="w-5 text-center text-[13px] font-bold tabular-nums text-foreground">{row.qty}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={row.qty}
+                      onChange={(e) => {
+                        const n = Math.floor(Number(e.target.value.replace(/\D/g, '')) || 0)
+                        patchRow(row.key, { qty: Math.max(1, Math.min(9999, n || 1)) })
+                      }}
+                      onFocus={(e) => e.target.select()}
+                      aria-label={`Item ${idx + 1} quantity — type or step`}
+                      className="h-8 w-11 rounded-md border border-border bg-card text-center text-[13px] font-bold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                    />
                     <button
                       type="button"
-                      className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
-                      onClick={() => patchRow(row.key, { qty: row.qty + 1 })}
+                      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                      onClick={() => patchRow(row.key, { qty: Math.min(9999, row.qty + 1) })}
                       aria-label={`Item ${idx + 1} more`}
                     >
                       <Plus className="size-3.5" />
@@ -3275,10 +3449,21 @@ function ManualItemsDialog({
                       {row.vatable ? `VAT ${vatRate}%` : 'Non-VAT'}
                     </span>
                   </div>
+                  {/* line amount — the net the ticket bills for this row,
+                      with the VAT that WILL be added (or "no VAT" when the
+                      non-vatable toggle is off, user request) */}
+                  <div className="col-span-2 flex flex-col items-end justify-center pr-1 sm:col-span-1">
+                    <span className="text-[13px] font-bold tabular-nums text-foreground">
+                      {fmt(round2((Number.isFinite(p.price) ? p.price : 0) * p.qty))}
+                    </span>
+                    <span className="text-[9px] font-semibold uppercase tracking-wide tabular-nums text-muted-foreground">
+                      {rowVat > 0 ? `+ VAT ${fmt(rowVat)}` : 'no VAT'}
+                    </span>
+                  </div>
                   {/* remove row */}
                   <button
                     type="button"
-                    className="col-span-3 flex size-7 items-center justify-center justify-self-end rounded-md text-rose-500 transition-colors hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950 sm:col-span-1"
+                    className="col-span-1 flex size-7 items-center justify-center justify-self-end rounded-md text-rose-500 transition-colors hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950"
                     onClick={() => removeRow(row.key)}
                     disabled={rows.length === 1}
                     aria-label={`Remove item row ${idx + 1}`}
@@ -3300,13 +3485,15 @@ function ManualItemsDialog({
             <Plus className="size-3.5" /> Add another item
           </Button>
 
-          {/* batch summary */}
+          {/* batch summary — line total, the VAT that only vatable rows
+              contribute, and the grand total the ticket will carry */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-[12px]">
             <span className="text-muted-foreground">
               {filled.length} item{filled.length === 1 ? '' : 's'}
             </span>
             <span className="font-semibold text-foreground">Line total {fmt(lineTotal)}</span>
-            <span className="text-muted-foreground">VAT {fmt(round2(vatTotal))}</span>
+            <span className="text-muted-foreground">VAT {fmt(round2(vatTotal))} (vatable only)</span>
+            <span className="font-bold text-foreground">Batch total {fmt(round2(lineTotal + vatTotal))}</span>
           </div>
 
           {missingFields.length > 0 && (
