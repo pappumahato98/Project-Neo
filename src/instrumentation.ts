@@ -272,6 +272,9 @@ const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   // POS bill-to companies (Customer Info tab) — inline-create race in the
   // terminal's '+' button could double-insert the same company name.
   PosCompany: [['PosCompany_propertyId_name_key', ['propertyId', 'name']]],
+  // POS delivery persons (Take-away Delivery Person box) — same guard
+  // against double-insert from the '+' quick-add flow.
+  PosDeliveryPerson: [['PosDeliveryPerson_propertyId_name_key', ['propertyId', 'name']]],
 }
 
 /** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */

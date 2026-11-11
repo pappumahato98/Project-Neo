@@ -13,6 +13,8 @@
  *   • CancelItemDialog    — cancel a single item with a reason
  *   • ReservationsDialog  — today's bookings (seat / cancel / no-show) + new
  *                           booking form
+ *   • AddWaiterDialog     — quick-add a staff waiter ('+' beside pickers)
+ *   • AddDeliveryPersonDialog — quick-add a take-away rider (no login)
  *
  * Every dialog is controlled (open / onOpenChange), purely presentational and
  * reports back through a single callback — the mutations themselves run in
@@ -23,7 +25,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, CalendarClock, Check, Clock, Gift, Loader2,
+  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, Check, Clock, Gift, Loader2,
   Merge, Pencil, Scissors, Trash2, UserRound, Users, UserX, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -1466,6 +1468,90 @@ export function AddWaiterDialog({
             <Button type="submit" size="sm" className="gap-1.5 bg-blue-600 text-white hover:bg-blue-700" disabled={busy || !name.trim()}>
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <UserRound className="size-3.5" />}
               Add waiter
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── quick-add delivery person (Take-away '+' button) ───────────
+
+export function AddDeliveryPersonDialog({
+  open, onOpenChange, busy, onAdd,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  busy: boolean
+  onAdd: (payload: { name: string; phone?: string }) => void
+}) {
+  const [name, setName] = React.useState('')
+  const [phone, setPhone] = React.useState('')
+
+  React.useEffect(() => {
+    if (open) { setName(''); setPhone('') }
+  }, [open])
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!name.trim()) { toast.error('Delivery person name is required'); return }
+    onAdd({ name: name.trim(), phone: phone.trim() || undefined })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Bike className="size-4 text-amber-600" /> Add delivery person
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Adds a rider to the property&apos;s delivery roster and assigns them to this take-away ticket
+            straight away. No staff login is created.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor="add-delivery-name">
+              Full name <span className="text-rose-500">*</span>
+            </Label>
+            <Input
+              id="add-delivery-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Suman Shrestha"
+              className="h-8 text-xs"
+              autoFocus
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor="add-delivery-phone">Phone (optional)</Label>
+            <Input
+              id="add-delivery-phone"
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="98XXXXXXXX"
+              className="h-8 text-xs"
+            />
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              className="gap-1.5 bg-amber-600 text-white hover:bg-amber-700"
+              disabled={busy || !name.trim()}
+            >
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Bike className="size-3.5" />}
+              Add delivery person
             </Button>
           </DialogFooter>
         </form>

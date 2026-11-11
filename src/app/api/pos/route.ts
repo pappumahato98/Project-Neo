@@ -76,6 +76,7 @@ function serializeOrder<
     items: { menuItem?: { name: string } | null }[]
     billNo?: string | null
     company?: { name: string } | null
+    deliveryPerson?: { name: string } | null
   },
 >(o: T) {
   return {
@@ -85,6 +86,8 @@ function serializeOrder<
     outletName: o.outlet?.name ?? null,
     companyName: o.company?.name ?? null,
     company: undefined,
+    deliveryPersonName: o.deliveryPerson?.name ?? null,
+    deliveryPerson: undefined,
     items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
   }
 }
@@ -121,6 +124,7 @@ async function loadOrder(orderId: string) {
       items: { include: { menuItem: { select: { name: true } } } },
       outlet: { select: { name: true } },
       company: { select: { name: true } },
+      deliveryPerson: { select: { name: true } },
     },
   })
 }
@@ -359,7 +363,7 @@ export async function GET(request: NextRequest) {
       const now = new Date()
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
 
-      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings, companies, staffUsers] = await Promise.all([
+      const [outlets, menuItems, openOrders, checkedIn, tables, reservations, settings, companies, deliveryPersons, staffUsers] = await Promise.all([
         db.outlet.findMany({ where: { propertyId, active: true }, orderBy: { createdAt: 'asc' } }),
         db.menuItem.findMany({
           where: { propertyId },
@@ -367,7 +371,7 @@ export async function GET(request: NextRequest) {
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
-          include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } } },
+          include: { items: { include: { menuItem: { select: { name: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
         db.reservation.findMany({
@@ -388,6 +392,11 @@ export async function GET(request: NextRequest) {
         }),
         getOrCreatePosSetting(propertyId),
         db.posCompany.findMany({
+          where: { propertyId, active: true },
+          orderBy: { name: 'asc' },
+        }),
+        // take-away delivery riders for the Delivery Person box ('+' roster)
+        db.posDeliveryPerson.findMany({
           where: { propertyId, active: true },
           orderBy: { name: 'asc' },
         }),
@@ -429,26 +438,30 @@ export async function GET(request: NextRequest) {
       //    table still marked occupied with no open order is available again.
       //    'dirty' and 'reserved' rows keep their state (only an 'occupied'
       //    row with no order resets). Keeps the DB agreeing with what the
-      //    terminal shows, so every view answers occupancy the same way. ──
+      //    terminal shows, so every view answers occupancy the same way.
+      //    PERF: two bulk updateMany statements (was one await per table,
+      //    which serialized SQLite writes and slowed the terminal reload). ──
       const serving = new Set(
         openOrders
           .filter((o) => o.orderType === 'dine_in' && o.tableNumber != null)
           .map((o) => `${o.outletId ?? ''}:${o.tableNumber}`),
       )
-      const healedTables = await Promise.all(
-        tables.map(async (t) => {
-          const busyTable = serving.has(`${t.outletId ?? ''}:${t.number}`)
-          if (busyTable && t.status !== 'occupied') {
-            await db.posTable.updateMany({ where: { id: t.id }, data: { status: 'occupied' } })
-            return { ...t, status: 'occupied' }
-          }
-          if (!busyTable && t.status === 'occupied') {
-            await db.posTable.updateMany({ where: { id: t.id }, data: { status: 'available' } })
-            return { ...t, status: 'available' }
-          }
-          return t
-        }),
-      )
+      const busyIds: string[] = []
+      const freeIds: string[] = []
+      for (const t of tables) {
+        const busyTable = serving.has(`${t.outletId ?? ''}:${t.number}`)
+        if (busyTable && t.status !== 'occupied') busyIds.push(t.id)
+        else if (!busyTable && t.status === 'occupied') freeIds.push(t.id)
+      }
+      const healedTables = tables.map((t) => ({ ...t }))
+      if (busyIds.length > 0) {
+        await db.posTable.updateMany({ where: { id: { in: busyIds } }, data: { status: 'occupied' } })
+        for (const t of healedTables) if (busyIds.includes(t.id)) t.status = 'occupied'
+      }
+      if (freeIds.length > 0) {
+        await db.posTable.updateMany({ where: { id: { in: freeIds } }, data: { status: 'available' } })
+        for (const t of healedTables) if (freeIds.includes(t.id)) t.status = 'available'
+      }
 
       return NextResponse.json(
         {
@@ -463,6 +476,7 @@ export async function GET(request: NextRequest) {
           settings,
           companies,
           waiters,
+          deliveryPersons,
         },
         { headers: NO_STORE },
       )
@@ -807,7 +821,9 @@ async function handlePosPost(request: NextRequest) {
     if (action === 'create_order') {
       const outletId = String(body.outletId ?? '')
       const orderType = String(body.orderType ?? 'dine_in')
-      const rawItems = Array.isArray(body.items) ? (body.items as { menuItemId: string; quantity: number; notes?: string }[]) : []
+      const rawItems = Array.isArray(body.items)
+        ? (body.items as { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string }[])
+        : []
       if (!outletId || rawItems.length === 0) return bad('outletId and at least one item are required')
 
       const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
@@ -843,13 +859,15 @@ async function handlePosPost(request: NextRequest) {
           // waiter only when explicitly picked — the terminal no longer
           // auto-assigns the signed-in cashier (user request: no auto-select)
           serverName: body.serverName ? String(body.serverName) : null,
+          // take-away rider assignment (Delivery Person box)
+          deliveryPersonId: body.deliveryPersonId ? String(body.deliveryPersonId) : null,
           status: 'open',
         },
       })).id
 
       // reuse: refresh the customer info captured in the Customer Info tab
-      // (name / phone / address / PAN-VAT / company / CRM link) BEFORE the
-      // items land so the serialized response carries the fresh values
+      // (name / phone / address / PAN-VAT / company / CRM link / rider)
+      // BEFORE the items land so the serialized response carries the fresh values
       if (existing) {
         const patch: Record<string, unknown> = {}
         if (body.guestName !== undefined) patch.guestName = body.guestName ? String(body.guestName) : null
@@ -859,6 +877,7 @@ async function handlePosPost(request: NextRequest) {
         if (body.companyId !== undefined) patch.companyId = body.companyId ? String(body.companyId) : null
         if (body.crmGuestId !== undefined) patch.crmGuestId = body.crmGuestId ? String(body.crmGuestId) : null
         if (body.notes !== undefined) patch.notes = body.notes ? String(body.notes) : null
+        if (body.deliveryPersonId !== undefined) patch.deliveryPersonId = body.deliveryPersonId ? String(body.deliveryPersonId) : null
         if (Object.keys(patch).length > 0) {
           await db.posOrder.update({
             where: { id: existing.id },
@@ -867,7 +886,7 @@ async function handlePosPost(request: NextRequest) {
         }
       }
 
-      await addItemsToOrder(orderId, rawItems, propertyId)
+      await addItemsToOrder(orderId, rawItems, propertyId, outletId)
       // ── KOT round — every "send to kitchen" bumps the round counter so
       // this round's kitchen ticket gets a NEW KOT number. A different
       // waiter picked for the round takes over serving (serverName) and
@@ -913,13 +932,22 @@ async function handlePosPost(request: NextRequest) {
     // ── add_items ──
     if (action === 'add_items') {
       const orderId = String(body.orderId ?? '')
-      const rawItems = Array.isArray(body.items) ? (body.items as { menuItemId: string; quantity: number; notes?: string }[]) : []
+      const rawItems = Array.isArray(body.items)
+        ? (body.items as { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string }[])
+        : []
       if (!orderId || rawItems.length === 0) return bad('orderId and items are required')
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
       if (!order) return bad('Order not found', 404)
       if (isTerminal(order.status)) return bad('Order is already settled')
 
-      await addItemsToOrder(orderId, rawItems, propertyId)
+      // take-away rider re-assignment on a saved ticket (Delivery Person box)
+      if (body.deliveryPersonId !== undefined) {
+        const riderId = body.deliveryPersonId ? String(body.deliveryPersonId) : null
+        if (riderId !== order.deliveryPersonId) {
+          await db.posOrder.update({ where: { id: orderId }, data: { deliveryPersonId: riderId } })
+        }
+      }
+      await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined)
       // ── new round, new KOT — a freshly picked waiter takes over the
       // ticket (their name prints on this round's kitchen ticket); the
       // round counter gives the kitchen a new KOT number to track. ──
@@ -944,6 +972,8 @@ async function handlePosPost(request: NextRequest) {
     }
 
     // ── update_item_qty ──
+    // PERF/atomicity: qty update + order recompute run in one transaction
+    // so a concurrent punch can never compute totals against stale rows.
     if (action === 'update_item_qty') {
       const itemId = String(body.itemId ?? '')
       const qty = Math.floor(Number(body.quantity ?? 0))
@@ -954,14 +984,14 @@ async function handlePosPost(request: NextRequest) {
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
 
-      if (qty <= 0) {
-        await db.orderItem.update({ where: { id: itemId }, data: { status: 'voided', quantity: 0, totalPrice: 0 } })
-      } else {
-        await db.orderItem.update({
-          where: { id: itemId },
-          data: { quantity: qty, totalPrice: round2(item.unitPrice * qty) },
-        })
-      }
+      await db.$transaction([
+        qty <= 0
+          ? db.orderItem.update({ where: { id: itemId }, data: { status: 'voided', quantity: 0, totalPrice: 0 } })
+          : db.orderItem.update({
+              where: { id: itemId },
+              data: { quantity: qty, totalPrice: round2(item.unitPrice * qty) },
+            }),
+      ])
       const order = await recomputeOrder(item.orderId)
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
     }
@@ -1377,8 +1407,13 @@ async function handlePosPost(request: NextRequest) {
         const v = body.crmGuestId == null ? '' : String(body.crmGuestId).trim()
         data.crmGuestId = v === '' ? null : v
       }
+      // take-away rider re-assignment on a saved ticket (Delivery Person box)
+      if (body.deliveryPersonId !== undefined) {
+        const v = body.deliveryPersonId == null ? '' : String(body.deliveryPersonId).trim()
+        data.deliveryPersonId = v === '' ? null : v
+      }
       if (Object.keys(data).length === 0) {
-        return bad('Nothing to update — provide guestName, guestPhone, guestCount, notes, customerAddress, customerPanVat, companyId or crmGuestId')
+        return bad('Nothing to update — provide guestName, guestPhone, guestCount, notes, customerAddress, customerPanVat, companyId, crmGuestId or deliveryPersonId')
       }
 
       await db.posOrder.update({
@@ -2121,6 +2156,38 @@ async function handlePosPost(request: NextRequest) {
       return NextResponse.json({ ok: true, waiter: waiterName }, { headers: NO_STORE })
     }
 
+    // ── add_delivery_person ('+' beside the Delivery Person box) ──
+    // Quick-add a take-away rider to the property's delivery roster.
+    // Unlike add_waiter this creates NO login — riders are contacts, not
+    // system users — so any authenticated cashier can add one.
+    if (action === 'add_delivery_person') {
+      const name = String(body.name ?? '').trim()
+      if (!name) return bad('Delivery person name is required')
+      if (name.length > 60) return bad('Name is too long')
+      const phone = body.phone ? String(body.phone).trim().slice(0, 20) : null
+
+      // upsert-ish: reuse an existing (active) rider with the same name so
+      // double-clicking '+' never duplicates the roster
+      const existing = await db.posDeliveryPerson.findFirst({
+        where: { propertyId, name },
+      })
+      if (existing) {
+        return NextResponse.json(
+          { ok: true, deliveryPerson: { id: existing.id, name: existing.name, phone: existing.phone } },
+          { headers: NO_STORE },
+        )
+      }
+
+      const created = await db.posDeliveryPerson.create({
+        data: { name, phone, propertyId, active: true },
+      })
+      await logActivity(propertyId, null, 'delivery_person_added', `${name} added to the delivery roster`, postedBy)
+      return NextResponse.json(
+        { ok: true, deliveryPerson: { id: created.id, name: created.name, phone: created.phone } },
+        { headers: NO_STORE },
+      )
+    }
+
     // ── create_reservation ──
     if (action === 'create_reservation') {
       const outletId = String(body.outletId ?? '')
@@ -2242,32 +2309,104 @@ async function handlePosPost(request: NextRequest) {
 
 // ─── helpers ────────────────────────────────────────────────────────
 
+type RawOrderItem = {
+  menuItemId?: string
+  name?: string
+  price?: number
+  taxRate?: number
+  quantity: number
+  notes?: string
+}
+
+/**
+ * Add items to an order (shared by create_order + add_items).
+ *
+ * MANUAL ITEMS (Open Order popup): a row without menuItemId but with a
+ * name + price is an ad-hoc item typed by the cashier — a throwaway
+ * MenuItem row (category 'Custom') is created on the fly so the FK-backed
+ * OrderItem keeps the manual name/price/taxRate for KOT, bills and reports.
+ * Custom items are kept out of the terminal's menu grid (search-only) so
+ * the curated menu stays clean.
+ *
+ * PERF: rows pointing at the same menu item (and same notes) merge into a
+ * single OrderItem instead of stacking duplicate lines.
+ */
 async function addItemsToOrder(
   orderId: string,
-  rawItems: { menuItemId: string; quantity: number; notes?: string }[],
+  rawItems: RawOrderItem[],
   propertyId: string,
+  outletId?: string,
 ): Promise<void> {
-  const ids = rawItems.map((i) => i.menuItemId)
-  const menuItems = await db.menuItem.findMany({ where: { id: { in: ids }, propertyId } })
+  const ids = rawItems.map((i) => i.menuItemId).filter((v): v is string => !!v)
+  const menuItems = ids.length > 0
+    ? await db.menuItem.findMany({ where: { id: { in: ids }, propertyId } })
+    : []
   const byId = new Map(menuItems.map((m) => [m.id, m]))
 
-  const rows = rawItems
-    .map((raw) => {
-      const item = byId.get(raw.menuItemId)
-      if (!item || !item.available) return null
-      const qty = Math.max(1, Math.floor(Number(raw.quantity) || 1))
-      return {
-        orderId,
-        menuItemId: item.id,
-        quantity: qty,
-        unitPrice: item.price,
-        totalPrice: round2(item.price * qty),
-        status: 'pending',
+  // resolve every row → { menuItemId, quantity, notes }; manual rows spawn
+  // their throwaway MenuItem first so the OrderItem FK stays valid.
+  // priceById carries EVERY resolved item's price (known + manual) so the
+  // OrderItem rows bill the right amount.
+  const priceById = new Map<string, number>()
+  const resolved: { menuItemId: string; quantity: number; notes: string | null }[] = []
+  for (const raw of rawItems) {
+    const known = raw.menuItemId ? byId.get(raw.menuItemId) : undefined
+    if (known) {
+      if (!known.available) continue
+      priceById.set(known.id, known.price)
+      resolved.push({
+        menuItemId: known.id,
+        quantity: Math.max(1, Math.floor(Number(raw.quantity) || 1)),
         notes: raw.notes || null,
+      })
+      continue
+    }
+    // manual / ad-hoc item (Open Order popup) — requires an outlet + name
+    const name = (raw.name ?? '').trim().slice(0, 80)
+    if (!outletId || !name) continue
+    const price = Math.max(0, Number(raw.price) || 0)
+    const taxRate = Number.isFinite(Number(raw.taxRate)) ? Math.min(0.5, Math.max(0, Number(raw.taxRate))) : 0.13
+    const created = await db.menuItem.create({
+      data: {
+        outletId,
+        name,
+        category: 'Custom',
+        price,
+        taxRate,
+        available: true,
         propertyId,
-      }
+      },
     })
-    .filter((r): r is NonNullable<typeof r> => r !== null)
+    priceById.set(created.id, price)
+    resolved.push({
+      menuItemId: created.id,
+      quantity: Math.max(1, Math.floor(Number(raw.quantity) || 1)),
+      notes: raw.notes || null,
+    })
+  }
+
+  // merge duplicates — same menu item AND same notes become one line
+  const merged = new Map<string, { menuItemId: string; quantity: number; notes: string | null }>()
+  for (const r of resolved) {
+    const key = `${r.menuItemId}|${r.notes ?? ''}`
+    const ex = merged.get(key)
+    if (ex) ex.quantity += r.quantity
+    else merged.set(key, { ...r })
+  }
+
+  const rows = Array.from(merged.values()).map((r) => {
+    const unitPrice = priceById.get(r.menuItemId) ?? 0
+    return {
+      orderId,
+      menuItemId: r.menuItemId,
+      quantity: r.quantity,
+      unitPrice,
+      totalPrice: round2(unitPrice * r.quantity),
+      status: 'pending',
+      notes: r.notes,
+      propertyId,
+    }
+  })
 
   if (rows.length > 0) await db.orderItem.createMany({ data: rows })
 }

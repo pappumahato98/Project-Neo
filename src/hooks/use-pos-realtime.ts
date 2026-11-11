@@ -23,6 +23,7 @@ import { io, type Socket } from 'socket.io-client'
 import { useQueryClient } from '@tanstack/react-query'
 import { create } from 'zustand'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
+import { isLightPosAction } from '@/lib/pos-light-actions'
 
 // ─── Realtime availability store ────────────────────────────────
 // Starts optimistic (true). Flips to false as soon as the socket fails
@@ -80,7 +81,18 @@ export function usePosRealtime(): { connected: boolean } {
       // Never apply another property's events (multi-tenant safety)
       if (data?.propertyId && data.propertyId !== pid) return
 
-      // Prefix invalidation: ['pos', pid] covers every POS section
+      // Scoped invalidation (the "slow order punch" fix): LIGHT actions
+      // (item edits, punches, guest edits…) only refresh the terminal,
+      // kitchen and open-orders caches — the heavy ledger/report queries
+      // (payments, bills, analyzer, daily-sales, reports…) used to refetch
+      // on every qty click because they stay mounted (hidden) in PosModule.
+      if (isLightPosAction(data?.action)) {
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'terminal'], refetchType: 'active' })
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen'], refetchType: 'active' })
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'orders'], refetchType: 'active' })
+        return
+      }
+      // Money actions fan out across every POS section
       // (restaurant, bar, spa, business-center, kitchen-display,
       // order-history, ...) since all POS queries key off ['pos', pid, …].
       void queryClient.invalidateQueries({ queryKey: ['pos', pid], refetchType: 'active' })

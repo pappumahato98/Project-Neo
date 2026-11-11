@@ -724,10 +724,12 @@ function PosOrderTypeNav() {
   const requestOrderType = usePosTerminalStore((s) => s.requestOrderType)
   const requestNewTicket = usePosTerminalStore((s) => s.requestNewTicket)
 
-  const pills: { id: 'dine_in' | 'take_away' | 'room_service'; label: string; icon: React.ElementType }[] = [
+  // Order-type pills — Dine-In · Room Service · Take-Away (user-specified
+  // order; the take-away pill moved last so room service sits next to dine-in)
+  const pills: { id: 'dine_in' | 'room_service' | 'take_away'; label: string; icon: React.ElementType }[] = [
     { id: 'dine_in', label: 'Dine-In', icon: Armchair },
-    { id: 'take_away', label: 'Take-Away', icon: ShoppingBag },
     { id: 'room_service', label: 'Room Service', icon: BedDouble },
+    { id: 'take_away', label: 'Take-Away', icon: ShoppingBag },
   ]
 
   return (

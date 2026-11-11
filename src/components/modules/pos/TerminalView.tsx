@@ -49,7 +49,7 @@ import {
   ChefHat, ReceiptText, Scissors, Merge, ArrowRightLeft, Gift, XCircle,
   EllipsisVertical, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
-  Users, RefreshCw, Timer, Pencil, Link2, X,
+  Users, RefreshCw, Timer, Pencil, Link2, X, Bike,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -83,12 +83,12 @@ import {
   ORDER_TYPE_LABEL,
   type CartLine, type PosOrder, type PosOrderItem, type InHouseGuest,
   type PosMenuItem, type PosOutlet, type PosReservation, type PosTable,
-  type PosCompany,
+  type PosCompany, type PosDeliveryPerson,
 } from './pos-data'
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
-  AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
+  AddWaiterDialog, AddDeliveryPersonDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
   MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
@@ -278,6 +278,7 @@ export function TerminalView({
   const allReservations = React.useMemo(() => data?.reservations ?? [], [data])
   const settings = data?.settings
   const waiters = React.useMemo(() => data?.waiters ?? [], [data])
+  const deliveryPersons = React.useMemo(() => data?.deliveryPersons ?? [], [data])
 
   // ── terminal state ──
   const [outletId, setOutletId] = React.useState<string>('')
@@ -320,6 +321,13 @@ export function TerminalView({
   const [tableLayoutOpen, setTableLayoutOpen] = React.useState(false)
   // quick-add waiter dialog ('+' beside the Waiter picker)
   const [addWaiterDlg, setAddWaiterDlg] = React.useState(false)
+  // quick-add delivery person dialog ('+' beside the Delivery Person box)
+  const [addDeliveryDlg, setAddDeliveryDlg] = React.useState(false)
+  // take-away rider assigned to the ticket — drafts carry the id with
+  // create_order; saved tickets persist it via update_guest
+  const [deliveryPersonId, setDeliveryPersonId] = React.useState<string>('')
+  // Open Order — manual (ad-hoc) item creation popup with direct punch
+  const [manualDlg, setManualDlg] = React.useState(false)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -379,8 +387,11 @@ export function TerminalView({
 
   const outlet: PosOutlet | undefined = outlets.find((o) => o.id === outletId) ?? outlets[0]
   const outletMenu = menuItems.filter((m) => m.outletId === outlet?.id)
+  // curated categories — manual (Open Order) items live in the 'Custom'
+  // bucket which stays OUT of the menu rail/grid (search-only) so the
+  // cashier's ad-hoc entries never pollute the menu
   const categories = React.useMemo(
-    () => Array.from(new Set(outletMenu.map((m) => m.category))).sort(),
+    () => Array.from(new Set(outletMenu.map((m) => m.category).filter((c) => c !== 'Custom'))).sort(),
     [outletMenu],
   )
   const [category, setCategory] = React.useState<string>('')
@@ -389,11 +400,20 @@ export function TerminalView({
   // every item; picking a chip narrows the grid to that category
   const activeCategory = category
   // "Search anything" searches the whole outlet menu; category filter only
-  // applies while not searching (mock's search implies global)
-  const visibleMenu = outletMenu.filter(
-    (m) =>
+  // applies while not searching (mock's search implies global). Manual
+  // ('Custom') items are reachable through search only.
+  const visibleMenu = outletMenu.filter((m) => {
+    if (m.category === 'Custom') {
+      return search.trim().length > 0 && m.name.toLowerCase().includes(search.toLowerCase())
+    }
+    return (
       (!search ? m.category === activeCategory || !activeCategory : true) &&
-      m.name.toLowerCase().includes(search.toLowerCase()),
+      m.name.toLowerCase().includes(search.toLowerCase())
+    )
+  })
+  const curatedMenuCount = React.useMemo(
+    () => outletMenu.filter((m) => m.category !== 'Custom').length,
+    [outletMenu],
   )
 
   const activeOrder = activeOrderId ? openOrders.find((o) => o.id === activeOrderId) ?? null : null
@@ -617,6 +637,8 @@ export function TerminalView({
     setCustomerAddress(order.customerAddress ?? '')
     setCustomerPanVat(order.customerPanVat ?? '')
     setCompanyId(order.companyId ?? '')
+    // take-away rider feeds the Delivery Person box
+    setDeliveryPersonId(order.deliveryPersonId ?? '')
     // always mirror the ticket's real table — a null table must clear any
     // stale selection, otherwise the panel shows a table the bill isn't at
     setTableNumber(order.tableNumber ?? null)
@@ -757,34 +779,68 @@ export function TerminalView({
     setPreGuestDetails(null)
     setCustomerAddress(''); setCustomerPanVat(''); setCompanyId('')
     setWaiterName('')
+    setDeliveryPersonId('')
+  }
+
+  // ── mandatory context per order type (user request) ──
+  // dine-in: a table (or an already-open ticket)
+  // room service: an assigned waiter + the in-house room/guest
+  // take-away: delivery person + customer name + phone + address
+  // An order cannot be punched until these are present — the Send button
+  // and the Open Order popup both surface what's missing.
+  const assignedWaiter = (activeOrder?.serverName ?? waiterName) || ''
+  const assignedDeliveryId = deliveryPersonId || activeOrder?.deliveryPersonId || ''
+  const deliveryPersonName =
+    activeOrder?.deliveryPersonName
+    ?? deliveryPersons.find((d) => d.id === assignedDeliveryId)?.name
+    ?? ''
+  const ticketCustomerName = (activeOrder?.guestName ?? preGuestDetails?.guestName ?? '').trim()
+  const ticketPhone = (activeOrder?.guestPhone ?? preGuestDetails?.guestPhone ?? '').trim()
+  const ticketAddress = (activeOrder?.customerAddress ?? customerAddress ?? '').trim()
+  const missingFields: string[] = []
+  if (orderType === 'dine_in') {
+    if (tableNumber == null && !activeOrder) missingFields.push('table')
+  } else if (orderType === 'room_service') {
+    if (guest == null && !activeOrder?.reservationId) missingFields.push('room / guest')
+    if (!assignedWaiter) missingFields.push('assigned waiter')
+  } else if (orderType === 'take_away') {
+    if (!assignedDeliveryId) missingFields.push('delivery person')
+    if (!ticketCustomerName) missingFields.push('customer name')
+    if (!isValidPhone(ticketPhone)) missingFields.push('phone')
+    if (!ticketAddress) missingFields.push('address')
   }
 
   const ticketReady =
     cart.length > 0 &&
-    outlet &&
-    (orderType === 'dine_in'
-      ? tableNumber != null || activeOrder
-      : orderType === 'room_service'
-        ? guest != null || activeOrder
-        : true)
+    outlet != null &&
+    missingFields.length === 0
 
   /** The ticket already carries a KOT/BOT round — it has been punched, so
    *  further sends are NEW rounds ("Send to Kitchen"), never "Order Punched"
    *  again (user request: don't show Order Punched after the KOT/BOT). */
   const alreadyPunched = activeOrder != null && (activeOrder.kotSeq ?? 0) > 0
 
-  function sendOrder(
+  /** Shared punch core — used by the cart's Send button AND the Open Order
+   *  manual-item popup. `items` may reference menu items (menuItemId) or
+   *  carry ad-hoc rows (name/price/taxRate) the server materializes. */
+  function punchItems(
+    items: { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string }[],
     onSent?: (order: PosOrder | null) => void,
-    opts?: { printKot?: boolean },
   ) {
-    if (!ticketReady) return
+    if (!outlet || items.length === 0) return
+    if (missingFields.length > 0) {
+      toast.error(`Cannot punch yet — add: ${missingFields.join(', ')}`, { duration: 3000 })
+      return
+    }
     const payload: Record<string, unknown> = {
       action: activeOrder ? 'add_items' : 'create_order',
-      items: cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined })),
+      items,
       orderId: activeOrder?.id,
       // waiter travels with EVERY send — a newly picked waiter takes over
       // the round and their name prints on the new KOT number
       serverName: waiterName || undefined,
+      // take-away rider travels with every send too (Delivery Person box)
+      deliveryPersonId: assignedDeliveryId || undefined,
     }
     if (!activeOrder) {
       Object.assign(payload, {
@@ -813,24 +869,33 @@ export function TerminalView({
         setCart([])
         setPreGuestDetails(null)
         const round = created?.kotSeq ?? 0
-        // No toast when the KOT/BOT dialog opens right away — the printed
-        // ticket IS the confirmation (user request: don't show "order
-        // punched" after the KOT/BOT). The payment-sheet path (printKot
-        // false) still gets a small glance confirmation.
-        if (opts?.printKot === false) {
-          toast.success(
-            activeOrder
-              ? `Items added — KOT round #${round || 1}`
-              : `Order punched (KOT #${round || 1})`,
-          )
-        }
-        // the round's kitchen ticket opens right away — new KOT number +
-        // the waiter who serves this round; Print logs it (kot_printed).
-        // (skipped when the caller follows up with the payment sheet)
-        if (created && opts?.printKot !== false) openBillPrint(created, 'kot')
+        // KOT/BOT no longer pops up after a punch (user request) — the
+        // small toast IS the confirmation; the kitchen ticket can be
+        // reprinted any time from the ⋯ menu → Print KOT.
+        toast.success(
+          activeOrder
+            ? `Items sent — KOT round #${round || 1}`
+            : `Order punched — KOT #${round || 1}`,
+          { duration: 3000 },
+        )
         onSent?.(created ?? null)
       },
       onError: (e: Error) => toast.error(e.message || 'Could not send order'),
+    })
+  }
+
+  function sendOrder(onSent?: (order: PosOrder | null) => void) {
+    punchItems(
+      cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined })),
+      onSent,
+    )
+  }
+
+  /** Open Order popup submit — punch the ad-hoc rows straight into the
+   *  ticket (manual items, VAT / non-VAT per row). */
+  function punchManualItems(rows: { name: string; price: number; taxRate: number; quantity: number }[]) {
+    punchItems(rows, (sent) => {
+      if (sent) setManualDlg(false)
     })
   }
 
@@ -843,11 +908,10 @@ export function TerminalView({
     if (cart.length > 0) {
       if (!ticketReady) {
         toast.error(
-          orderType === 'dine_in' && tableNumber == null
-            ? 'Select a table first'
-            : orderType === 'room_service' && guest == null
-              ? 'Select a room / guest first'
-              : 'Add items first',
+          missingFields.length > 0
+            ? `Cannot punch yet — add: ${missingFields.join(', ')}`
+            : 'Add items first',
+          { duration: 3000 },
         )
         return
       }
@@ -860,7 +924,7 @@ export function TerminalView({
         } else {
           toast.error('Could not open payment — try again')
         }
-      }, { printKot: false })
+      })
     } else if (activeOrder) {
       setPayOrder(activeOrder)
       setPayOpen(true)
@@ -1213,6 +1277,52 @@ export function TerminalView({
     )
   }
 
+  /** Delivery Person picker — drafts carry the rider with create_order;
+   *  saved tickets persist the assignment right away (update_guest). */
+  function pickDeliveryPerson(id: string) {
+    setDeliveryPersonId(id)
+    if (activeOrder) {
+      action.mutate(
+        { action: 'update_guest', orderId: activeOrder.id, deliveryPersonId: id },
+        {
+          onSuccess: () => {
+            const d = deliveryPersons.find((x) => x.id === id)
+            toast.success(`Delivery person assigned — ${d?.name ?? 'rider'}`)
+          },
+          onError: (e: Error) => toast.error(e.message || 'Could not update delivery person'),
+        },
+      )
+    }
+  }
+
+  /** '+' beside the Delivery Person box — quick-adds a rider to the
+   *  property roster (no login needed, any cashier can) and assigns them
+   *  to this ticket straight away. */
+  function handleAddDeliveryPerson(payload: { name: string; phone?: string }) {
+    action.mutate(
+      { action: 'add_delivery_person', name: payload.name, phone: payload.phone || undefined },
+      {
+        onSuccess: (res) => {
+          setAddDeliveryDlg(false)
+          const rider = res.deliveryPerson
+          if (rider) {
+            setDeliveryPersonId(rider.id)
+            if (activeOrder) {
+              action.mutate(
+                { action: 'update_guest', orderId: activeOrder.id, deliveryPersonId: rider.id },
+                { onError: () => toast.error('Could not assign the new delivery person') },
+              )
+            }
+            toast.success(`Delivery person added — ${rider.name}`)
+          } else {
+            toast.success('Delivery person added')
+          }
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not add delivery person'),
+      },
+    )
+  }
+
   /** Company picked from the dropdown — drafts just switch; saved tickets
    *  also persist, and an empty PAN/address autofills from the company. */
   function pickCompany(id: string) {
@@ -1442,11 +1552,16 @@ export function TerminalView({
           aria-label="Table and customer info"
           className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
         >
+          {/* Room service / take-away hide the Table tab — Customer Info
+              becomes the only panel (user request). The Tabs value is forced
+              to 'customer' so the hidden table content never shows; dine-in
+              keeps the two-tab layout with the floor plan. */}
           <Tabs
-            value={leftTab}
+            value={orderType === 'dine_in' ? leftTab : 'customer'}
             onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
+            {orderType === 'dine_in' ? (
             <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
               <TabsTrigger
                 value="table"
@@ -1470,6 +1585,15 @@ export function TerminalView({
                 Customer Info
               </TabsTrigger>
             </TabsList>
+            ) : (
+              <div className="flex h-[42px] shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3">
+                <UserRound className="size-4 shrink-0 text-muted-foreground" />
+                <span className="text-[13px] font-bold text-foreground">Customer Info</span>
+                <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {ORDER_TYPE_LABEL[orderType]}
+                </span>
+              </div>
+            )}
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
@@ -1844,11 +1968,103 @@ export function TerminalView({
 
             {/* ── CUSTOMER INFO TAB — persisted to the real-time DB ── */}
             <TabsContent value="customer" className="mt-0 flex min-h-0 flex-col overflow-hidden">
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-auto p-3">
+              <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-y-auto p-3">
+                {/* take-away: the rider delivering this order (mandatory
+                    before the order can be punched — user request) */}
+                {orderType === 'take_away' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Delivery Person <span className="text-rose-500">*</span>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
+                          <SelectTrigger
+                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                            aria-label="Delivery person for this take-away"
+                          >
+                            <SelectValue placeholder="Assign delivery person" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {deliveryPersons.map((d) => (
+                              <SelectItem key={d.id} value={d.id} className="text-[13px]">
+                                <span className="inline-flex items-center gap-2">
+                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
+                                  <span className="font-semibold">{d.name}</span>
+                                  {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                                </span>
+                              </SelectItem>
+                            ))}
+                            {deliveryPersons.length === 0 && (
+                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                                No delivery persons yet — use + to add one
+                              </p>
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {/* quick-add a rider to the roster — no login needed */}
+                      <button
+                        type="button"
+                        onClick={() => setAddDeliveryDlg(true)}
+                        aria-label="Add a new delivery person"
+                        title="Add a new delivery person"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* room-service: the waiter assigned to this order —
+                    mandatory before punching (user request) */}
+                {orderType === 'room_service' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Assigned Waiter <span className="text-rose-500">*</span>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <Select value={assignedWaiter || undefined} onValueChange={pickWaiter}>
+                          <SelectTrigger
+                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                            aria-label="Waiter assigned to this room-service order"
+                          >
+                            <SelectValue placeholder="Assign waiter" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {waiters.map((w) => (
+                              <SelectItem key={w} value={w} className="text-[13px]">{w}</SelectItem>
+                            ))}
+                            {assignedWaiter && !waiters.includes(assignedWaiter) && (
+                              <SelectItem key={assignedWaiter} value={assignedWaiter} className="text-[13px]">
+                                {assignedWaiter}
+                              </SelectItem>
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {/* quick-add a new waiter to the roster (staff account) */}
+                      <button
+                        type="button"
+                        onClick={() => setAddWaiterDlg(true)}
+                        aria-label="Add a new waiter"
+                        title="Add a new waiter"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* room-service: the in-house guest this ticket charges to */}
                 {orderType === 'room_service' && (
                   <div className="space-y-1.5">
-                    <Label className="text-[11px] font-medium text-muted-foreground">Room / Guest</Label>
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Room / Guest <span className="text-rose-500">*</span>
+                    </Label>
                     <Select
                       value={guest?.reservationId ?? (activeOrder?.reservationId ?? '')}
                       onValueChange={(v) => {
@@ -1877,9 +2093,12 @@ export function TerminalView({
                   </div>
                 )}
 
-                {/* Customer Name */}
+                {/* Customer Name — mandatory for take-away */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">Customer Name</Label>
+                  <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">
+                    Customer Name
+                    {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
+                  </Label>
                   <div className="relative">
                     <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
@@ -1897,9 +2116,13 @@ export function TerminalView({
                   </div>
                 </div>
 
-                {/* Phone — 9–10 digits, or "+" for international (no limit) */}
+                {/* Phone — 9–10 digits, or "+" for international (no limit);
+                    mandatory for take-away */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-phone" className="text-[11px] font-medium text-muted-foreground">Phone</Label>
+                  <Label htmlFor="pos-customer-phone" className="text-[11px] font-medium text-muted-foreground">
+                    Phone
+                    {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
+                  </Label>
                   <div className="relative">
                     <Phone className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
@@ -1930,9 +2153,12 @@ export function TerminalView({
                   })()}
                 </div>
 
-                {/* Address */}
+                {/* Address — mandatory for take-away (delivery destination) */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-address" className="text-[11px] font-medium text-muted-foreground">Address</Label>
+                  <Label htmlFor="pos-customer-address" className="text-[11px] font-medium text-muted-foreground">
+                    Address
+                    {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
+                  </Label>
                   <div className="relative">
                     <MapPin className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
@@ -2133,7 +2359,7 @@ export function TerminalView({
                   >
                     <LayoutGrid className="size-3.5 shrink-0" />
                     <span className="min-w-0 flex-1">All Items</span>
-                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{outletMenu.length}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{curatedMenuCount}</span>
                   </button>
                   {categories.map((c) => {
                     const meta = categoryMeta(c)
@@ -2253,7 +2479,7 @@ export function TerminalView({
           aria-label="Order details"
           className="flex scroll-mt-2 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
             <div className="min-w-0">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Order Details</h3>
               <p className="truncate text-[11px] text-muted-foreground">
@@ -2270,10 +2496,25 @@ export function TerminalView({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
-                {/* Open Order — jump straight into the menu sheet with this
-                    ticket's details loaded, ready to punch more items */}
-                <DropdownMenuItem onClick={() => setAllOrdersOpen(true)}>
+                {/* Open Order — manual (ad-hoc) item creation popup: type any
+                    number of one-off items (VAT / non-VAT each) and punch them
+                    straight into this ticket — nothing comes from the menu
+                    database (user request). Requires the ticket context
+                    (table for dine-in) to be set first. */}
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (!outlet) { toast.error('Pick an outlet first'); return }
+                    if (orderType === 'dine_in' && tableNumber == null && !activeOrder) {
+                      toast.error('Select a table first — Open Order punches items into a ticket', { duration: 3000 })
+                      return
+                    }
+                    setManualDlg(true)
+                  }}
+                >
                   <BookOpen className="size-4" /> Open Order
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setAllOrdersOpen(true)}>
+                  <LayoutPanelLeft className="size-4" /> All Orders
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setGuestDlg(true)}>
@@ -2312,8 +2553,9 @@ export function TerminalView({
             </DropdownMenu>
           </div>
 
-          {/* scrollable body — customer summary + order items */}
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-auto px-4 py-3.5">
+          {/* scrollable body — customer summary + order items (compact
+              spacing — user request: reduce the gaps in this column) */}
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-auto px-4 py-2.5">
             {/* ── customer summary — one-glance context of the left column ── */}
             {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat || (activeOrder?.serverName ?? waiterName)) && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2334,6 +2576,12 @@ export function TerminalView({
                     <span className="truncate">{activeOrder?.serverName ?? waiterName}</span>
                   </span>
                 )}
+                {orderType === 'take_away' && deliveryPersonName && (
+                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Delivery person">
+                    <Bike className="size-3 shrink-0 text-amber-600" />
+                    <span className="truncate">{deliveryPersonName}</span>
+                  </span>
+                )}
                 {activeCompany && (
                   <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeCompany.name}>
                     <Building2 className="size-3 shrink-0 text-blue-600" />
@@ -2350,15 +2598,15 @@ export function TerminalView({
 
             {/* ── Order Items ── */}
             <div>
-              <div className="mt-2 space-y-2">
+              <div className="space-y-1.5">
                 {/* saved (sent) items — server-authoritative qty/cancel */}
                 {serverItems.map((i) => {
                   const meta = categoryMeta(menuItems.find((m) => m.id === i.menuItemId)?.category ?? '')
                   const ItemIcon = meta.icon
                   return (
-                    <div key={i.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-card p-2">
-                      <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                        <ItemIcon className="size-4.5" />
+                    <div key={i.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-1.5">
+                      <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
+                        <ItemIcon className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[13px] font-semibold text-foreground" title={i.name}>{i.name}</p>
@@ -2420,9 +2668,9 @@ export function TerminalView({
                   const meta = categoryMeta(item?.category ?? '')
                   const ItemIcon = meta.icon
                   return (
-                    <div key={l.menuItemId} className="flex items-center gap-2.5 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-2 dark:border-blue-800 dark:bg-blue-950/20">
-                      <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                        <ItemIcon className="size-4.5" />
+                    <div key={l.menuItemId} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
+                      <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
+                        <ItemIcon className="size-4" />
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={l.name}>
@@ -2472,7 +2720,7 @@ export function TerminalView({
           {/* ── totals + primary actions (mock footer) ──
               Total always visible; the VAT / Discount / Sub Total breakdown
               lives behind the dropdown chevron (Order Details request). */}
-          <div className="space-y-2.5 border-t border-border bg-card px-4 py-3.5">
+          <div className="space-y-2 border-t border-border bg-card px-4 py-2.5">
             <div className="space-y-1.5 text-[13px]">
               {/* dropdown — expand to view Sub Total · Discount · VAT */}
               <button
@@ -2585,8 +2833,8 @@ export function TerminalView({
                   disabled={!ticketReady || busy}
                   title={
                     alreadyPunched
-                      ? 'Send the new items to the kitchen — a new KOT/BOT round prints'
-                      : 'Punch the order — prints the kitchen ticket (KOT)'
+                      ? 'Send the new items to the kitchen as a new KOT/BOT round'
+                      : 'Punch the order — the kitchen ticket (KOT) is issued; print it any time from the ⋯ menu'
                   }
                 >
                   {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
@@ -2692,6 +2940,29 @@ export function TerminalView({
         onOpenChange={setAddWaiterDlg}
         busy={busy}
         onAdd={handleAddWaiter}
+      />
+
+      {/* quick-add delivery person — '+' beside the Delivery Person box */}
+      <AddDeliveryPersonDialog
+        open={addDeliveryDlg}
+        onOpenChange={setAddDeliveryDlg}
+        busy={busy}
+        onAdd={handleAddDeliveryPerson}
+      />
+
+      {/* Open Order — manual (ad-hoc) item creation popup with direct punch */}
+      <ManualItemsDialog
+        open={manualDlg}
+        onOpenChange={setManualDlg}
+        contextTitle={
+          activeOrder
+            ? ticketTitle(activeOrder)
+            : `New ticket · ${ORDER_TYPE_LABEL[orderType] ?? orderType}${outlet ? ` · ${outlet.name}` : ''}`
+        }
+        missingFields={missingFields}
+        vatRate={vatRate}
+        busy={busy}
+        onPunch={punchManualItems}
       />
 
       <CancelOrderDialog
@@ -2833,6 +3104,233 @@ export function TerminalView({
         }
       />
     </div>
+  )
+}
+
+// ─── Open Order — manual (ad-hoc) item creation popup ─────────────
+//
+// Three-dots → Open Order: create any number of one-off items by hand
+// (NOT from the menu database — user request), each with a VAT /
+// non-Vatable toggle, and punch the whole batch straight into the ticket.
+// The server materializes every row as a throwaway 'Custom' MenuItem so
+// KOT/BOT, bills and reports keep working; the curated menu grid is
+// untouched (custom items are search-only).
+
+interface ManualItemRowState {
+  key: number
+  name: string
+  price: string
+  qty: number
+  vatable: boolean
+}
+
+let manualRowSeq = 0
+function blankManualRow(): ManualItemRowState {
+  return { key: ++manualRowSeq, name: '', price: '', qty: 1, vatable: true }
+}
+
+function ManualItemsDialog({
+  open,
+  onOpenChange,
+  contextTitle,
+  missingFields,
+  vatRate,
+  busy,
+  onPunch,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  /** where the batch lands — e.g. "Table 5 · Anna Jones" */
+  contextTitle: string
+  /** mandatory ticket fields still missing (blocks the punch) */
+  missingFields: string[]
+  /** outlet VAT percent — the toggle applies it or zero */
+  vatRate: number
+  busy: boolean
+  onPunch: (rows: { name: string; price: number; taxRate: number; quantity: number }[]) => void
+}) {
+  const [rows, setRows] = React.useState<ManualItemRowState[]>([blankManualRow()])
+
+  React.useEffect(() => {
+    if (open) setRows([blankManualRow()])
+  }, [open])
+
+  function patchRow(key: number, patch: Partial<ManualItemRowState>) {
+    setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)))
+  }
+  function removeRow(key: number) {
+    setRows((r) => (r.length > 1 ? r.filter((x) => x.key !== key) : r))
+  }
+
+  // tolerant parse — cashiers type "1,200" or "450."
+  const parsed = rows.map((r) => ({
+    name: r.name.trim(),
+    price: Number(r.price.replace(/[,_\sRs]/gi, '')),
+    qty: Math.max(1, Math.floor(r.qty) || 1),
+    vatable: r.vatable,
+  }))
+  const filled = parsed.filter((r) => r.name && Number.isFinite(r.price) && r.price >= 0)
+  const hasInvalid = parsed.some((r) => r.name && (!Number.isFinite(r.price) || r.price < 0))
+  const lineTotal = filled.reduce((s, r) => s + r.price * r.qty, 0)
+  const vatTotal = filled.reduce((s, r) => s + (r.vatable ? r.price * r.qty * (vatRate / 100) : 0), 0)
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (filled.length === 0) {
+      toast.error('Enter at least one item name and price')
+      return
+    }
+    if (hasInvalid) {
+      toast.error('Fix the highlighted prices — enter a valid amount')
+      return
+    }
+    onPunch(filled.map((r) => ({ name: r.name, price: r.price, taxRate: r.vatable ? vatRate / 100 : 0, quantity: r.qty })))
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <BookOpen className="size-4 text-blue-600" /> Open Order — manual items
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Type one-off items straight into{' '}
+            <span className="font-semibold text-foreground">{contextTitle}</span> — nothing comes from
+            the menu database. Pick VAT or non-Vatable per item, then punch the order.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="space-y-3">
+          {/* column captions (desktop) */}
+          <div className="hidden grid-cols-[minmax(0,1fr)_96px_76px_118px_32px] gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:grid">
+            <span>Item name</span>
+            <span className="text-right">Price</span>
+            <span className="text-center">Qty</span>
+            <span className="text-center">VAT</span>
+            <span />
+          </div>
+
+          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            {rows.map((row, idx) => {
+              const p = parsed[idx]
+              const priceBad = row.name.length > 0 && (!Number.isFinite(p.price) || p.price < 0)
+              return (
+                <div
+                  key={row.key}
+                  className="grid grid-cols-[minmax(0,1fr)_84px_92px] items-center gap-2 rounded-xl border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_96px_76px_118px_32px]"
+                >
+                  <Input
+                    value={row.name}
+                    onChange={(e) => patchRow(row.key, { name: e.target.value })}
+                    placeholder="e.g. Special Party Platter"
+                    className="h-9 rounded-lg bg-muted/40 text-[13px]"
+                    autoFocus={idx === 0}
+                    aria-label={`Item ${idx + 1} name`}
+                  />
+                  <Input
+                    value={row.price}
+                    onChange={(e) => patchRow(row.key, { price: e.target.value })}
+                    inputMode="decimal"
+                    placeholder="0"
+                    className={cn(
+                      'h-9 rounded-lg bg-muted/40 text-right text-[13px] tabular-nums',
+                      priceBad && 'border-rose-400 focus-visible:ring-rose-500/30',
+                    )}
+                    aria-label={`Item ${idx + 1} price`}
+                  />
+                  {/* qty stepper */}
+                  <div className="flex items-center justify-between gap-1 sm:justify-center">
+                    <button
+                      type="button"
+                      className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                      onClick={() => patchRow(row.key, { qty: Math.max(1, row.qty - 1) })}
+                      aria-label={`Item ${idx + 1} fewer`}
+                    >
+                      <Minus className="size-3" />
+                    </button>
+                    <span className="w-5 text-center text-[13px] font-bold tabular-nums text-foreground">{row.qty}</span>
+                    <button
+                      type="button"
+                      className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                      onClick={() => patchRow(row.key, { qty: row.qty + 1 })}
+                      aria-label={`Item ${idx + 1} more`}
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </div>
+                  {/* VAT / non-VAT toggle */}
+                  <div className="col-span-3 flex items-center gap-2 sm:col-span-1 sm:justify-center">
+                    <Switch
+                      checked={row.vatable}
+                      onCheckedChange={(v) => patchRow(row.key, { vatable: v })}
+                      aria-label={`Item ${idx + 1} VAT applicable`}
+                    />
+                    <span
+                      className={cn(
+                        'whitespace-nowrap text-[10px] font-bold uppercase tracking-wide',
+                        row.vatable ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground',
+                      )}
+                    >
+                      {row.vatable ? `VAT ${vatRate}%` : 'Non-VAT'}
+                    </span>
+                  </div>
+                  {/* remove row */}
+                  <button
+                    type="button"
+                    className="col-span-3 flex size-7 items-center justify-center justify-self-end rounded-md text-rose-500 transition-colors hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950 sm:col-span-1"
+                    onClick={() => removeRow(row.key)}
+                    disabled={rows.length === 1}
+                    aria-label={`Remove item row ${idx + 1}`}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 w-full gap-1.5 rounded-lg border-dashed text-[12px] font-semibold"
+            onClick={() => setRows((r) => [...r, blankManualRow()])}
+          >
+            <Plus className="size-3.5" /> Add another item
+          </Button>
+
+          {/* batch summary */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-[12px]">
+            <span className="text-muted-foreground">
+              {filled.length} item{filled.length === 1 ? '' : 's'}
+            </span>
+            <span className="font-semibold text-foreground">Line total {fmt(lineTotal)}</span>
+            <span className="text-muted-foreground">VAT {fmt(round2(vatTotal))}</span>
+          </div>
+
+          {missingFields.length > 0 && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Before punching, add: {missingFields.join(', ')} — in the Customer Info panel.
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={busy || filled.length === 0 || hasInvalid}
+              className="h-9 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white hover:bg-emerald-700 hover:text-white disabled:opacity-50"
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              Order Punched
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -3136,6 +3634,7 @@ function AllOrdersDialog({
             <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
               {o.billNo ?? 'Unbilled'} · {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
               {o.serverName ? ` · ${o.serverName}` : ''}
+              {o.orderType === 'take_away' && o.deliveryPersonName ? ` · Delivery: ${o.deliveryPersonName}` : ''}
             </span>
           </span>
           <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>

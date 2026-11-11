@@ -128,6 +128,7 @@ model Property {
   posTables              PosTable[]
   posReservations        PosReservation[]
   posCompanies           PosCompany[]
+  posDeliveryPersons    PosDeliveryPerson[]
   posActivities          PosActivity[]
   posSetting             PosSetting?
   taxConfigurations      TaxConfiguration[]
@@ -608,6 +609,9 @@ model PosOrder {
   companyId       String? // PosCompany the bill is billed to
   crmGuestId      String? // Guest CRM profile the customer is linked to
   company         PosCompany? @relation(fields: [companyId], references: [id])
+  // ── take-away delivery assignment (Delivery Person box) ──
+  deliveryPersonId String? // PosDeliveryPerson rider delivering this take-away
+  deliveryPerson   PosDeliveryPerson? @relation(fields: [deliveryPersonId], references: [id])
   cancelledAt    DateTime?
   cancelReason   String?
   // KOT round number that announced the whole-order cancellation to the
@@ -800,6 +804,26 @@ model PosCompany {
   propertyId String     @default("prop-001")
   property  Property    @relation(fields: [propertyId], references: [id])
   orders    PosOrder[]
+
+  @@unique([propertyId, name])
+  @@index([propertyId])
+}
+
+// ─── POS DELIVERY PERSONS (Take-away roster) ───────────────────
+// Per-property delivery riders for take-away orders. The terminal's
+// Delivery Person box lists the active roster and '+' quick-adds a
+// new rider (same pattern as the Waiter picker's staff roster).
+model PosDeliveryPerson {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  propertyId String     @default("prop-001")
+  property   Property   @relation(fields: [propertyId], references: [id])
+  orders     PosOrder[]
 
   @@unique([propertyId, name])
   @@index([propertyId])

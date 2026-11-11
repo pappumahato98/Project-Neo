@@ -141,6 +141,9 @@ export function BillPrintDialog({
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
       L.push(row('Steward:', order.serverName ?? '—'))
+      if (order.orderType === 'take_away' && order.deliveryPersonName) {
+        L.push(row('Delivery:', order.deliveryPersonName))
+      }
       L.push(row('Round:', `#${kotRoundNo}`))
       L.push(`<div class="c b">** STOP PREPARATION **</div>`)
     } else {
@@ -151,6 +154,9 @@ export function BillPrintDialog({
       if (order.guestName) L.push(row('Guest:', `${order.guestName}${order.guestCount > 1 ? ` (Pax ${order.guestCount})` : ''}`))
       if (order.guestPhone) L.push(row('Phone:', order.guestPhone))
       L.push(row('Server:', order.serverName ?? '—'))
+      if (order.orderType === 'take_away' && order.deliveryPersonName) {
+        L.push(row('Delivery:', order.deliveryPersonName))
+      }
       if (bs) L.push(row('Date (BS):', bs))
     }
     L.push(rule)
@@ -286,6 +292,9 @@ export function BillPrintDialog({
                   <span>Table: {order.tableNumber ?? '—'}</span>
                   <span className="text-right">{ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}</span>
                   <span className="col-span-2">Steward: {order.serverName ?? '—'}</span>
+                  {order.orderType === 'take_away' && order.deliveryPersonName ? (
+                    <span className="col-span-2">Delivery: {order.deliveryPersonName}</span>
+                  ) : null}
                   <span className="col-span-2 font-bold">{(isCancel ? 'CANCEL' : 'KOT')} Round #{kotRoundNo}</span>
                   {isCancel && <span className="col-span-2 font-bold text-rose-700">** STOP PREPARATION **</span>}
                 </>
@@ -298,6 +307,9 @@ export function BillPrintDialog({
                   <span className="col-span-2 truncate">Guest: {order.guestName ?? 'Walk-in'}{order.guestCount > 1 ? ` (Pax ${order.guestCount})` : ''}</span>
                   {order.guestPhone ? <span className="col-span-2">Phone: {order.guestPhone}</span> : null}
                   <span className="col-span-2 truncate">Server: {order.serverName ?? '—'}</span>
+                  {order.orderType === 'take_away' && order.deliveryPersonName ? (
+                    <span className="col-span-2 truncate">Delivery: {order.deliveryPersonName}</span>
+                  ) : null}
                   {bs ? <span className="col-span-2">Date (BS): {bs}</span> : null}
                 </>
               )}

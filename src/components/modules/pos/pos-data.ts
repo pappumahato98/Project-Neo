@@ -44,6 +44,8 @@
 import * as React from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { isLightPosAction } from '@/lib/pos-light-actions'
+import { useRealtimeStore } from '@/hooks/use-pos-realtime'
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -115,6 +117,9 @@ export interface PosOrder {
   companyId?: string | null
   companyName?: string | null
   crmGuestId?: string | null
+  // ── take-away delivery assignment (Delivery Person box) ──
+  deliveryPersonId?: string | null
+  deliveryPersonName?: string | null
   billNo?: string | null
   settledAt?: string | null
   settledBy?: string | null
@@ -172,6 +177,14 @@ export interface PosCompany {
   panVatNo: string | null
   phone: string | null
   contactPerson: string | null
+  active: boolean
+}
+
+/** Take-away delivery rider from the Delivery Person box roster. */
+export interface PosDeliveryPerson {
+  id: string
+  name: string
+  phone: string | null
   active: boolean
 }
 
@@ -342,6 +355,8 @@ export interface TerminalData {
   companies?: PosCompany[]
   /** assignable waiters / servers (active users) for the Waiter picker */
   waiters?: string[]
+  /** take-away delivery riders for the Delivery Person box */
+  deliveryPersons?: PosDeliveryPerson[]
 }
 
 export interface DailySalesData {
@@ -784,7 +799,10 @@ export function useTerminalData(pid: string | undefined) {
     queryKey: ['pos', pid, 'terminal'],
     queryFn: () => apiFetch<TerminalData>('/api/pos?view=terminal'),
     enabled: !!pid,
-    refetchInterval: 15000,
+    // PERF: with the realtime service up, `pos:changed` pushes keep the
+    // terminal fresh — the fixed 15s poll fought those pushes and stacked
+    // refetches. Falls back to a fast 8s poll when realtime is down.
+    refetchInterval: () => (useRealtimeStore.getState().available ? 45000 : 8000),
     // Instant render from the persisted snapshot (if any) while a fresh
     // response arrives in the background — no "Loading terminal…" state.
     ...(snapshot
@@ -947,8 +965,12 @@ export function useCrmGuestSearch(search: string) {
 
 /**
  * POS mutation — every action goes through POST /api/pos with an `action`
- * field. On success we invalidate POS views plus the connected modules
- * (dashboard revenue tiles, guest folios, front-desk dashboard).
+ * field. On success we invalidate the caches the action can affect:
+ * LIGHT actions (item edits, punches, guest edits…) only refresh the
+ * terminal / kitchen / open-orders views; money actions fan out to the
+ * connected modules too (dashboard revenue tiles, guest folios,
+ * front-desk dashboard) — the scoped invalidation is the "slow order
+ * punch" fix (see src/lib/pos-light-actions.ts).
  */
 export function usePosAction(pid: string | undefined) {
   const queryClient = useQueryClient()
@@ -959,6 +981,8 @@ export function usePosAction(pid: string | undefined) {
         ok?: boolean
         billNo?: string | null
         waiter?: string
+        /** rider created by add_delivery_person — auto-selects in the box */
+        deliveryPerson?: { id: string; name: string; phone: string | null }
         /** cancellation ticket issued by cancel_item / cancel_order —
          *  drives the Cancellation KOT/BOT print (user request) */
         cancelKot?: {
@@ -972,7 +996,13 @@ export function usePosAction(pid: string | undefined) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      if (isLightPosAction(variables?.action)) {
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'terminal'] })
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen'] })
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'orders'] })
+        return
+      }
       void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['folios'] })
