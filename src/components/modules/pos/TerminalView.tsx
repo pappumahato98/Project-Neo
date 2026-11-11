@@ -494,7 +494,11 @@ export function TerminalView({
     const apply = () => {
       const pref = getPosPrefs(user?.id).defaultOutletId
       if (pref && outlets.some((o) => o.id === pref)) setOutletId(pref)
-      else if (outlets.length > 0) setOutletId(outlets[0].id)
+      else if (outlets.length > 0) {
+        // no saved preference — land on the dining outlet when one exists
+        // (outlet order is createdAt-based and can shift after a re-seed)
+        setOutletId((outlets.find((o) => o.type === 'restaurant') ?? outlets[0]).id)
+      }
     }
     if (outlets.length > 0 && !prefOutletApplied.current) {
       prefOutletApplied.current = true

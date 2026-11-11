@@ -275,12 +275,21 @@ async function main() {
   console.log('  ✅ Folios & transactions:', folioEligible.length)
 
   // ─── 11. POS Outlets ──────────────────────────────────────
-  const outlets = await Promise.all([
-    db.outlet.create({ data: { name: 'The Terrace Restaurant', code: 'REST', type: 'restaurant', propertyId: prop1.id }}),
-    db.outlet.create({ data: { name: 'Sky Lounge Bar', code: 'BAR', type: 'bar', propertyId: prop1.id }}),
-    db.outlet.create({ data: { name: 'Himalayan Spa', code: 'SPA', type: 'spa', propertyId: prop1.id }}),
-    db.outlet.create({ data: { name: 'Room Service', code: 'RS', type: 'business_center', propertyId: prop1.id }}),
-  ])
+  // Created SEQUENTIALLY with distinct timestamps — the POS terminal
+  // orders outlets by createdAt and defaults to the first one, so the
+  // restaurant must reliably come first (a Promise.all batch shares a
+  // millisecond timestamp and the commit order is random).
+  const outletDefs = [
+    { name: 'The Terrace Restaurant', code: 'REST', type: 'restaurant', propertyId: prop1.id },
+    { name: 'Sky Lounge Bar', code: 'BAR', type: 'bar', propertyId: prop1.id },
+    { name: 'Himalayan Spa', code: 'SPA', type: 'spa', propertyId: prop1.id },
+    { name: 'Room Service', code: 'RS', type: 'business_center', propertyId: prop1.id },
+  ]
+  const outlets = []
+  for (const def of outletDefs) {
+    outlets.push(await db.outlet.create({ data: def }))
+    await new Promise(r => setTimeout(r, 5))
+  }
 
   // ─── 12. Tax Configuration ────────────────────────────────
   await db.taxConfiguration.createMany({ data: [

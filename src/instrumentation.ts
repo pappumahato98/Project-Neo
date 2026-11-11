@@ -503,33 +503,47 @@ async function syncSchema() {
     }
 
     // ── Auto-Seed Safety Net ──────────────────────────────────────────
-    // If the AuthUser table is empty, trigger seed via internal API call.
-    // This handles the case where schema sync creates tables but
-    // the auto-seed.js script in the start command failed or was skipped.
-    // Fire-and-forget so we don't block the sync promise resolution.
-    // The seed will complete in the background — login might fail briefly
-    // but will work once seed completes.
+    // If the AuthUser table is empty, run the BASE seed (scripts/auto-seed.js
+    // → prisma/seed.js: property, users, rooms, outlets, menu) as a detached
+    // child process, then best-effort the supplemental seed via /api/seed.
+    // This heals environments where the boot sequence only ran `prisma db
+    // push` (schema but zero rows) — e.g. a sandbox state-restore that drops
+    // the gitignored SQLite file. Fire-and-forget: the app serves meanwhile
+    // and works once the seed lands.
     try {
       const userCount = await db.authUser.count()
       if (userCount === 0) {
-        console.log('[schema-sync] ⚠️ Database is empty — will trigger auto-seed via /api/seed (background)')
-        // Delay seed by 2s to ensure the HTTP server is fully ready
-        setTimeout(() => {
-          const seedUrl = `http://localhost:${process.env.PORT || '3000'}/api/seed?seed=true`
-          // SECURITY: seed-mode bypass now requires the internal secret so
-          // unauthenticated external callers cannot trigger seeding.
-          fetch(seedUrl, {
-            method: 'POST',
-            headers: { 'x-internal-secret': process.env.JWT_SECRET || '' },
-            signal: AbortSignal.timeout(120_000),
-          })
-            .then(res => {
-              if (res.ok) console.log('[schema-sync] ✅ Auto-seed completed successfully')
-              else console.warn('[schema-sync] ⚠️ Auto-seed returned status:', res.status)
+        console.log('[schema-sync] ⚠️ Database is empty — spawning base seed (scripts/auto-seed.js)')
+        setTimeout(async () => {
+          try {
+            const { spawn } = await import('child_process')
+            const fs = await import('fs')
+            const logFd = fs.openSync('/tmp/auto-seed.log', 'a')
+            const child = spawn('node', ['scripts/auto-seed.js'], {
+              cwd: process.cwd(),
+              detached: true,
+              stdio: ['ignore', logFd, logFd],
+              env: { ...process.env },
             })
-            .catch(err => {
-              console.warn('[schema-sync] ⚠️ Auto-seed fetch failed:', err instanceof Error ? err.message : String(err))
+            child.unref()
+            // supplemental demo data (rooms occupied, HK workflows, ledger,
+            // payroll…) — only when the deployment sets the internal secret;
+            // skipped silently in dev sandboxes where JWT_SECRET is unset.
+            child.on?.('exit', () => {
+              const seedUrl = `http://localhost:${process.env.PORT || '3000'}/api/seed?seed=true`
+              fetch(seedUrl, {
+                method: 'POST',
+                headers: { 'x-internal-secret': process.env.JWT_SECRET || '' },
+                signal: AbortSignal.timeout(120_000),
+              })
+                .then(res => {
+                  if (res.ok) console.log('[schema-sync] ✅ Supplemental seed completed')
+                })
+                .catch(() => { /* best-effort only */ })
             })
+          } catch (spawnErr) {
+            console.warn('[schema-sync] ⚠️ Base seed spawn failed:', spawnErr instanceof Error ? spawnErr.message : String(spawnErr))
+          }
         }, 2000)
       } else {
         console.log(`[schema-sync] ✅ Database has ${userCount} users — seed not needed`)
