@@ -78,6 +78,43 @@ export function parseDateRange(searchParams: URLSearchParams): DateRange {
 
 // ─── KPIs ────────────────────────────────────────────────────────────────
 
+/**
+ * Format a Date as a local YYYY-MM-DD key (NOT UTC ISO — the app runs on
+ * local business dates, e.g. Nepal +05:45, where toISOString() would shift
+ * the label to the previous day).
+ */
+function localDateKey(d: Date): string {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/**
+ * Compute a room / F&B / other revenue split from LIVE folio transactions
+ * and POS orders created in [from, to). Used when no completed night audit
+ * covers the range — the dashboard should still chart real same-day activity
+ * instead of an empty placeholder.
+ */
+async function fetchLiveRevenue(propertyId: string, from: Date, to: Date) {
+  const [folioTxns, posOrders] = await Promise.all([
+    withPoolRetry(() => db.folioTransaction.findMany({
+      where: { propertyId, createdAt: { gte: from, lt: to }, isVoided: false },
+      select: { transactionType: true, amount: true },
+    })).catch(() => [] as Array<{ transactionType: string; amount: number }>),
+    withPoolRetry(() => db.posOrder.findMany({
+      where: { propertyId, createdAt: { gte: from, lt: to }, status: { not: 'voided' } },
+      select: { totalAmount: true },
+    })).catch(() => [] as Array<{ totalAmount: number }>),
+  ])
+  const FB_TYPES = ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center']
+  const roomRevenue = folioTxns.filter(t => t.transactionType === 'room').reduce((s, t) => s + t.amount, 0)
+  const fAndBRevenue = folioTxns.filter(t => FB_TYPES.includes(t.transactionType)).reduce((s, t) => s + t.amount, 0)
+    + posOrders.reduce((s, o) => s + o.totalAmount, 0)
+  const otherRevenue = folioTxns.filter(t => t.transactionType !== 'room' && !FB_TYPES.includes(t.transactionType)).reduce((s, t) => s + t.amount, 0)
+  return { roomRevenue, fAndBRevenue, otherRevenue, totalRevenue: roomRevenue + fAndBRevenue + otherRevenue }
+}
+
 export interface KpisData {
   kpis: {
     totalRooms: number
@@ -170,7 +207,7 @@ async function aggregateFromAudits(
 ): Promise<KpisData> {
   // Revenue chart from audits
   const revenueChart = audits.map((d) => ({
-    date: d.businessDate.toISOString().split('T')[0],
+    date: localDateKey(d.businessDate),
     roomRevenue: d.roomRevenue,
     fAndBRevenue: d.fAndBRevenue,
     totalRevenue: d.totalRevenue,
@@ -194,20 +231,21 @@ async function aggregateFromAudits(
     const [folioTxns, posOrders, totalRoomsCount, occupiedRoomsCount] = await Promise.all([
       withPoolRetry(() => db.folioTransaction.findMany({
         where: { propertyId, createdAt: { gte: range.from, lt: range.to }, isVoided: false },
-        select: { transactionType: true, amount: true, totalAmount: true },
-      })).catch(() => []),
+        select: { transactionType: true, amount: true, createdAt: true },
+      })).catch(() => [] as Array<{ transactionType: string; amount: number; createdAt: Date }>),
       withPoolRetry(() => db.posOrder.findMany({
         where: { propertyId, createdAt: { gte: range.from, lt: range.to }, status: { not: 'voided' } },
-        select: { totalAmount: true },
-      })).catch(() => []),
+        select: { totalAmount: true, createdAt: true },
+      })).catch(() => [] as Array<{ totalAmount: number; createdAt: Date }>),
       withPoolRetry(() => db.room.count({ where: { propertyId } })).catch(() => 0),
       withPoolRetry(() => db.room.count({ where: { propertyId, status: 'occupied' } })).catch(() => 0),
     ])
 
+    const FB_TYPES = ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center']
     const roomRev = folioTxns.filter(t => t.transactionType === 'room').reduce((sum, t) => sum + t.amount, 0)
-    const fbRev = folioTxns.filter(t => ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+    const fbRev = folioTxns.filter(t => FB_TYPES.includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
       + posOrders.reduce((sum, o) => sum + o.totalAmount, 0)
-    const otherRev = folioTxns.filter(t => !['room', 'f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
+    const otherRev = folioTxns.filter(t => t.transactionType !== 'room' && !FB_TYPES.includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
 
     totals = {
       totalRevenue: roomRev + fbRev + otherRev,
@@ -217,6 +255,26 @@ async function aggregateFromAudits(
       arrivals: 0,
       departures: 0,
     }
+
+    // Chart the live transactions grouped by LOCAL business day so multi-day
+    // ranges (e.g. "Last 7 Days") still render real data before any night
+    // audit has been completed.
+    const dayMap = new Map<string, { roomRevenue: number; fAndBRevenue: number; otherRevenue: number }>()
+    const bump = (d: Date, room: number, fb: number, other: number) => {
+      const key = localDateKey(d)
+      const e = dayMap.get(key) ?? { roomRevenue: 0, fAndBRevenue: 0, otherRevenue: 0 }
+      e.roomRevenue += room; e.fAndBRevenue += fb; e.otherRevenue += other
+      dayMap.set(key, e)
+    }
+    for (const t of folioTxns) {
+      bump(t.createdAt, t.transactionType === 'room' ? t.amount : 0, FB_TYPES.includes(t.transactionType) ? t.amount : 0,
+        t.transactionType !== 'room' && !FB_TYPES.includes(t.transactionType) ? t.amount : 0)
+    }
+    for (const o of posOrders) bump(o.createdAt, 0, o.totalAmount, 0)
+    const liveChart = [...dayMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, e]) => ({ date, roomRevenue: e.roomRevenue, fAndBRevenue: e.fAndBRevenue, totalRevenue: e.roomRevenue + e.fAndBRevenue + e.otherRevenue }))
+    revenueChart.push(...liveChart)
 
     const occupancy = totalRoomsCount > 0 ? Math.round((occupiedRoomsCount / totalRoomsCount) * 100) : 0
     const adr = occupiedRoomsCount > 0 ? totals.totalRevenue / occupiedRoomsCount : 0
@@ -233,7 +291,7 @@ async function aggregateFromAudits(
         adr, revpar, revenueTrend: 0, adrTrend: 0, revparTrend: 0,
       },
       roomStatusBreakdown: { occupied: occupiedRoomsCount, vacant_clean: totalRoomsCount - occupiedRoomsCount },
-      revenueChart: [],
+      revenueChart,
       defaultCreditLimit,
       range: { type: range.type, label: range.label, from: range.from.toISOString(), to: range.to.toISOString() },
     }
@@ -327,6 +385,9 @@ async function fetchKpisLive(
   const previous = audits.length >= 2 ? audits[audits.length - 2] : yesterdayAudit
 
   let totalRevenue: number, roomRevenue: number, fAndBRevenue: number, otherRevenue: number, adr: number, revpar: number
+  // Same-day live chart point — appended when no completed audit covers today
+  // yet, so the "Today" dashboard charts real activity instead of a placeholder.
+  let todayPoint: { date: string; roomRevenue: number; fAndBRevenue: number; totalRevenue: number } | null = null
 
   if (latest) {
     // Use pre-aggregated night audit data
@@ -336,26 +397,24 @@ async function fetchKpisLive(
     otherRevenue = latest.otherRevenue
     adr = latest.adr
     revpar = latest.revpar
+    if (localDateKey(latest.businessDate) !== localDateKey(today)) {
+      const live = await fetchLiveRevenue(propertyId, today, tomorrow)
+      if (live.totalRevenue > 0) {
+        todayPoint = { date: localDateKey(today), roomRevenue: live.roomRevenue, fAndBRevenue: live.fAndBRevenue, totalRevenue: live.totalRevenue }
+      }
+    }
   } else {
     // No completed night audit — compute live revenue from transactions
-    const [folioTxns, posOrders] = await Promise.all([
-      withPoolRetry(() => db.folioTransaction.findMany({
-        where: { propertyId, createdAt: { gte: today, lt: tomorrow }, isVoided: false },
-        select: { transactionType: true, amount: true, totalAmount: true },
-      })).catch(() => []),
-      withPoolRetry(() => db.posOrder.findMany({
-        where: { propertyId, createdAt: { gte: today, lt: tomorrow }, status: { not: 'voided' } },
-        select: { totalAmount: true, outlet: { select: { type: true } } },
-      })).catch(() => []),
-    ])
-
-    roomRevenue = folioTxns.filter(t => t.transactionType === 'room').reduce((sum, t) => sum + t.amount, 0)
-    fAndBRevenue = folioTxns.filter(t => ['f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
-      + posOrders.reduce((sum, o) => sum + o.totalAmount, 0)
-    otherRevenue = folioTxns.filter(t => !['room', 'f_and_b', 'restaurant', 'bar', 'room_service', 'spa', 'business_center'].includes(t.transactionType)).reduce((sum, t) => sum + t.amount, 0)
-    totalRevenue = roomRevenue + fAndBRevenue + otherRevenue
+    const live = await fetchLiveRevenue(propertyId, today, tomorrow)
+    roomRevenue = live.roomRevenue
+    fAndBRevenue = live.fAndBRevenue
+    otherRevenue = live.otherRevenue
+    totalRevenue = live.totalRevenue
     adr = occupiedRooms > 0 ? totalRevenue / occupiedRooms : 0
     revpar = totalRooms > 0 ? totalRevenue / totalRooms : 0
+    if (totalRevenue > 0) {
+      todayPoint = { date: localDateKey(today), roomRevenue, fAndBRevenue, totalRevenue }
+    }
   }
 
   const prevRevenue = previous?.totalRevenue ?? 0
@@ -370,11 +429,12 @@ async function fetchKpisLive(
   for (const item of roomStatusBreakdown) roomStatusMap[item.status] = item._count.status
 
   const revenueChart = audits.map((d) => ({
-    date: d.businessDate.toISOString().split('T')[0],
+    date: localDateKey(d.businessDate),
     roomRevenue: d.roomRevenue,
     fAndBRevenue: d.fAndBRevenue,
     totalRevenue: d.totalRevenue,
   }))
+  if (todayPoint) revenueChart.push(todayPoint)
 
   return {
     kpis: { totalRooms, occupiedRooms, occupancy, occupancyTrend, arrivals, departures, vacantClean,
