@@ -1911,12 +1911,6 @@ export function TerminalView({
                     </p>
                   )}
                 </div>
-
-                <p className="text-[10px] leading-relaxed text-muted-foreground">
-                  {activeOrder
-                    ? 'Edits save to the open ticket when you leave the field.'
-                    : 'Details travel with the ticket when it is sent to the kitchen.'}
-                </p>
               </div>
             </TabsContent>
           </Tabs>
