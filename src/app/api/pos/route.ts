@@ -839,7 +839,9 @@ async function handlePosPost(request: NextRequest) {
           reservationId: body.reservationId ? String(body.reservationId) : null,
           folioId: body.folioId ? String(body.folioId) : null,
           guestCount: Number(body.guestCount ?? 1) || 1,
-          serverName: body.serverName ? String(body.serverName) : postedBy,
+          // waiter only when explicitly picked — the terminal no longer
+          // auto-assigns the signed-in cashier (user request: no auto-select)
+          serverName: body.serverName ? String(body.serverName) : null,
           status: 'open',
         },
       })).id
@@ -865,6 +867,21 @@ async function handlePosPost(request: NextRequest) {
       }
 
       await addItemsToOrder(orderId, rawItems, propertyId)
+      // ── KOT round — every "send to kitchen" bumps the round counter so
+      // this round's kitchen ticket gets a NEW KOT number. A different
+      // waiter picked for the round takes over serving (serverName) and
+      // their name prints on the KOT + the audit log. ──
+      if (body.serverName) {
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: { serverName: String(body.serverName) },
+        })
+      }
+      const kotRound = await db.posOrder.update({
+        where: { id: orderId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true, serverName: true },
+      })
       const order = await recomputeOrder(orderId)
 
       if (orderType === 'dine_in' && body.tableNumber != null) {
@@ -882,6 +899,13 @@ async function handlePosPost(request: NextRequest) {
           postedBy,
         )
       }
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_issued',
+        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Steward: ${kotRound.serverName}` : ''}`,
+        postedBy,
+      )
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
     }
 
@@ -895,7 +919,26 @@ async function handlePosPost(request: NextRequest) {
       if (isTerminal(order.status)) return bad('Order is already settled')
 
       await addItemsToOrder(orderId, rawItems, propertyId)
+      // ── new round, new KOT — a freshly picked waiter takes over the
+      // ticket (their name prints on this round's kitchen ticket); the
+      // round counter gives the kitchen a new KOT number to track. ──
+      const newWaiter = body.serverName ? String(body.serverName).trim() : ''
+      const kotRound = await db.posOrder.update({
+        where: { id: orderId },
+        data: {
+          kotSeq: { increment: 1 },
+          ...(newWaiter && newWaiter !== order.serverName ? { serverName: newWaiter } : {}),
+        },
+        select: { kotSeq: true, serverName: true },
+      })
       const updated = await recomputeOrder(orderId)
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_issued',
+        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Steward: ${kotRound.serverName}` : ''}`,
+        postedBy,
+      )
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
 
@@ -1924,7 +1967,14 @@ async function handlePosPost(request: NextRequest) {
       if (!order.kotPrintedAt) {
         await db.posOrder.update({ where: { id: orderId }, data: { kotPrintedAt: new Date() } })
       }
-      await logActivity(propertyId, orderId, 'kot_printed', `KOT for ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      // track the print — KOT number (round) + the steward who served it
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_printed',
+        `KOT #${order.kotSeq || 1} · ${order.billNo ?? orderId.slice(-6)}${order.serverName ? ` · Steward: ${order.serverName}` : ''}`,
+        postedBy,
+      )
       const updated = await loadOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }

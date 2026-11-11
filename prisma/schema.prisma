@@ -593,6 +593,10 @@ model PosOrder {
   settledBy      String?
   resettleCount  Int       @default(0)
   reprintCount   Int       @default(0)
+  // KOT round counter — every "send to kitchen" bumps it; the round's KOT
+  // number is {prefix}-{order}-{kotSeq} so a table's 2nd round with a new
+  // waiter prints a NEW ticket number carrying that waiter's name.
+  kotSeq         Int       @default(0)
   kotPrintedAt   DateTime?
   billPrintedAt  DateTime?
   isComplimentary Boolean   @default(false)

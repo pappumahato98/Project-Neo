@@ -30,10 +30,14 @@ function bsDateOf(iso: string | null | undefined): string {
   }
 }
 
-/** Ticket number — prefix normalized so a saved "KOT-" never renders "KOT--ABC123". */
-function ticketNo(prefix: string | null | undefined, orderId: string): string {
+/** Ticket number — prefix normalized so a saved "KOT-" never renders "KOT--ABC123".
+ *  KOTs are numbered PER ROUND: every "send to kitchen" bumps the order's
+ *  kotSeq, so a table's 2nd round (new waiter) prints a NEW ticket number
+ *  (KOT-AB12C3-2) the kitchen can track separately from round 1. */
+function ticketNo(prefix: string | null | undefined, orderId: string, kotSeq?: number): string {
   const p = (prefix ?? 'KOT').trim().replace(/[\s-]+$/, '') || 'KOT'
-  return `${p}-${orderId.slice(-6).toUpperCase()}`
+  const base = `${p}-${orderId.slice(-6).toUpperCase()}`
+  return kotSeq && kotSeq > 0 ? `${base}-${kotSeq}` : base
 }
 
 export interface BillPrintDialogProps {
@@ -103,11 +107,12 @@ export function BillPrintDialog({
 
     // ── meta grid ──
     if (isKot) {
-      L.push(row('Ticket:', ticketNo(settings?.kotPrefix, order.id)))
+      L.push(row('Ticket:', ticketNo(settings?.kotPrefix, order.id, order.kotSeq)))
       L.push(row('Time:', fmtTime(order.createdAt)))
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
       L.push(row('Steward:', order.serverName ?? '—'))
+      if ((order.kotSeq ?? 0) > 1) L.push(row('Round:', `#${order.kotSeq}`))
     } else {
       L.push(`<div class="b">Bill No: ${esc(order.billNo ?? 'DRAFT')}</div>`)
       L.push(row('Date:', new Date(order.settledAt ?? order.createdAt).toLocaleDateString('en-GB')))
@@ -231,11 +236,14 @@ export function BillPrintDialog({
             <div className="mt-2 grid grid-cols-2 gap-x-3 border-y border-dashed border-neutral-400 py-1.5 text-[10px]">
               {isKot ? (
                 <>
-                  <span>Ticket: {ticketNo(settings?.kotPrefix, order.id)}</span>
+                  <span>Ticket: {ticketNo(settings?.kotPrefix, order.id, order.kotSeq)}</span>
                   <span className="text-right">{fmtTime(order.createdAt)}</span>
                   <span>Table: {order.tableNumber ?? '—'}</span>
                   <span className="text-right">{ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}</span>
                   <span className="col-span-2">Steward: {order.serverName ?? '—'}</span>
+                  {(order.kotSeq ?? 0) > 0 && (
+                    <span className="col-span-2 font-bold">KOT Round #{order.kotSeq}</span>
+                  )}
                 </>
               ) : (
                 <>

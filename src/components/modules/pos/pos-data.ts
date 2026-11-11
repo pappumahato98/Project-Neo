@@ -115,6 +115,9 @@ export interface PosOrder {
   settledBy?: string | null
   resettleCount?: number
   reprintCount?: number
+  /** KOT round counter — every "send to kitchen" bumps it; the round's
+   *  kitchen ticket number is {prefix}-{order}-{kotSeq} */
+  kotSeq?: number
   kotPrintedAt?: string | null
   billPrintedAt?: string | null
   isComplimentary?: boolean
