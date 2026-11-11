@@ -285,6 +285,11 @@ interface UserPreferences {
   notifPush: boolean
   notifInApp: boolean
   nepaliStandards: NepaliStandards
+  /** Sidebar module rows: false (default) = a single click NAVIGATES to the
+   *  module without expanding it — expanding takes a double-click or the
+   *  row's drop-down chevron; true = the classic behaviour (click expands).
+   *  Modified from Settings → Display → Sidebar (user request). */
+  sidebarModuleClickExpands: boolean
 }
 
 interface PreferencesState {
@@ -305,6 +310,7 @@ export const usePreferencesStore = create<PreferencesState>()(
         notifEmail: true,
         notifPush: true,
         notifInApp: true,
+        sidebarModuleClickExpands: false,
         nepaliStandards: {
           dualCalendar: true,
           holidayAlerts: true,

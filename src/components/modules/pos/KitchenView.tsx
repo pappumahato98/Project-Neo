@@ -68,7 +68,7 @@ export function KitchenView() {
   // ③ Error State — kitchen board failed to load
   if (isError) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
+      <div className="flex h-full min-h-64 items-center justify-center p-6">
         <ErrorState
           message={(error as Error)?.message}
           onRetry={() => void refetch()}
@@ -106,7 +106,7 @@ export function KitchenView() {
   ]
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
           Live tickets across all outlets — tap an item to move it forward. Auto-refreshes every 8 seconds.

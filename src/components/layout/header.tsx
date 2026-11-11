@@ -466,8 +466,11 @@ function UserMenu() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="relative h-8 gap-2 rounded-full pl-2 pr-3">
-            <Avatar className="size-7">
+          {/* shrink-0 — the profile avatar must NEVER be squeezed out of the
+              header on mobile / tablet (user request); the flexible middle
+              (breadcrumb / page pill) absorbs the tight widths instead */}
+          <Button variant="ghost" size="sm" className="relative h-8 shrink-0 gap-2 rounded-full pl-2 pr-2 sm:pr-3">
+            <Avatar className="size-7 shrink-0">
               <AvatarImage src={getAvatarUrl(user?.avatarUrl, user?.gender)} alt="User" />
               <AvatarFallback className="bg-amber-100 text-amber-700 text-xs font-semibold">
                 {initials}
@@ -745,15 +748,18 @@ function PosOrderTypeNav() {
             aria-pressed={active}
             title={`New ${p.label} ticket`}
             className={cn(
-              'inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all sm:px-3',
+              'inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all lg:px-3',
               active
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground',
             )}
           >
             <Icon className={cn('size-4 shrink-0', active && 'text-orange-300')} />
-            <span className="hidden sm:inline">{p.label}</span>
-            <span className="sr-only sm:hidden">{p.label}</span>
+            {/* label only on roomy screens — mobile AND tablet keep the
+                pills icon-only so the header never crowds out the profile
+                avatar (user request: profile icon must stay visible) */}
+            <span className="hidden lg:inline">{p.label}</span>
+            <span className="sr-only lg:hidden">{p.label}</span>
           </button>
         )
       })}
@@ -819,27 +825,29 @@ export function AppHeader() {
         {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Search button (hidden on calendar page) */}
+        {/* Search button — full bar only when there's room (lg+; on tablet
+            the persistent sidebar squeezes the header, so a compact icon
+            takes over and the profile avatar stays on screen) */}
         {!isCalendarPage && (
           <Button
             variant="outline"
             size="sm"
-            className="hidden sm:inline-flex h-8 gap-2 text-muted-foreground max-w-40 md:max-w-52 lg:max-w-64 justify-start font-normal"
+            className="hidden lg:inline-flex h-8 shrink-0 gap-2 text-muted-foreground max-w-32 xl:max-w-52 2xl:max-w-64 justify-start font-normal"
             onClick={() => setSearchOpen(true)}
           >
             <Search className="size-3.5" />
-            <span>Search...</span>
-            <kbd className="pointer-events-none ml-auto hidden md:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+            <span className="truncate">Search...</span>
+            <kbd className="pointer-events-none ml-auto hidden xl:inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
               <span className="text-xs">&#8984;</span>K
             </kbd>
           </Button>
         )}
-        {/* Mobile search (hidden on calendar page) */}
+        {/* Compact search (phones + tablets — sidebar squeezes the header) */}
         {!isCalendarPage && (
           <Button
             variant="ghost"
             size="icon"
-            className="sm:hidden size-8"
+            className="size-8 shrink-0 lg:hidden"
             onClick={() => setSearchOpen(true)}
           >
             <Search className="size-4" />
@@ -848,7 +856,9 @@ export function AppHeader() {
         )}
 
         {/* Realtime Notifications */}
-        <NotificationBell />
+        <span className="shrink-0">
+          <NotificationBell />
+        </span>
 
         {/* User menu */}
         <UserMenu key={user?.firstName + '|' + user?.lastName + '|' + (user?.avatarUrl || '').slice(0, 30)} />

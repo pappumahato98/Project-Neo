@@ -15,6 +15,7 @@ import {
   FileText, Clock4, Hotel, Globe2, ChevronRight, Save, Undo2, CheckCircle2,
   Printer, FileDown, BedDouble, Plug, Copy, RefreshCw, Eye, EyeOff,
   Key, Lock, Download, DatabaseBackup, Zap, BarChart3, ExternalLink, Wifi,
+  MousePointerClick,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -436,6 +437,9 @@ function DisplayTab() {
   const { preferences, updatePreferences } = usePreferencesStore()
   const { state, toggleSidebar } = useSidebar()
   const [mounted, setMounted] = React.useState(false)
+  // module-row click behaviour — ?? false keeps existing persisted profiles
+  // (stored before the key existed) on the new navigate-only default
+  const clickExpands = preferences.sidebarModuleClickExpands ?? false
 
   React.useEffect(() => setMounted(true), [])
 
@@ -554,6 +558,40 @@ function DisplayTab() {
               </Button>
             </div>
           </SettingRow>
+          <Separator />
+          {/* module-row click behaviour (user request): single click navigates
+              without expanding; the group only expands on a double-click or a
+              click on its drop-down chevron. The classic expanding click can
+              be restored here. */}
+          <SettingRow
+            icon={MousePointerClick}
+            label="Module Click Behaviour"
+            description="What a single click on a sidebar module does"
+          >
+            <div className="flex items-center gap-1 rounded-lg border p-0.5">
+              <Button
+                size="sm"
+                variant={!clickExpands ? 'default' : 'ghost'}
+                className="h-8 px-2.5 text-xs"
+                onClick={() => { updatePreferences({ sidebarModuleClickExpands: false }); toast.success('Module click navigates — expand with a double-click or the ▸ arrow') }}
+              >
+                <span>Navigate</span>
+              </Button>
+              <Button
+                size="sm"
+                variant={clickExpands ? 'default' : 'ghost'}
+                className="h-8 px-2.5 text-xs"
+                onClick={() => { updatePreferences({ sidebarModuleClickExpands: true }); toast.success('Module click expands its pages') }}
+              >
+                <span>Expand</span>
+              </Button>
+            </div>
+          </SettingRow>
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {clickExpands
+              ? 'Clicking a module row expands its pages right away (classic behaviour).'
+              : 'Clicking a module row jumps straight to its first page — the pages list only expands on a double-click or the ▸ arrow beside the module.'}
+          </p>
         </CardContent>
       </Card>
     </div>

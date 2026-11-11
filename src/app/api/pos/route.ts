@@ -924,7 +924,7 @@ async function handlePosPost(request: NextRequest) {
         propertyId,
         orderId,
         'kot_issued',
-        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Steward: ${kotRound.serverName}` : ''}`,
+        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
         postedBy,
       )
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
@@ -966,7 +966,7 @@ async function handlePosPost(request: NextRequest) {
         propertyId,
         orderId,
         'kot_issued',
-        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Steward: ${kotRound.serverName}` : ''}`,
+        `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
         postedBy,
       )
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
@@ -2156,7 +2156,7 @@ async function handlePosPost(request: NextRequest) {
         propertyId,
         orderId,
         'kot_printed',
-        `KOT #${order.kotSeq || 1} · ${order.billNo ?? orderId.slice(-6)}${order.serverName ? ` · Steward: ${order.serverName}` : ''}`,
+        `KOT #${order.kotSeq || 1} · ${order.billNo ?? orderId.slice(-6)}${order.serverName ? ` · Waiter: ${order.serverName}` : ''}`,
         postedBy,
       )
       const updated = await loadOrder(orderId)

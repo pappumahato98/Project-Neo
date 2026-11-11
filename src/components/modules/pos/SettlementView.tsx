@@ -166,7 +166,7 @@ export function SettlementView({ serverName }: { serverName?: string }) {
   const busy = action.isPending
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       {/* ── KPI strip ── */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {terminal.isLoading ? (

@@ -398,6 +398,10 @@ export function TerminalView({
   const [deliveryPersonId, setDeliveryPersonId] = React.useState<string>('')
   // Open Order — manual (ad-hoc) item creation popup with direct punch
   const [manualDlg, setManualDlg] = React.useState(false)
+  // Customer Info tab double-click → quick order-type switcher (room
+  // service / take-away) — user request: double-clicking the tab flips the
+  // ticket type immediately without walking up to the header pills
+  const [custTypeMenu, setCustTypeMenu] = React.useState(false)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -451,7 +455,6 @@ export function TerminalView({
   // prefill for the create-company dialog — carried from the company
   // search (a numeric query prefills the PAN field, anything else the name)
   const [createCompanyPrefill, setCreateCompanyPrefill] = React.useState<{ name?: string; panVatNo?: string }>({})
-  const [featureTable, setFeatureTable] = React.useState<PosTable | null>(null)
 
   const companies = data?.companies ?? []
 
@@ -617,15 +620,33 @@ export function TerminalView({
   const newTicketSignal = usePosTerminalStore((s) => s.newTicketSignal)
 
   const lastTypeSignal = React.useRef(typeChangeSignal)
+  // set while a type switch was fired from the Customer Info tab's
+  // double-click switcher — the change should KEEP the Customer Info tab
+  // active (the cashier is about to fill that type's fields), unlike the
+  // header pills which land on the Table tab
+  const keepCustomerTabRef = React.useRef(false)
   React.useEffect(() => {
     if (typeChangeSignal === lastTypeSignal.current) return
     lastTypeSignal.current = typeChangeSignal
     resetTicket()
     // every type switch lands on the Table tab (user request — the floor
     // plan is the home panel for dine-in, take-away and room service alike)
-    setLeftTab('table')
+    // EXCEPT switches fired from the Customer Info tab's own switcher
+    setLeftTab(keepCustomerTabRef.current ? 'customer' : 'table')
+    keepCustomerTabRef.current = false
     toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
   }, [typeChangeSignal])
+
+  /** Customer Info tab double-click switcher — flip the order type on the
+   *  spot (room service / take-away). Same-type picks just close the menu;
+   *  the tab STAYS on Customer Info so the type's mandatory fields are
+   *  right there (keepCustomerTabRef blocks the Table-tab jump). */
+  function switchTypeFromCustomerTab(t: 'room_service' | 'take_away') {
+    setCustTypeMenu(false)
+    if (orderType === t) return
+    keepCustomerTabRef.current = true
+    usePosTerminalStore.getState().requestOrderType(t)
+  }
 
   // header "New ticket" button — resets the terminal for a fresh order
   const lastSignal = React.useRef(newTicketSignal)
@@ -1552,18 +1573,6 @@ export function TerminalView({
     )
   }
 
-  /** Table Feature chips editor — persists the comma-separated feature list. */
-  function handleSaveFeatures(features: string) {
-    if (!featureTable) return
-    action.mutate(
-      { action: 'update_table_features', tableId: featureTable.id, features },
-      {
-        onSuccess: () => { toast.success(`T${featureTable.number} features updated`); setFeatureTable(null) },
-        onError: (e: Error) => toast.error(e.message || 'Could not update table features'),
-      },
-    )
-  }
-
   // ── render ──
   // ③ Error State — terminal data failed to load (with retry)
   if (isError) {
@@ -1712,35 +1721,55 @@ export function TerminalView({
           {/* Table + Customer Info tabs — visible for EVERY order type
               (user request: take-away & room service keep the Table tab so
               the floor plan / table search stays reachable; switching the
-              order type in the header jumps straight back to Table). */}
-          <Tabs
-            value={leftTab}
-            onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
-            className="flex min-h-0 flex-1 flex-col gap-0"
-          >
-            <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
-              <TabsTrigger
-                value="table"
-                className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
-                title="Double-click to see all orders (floor overview)"
-                onDoubleClick={() => setAllOrdersOpen(true)}
-              >
-                <Armchair className="size-4" />
-                Table
-                {occupiedTableCount > 0 && (
-                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                    {occupiedTableCount}
+              order type in the header jumps straight back to Table).
+              The Customer Info tab carries the ticket's type under its
+              label ("Customer Info · Room Service" / "· Take-away") and a
+              DOUBLE-CLICK opens the quick type switcher (user request). */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <Tabs
+              value={leftTab}
+              onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
+              className="flex min-h-0 flex-1 flex-col gap-0"
+            >
+              <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
+                <TabsTrigger
+                  value="table"
+                  className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
+                  title="Double-click to see all orders (floor overview)"
+                  onDoubleClick={() => setAllOrdersOpen(true)}
+                >
+                  <Armchair className="size-4" />
+                  Table
+                  {occupiedTableCount > 0 && (
+                    <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 py-px text-[9px] font-bold leading-none text-white">
+                      {occupiedTableCount}
+                    </span>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger
+                  value="customer"
+                  className="min-w-0 flex-none gap-1.5 rounded-lg px-3 text-left text-[13px] font-semibold"
+                  title="Double-click to switch Room Service / Take-away"
+                  onDoubleClick={() => setCustTypeMenu(true)}
+                >
+                  <UserRound className="size-4 shrink-0" />
+                  <span className="flex min-w-0 flex-col items-start gap-0.5 leading-none">
+                    <span className="truncate">Customer Info</span>
+                    {/* the ticket type the tab is currently serving — dine-in
+                        carries no suffix (the Table tab is its home panel) */}
+                    {orderType === 'room_service' && (
+                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+                        <BedDouble className="size-2.5" /> Room Service
+                      </span>
+                    )}
+                    {orderType === 'take_away' && (
+                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        <ShoppingBag className="size-2.5" /> Take-away
+                      </span>
+                    )}
                   </span>
-                )}
-              </TabsTrigger>
-              <TabsTrigger
-                value="customer"
-                className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
-              >
-                <UserRound className="size-4" />
-                Customer Info
-              </TabsTrigger>
-            </TabsList>
+                </TabsTrigger>
+              </TabsList>
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
@@ -1988,96 +2017,71 @@ export function TerminalView({
                       const selected = orderType === 'dine_in' && activeTable === t.number
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
-                      const featureList = (t.features ?? '').split(',').map((s) => s.trim()).filter(Boolean)
                       const status = tableStatusMeta(t)
                       return (
-                        <div key={t.id} className="group relative">
-                          <button
-                            onClick={() => handleTableClick(t)}
-                            onDoubleClick={() => handleTableDoubleClick(t)}
-                            aria-pressed={selected}
-                            title={
-                              (isOccupied && occ
-                                ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}`).join('\n')
-                                : resv
-                                  ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                  : `T${t.number} · ${t.seats} seats${t.zone ? ` · ${t.zone}` : ''}`)
-                              + '\nDouble-click to see all orders for this table'
-                            }
-                            className={cn(
-                              'flex w-full min-h-24 flex-col rounded-xl border p-2.5 text-left transition-all',
-                              selected
-                                ? // selection glow — unmistakable pre-order feedback
-                                  'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
-                                : isOccupied
-                                  ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
-                                  : isReserved
-                                    ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
-                                    : isDirty
-                                      ? 'border-border bg-muted/30 opacity-70'
-                                      : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
-                            )}
+                        /* table attributes (seats / zone / features) are NOT
+                           shown on the floor plan any more (user request) —
+                           the card carries the number, the live status and
+                           the occupancy; the Table Layout dialog keeps the
+                           full registry with attributes */
+                        <button
+                          key={t.id}
+                          onClick={() => handleTableClick(t)}
+                          onDoubleClick={() => handleTableDoubleClick(t)}
+                          aria-pressed={selected}
+                          title={
+                            (isOccupied && occ
+                              ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}`).join('\n')
+                              : resv
+                                ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                : `Table ${t.number}`)
+                            + '\nDouble-click to see all orders for this table'
+                          }
+                          className={cn(
+                            'flex w-full min-h-[76px] flex-col rounded-xl border p-2.5 text-left transition-all',
+                            selected
+                              ? // selection glow — unmistakable pre-order feedback
+                                'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
+                              : isOccupied
+                                ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
+                                : isReserved
+                                  ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
+                                  : isDirty
+                                    ? 'border-border bg-muted/30 opacity-70'
+                                    : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
+                          )}
+                        >
+                          <span className="flex items-center justify-between gap-1">
+                            <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
+                          </span>
+                          <span
+                            className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-tight', status.cls)}
                           >
-                            {/* row 1 — number only (the pencil editor lives
-                                top-right, so no chip collides with it) */}
-                            <span className="flex items-center justify-between gap-1">
-                              <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
-                              {/* status chip — Open · Occupied · Room Served ·
-                                  Reserved · Cleaning (own line below) */}
-                            </span>
-                            <span
-                              className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-tight', status.cls)}
-                            >
-                              {status.label}
-                            </span>
+                            {status.label}
+                          </span>
 
-                            {isOccupied && occ ? (
-                              <span className="mt-1 block space-y-0.5">
-                                <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                                  <Users className="size-3 shrink-0" /> Pax {pax}
-                                  {occ.length > 1 && <span className="opacity-70">· {occ.length} bills</span>}
-                                </span>
-                                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                                  <Timer className="size-3 shrink-0" />
-                                  {newest ? elapsedMinutes(newest.createdAt) : 0}m · {fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}
-                                </span>
+                          {isOccupied && occ ? (
+                            <span className="mt-1 block space-y-0.5">
+                              <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                <Users className="size-3 shrink-0" /> Pax {pax}
+                                {occ.length > 1 && <span className="opacity-70">· {occ.length} bills</span>}
                               </span>
-                            ) : isReserved && resv ? (
-                              <span className="mt-1 block space-y-0.5">
-                                <span className="block truncate text-[11px] font-semibold text-violet-700 dark:text-violet-300" title={resv.guestName}>
-                                  {resv.guestName}
-                                </span>
-                                <span className="block text-[10px] text-muted-foreground">
-                                  {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize} pax
-                                </span>
+                              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                <Timer className="size-3 shrink-0" />
+                                {newest ? elapsedMinutes(newest.createdAt) : 0}m · {fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}
                               </span>
-                            ) : (
-                              <span className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
-                                <Users className="size-3 shrink-0" />
-                                {t.seats} seats{t.zone ? <span className="truncate">· {t.zone}</span> : null}
+                            </span>
+                          ) : isReserved && resv ? (
+                            <span className="mt-1 block space-y-0.5">
+                              <span className="block truncate text-[11px] font-semibold text-violet-700 dark:text-violet-300" title={resv.guestName}>
+                                {resv.guestName}
                               </span>
-                            )}
-
-                            {featureList.length > 0 && (
-                              <span className="mt-1.5 flex flex-wrap gap-1">
-                                {featureList.map((f) => (
-                                  <span key={f} className="rounded-full bg-muted px-1.5 py-px text-[9px] font-semibold text-muted-foreground">
-                                    {f}
-                                  </span>
-                                ))}
+                              <span className="block text-[10px] text-muted-foreground">
+                                {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize} pax
                               </span>
-                            )}
-                          </button>
-                          {/* Table Feature editor */}
-                          <button
-                            onClick={() => setFeatureTable(t)}
-                            className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-md bg-card/85 text-muted-foreground opacity-60 shadow-sm transition-opacity hover:text-foreground focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
-                            aria-label={`Edit T${t.number} features`}
-                            title={`Edit T${t.number} features`}
-                          >
-                            <Pencil className="size-3" />
-                          </button>
-                        </div>
+                            </span>
+                          ) : null}
+                        </button>
                       )
                     })}
                   </div>
@@ -2381,7 +2385,55 @@ export function TerminalView({
                 </div>
               </div>
             </TabsContent>
-          </Tabs>
+
+              {/* ── Customer Info tab double-click → order-type switcher ──
+                  Room Service / Take-away flip the ticket type immediately;
+                  the current type is highlighted. Click-away closes. */}
+              {custTypeMenu && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close the order-type switcher"
+                    className="fixed inset-0 z-40 cursor-default"
+                    onClick={() => setCustTypeMenu(false)}
+                  />
+                  <div
+                    role="menu"
+                    aria-label="Switch order type"
+                    className="absolute right-2 top-2 z-50 w-44 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
+                  >
+                    <p className="border-b border-border bg-muted/50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Switch type
+                    </p>
+                    {([
+                      { id: 'room_service' as const, label: 'Room Service', icon: BedDouble, cls: 'text-violet-600 dark:text-violet-400' },
+                      { id: 'take_away' as const, label: 'Take-away', icon: ShoppingBag, cls: 'text-amber-600 dark:text-amber-400' },
+                    ]).map((opt) => {
+                      const Icon = opt.icon
+                      const active = orderType === opt.id
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => switchTypeFromCustomerTab(opt.id)}
+                          className={cn(
+                            'flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] font-semibold transition-colors hover:bg-muted/60',
+                            active ? 'text-foreground' : 'text-muted-foreground',
+                          )}
+                        >
+                          <Icon className={cn('size-4 shrink-0', opt.cls)} />
+                          <span className="flex-1">{opt.label}</span>
+                          {active && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+            </Tabs>
+          </div>
         </section>
 
         {/* ── CENTER COLUMN · MENU LIST (the order-line tabs live in the
@@ -3179,7 +3231,7 @@ export function TerminalView({
         onChanged={() => queryClient.invalidateQueries({ queryKey: ['pos', pid] })}
       />
 
-      {/* left-column dialogs — table merge, company create, table features */}
+      {/* left-column dialogs — table merge, company create */}
       <MergeTablesDialog
         open={mergeTablesDlg}
         onOpenChange={setMergeTablesDlg}
@@ -3196,14 +3248,6 @@ export function TerminalView({
         busy={busy}
         prefill={createCompanyPrefill}
         onCreate={handleCreateCompany}
-      />
-
-      <TableFeatureDialog
-        open={featureTable != null}
-        onOpenChange={(v) => { if (!v) setFeatureTable(null) }}
-        table={featureTable}
-        busy={busy}
-        onSave={handleSaveFeatures}
       />
 
       {/* all open bills at one table — double-click / second click on a table */}
@@ -3319,16 +3363,29 @@ function ManualItemsDialog({
   }
 
   // tolerant parse — cashiers type "1,200" or "450."
-  const parsed = rows.map((r) => ({
-    name: r.name.trim(),
-    price: Number(r.price.replace(/[,_\sRs]/gi, '')),
-    qty: Math.max(1, Math.floor(r.qty) || 1),
-    vatable: r.vatable,
-  }))
+  // EXCLUSIVE VAT (user request): a NON-VAT row treats the typed amount as
+  // VAT-INCLUSIVE — the outlet VAT rate is DEDUCTED from it, so a manual
+  // rate of 113 at 13% bills Rs 100 (the Order Details column shows the
+  // deducted net). VAT-able rows keep the classic math: typed price is the
+  // net and VAT is added on top.
+  const parsed = rows.map((r) => {
+    const gross = Number(r.price.replace(/[,_\sRs]/gi, ''))
+    const net = !r.vatable && Number.isFinite(gross) && gross > 0
+      ? round2(gross / (1 + vatRate / 100))
+      : gross
+    return {
+      name: r.name.trim(),
+      price: gross,
+      net,
+      qty: Math.max(1, Math.floor(r.qty) || 1),
+      vatable: r.vatable,
+    }
+  })
   const filled = parsed.filter((r) => r.name && Number.isFinite(r.price) && r.price >= 0)
   const hasInvalid = parsed.some((r) => r.name && (!Number.isFinite(r.price) || r.price < 0))
-  const lineTotal = filled.reduce((s, r) => s + r.price * r.qty, 0)
-  const vatTotal = filled.reduce((s, r) => s + (r.vatable ? r.price * r.qty * (vatRate / 100) : 0), 0)
+  // line total / VAT use the EFFECTIVE net (post-deduction for non-VAT rows)
+  const lineTotal = filled.reduce((s, r) => s + r.net * r.qty, 0)
+  const vatTotal = filled.reduce((s, r) => s + (r.vatable ? r.net * r.qty * (vatRate / 100) : 0), 0)
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -3340,7 +3397,7 @@ function ManualItemsDialog({
       toast.error('Fix the highlighted prices — enter a valid amount')
       return
     }
-    onPunch(filled.map((r) => ({ name: r.name, price: r.price, taxRate: r.vatable ? vatRate / 100 : 0, quantity: r.qty })))
+    onPunch(filled.map((r) => ({ name: r.name, price: round2(r.net), taxRate: r.vatable ? vatRate / 100 : 0, quantity: r.qty })))
   }
 
   return (
@@ -3348,7 +3405,7 @@ function ManualItemsDialog({
       {/* expanded sheet (user request: fit + expand the Open Order popup) —
           3xl wide with a taller rows area so a full batch of manual items
           breathes without scrolling the controls away */}
-      <DialogContent className="max-h-[92vh] sm:max-w-3xl">
+      <DialogContent className="max-h-[88dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <BookOpen className="size-4 text-blue-600" /> Open Order — manual items
@@ -3356,8 +3413,9 @@ function ManualItemsDialog({
           <DialogDescription className="text-xs">
             Type one-off items straight into{' '}
             <span className="font-semibold text-foreground">{contextTitle}</span> — nothing comes from
-            the menu database. Pick VAT or non-Vatable per item (non-VAT lines are excluded from the
-            tax), set the qty by typing or stepping, then punch the order.
+            the menu database. VAT rows add {vatRate}% on top of the rate; a non-VAT (exclusive VAT) row
+            treats the rate as VAT-inclusive and deducts the VAT — 113 becomes 100 at 13%. Set the qty
+            by typing or stepping, then punch the order.
           </DialogDescription>
         </DialogHeader>
 
@@ -3372,15 +3430,17 @@ function ManualItemsDialog({
             <span />
           </div>
 
-          <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-[45dvh] space-y-2 overflow-y-auto p-0.5 sm:max-h-[55vh] sm:p-0">
             {rows.map((row, idx) => {
               const p = parsed[idx]
               const priceBad = row.name.length > 0 && (!Number.isFinite(p.price) || p.price < 0)
-              const rowVat = p.vatable && p.price > 0 ? round2(p.price * p.qty * (vatRate / 100)) : 0
+              const rowVat = p.vatable && p.net > 0 ? round2(p.net * p.qty * (vatRate / 100)) : 0
+              // non-VAT (exclusive) rows: the VAT sliced OUT of the typed rate
+              const vatDeducted = !p.vatable && p.price > 0 ? round2(p.price - p.net) : 0
               return (
                 <div
                   key={row.key}
-                  className="grid grid-cols-[minmax(0,1fr)_96px_124px] items-center gap-2 rounded-xl border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_104px_124px_112px_104px_34px]"
+                  className="grid grid-cols-[minmax(0,1fr)_84px_112px] items-center gap-1.5 rounded-xl border border-border bg-card p-2 sm:grid-cols-[minmax(0,1fr)_104px_124px_112px_104px_34px] sm:gap-2"
                 >
                   <Input
                     value={row.name}
@@ -3446,18 +3506,23 @@ function ManualItemsDialog({
                         row.vatable ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground',
                       )}
                     >
-                      {row.vatable ? `VAT ${vatRate}%` : 'Non-VAT'}
+                      {row.vatable ? `VAT ${vatRate}%` : 'Excl. VAT'}
                     </span>
                   </div>
-                  {/* line amount — the net the ticket bills for this row,
-                      with the VAT that WILL be added (or "no VAT" when the
-                      non-vatable toggle is off, user request) */}
+                  {/* line amount — the effective NET the ticket bills for
+                      this row. VAT rows show the VAT that WILL be added on
+                      top; non-VAT (exclusive) rows show the VAT-inclusive
+                      rate with the VAT deducted (113 → 100 at 13%) */}
                   <div className="col-span-2 flex flex-col items-end justify-center pr-1 sm:col-span-1">
                     <span className="text-[13px] font-bold tabular-nums text-foreground">
-                      {fmt(round2((Number.isFinite(p.price) ? p.price : 0) * p.qty))}
+                      {fmt(round2((Number.isFinite(p.net) ? p.net : 0) * p.qty))}
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide tabular-nums text-muted-foreground">
-                      {rowVat > 0 ? `+ VAT ${fmt(rowVat)}` : 'no VAT'}
+                      {rowVat > 0
+                        ? `+ VAT ${fmt(rowVat)}`
+                        : vatDeducted > 0
+                          ? `− VAT ${fmt(round2(vatDeducted * p.qty))}`
+                          : 'no VAT'}
                     </span>
                   </div>
                   {/* remove row */}
@@ -3485,8 +3550,9 @@ function ManualItemsDialog({
             <Plus className="size-3.5" /> Add another item
           </Button>
 
-          {/* batch summary — line total, the VAT that only vatable rows
-              contribute, and the grand total the ticket will carry */}
+          {/* batch summary — line total (nets: exclusive rows already had
+              their VAT deducted), the VAT only vatable rows contribute, and
+              the grand total the ticket will carry */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-[12px]">
             <span className="text-muted-foreground">
               {filled.length} item{filled.length === 1 ? '' : 's'}
@@ -4624,121 +4690,3 @@ function CreateCompanyForm({
   )
 }
 
-// ─── Table Feature dialog (Table tab pencil) ─────────────────────
-
-const COMMON_TABLE_FEATURES = ['Window', 'VIP', 'Outdoor', 'Booth', 'Corner', 'Quiet', 'Wheelchair Access', 'Baby Chair']
-
-function TableFeatureDialog({
-  open, onOpenChange, table, busy, onSave,
-}: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
-  table: PosTable | null
-  busy: boolean
-  onSave: (features: string) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        {/* keyed by table id — remounts per table so the chips re-initialize */}
-        {table && (
-          <TableFeatureForm
-            key={table.id}
-            table={table}
-            busy={busy}
-            onSave={onSave}
-            onCancel={() => onOpenChange(false)}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function TableFeatureForm({
-  table, busy, onSave, onCancel,
-}: {
-  table: PosTable
-  busy: boolean
-  onSave: (features: string) => void
-  onCancel: () => void
-}) {
-  const [selected, setSelected] = React.useState<string[]>(() =>
-    (table.features ?? '').split(',').map((s) => s.trim()).filter(Boolean))
-  const [custom, setCustom] = React.useState('')
-
-  function toggle(f: string) {
-    setSelected((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]))
-  }
-  function addCustom() {
-    const parts = custom.split(',').map((s) => s.trim()).filter(Boolean)
-    if (parts.length === 0) return
-    setSelected((s) => [...new Set([...s, ...parts])])
-    setCustom('')
-  }
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base">
-          <Pencil className="size-4 text-blue-600" /> T{table.number} features
-        </DialogTitle>
-        <DialogDescription className="text-xs">
-          Table attributes shown on the floor plan — {table.seats} seats{table.zone ? ` · ${table.zone}` : ''}.
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-1.5">
-          {COMMON_TABLE_FEATURES.map((f) => {
-            const active = selected.includes(f)
-            return (
-              <button
-                key={f}
-                type="button"
-                onClick={() => toggle(f)}
-                aria-pressed={active}
-                className={cn(
-                  'rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                  active
-                    ? 'border-blue-500 bg-blue-600 text-white'
-                    : 'border-border text-muted-foreground hover:border-blue-300',
-                )}
-              >
-                {f}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="flex gap-1.5">
-          <Input
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom() } }}
-            placeholder="Add custom feature…"
-            className="h-8 text-xs"
-          />
-          <Button type="button" size="sm" className="h-8 gap-1 text-xs" onClick={addCustom} disabled={!custom.trim()}>
-            <Plus className="size-3" /> Add
-          </Button>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" className="h-9" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            className="h-9 gap-1.5 bg-blue-600 font-semibold text-white hover:bg-blue-700"
-            disabled={busy}
-            onClick={() => onSave(selected.join(','))}
-          >
-            {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-            Save features
-          </Button>
-        </div>
-      </div>
-    </>
-  )
-}

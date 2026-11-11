@@ -286,7 +286,7 @@ export function SettingsView() {
   if (settingsQ.isError) {
     // ③ Error State — settings failed to load
     return (
-      <div className="flex h-full items-center justify-center p-6">
+      <div className="flex h-full min-h-64 items-center justify-center p-6">
         <ErrorState
           message={settingsQ.error instanceof Error ? settingsQ.error.message : undefined}
           onRetry={() => void settingsQ.refetch()}
@@ -299,7 +299,7 @@ export function SettingsView() {
 
   if (settingsQ.isLoading) {
     return (
-      <div className="h-full space-y-4">
+      <div className="space-y-4 lg:h-full">
         <Skeleton className="h-72 rounded-2xl" />
         <div className="grid gap-4 lg:grid-cols-2">
           <Skeleton className="h-80 rounded-2xl" />
@@ -652,7 +652,7 @@ export function SettingsView() {
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
+      <div className="flex min-h-0 flex-col gap-3 lg:h-full lg:flex-row">
         {/* LEFT — heading rail: width hugs the headings, scrolls on its own */}
         <nav
           role="tablist"

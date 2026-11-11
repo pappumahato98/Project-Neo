@@ -9,14 +9,13 @@ import {
 
 import { cn } from '@/lib/utils'
 import { getAvatarUrl } from '@/lib/avatar-utils'
-import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore } from '@/lib/store'
+import { useNavigationStore, useAuthStore, usePropertyStore, useSettingsStore, usePreferencesStore } from '@/lib/store'
 import { NAV_ITEMS, type NavItem } from '@/lib/navigation'
 import { filterNavItemsByRole } from '@/lib/permissions'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Collapsible,
   CollapsibleContent,
-  CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import {
   Sidebar,
@@ -53,6 +52,10 @@ function NavGroup({ item }: { item: NavItem }) {
   const { activeModule, activeSubModule, expandedItems, toggleExpanded, navigateTo } =
     useNavigationStore()
   const { state: sidebarState } = useSidebar()
+  // module-row click behaviour (Settings → Display → Sidebar): false (new
+  // default) = a single click navigates WITHOUT expanding; expanding takes a
+  // double-click on the row or a click on its drop-down chevron
+  const clickExpands = usePreferencesStore((s) => s.preferences.sidebarModuleClickExpands) ?? false
   const isExpanded = expandedItems.includes(item.id)
   const isActive = activeModule === item.id
   const isCollapsed = sidebarState === 'collapsed'
@@ -96,41 +99,80 @@ function NavGroup({ item }: { item: NavItem }) {
     )
   }
 
-  // Items with children — collapsible (expanded mode only)
-  const handleCollapsibleChange = (open: boolean) => {
-    toggleExpanded(item.id)
-    // If the module is not yet active, also navigate to it
-    if (!isActive && open) {
-      const firstChild = item.children[0]
-      navigateTo(item.id, firstChild?.id)
+  // Items with children (expanded sidebar). The row and its drop-down
+  // chevron are SEPARATE controls (user request):
+  //   · single click on the row  → navigate to the module's first page,
+  //     the group does NOT expand
+  //   · double-click on the row  → expand / collapse the group
+  //   · click on the chevron     → expand / collapse the group
+  // The classic "click expands" behaviour returns via the Display setting.
+  const firstChild = item.children[0]
+
+  const handleRowClick = () => {
+    if (clickExpands) {
+      // classic: toggle FIRST (navigateTo below would auto-reveal the pages,
+      // and a toggle after it would collapse them right back)
+      toggleExpanded(item.id)
+      if (!isExpanded && !isActive) navigateTo(item.id, firstChild?.id)
+      return
     }
+    const wasExpanded = isExpanded
+    navigateTo(item.id, firstChild?.id)
+    // navigateTo auto-reveals the module's pages in the sidebar — undo that
+    // so the row click navigates WITHOUT expanding (user request). The undo
+    // only runs when navigateTo actually added the module (it short-circuits
+    // when the target page is already active).
+    if (!wasExpanded && useNavigationStore.getState().expandedItems.includes(item.id)) {
+      toggleExpanded(item.id)
+    }
+  }
+
+  const handleRowDoubleClick = () => {
+    if (clickExpands) return
+    toggleExpanded(item.id)
+  }
+
+  const handleChevronClick = () => {
+    toggleExpanded(item.id)
   }
 
   return (
     <Collapsible
       open={isExpanded}
-      onOpenChange={handleCollapsibleChange}
       className="group/collapsible"
     >
       <SidebarMenuItem>
-        <CollapsibleTrigger asChild>
+        <div className="flex items-center gap-0.5">
           <SidebarMenuButton
             isActive={isActive}
+            onClick={handleRowClick}
+            onDoubleClick={handleRowDoubleClick}
+            title={clickExpands ? item.label : `${item.label} — double-click to expand`}
             className={cn(
-              'transition-colors',
+              'min-w-0 w-auto flex-1 transition-colors',
               isActive && 'bg-sidebar-accent text-sidebar-accent-foreground'
             )}
           >
-            {item.icon && <item.icon className={cn('size-4', isActive ? item.color : 'text-muted-foreground')} />}
-            <span>{item.label}</span>
+            {item.icon && <item.icon className={cn('size-4 shrink-0', isActive ? item.color : 'text-muted-foreground')} />}
+            <span className="truncate">{item.label}</span>
+          </SidebarMenuButton>
+          {/* module drop-down — the ONLY single-click expander */}
+          <button
+            type="button"
+            onClick={handleChevronClick}
+            aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${item.label} pages`}
+            title={`${isExpanded ? 'Collapse' : 'Expand'} ${item.label} pages`}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          >
             <ChevronRight
               className={cn(
-                'ml-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                'size-4 transition-transform duration-200',
                 isExpanded && 'rotate-90'
               )}
             />
-          </SidebarMenuButton>
-        </CollapsibleTrigger>
+          </button>
+        </div>
         {item.badge !== undefined && (
           <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
         )}

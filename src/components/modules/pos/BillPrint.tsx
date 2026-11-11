@@ -140,7 +140,9 @@ export function BillPrintDialog({
       L.push(row('Time:', fmtTime(isCancel ? new Date().toISOString() : order.createdAt)))
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       L.push(row('Type:', ORDER_TYPE_LABEL[order.orderType] ?? order.orderType))
-      L.push(row('Steward:', order.serverName ?? '—'))
+      // the SERVICE WAITER's name (Waiter picker) — not a steward label
+      // (user request: the KOT/BOT carries the waiter serving the table)
+      L.push(row('Waiter:', order.serverName ?? '—'))
       if (order.orderType === 'take_away' && order.deliveryPersonName) {
         L.push(row('Delivery:', order.deliveryPersonName))
       }
@@ -291,7 +293,7 @@ export function BillPrintDialog({
                   <span className="text-right">{fmtTime(isCancel ? new Date().toISOString() : order.createdAt)}</span>
                   <span>Table: {order.tableNumber ?? '—'}</span>
                   <span className="text-right">{ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}</span>
-                  <span className="col-span-2">Steward: {order.serverName ?? '—'}</span>
+                  <span className="col-span-2">Waiter: {order.serverName ?? '—'}</span>
                   {order.orderType === 'take_away' && order.deliveryPersonName ? (
                     <span className="col-span-2">Delivery: {order.deliveryPersonName}</span>
                   ) : null}

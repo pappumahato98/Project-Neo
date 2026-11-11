@@ -175,7 +175,7 @@ export function OrdersView({ serverName }: { serverName?: string }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       {/* filters */}
       <div className="flex flex-wrap items-end gap-2">
         <div>

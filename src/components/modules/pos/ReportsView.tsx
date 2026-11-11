@@ -101,7 +101,7 @@ export function ReportsView() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       {/* ── control bar ── */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-[200px]">
