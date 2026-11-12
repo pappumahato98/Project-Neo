@@ -110,6 +110,9 @@ export async function GET(req: NextRequest) {
     const totalPendingNights = pendingList.reduce((sum, r) => sum + r.pendingNights.length, 0)
     const totalPendingAmount = pendingList.reduce((sum, r) => sum + r.pendingAmount, 0)
 
+    // no-store: this is operational data that must be fresh immediately
+    // after a posting mutation — browser/CDN caching made the UI show a
+    // stale "pending" list right after posting (looked broken).
     return cachedJson({
       pendingReservations: pendingList,
       summary: {
@@ -117,7 +120,7 @@ export async function GET(req: NextRequest) {
         totalPendingNights,
         totalPendingAmount,
       },
-    }, req, { tier: 'short' })
+    }, req, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Room Rate Posting pending GET error:', error)

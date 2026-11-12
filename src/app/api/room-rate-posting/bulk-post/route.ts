@@ -4,6 +4,7 @@ import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
+import { clearCacheHeaders } from '@/lib/api-response'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -262,6 +263,12 @@ export async function POST(request: NextRequest) {
     const successCount = results.filter((r) => r.status === 'success').length
     const totalPosted = results.reduce((sum, r) => r.status === 'success' ? sum + (r as { posted: number }).posted : sum, 0)
 
+    // Invalidate dependent server caches (folios, reservations, dashboards)
+    // — previously missing, so the folio list and KPIs stayed stale after a
+    // bulk post. clearCacheHeaders tells browsers to drop cached GETs too.
+    afterMutation('folio')
+    afterMutation('reservations')
+
     return NextResponse.json({
       message: `Bulk post complete: ${successCount} reservations, ${totalPosted} nights`,
       results,
@@ -272,7 +279,7 @@ export async function POST(request: NextRequest) {
         errorCount: results.filter((r) => r.status === 'error').length,
         totalPostedNights: totalPosted,
       },
-    })
+    }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Room Rate Posting bulk POST error:', error)

@@ -24,6 +24,9 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch the guest
+    // NOTE: propertyId MUST be in the select — the property-scope check
+    // below reads guest.propertyId; without it the value is undefined and
+    // EVERY lookup 404'd with "Guest not found".
     const guest = await db.guest.findUnique({
       where: { id: guestId },
       select: {
@@ -36,6 +39,7 @@ export async function GET(request: NextRequest) {
         address: true,
         city: true,
         country: true,
+        propertyId: true,
       },
     })
 

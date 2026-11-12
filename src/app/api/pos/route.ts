@@ -1282,10 +1282,12 @@ async function handlePosPost(request: NextRequest) {
       )
 
       // ── Accounting: one journal per order, DR lines per method ──
+      // (propertyId passed so account lookups stay property-scoped and can
+      // self-heal a missing chart of accounts)
       if (roomCharge) {
         await postPosRoomCharge({
           orderId: order.id, folioId: roomCharge.folioId, outletName, outletCode,
-          amount: net, taxAmount: order.taxAmount, postedBy,
+          amount: net, taxAmount: order.taxAmount, postedBy, propertyId,
         })
       }
       const directPayments = payments.filter((p) => p.method !== 'room_charge')
@@ -1301,7 +1303,7 @@ async function handlePosPost(request: NextRequest) {
               : p.method === 'credit' ? p.customerName
               : undefined,
           })),
-          amount: net, taxAmount: order.taxAmount, postedBy,
+          amount: net, taxAmount: order.taxAmount, postedBy, propertyId,
         })
       }
 
@@ -1401,7 +1403,7 @@ async function handlePosPost(request: NextRequest) {
           method: p.method, amount: p.amount,
           reference: p.customerName ?? p.provider ?? undefined,
         })),
-        amount: net, taxAmount: order.taxAmount, reason, postedBy,
+        amount: net, taxAmount: order.taxAmount, reason, postedBy, propertyId,
       })
 
       // restore recipe-linked inventory stock
@@ -2068,7 +2070,7 @@ async function handlePosPost(request: NextRequest) {
           method: p.method, amount: p.amount,
           reference: p.customerName ?? p.provider ?? undefined,
         })),
-        amount: net, taxAmount: order.taxAmount, reason: `Unsettle: ${reason}`, postedBy,
+        amount: net, taxAmount: order.taxAmount, reason: `Unsettle: ${reason}`, postedBy, propertyId,
       })
 
       // restore recipe-linked stock so a resettle re-decrements cleanly
@@ -2460,10 +2462,12 @@ async function handlePosPost(request: NextRequest) {
       await db.folio.update({ where: { id: folio.id }, data: { balance: { increment: amount } } })
 
       // keep the AR journal in sync with the manual folio post (never
-      // throws — postPosRoomCharge swallows its own errors)
+      // throws — postPosRoomCharge swallows its own errors). propertyId is
+      // passed so the account lookup stays property-scoped (and can
+      // self-heal a missing chart of accounts).
       await postPosRoomCharge({
         orderId: reservationId, folioId: folio.id, outletName: 'Room Service',
-        amount, taxAmount: 0, postedBy,
+        amount, taxAmount: 0, postedBy, propertyId,
       })
 
       afterMutation('folio')

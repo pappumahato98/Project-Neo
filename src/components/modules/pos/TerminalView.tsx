@@ -2705,12 +2705,16 @@ export function TerminalView({
                 </div>
               </nav>
 
-              {/* RIGHT — the order items grid (scrolls independently) */}
+              {/* RIGHT — the order items grid (scrolls independently).
+                  auto-fill + minmax keeps every card at least ~9.5rem wide so
+                  the price and +/− stepper never get clipped at odd viewport
+                  widths (fixed col counts squeezed cards to ~100px before,
+                  cutting off buttons and prices — user report). */}
               <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto px-4 pb-4">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
                   {search ? `Results — “${search}”` : activeCategory || 'All Items'}
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
                   {visibleMenu.map((item) => {
                     const meta = categoryMeta(item.category)
                     const ItemIcon = meta.icon
@@ -2753,10 +2757,14 @@ export function TerminalView({
                           {!showIcons && !item.available && (
                             <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Unavailable</span>
                           )}
-                          <div className="mt-auto flex items-end justify-between gap-1 pt-1.5">
+                          {/* price + stepper — flex-wrap drops the stepper onto
+                              its own row when the card is narrow, so the −/+
+                              buttons and the price are always fully visible
+                              (they were clipped/overlapping before). */}
+                          <div className="mt-auto flex flex-wrap items-end justify-between gap-x-1 gap-y-1.5 pt-1.5">
                             {/* nowrap keeps the price on one line — a wrapped
                                 "Rs 1,200" made tiles in the grid uneven */}
-                            <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[13px] font-bold tabular-nums text-foreground">
+                            <span className="flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap text-[12.5px] font-bold tabular-nums text-foreground">
                               {fmt(item.price)}
                               {!showIcons && qty > 0 && (
                                 <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[9.5px] font-bold text-white" aria-label={`In order: ${qty}`}>
@@ -2764,11 +2772,11 @@ export function TerminalView({
                                 </span>
                               )}
                             </span>
-                            <span className="flex shrink-0 items-center gap-1">
+                            <span className="ml-auto flex items-center gap-1">
                               {qty > 0 && (
                                 <>
                                   <button
-                                    className="flex size-7 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
+                                    className="flex size-6.5 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                                     aria-label={`Reduce ${item.name}`}
                                     disabled={!item.available}
                                     onClick={() => bumpCart(item.id, -1)}
@@ -2779,7 +2787,7 @@ export function TerminalView({
                                 </>
                               )}
                               <button
-                                className="flex size-7 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
+                                className="flex size-6.5 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                                 aria-label={`Add ${item.name}`}
                                 disabled={!item.available}
                                 onClick={() => addToCart(item)}

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
-import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 
@@ -32,8 +31,11 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10)
     const limit = parseInt(searchParams.get('limit') || '50', 10)
 
-    const cacheKey = propertyCacheKey(`room-rate-posting:list:${status || 'all'}:${dateFrom || ''}:${dateTo || ''}:${roomId || ''}:${search || ''}:${page}:${limit}`, propertyId)
-    const data = await getOrSet(cacheKey, async () => {
+    // NOTE: no server-side getOrSet cache — the list must reflect mutations
+    // (post / bulk-post / void) immediately; a 120s cached copy made freshly
+    // posted nights invisible and the module look frozen. React Query
+    // already dedupes on the client.
+    const data = await (async () => {
       // Build where clause
       const where: Record<string, unknown> = { propertyId }
 
@@ -163,9 +165,10 @@ export async function GET(request: NextRequest) {
           voidedCount,
         },
       }
-    }, 120000)
+    })()
 
-    return cachedJson(data, request, { tier: 'medium' })
+    // no-store: same reason as the pending route — always fresh after posts
+    return cachedJson(data, request, { noCache: true })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Room Rate Posting list GET error:', error)

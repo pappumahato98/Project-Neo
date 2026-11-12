@@ -143,6 +143,10 @@ export async function PATCH(
     // Recalculate reservation totals
     await recalcReservationTotals(reservationId)
 
+    // Invalidate dependent server caches (folios, reservations, dashboards)
+    afterMutation('folio')
+    afterMutation('reservations')
+
     // Return updated posting and folio
     const updatedFolio = await db.folio.findUnique({
       where: { id: folioId },

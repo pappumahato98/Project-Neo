@@ -145,7 +145,7 @@ export function afterMutation(module?: string): void {
     rooms: ['rooms', 'room-status', 'room-types'],
     reservations: ['reservations', 'arrivals', 'departures', 'in-house'],
     guests: ['guests', 'guest-directory'],
-    folio: ['folio', 'folio-transactions', 'guest-ledger'],
+    folio: ['folio', 'folio-transactions', 'guest-ledger', 'room-rate-posting'],
     'check-in': ['rooms', 'reservations', 'in-house', 'arrivals'],
     employees: ['employees'],
     'work-orders': ['work-orders', 'maintenance'],

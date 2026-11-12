@@ -11,6 +11,7 @@
 import { db } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
+import { ensureChartOfAccounts } from '@/lib/accounting/chart-of-accounts'
 
 // ─── Account Code Constants ─────────────────────────────────────
 const ACCT = {
@@ -86,7 +87,20 @@ async function findAccountByCode(code: string, propertyId?: string) {
   // skipped EVERY auto-posted journal entry. findFirst is the safe lookup.
   // When the caller's propertyId is known, scope the lookup so we never
   // resolve an account from a different property's chart of accounts.
-  return db.ledgerAccount.findFirst({ where: { code, ...(propertyId ? { propertyId } : {}) } })
+  const lookup = () =>
+    db.ledgerAccount.findFirst({ where: { code, ...(propertyId ? { propertyId } : {}) } })
+
+  let account = await lookup()
+
+  // Self-healing: a property that never ran the accounting setup has no
+  // chart of accounts, which used to skip EVERY journal (POS room charges,
+  // room revenue…). Seed the missing chart once and retry the lookup.
+  if (!account && propertyId) {
+    await ensureChartOfAccounts(propertyId)
+    account = await lookup()
+  }
+
+  return account
 }
 
 function round2(n: number): number {

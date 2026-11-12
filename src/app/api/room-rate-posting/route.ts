@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
 import { calculateNepaliBill, NEPAL_TAX_CONFIG } from '@/lib/nepali-rules'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
+import { clearCacheHeaders } from '@/lib/api-response'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -136,11 +137,12 @@ export async function POST(request: NextRequest) {
   try {
     const propertyId = await resolvePropertyId(request)
     const body = await request.json()
-    const { reservationId, dates, postedBy, forcePost } = body as {
+    const { reservationId, dates, postedBy, forcePost, customRate } = body as {
       reservationId: string
       dates?: string[]
       postedBy?: string
       forcePost?: boolean
+      customRate?: number
     }
 
     if (!reservationId) {
@@ -185,7 +187,9 @@ export async function POST(request: NextRequest) {
     const folioId = reservation.folios[0].id
     const roomNumber = reservation.room.number
     const roomId = reservation.room.id
-    const roomRate = reservation.roomRate
+    // Rate override — the UI sends a custom rate for this posting; fall
+    // back to the reservation's contracted rate when absent/invalid.
+    const roomRate = customRate && Number(customRate) > 0 ? Number(customRate) : reservation.roomRate
 
     // 2. Read tax, service charge, tourism tax, and GST from system settings
     const s = await getSettingsMap()
@@ -391,6 +395,9 @@ export async function POST(request: NextRequest) {
 
     const newCount = createdPostings?.count ?? postingsData.length
 
+    // Invalidate dependent server caches — folio balances changed, so the
+    // folio lists / guest ledger / dashboards must refresh too.
+    afterMutation('folio')
     afterMutation('reservations')
 
     // Auto-post room revenue to accounting (fire-and-forget)
@@ -417,7 +424,7 @@ export async function POST(request: NextRequest) {
       folio: updatedFolio,
       newCount,
       skippedCount: postingDates.length - newDates.length,
-    })
+    }, { headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Room Rate Posting POST error:', error)

@@ -988,7 +988,7 @@ export function RoomRatePostingPage() {
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Total Amount</span>
-                <span className="text-base font-bold tabular-nums">{formatNPR(activeTab === 'force' ? postTarget.futureNights.length * postTarget.roomRate : postTarget.pendingAmount, { noSuffix: true })}</span>
+                <span className="text-base font-bold tabular-nums">{formatNPR((activeTab === 'force' ? postTarget.futureNights.length : postTarget.pendingNights.length) * (rateOverride ? parseFloat(rateOverride) || postTarget.roomRate : postTarget.roomRate), { noSuffix: true })}</span>
               </div>
               <div>
                 <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1"><ShieldCheck className="size-3" /> Override Rate (optional)</Label>
