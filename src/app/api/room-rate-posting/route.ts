@@ -21,6 +21,10 @@ function addDays(d: Date, days: number): Date {
   return result
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
 // ─── Recalculate folio balance ────────────────────────────
 async function recalcFolioBalance(folioId: string) {
   const charges = await db.folioTransaction.findMany({
@@ -400,22 +404,37 @@ export async function POST(request: NextRequest) {
     afterMutation('folio')
     afterMutation('reservations')
 
-    // Auto-post room revenue to accounting (fire-and-forget)
-    const totalNewAmount = newDates.length * roomRate
+    // Auto-post room revenue to accounting. The journal covers the FULL
+    // nightly charge (room rate + service charge + tourism fee + VAT on the
+    // room rate) so the AR debit matches what landed on the folio. Every
+    // folio transaction created above is LINKED to the journal entry —
+    // without the link the sync-sales backfill re-posts them as duplicates.
+    const totalNewAmount = newDates.length * round2(roomRate + serviceChargeRate / 100 * roomRate + tourismTaxPerNight)
     const totalNewTax = newDates.length * roomRate * (taxRate / 100)
     const guestName = reservation.guest
       ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
       : `Reservation ${reservationId.slice(0, 8)}`
-    postRoomRevenue({
-      folioId,
-      reservationId,
-      guestName,
-      amount: totalNewAmount,
-      taxAmount: totalNewTax,
-      description: `Room charges for ${newDates.length} night(s) — ${roomNumber}`,
-      postedBy: poster,
-      propertyId,
-    }).catch(err => console.error('[auto-post] Room revenue posting failed:', err))
+    try {
+      const posted = await postRoomRevenue({
+        folioId,
+        reservationId,
+        guestName,
+        amount: totalNewAmount,
+        taxAmount: totalNewTax,
+        description: `Room charges for ${newDates.length} night(s) — ${roomNumber}`,
+        postedBy: poster,
+        propertyId,
+      })
+      if (posted.entryId) {
+        const txnRefs = transactionsData.map((t) => t.reference)
+        await db.folioTransaction.updateMany({
+          where: { folioId, reference: { in: txnRefs } },
+          data: { journalEntryId: posted.entryId },
+        }).catch(() => {})
+      }
+    } catch (err) {
+      console.error('[auto-post] Room revenue posting failed:', err)
+    }
 
     return NextResponse.json({
       message: `Successfully posted room charges for ${newCount} night(s)`,

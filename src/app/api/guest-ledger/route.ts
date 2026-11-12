@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
+import { postRoomRevenue, postFolioCharge, postFolioSettlement } from '@/lib/accounting/auto-post'
 
 // ─── Default tax rate ────────────────────────────────────
 const DEFAULT_TAX_RATE = NEPAL_VAT_RATE
@@ -299,6 +300,7 @@ export async function POST(request: NextRequest) {
             reference: reference || null,
             outlet: null,
             postedBy: 'System',
+            propertyId,
           },
         })
 
@@ -319,6 +321,48 @@ export async function POST(request: NextRequest) {
 
         return { transaction, newBalance }
       })
+
+      // Auto-post the charge to the general ledger (DR AR, CR Revenue + VAT)
+      // and LINK the transaction to its journal — the link keeps the
+      // sync-sales backfill from re-posting it as a duplicate.
+      const guestName = folio.guestId
+        ? (await db.guest.findUnique({ where: { id: folio.guestId }, select: { firstName: true, lastName: true } }))
+        : null
+      const guestDisplay = guestName
+        ? `${guestName.firstName} ${guestName.lastName}`.trim()
+        : 'Guest'
+      try {
+        const posted = (transactionType || 'miscellaneous') === 'room'
+          ? await postRoomRevenue({
+              folioId,
+              reservationId: folio.reservationId,
+              guestName: guestDisplay,
+              amount,
+              taxAmount,
+              description,
+              postedBy: 'System',
+              propertyId,
+            })
+          : await postFolioCharge({
+              folioId,
+              guestName: guestDisplay,
+              transactionType: transactionType || 'miscellaneous',
+              amount,
+              taxAmount,
+              description,
+              outlet: null,
+              postedBy: 'System',
+              propertyId,
+            })
+        if (posted.entryId) {
+          await db.folioTransaction.update({
+            where: { id: result.transaction.id },
+            data: { journalEntryId: posted.entryId },
+          }).catch(() => {})
+        }
+      } catch (err) {
+        console.error('[GuestLedger] auto-post failed:', err)
+      }
 
       afterMutation('folio')
 
@@ -348,6 +392,7 @@ export async function POST(request: NextRequest) {
           reference: reference || null,
           cardType: cardType || null,
           receivedBy: 'System',
+          propertyId,
         },
       })
 
@@ -368,6 +413,26 @@ export async function POST(request: NextRequest) {
 
       return { payment, newBalance }
     })
+
+    // Auto-post the settlement to the general ledger (DR Cash/Card, CR AR)
+    // so front-desk payments reach accounting in real time.
+    try {
+      const guestName = folio.guestId
+        ? (await db.guest.findUnique({ where: { id: folio.guestId }, select: { firstName: true, lastName: true } }))
+        : null
+      await postFolioSettlement({
+        folioId,
+        guestName: guestName
+          ? `${guestName.firstName} ${guestName.lastName}`.trim()
+          : 'Guest',
+        paymentMethod,
+        amount,
+        postedBy: 'System',
+        propertyId,
+      })
+    } catch (err) {
+      console.error('[GuestLedger] settlement auto-post failed:', err)
+    }
 
     afterMutation('folio')
 

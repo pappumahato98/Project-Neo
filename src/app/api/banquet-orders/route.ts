@@ -19,6 +19,26 @@ export async function GET(req: NextRequest) {
       take: 50,
     })
 
+    // Linked POS banquet tickets (raised via "Send to POS") — one query,
+    // grouped by event so every BEO can show its live kitchen/settlement
+    // status without extra round-trips (user request: POS linkage).
+    const posTickets = await db.posOrder.findMany({
+      where: { propertyId, eventId: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true, eventId: true, status: true, orderType: true,
+        totalAmount: true, taxAmount: true, paymentStatus: true,
+        billNo: true, kotSeq: true, createdAt: true,
+      },
+    })
+    const ticketsByEvent = new Map<string, typeof posTickets>()
+    for (const t of posTickets) {
+      if (!t.eventId) continue
+      const list = ticketsByEvent.get(t.eventId) ?? []
+      list.push(t)
+      ticketsByEvent.set(t.eventId, list)
+    }
+
     // Build banquet orders from events — parse order data from event.notes JSON
     const banquetOrders = events.map((event) => {
       // Parse banquet order data from event notes (stored by POST/PATCH handlers)
@@ -42,6 +62,15 @@ export async function GET(req: NextRequest) {
         status: orderData.status || (event.status === 'confirmed' ? 'confirmed' : event.status === 'in_progress' ? 'in_progress' : 'draft'),
         items,
         totalAmount,
+        eventStatus: event.status,
+        organizerName: event.organizerName,
+        venue: event.venue,
+        expectedPax: event.expectedPax,
+        depositAmount: event.depositAmount,
+        depositPaid: event.depositPaid,
+        startDate: event.startDate,
+        endDate: event.endDate,
+        posTickets: ticketsByEvent.get(event.id) ?? [],
       }
     })
 

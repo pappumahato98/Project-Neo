@@ -238,8 +238,20 @@ export async function POST(req: NextRequest) {
       // order (postPosRoomCharge at settle time), link it instead of posting
       // a duplicate entry.
       if (txn.reference && txn.reference.startsWith('POS-')) {
+        // The folio txn reference is `POS-<orderIdPrefix>` while the
+        // settle-time journal reference is `POS-ROOM-<orderIdPrefix>` —
+        // match BOTH spellings (exact match alone silently double-posted
+        // every room-charged POS order).
+        const suffix = txn.reference.slice(4) // after 'POS-'
         const existingPosEntry = await db.journalEntry.findFirst({
-          where: { propertyId, sourceModule: 'pos', reference: txn.reference },
+          where: {
+            propertyId,
+            sourceModule: 'pos',
+            OR: [
+              { reference: txn.reference },
+              { reference: `POS-ROOM-${suffix}` },
+            ],
+          },
           select: { id: true },
         })
         if (existingPosEntry) {

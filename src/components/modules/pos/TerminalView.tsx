@@ -90,7 +90,7 @@ import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
   AddWaiterDialog, AddDeliveryPersonDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
-  MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
+  MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
@@ -416,7 +416,10 @@ export function TerminalView({
   const [compDlg, setCompDlg] = React.useState(false)
   const [cancelOrderDlg, setCancelOrderDlg] = React.useState(false)
   const [cancelItem, setCancelItem] = React.useState<PosOrderItem | null>(null)
-  const [renameDlg, setRenameDlg] = React.useState(false)
+  // cart-line rename — unsent lines only (punched items can't be renamed,
+  // user request); the pencil opens a small dialog
+  const [renameCartLine, setRenameCartLine] = React.useState<CartLine | null>(null)
+  const [renameCartValue, setRenameCartValue] = React.useState('')
   const [resvDlg, setResvDlg] = React.useState(false)
   const [billPrint, setBillPrint] = React.useState<{
     open: boolean
@@ -453,6 +456,10 @@ export function TerminalView({
     setCustStampApplied(custStamp)
     setCustBuffer({})
   }
+  // ── buffered qty edits on a PUNCHED ticket's lines — committed with the
+  //    "Update Order" button (user request: modifications surface Update
+  //    Order; nothing hits the kitchen until then) ──
+  const [pendingQtyEdits, setPendingQtyEdits] = React.useState<Record<string, number>>({})
 
   // ── left column dialogs ──
   const [mergeTablesDlg, setMergeTablesDlg] = React.useState(false)
@@ -698,7 +705,11 @@ export function TerminalView({
   }, [openOrders, activeOrderId])
 
   const serverItems = activeOrder?.items.filter((i) => i.status !== 'voided') ?? []
-  const serverSubtotal = serverItems.reduce((s, i) => s + i.totalPrice, 0)
+  // buffered qty edits (Update Order flow) preview live in the subtotal
+  const serverSubtotal = serverItems.reduce((s, i) => {
+    const q = pendingQtyEdits[i.id]
+    return s + (q !== undefined ? i.unitPrice * q : i.totalPrice)
+  }, 0)
   const cartSubtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0)
   const baseSubtotal = round2(serverSubtotal + cartSubtotal)
   // discount — the Amount (Rs) box is the source of truth; the % box derives
@@ -761,6 +772,7 @@ export function TerminalView({
     setDiscountPct(0)
     setDiscountAmt(0)
     setPreGuestDetails(null)
+    setPendingQtyEdits({})
     // mirror the ticket's extended customer info into the tab state
     setCustomerAddress(order.customerAddress ?? '')
     setCustomerPanVat(order.customerPanVat ?? '')
@@ -777,8 +789,10 @@ export function TerminalView({
       : order.orderType === 'take_away' ? 'take_away'
       : 'dine_in',
     )
-    // the ticket's waiter feeds the left-column Waiter picker
-    if (order.serverName) setWaiterName(order.serverName)
+    // the ticket's waiter feeds the left-column Waiter picker — ALWAYS
+    // sync (null clears a stale pick so a ticket never shows a waiter
+    // that isn't its own)
+    setWaiterName(order.serverName ?? '')
     if (order.orderType === 'room_service' && order.reservationId) {
       const g = inHouseGuests.find((x) => x.reservationId === order.reservationId)
       if (g) setGuest(g)
@@ -863,24 +877,6 @@ export function TerminalView({
     })
   }
 
-  /** Name/phone edited while a SAVED ticket is loaded → sync to the server. */
-  function syncGuestField(field: 'guestName' | 'guestPhone', value: string) {
-    if (!activeOrder) return
-    action.mutate(
-      {
-        action: 'update_guest',
-        orderId: activeOrder.id,
-        guestCount: activeOrder.guestCount,
-        ...(field === 'guestName' ? { guestName: value || undefined } : {}),
-        ...(field === 'guestPhone' ? { guestPhone: value || undefined } : {}),
-      },
-      {
-        onSuccess: () => toast.success('Guest details updated'),
-        onError: (e: Error) => toast.error(e.message || 'Could not update guest details'),
-      },
-    )
-  }
-
   /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
    *  captures the values for the create_order payload. */
   function handleGuestSaved(values: GuestDetailsValues) {
@@ -913,6 +909,7 @@ export function TerminalView({
     setCustomerAddress(''); setCustomerPanVat(''); setCompanyId('')
     setWaiterName('')
     setDeliveryPersonId('')
+    setPendingQtyEdits({})
   }
 
   // ── mandatory context per order type (user request) ──
@@ -923,7 +920,7 @@ export function TerminalView({
   // take-away: delivery person + customer name + phone + address
   // An order cannot be punched until these are present — the Send button
   // and the Open Order popup both surface what's missing.
-  const assignedWaiter = (activeOrder?.serverName ?? waiterName) || ''
+  const assignedWaiter = (waiterName || activeOrder?.serverName || '')
   const assignedDeliveryId = deliveryPersonId || activeOrder?.deliveryPersonId || ''
   const deliveryPersonName =
     activeOrder?.deliveryPersonName
@@ -952,9 +949,34 @@ export function TerminalView({
     missingFields.length === 0
 
   /** The ticket already carries a KOT/BOT round — it has been punched, so
-   *  further sends are NEW rounds ("Send to Kitchen"), never "Order Punched"
-   *  again (user request: don't show Order Punched after the KOT/BOT). */
+   *  further changes surface the "Update Order" button (never "Punch
+   *  Order" / "Send to Kitchen" again — user request). */
   const alreadyPunched = activeOrder != null && (activeOrder.kotSeq ?? 0) > 0
+
+  // ── pending-changes model (user request) ──
+  // A punched ticket turns "dirty" when the cashier adds new lines, edits
+  // a line's qty, stages a discount or re-picks the waiter — the footer
+  // then shows "Update Order" instead of "Generate Bill" until everything
+  // is synced. The Customer Info tab keeps its own buffer and surfaces the
+  // "Update Details" button at its bottom.
+  const serverDiscountValue = round2(activeOrder?.discountAmount ?? 0)
+  const pendingDiscount = discountAmt > 0 && round2(discountAmt) !== serverDiscountValue
+  const pendingQtyEditCount = serverItems.filter((i) => {
+    const q = pendingQtyEdits[i.id]
+    return q !== undefined && q !== i.quantity
+  }).length
+  const pendingWaiterChange = !!activeOrder
+    && (waiterName || activeOrder.serverName || '') !== (activeOrder.serverName || '')
+  const pendingOrderChanges = !!activeOrder
+    && (cart.length > 0 || pendingQtyEditCount > 0 || pendingDiscount || pendingWaiterChange)
+  const pendingCustomerChanges = !!activeOrder && (
+    (custBuffer.name !== undefined && custBuffer.name !== (activeOrder.guestName ?? ''))
+    || (custBuffer.phone !== undefined && custBuffer.phone !== (activeOrder.guestPhone ?? ''))
+    || (custBuffer.address !== undefined && custBuffer.address !== (activeOrder.customerAddress ?? ''))
+    || (custBuffer.panVat !== undefined && custBuffer.panVat !== (activeOrder.customerPanVat ?? ''))
+    || (companyId || '') !== (activeOrder.companyId ?? '')
+    || (deliveryPersonId || activeOrder.deliveryPersonId || '') !== (activeOrder.deliveryPersonId ?? '')
+  )
 
   /** Shared punch core — used by the cart's Send button AND the Open Order
    *  manual-item popup. `items` may reference menu items (menuItemId) or
@@ -997,12 +1019,18 @@ export function TerminalView({
         companyId: companyId || null,
       })
     }
+    // discount typed in the subtotal boxes travels with the punch — there
+    // is no separate Apply step any more (user request)
+    if (discountAmt > 0) payload.discountAmount = round2(discountAmt)
     action.mutate(payload, {
       onSuccess: (res) => {
         const created = res.order
         if (created) setActiveOrderId(created.id)
         resetGuardRef.current = Date.now() + 5000 // grace window for refetch
         setCart([])
+        setPendingQtyEdits({})
+        setDiscountPct(0)
+        setDiscountAmt(0)
         setPreGuestDetails(null)
         const round = created?.kotSeq ?? 0
         // KOT/BOT no longer pops up after a punch (user request) — the
@@ -1030,6 +1058,54 @@ export function TerminalView({
           : { menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined }
       )),
       onSent,
+    )
+  }
+
+  /** "Update Order" — syncs an ALREADY-PUNCHED ticket in one atomic action
+   *  (user request): new cart lines ship to the kitchen as a fresh KOT/BOT
+   *  round, buffered qty edits apply to the existing lines and a staged
+   *  discount lands on the bill. */
+  function updateOrder(onDone?: (order: PosOrder | null) => void) {
+    if (!activeOrder) return
+    if (cart.length > 0 && missingFields.length > 0) {
+      toast.error(`Cannot update yet — add: ${missingFields.join(', ')}`, { duration: 5000 })
+      return
+    }
+    const items = cart.map((l) => (
+      l.isOpenOrder
+        ? { name: l.name, price: l.price, taxRate: l.taxRate, quantity: l.quantity, notes: l.notes || undefined }
+        : { menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined }
+    ))
+    const qtyEdits = serverItems
+      .filter((i) => pendingQtyEdits[i.id] !== undefined && pendingQtyEdits[i.id] !== i.quantity)
+      .map((i) => ({ itemId: i.id, quantity: pendingQtyEdits[i.id] }))
+    action.mutate(
+      {
+        action: 'update_order',
+        orderId: activeOrder.id,
+        items,
+        qtyEdits,
+        ...(pendingDiscount ? { discountAmount: round2(discountAmt) } : {}),
+        serverName: (waiterName || activeOrder.serverName || '') || undefined,
+      },
+      {
+        onSuccess: (res) => {
+          resetGuardRef.current = Date.now() + 5000
+          setCart([])
+          setPendingQtyEdits({})
+          setDiscountPct(0)
+          setDiscountAmt(0)
+          const round = res.order?.kotSeq ?? 0
+          const parts = [
+            items.length > 0 ? `${items.length} item${items.length === 1 ? '' : 's'} sent — KOT #${round}` : '',
+            qtyEdits.length > 0 ? `${qtyEdits.length} qty change${qtyEdits.length === 1 ? '' : 's'}` : '',
+            pendingDiscount ? 'discount applied' : '',
+          ].filter(Boolean).join(' · ')
+          toast.success(parts ? `Order updated — ${parts}` : 'Order updated', { duration: 5000 })
+          onDone?.(res.order ?? null)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not update the order'),
+      },
     )
   }
 
@@ -1063,11 +1139,27 @@ export function TerminalView({
   }
 
   /**
-   * Mock's blue primary button. If there are unsent items they go to the
-   * kitchen first (KOT), then the payment sheet opens for the ticket.
+   * Mock's blue primary button. Unsent changes sync first (Update Order on
+   * a punched ticket, punch on a fresh one), then the payment sheet opens
+   * for the up-to-date ticket.
    */
   function confirmPayment() {
     if (busy) return
+    // flush buffered Customer Info edits so the printed bill is current
+    if (activeOrder && pendingCustomerChanges) updateCustomerDetails()
+    // punched ticket with staged changes — sync, then settle
+    if (activeOrder && alreadyPunched && pendingOrderChanges) {
+      updateOrder((sent) => {
+        const order = sent ?? activeOrder
+        if (order) {
+          setPayOrder(order)
+          setPayOpen(true)
+        } else {
+          toast.error('Could not open payment — try again')
+        }
+      })
+      return
+    }
     if (cart.length > 0) {
       if (!ticketReady) {
         toast.error(
@@ -1094,30 +1186,9 @@ export function TerminalView({
     }
   }
 
-  function changeItemQty(itemId: string, qty: number) {
-    action.mutate(
-      { action: 'update_item_qty', itemId, quantity: qty },
-      { onError: (e: Error) => toast.error(e.message || 'Could not update item') },
-    )
-  }
-
-  function applyDiscount() {
-    if (!activeOrder || discountAmount <= 0) return
-    action.mutate(
-      { action: 'apply_discount', orderId: activeOrder.id, discountAmount },
-      {
-        onSuccess: () => {
-          toast.success(`Discount applied — ${fmt(discountAmount)}${discountPct > 0 ? ` (${round2(discountPct)}%)` : ''}`)
-          setDiscountPct(0)
-          setDiscountAmt(0)
-        },
-        onError: (e: Error) => toast.error(e.message || 'Could not apply discount'),
-      },
-    )
-  }
-
-  /** Clear Discount — zeroes both boxes and removes a discount already
-   *  saved on the ticket (user request). */
+  /** Clear Discount — the red-circle ✕ beside the Discount label zeroes
+   *  both boxes and removes a discount already saved on the ticket (user
+   *  request). */
   function clearDiscount() {
     setDiscountPct(0)
     setDiscountAmt(0)
@@ -1335,20 +1406,31 @@ export function TerminalView({
     )
   }
 
-  /** Rename Item — sets the bill-only label; KOT/BOT and the database keep
-   *  the original menu name (user request). */
-  function handleRenameItem(itemId: string, displayName: string) {
-    action.mutate(
-      { action: 'rename_item', itemId, displayName },
-      {
-        onSuccess: () => toast.success(`Bill name set — “${displayName}”`),
-        onError: (e: Error) => toast.error(e.message || 'Could not rename the item'),
-      },
-    )
+  /** Cart-line rename (unsent lines only, user request — punched items
+   *  can't be renamed any more): the new name travels with the punch. */
+  function commitCartRename() {
+    if (!renameCartLine) return
+    const name = renameCartValue.trim().slice(0, 80)
+    if (name) {
+      setCart((c) => c.map((l) => (l.menuItemId === renameCartLine.menuItemId ? { ...l, name } : l)))
+      toast.success(`Line renamed — “${name}”`)
+    }
+    setRenameCartLine(null)
+    setRenameCartValue('')
   }
 
   // ── printing ──
   function openBillPrint(order: PosOrder, mode: 'bill' | 'kot') {
+    // unsent changes gate the prints (user request: update first, then
+    // bill) — the bill/KOT always reflects the synced ticket
+    if (mode === 'bill' && (pendingOrderChanges || pendingCustomerChanges)) {
+      toast.error('Update the ticket first — there are unsent changes', { duration: 4000 })
+      return
+    }
+    if (mode === 'kot' && pendingOrderChanges) {
+      toast.error('Update the order first — there are unsent changes', { duration: 4000 })
+      return
+    }
     setBillPrint({ open: true, mode, orderId: order.id, snapshot: order })
   }
 
@@ -1428,8 +1510,10 @@ export function TerminalView({
   /**
    * Shared input props for the Customer Info fields. Unsent tickets get a
    * live controlled input (keystrokes land straight in the draft state that
-   * travels with the create_order payload); saved tickets get the optimistic
-   * buffer (type freely → commit once on blur via update_guest).
+   * travels with the create_order payload); saved tickets buffer every
+   * keystroke locally — the "Update Details" button at the tab's bottom
+   * commits the whole buffer in one update_guest call (user request: no
+   * more silent blur-saves).
    */
   function custFieldProps(
     field: string,
@@ -1451,22 +1535,35 @@ export function TerminalView({
           ...b,
           [field]: sanitize ? sanitize(e.target.value) : e.target.value,
         })),
-      onBlur: () => {
-        const v = custBuffer[field]
-        if (v !== undefined && v !== sourceValue) commit(v)
-      },
     }
   }
 
-  /** Extended customer fields edited while a SAVED ticket is loaded → one
-   *  update_guest mutation carrying whichever fields changed. */
-  function syncCustomerField(patch: Record<string, string | number | null>) {
+  /** "Update Details" — commits the Customer Info tab's buffered edits on a
+   *  saved ticket in ONE update_guest mutation (user request). */
+  function updateCustomerDetails() {
     if (!activeOrder) return
+    const patch: Record<string, string | number | null> = {}
+    const nameV = custBuffer.name
+    if (nameV !== undefined && nameV !== (activeOrder.guestName ?? '')) patch.guestName = nameV.trim() || null
+    const phoneV = custBuffer.phone
+    if (phoneV !== undefined && phoneV !== (activeOrder.guestPhone ?? '')) patch.guestPhone = phoneV.trim() || null
+    const addrV = custBuffer.address
+    if (addrV !== undefined && addrV !== (activeOrder.customerAddress ?? '')) patch.customerAddress = addrV.trim() || null
+    const panV = custBuffer.panVat
+    if (panV !== undefined && panV !== (activeOrder.customerPanVat ?? '')) patch.customerPanVat = panV.trim() || null
+    if ((companyId || '') !== (activeOrder.companyId ?? '')) patch.companyId = companyId || null
+    if ((deliveryPersonId || activeOrder.deliveryPersonId || '') !== (activeOrder.deliveryPersonId ?? '')) {
+      patch.deliveryPersonId = deliveryPersonId || null
+    }
+    if (Object.keys(patch).length === 0) return
     action.mutate(
       { action: 'update_guest', orderId: activeOrder.id, ...patch },
       {
-        onSuccess: () => toast.success('Customer info updated'),
-        onError: (e: Error) => toast.error(e.message || 'Could not update customer info'),
+        onSuccess: () => {
+          toast.success('Customer details updated')
+          setCustBuffer({})
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not update customer details'),
       },
     )
   }
@@ -1485,24 +1582,18 @@ export function TerminalView({
     }
   }
 
-  /** Waiter picker — drafts carry the name with create_order; saved tickets
-   *  persist it straight away (update_guest → serverName). */
+  /** Waiter picker — the pick is LOCAL: it travels with the next punch /
+   *  "Update Order" (serverName prints on the round's KOT). A saved ticket
+   *  with a re-picked waiter surfaces the Update Order button (user
+   *  request). */
   function pickWaiter(w: string) {
     setWaiterName(w)
-    if (activeOrder) {
-      action.mutate(
-        { action: 'update_guest', orderId: activeOrder.id, serverName: w },
-        {
-          onSuccess: () => toast.success(`Waiter assigned — ${w}`),
-          onError: (e: Error) => toast.error(e.message || 'Could not update waiter'),
-        },
-      )
-    }
   }
 
   /** '+' beside the Waiter picker — creates a staff account for a new
    *  waiter (supervisor+ only server-side), refreshes the roster and
-   *  assigns them to the current ticket straight away. */
+   *  selects them on the current ticket context (committed with the next
+   *  punch / Update Order). */
   function handleAddWaiter(payload: { name: string; phone?: string }) {
     action.mutate(
       { action: 'add_waiter', name: payload.name, phone: payload.phone || undefined },
@@ -1511,41 +1602,24 @@ export function TerminalView({
           const name = res.waiter || payload.name
           toast.success(`Waiter added to the roster — ${name}`)
           setAddWaiterDlg(false)
-          // assign the fresh waiter to the current ticket context
+          // select the fresh waiter on the current ticket context
           setWaiterName(name)
-          if (activeOrder) {
-            action.mutate(
-              { action: 'update_guest', orderId: activeOrder.id, serverName: name },
-              { onError: () => toast.error('Could not assign the new waiter') },
-            )
-          }
         },
         onError: (e: Error) => toast.error(e.message || 'Could not add waiter'),
       },
     )
   }
 
-  /** Delivery Person picker — drafts carry the rider with create_order;
-   *  saved tickets persist the assignment right away (update_guest). */
+  /** Delivery Person picker — the pick is LOCAL: it travels with the next
+   *  punch / "Update Order"; a saved ticket with a re-picked rider surfaces
+   *  the Update Details button (user request). */
   function pickDeliveryPerson(id: string) {
     setDeliveryPersonId(id)
-    if (activeOrder) {
-      action.mutate(
-        { action: 'update_guest', orderId: activeOrder.id, deliveryPersonId: id },
-        {
-          onSuccess: () => {
-            const d = deliveryPersons.find((x) => x.id === id)
-            toast.success(`Delivery person assigned — ${d?.name ?? 'rider'}`)
-          },
-          onError: (e: Error) => toast.error(e.message || 'Could not update delivery person'),
-        },
-      )
-    }
   }
 
   /** '+' beside the Delivery Person box — quick-adds a rider to the
-   *  property roster (no login needed, any cashier can) and assigns them
-   *  to this ticket straight away. */
+   *  property roster (no login needed, any cashier can) and selects them
+   *  on the current ticket (committed with the next punch / update). */
   function handleAddDeliveryPerson(payload: { name: string; phone?: string }) {
     action.mutate(
       { action: 'add_delivery_person', name: payload.name, phone: payload.phone || undefined },
@@ -1555,12 +1629,6 @@ export function TerminalView({
           const rider = res.deliveryPerson
           if (rider) {
             setDeliveryPersonId(rider.id)
-            if (activeOrder) {
-              action.mutate(
-                { action: 'update_guest', orderId: activeOrder.id, deliveryPersonId: rider.id },
-                { onError: () => toast.error('Could not assign the new delivery person') },
-              )
-            }
             toast.success(`Delivery person added — ${rider.name}`)
           } else {
             toast.success('Delivery person added')
@@ -1572,7 +1640,8 @@ export function TerminalView({
   }
 
   /** Company picked from the dropdown — drafts just switch; saved tickets
-   *  also persist, and an empty PAN/address autofills from the company. */
+   *  buffer the pick (Update Details commits it) and an empty PAN/address
+   *  autofills from the company into the buffer. */
   function pickCompany(id: string) {
     setCompanyId(id)
     const c = companies.find((x) => x.id === id)
@@ -1583,18 +1652,15 @@ export function TerminalView({
       }
       return
     }
-    const patch: Record<string, string | null> = { companyId: id || null }
+    // saved ticket — autofill empty PAN/address into the buffer; committed
+    // together with the company via "Update Details" (user request)
     if (c) {
-      if (c.panVatNo && !activeOrder.customerPanVat) {
-        patch.customerPanVat = c.panVatNo
-        setCustomerPanVat(c.panVatNo)
-      }
-      if (c.address && !activeOrder.customerAddress) {
-        patch.customerAddress = c.address
-        setCustomerAddress(c.address)
-      }
+      setCustBuffer((b) => ({
+        ...b,
+        ...(c.panVatNo && !(b.panVat ?? activeOrder.customerPanVat ?? '') ? { panVat: c.panVatNo } : {}),
+        ...(c.address && !(b.address ?? activeOrder.customerAddress ?? '') ? { address: c.address } : {}),
+      }))
     }
-    syncCustomerField(patch)
   }
 
   /** '+' button / "Create Company…" — creates the PosCompany and selects it. */
@@ -1611,7 +1677,6 @@ export function TerminalView({
             setCompanyId(company.id)
             if (company.panVatNo && !customerPanVat) setCustomerPanVat(company.panVatNo)
             if (company.address && !customerAddress) setCustomerAddress(company.address)
-            if (activeOrder) syncCustomerField({ companyId: company.id })
           }
         },
         onError: (e: Error) => {
@@ -1625,7 +1690,6 @@ export function TerminalView({
             setCompanyId(clash.id)
             if (clash.panVatNo && !customerPanVat) setCustomerPanVat(clash.panVatNo)
             if (clash.address && !customerAddress) setCustomerAddress(clash.address)
-            if (activeOrder) syncCustomerField({ companyId: clash.id })
             return
           }
           toast.error(msg)
@@ -2008,13 +2072,15 @@ export function TerminalView({
                   {/* Waiter — assigned to the ticket (saved tickets persist).
                       Never auto-selected: starts on the placeholder until the
                       cashier picks from the roster. Glows while unassigned so
-                      the pre-order flow (table → pax → waiter) is explicit. */}
+                      the pre-order flow (table → pax → waiter) is explicit.
+                      Concierge-bell icon — distinct from the guest icon
+                      (user request). */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
-                      <UserRound className="size-3" /> Waiter
+                      <ConciergeBell className="size-3" /> Waiter
                     </span>
                     <div className="flex items-center gap-1">
-                      <Select value={(activeOrder?.serverName ?? waiterName) || undefined} onValueChange={pickWaiter}>
+                      <Select value={(activeOrder ? (waiterName || activeOrder.serverName || '') : waiterName) || undefined} onValueChange={pickWaiter}>
                         <SelectTrigger
                           className={cn(
                             'h-7 w-[136px] rounded-lg bg-card px-2 text-[11px] font-semibold transition-shadow',
@@ -2344,10 +2410,7 @@ export function TerminalView({
                       className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
                       {...custFieldProps('name',
                         activeOrder ? activeOrder.guestName ?? '' : preGuestDetails?.guestName ?? '',
-                        (v) => {
-                          if (activeOrder) syncGuestField('guestName', v)
-                          else updatePreGuest({ guestName: v })
-                        })}
+                        (v) => updatePreGuest({ guestName: v }))}
                     />
                   </div>
                 </div>
@@ -2370,10 +2433,7 @@ export function TerminalView({
                       className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
                       {...custFieldProps('phone',
                         activeOrder ? activeOrder.guestPhone ?? '' : preGuestDetails?.guestPhone ?? '',
-                        (v) => {
-                          if (activeOrder) syncGuestField('guestPhone', v)
-                          else updatePreGuest({ guestPhone: v })
-                        },
+                        (v) => updatePreGuest({ guestPhone: v }),
                         sanitizePhone)}
                     />
                   </div>
@@ -2404,10 +2464,7 @@ export function TerminalView({
                       className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
                       {...custFieldProps('address',
                         activeOrder ? activeOrder.customerAddress ?? '' : customerAddress,
-                        (v) => {
-                          if (activeOrder) syncCustomerField({ customerAddress: v })
-                          else setCustomerAddress(v)
-                        })}
+                        (v) => setCustomerAddress(v))}
                     />
                   </div>
                 </div>
@@ -2426,10 +2483,7 @@ export function TerminalView({
                       className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
                       {...custFieldProps('panVat',
                         activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
-                        (v) => {
-                          if (activeOrder) syncCustomerField({ customerPanVat: v })
-                          else setCustomerPanVat(v)
-                        },
+                        (v) => setCustomerPanVat(v),
                         sanitizePanVat)}
                     />
                   </div>
@@ -2469,6 +2523,22 @@ export function TerminalView({
                   )}
                 </div>
               </div>
+
+              {/* Update Details — appears while the tab carries unsaved edits
+                  on a saved ticket and commits the whole buffer in one go
+                  (user request: the tab's own update button at its bottom) */}
+              {activeOrder && pendingCustomerChanges && (
+                <div className="shrink-0 border-t border-border bg-card p-2.5">
+                  <Button
+                    className="h-9 w-full gap-1.5 rounded-lg bg-emerald-600 text-[12px] font-bold text-white shadow-sm hover:bg-emerald-700"
+                    onClick={updateCustomerDetails}
+                    disabled={busy}
+                  >
+                    {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                    Update Details
+                  </Button>
+                </div>
+              )}
             </TabsContent>
 
               {/* ── Customer Info tab double-click → order-type switcher ──
@@ -2884,11 +2954,6 @@ export function TerminalView({
                   <ArrowRightLeft className="size-4" /> Table transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                {/* Rename Item — bill prints the new label; KOT/BOT + records
-                    keep the original menu name (user request) */}
-                <DropdownMenuItem onClick={() => setRenameDlg(true)} disabled={!activeOrder}>
-                  <Pencil className="size-4" /> Rename Item
-                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setCompDlg(true)} disabled={!activeOrder}>
                   <Gift className="size-4" /> Complimentary Order
                 </DropdownMenuItem>
@@ -2925,7 +2990,7 @@ export function TerminalView({
                 )}
                 {(activeOrder?.serverName ?? waiterName) && (
                   <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Waiter">
-                    <UserRound className="size-3 shrink-0 text-emerald-600" />
+                    <ConciergeBell className="size-3 shrink-0 text-emerald-600" />
                     <span className="truncate">{activeOrder?.serverName ?? waiterName}</span>
                   </span>
                 )}
@@ -2960,8 +3025,21 @@ export function TerminalView({
                 {serverItems.map((i) => {
                   const meta = categoryMeta(menuItems.find((m) => m.id === i.menuItemId)?.category ?? '')
                   const ItemIcon = meta.icon
+                  // buffered qty edit (Update Order flow) — previews live and
+                  // highlights the line until it's synced (user request)
+                  const stagedQty = pendingQtyEdits[i.id]
+                  const qtyPending = stagedQty !== undefined && stagedQty !== i.quantity
+                  const shownQty = stagedQty ?? i.quantity
                   return (
-                    <div key={i.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-1.5">
+                    <div
+                      key={i.id}
+                      className={cn(
+                        'flex items-center gap-2 rounded-xl border p-1.5',
+                        qtyPending
+                          ? 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30'
+                          : 'border-border bg-card',
+                      )}
+                    >
                       {showIcons && (
                         <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
                           <ItemIcon className="size-4" />
@@ -2978,34 +3056,35 @@ export function TerminalView({
                               Open Order
                             </span>
                           )}
+                          {qtyPending && (
+                            <span
+                              className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                              title="Unsaved qty edit — commit it with Update Order"
+                            >
+                              pending
+                            </span>
+                          )}
                         </p>
                         {/* renamed bill label — the invoice prints this name;
-                            KOT/BOT keep the original (user request: Rename Item) */}
+                            KOT/BOT keep the original */}
                         {i.displayName && i.displayName !== i.name && (
                           <p className="truncate text-[10px] italic text-blue-600 dark:text-blue-400" title={`Invoice bill prints “${i.displayName}” · KOT/BOT keeps “${i.name}”`}>
                             bill: {i.displayName}
                           </p>
                         )}
                         <p className="text-[11px] tabular-nums text-muted-foreground">
-                          {fmt(i.unitPrice)}{i.quantity > 1 ? ` × ${i.quantity} = ${fmt(round2(i.unitPrice * i.quantity))}` : ''}{i.notes ? ` · ${i.notes}` : ''}
+                          {fmt(i.unitPrice)}{shownQty > 1 ? ` × ${shownQty} = ${fmt(round2(i.unitPrice * shownQty))}` : ''}{i.notes ? ` · ${i.notes}` : ''}
                         </p>
                       </div>
                       <QtyBox
-                        value={i.quantity}
+                        value={shownQty}
                         disabled={busy}
                         label={i.name}
-                        onCommit={(n) => { if (n !== i.quantity) changeItemQty(i.id, n) }}
+                        onCommit={(n) => { if (n !== i.quantity) setPendingQtyEdits((m) => ({ ...m, [i.id]: n })) }}
                       />
-                      {/* rename on the bill — opens the Rename Item dialog */}
-                      <button
-                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-                        aria-label={`Rename ${i.name} on the bill`}
-                        title="Rename on the bill — KOT/BOT keeps the original name"
-                        disabled={busy}
-                        onClick={() => setRenameDlg(true)}
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
+                      {/* NO rename on punched items (user request) — the bill
+                          label is fixed once the KOT/BOT is out; rename unsent
+                          cart lines instead. Cancellation stays one click. */}
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Cancel ${i.name}`}
@@ -3053,6 +3132,17 @@ export function TerminalView({
                         label={l.name}
                         onCommit={(n) => setCartQty(l.menuItemId, n)}
                       />
+                      {/* rename an unsent line — the only place item names
+                          can be edited now (user request: punched items are
+                          locked); the name travels with the punch */}
+                      <button
+                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        aria-label={`Rename ${l.name}`}
+                        title="Rename this line before it's sent"
+                        onClick={() => { setRenameCartLine(l); setRenameCartValue(l.name) }}
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Remove ${l.name}`}
@@ -3114,16 +3204,31 @@ export function TerminalView({
                       </span>
                     </div>
                   )}
-                  {/* Discount — Amount (Rs) & % boxes + Clear Discount (user
-                      request). Editing either box derives the other from the
-                      live subtotal; Apply persists it on the punched ticket. */}
+                  {/* Discount — Amount (Rs) & % boxes in ONE row (user
+                      request). The red-circle ✕ before the label clears a
+                      staged or saved discount; there is NO Apply button —
+                      the amount lands on the ticket with Punch Order /
+                      Update Order. Editing either box derives the other
+                      from the live subtotal. */}
                   <div className="flex items-center justify-between py-px">
-                    <span className="text-muted-foreground">Discount</span>
+                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={clearDiscount}
+                        disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
+                        aria-label="Clear discount"
+                        title="Clear discount"
+                        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 transition-colors hover:bg-red-200 disabled:opacity-40 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-900/50"
+                      >
+                        <X className="size-3" strokeWidth={2.5} />
+                      </button>
+                      Discount
+                    </span>
                     <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
                       {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1 pb-0.5">
+                  <div className="flex items-center gap-1.5 pb-0.5 pl-6">
                     <span className="flex items-center gap-1" title="Discount by amount (Rs)">
                       <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
                       <input
@@ -3149,21 +3254,11 @@ export function TerminalView({
                       />
                       <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
                     </span>
-                    <button
-                      onClick={applyDiscount}
-                      disabled={busy || !activeOrder || discountAmt <= 0}
-                      title={activeOrder ? 'Apply the discount to the ticket' : 'Send the order first — then apply the discount'}
-                      className="ml-auto rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
-                    >
-                      Apply
-                    </button>
-                    <button
-                      onClick={clearDiscount}
-                      disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
-                      className="rounded-md border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-40 dark:hover:bg-rose-950"
-                    >
-                      Clear Discount
-                    </button>
+                    {pendingDiscount && (
+                      <span className="ml-auto shrink-0 text-[9.5px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400" title="The discount lands on the ticket with the next send">
+                        on {alreadyPunched ? 'Update Order' : 'Punch Order'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center justify-between py-px">
                     <span className="text-muted-foreground">
@@ -3181,25 +3276,68 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* billing — generate the customer bill (print preview) for the
-                punched ticket before or without settling */}
-            {activeOrder && (
-              <Button
-                variant="outline"
-                className="h-9 w-full gap-1.5 rounded-lg text-[12px] font-semibold"
-                disabled={busy || itemCount === 0}
-                onClick={() => openBillPrint(activeOrder, 'bill')}
-              >
-                <ReceiptText className="size-4" />
-                Generate Bill
-              </Button>
+            {/* billing — Generate Bill appears ONLY once every change is
+                synced (order + customer details) and the ticket is punched;
+                pending edits surface the Update buttons instead (user
+                request). The ⋯ ticket menu sits right beside it. */}
+            {activeOrder && alreadyPunched && !pendingOrderChanges && !pendingCustomerChanges && (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  className="h-9 min-w-0 flex-1 gap-1.5 rounded-lg text-[12px] font-semibold"
+                  disabled={busy || itemCount === 0}
+                  onClick={() => openBillPrint(activeOrder, 'bill')}
+                >
+                  <ReceiptText className="size-4 shrink-0" />
+                  Generate Bill
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="size-9 shrink-0 rounded-lg"
+                      aria-label="Ticket actions"
+                      title="Ticket actions — print, split, merge, transfer, cancel"
+                    >
+                      <EllipsisVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onClick={() => setSplitDlg(true)}>
+                      <Scissors className="size-4" /> Table splitting
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setMergeDlg(true)}>
+                      <Merge className="size-4" /> Merge bills
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setTransferDlg(true)}>
+                      <ArrowRightLeft className="size-4" /> Table transfer
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setCompDlg(true)}>
+                      <Gift className="size-4" /> Complimentary
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="text-rose-600 focus:text-rose-600" onClick={() => setCancelOrderDlg(true)}>
+                      <XCircle className="size-4" /> Cancel order
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => openBillPrint(activeOrder, 'kot')}>
+                      <ChefHat className="size-4" /> Print KOT
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => openBillPrint(activeOrder, 'bill')}>
+                      <ReceiptText className="size-4" /> Print bill
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             )}
 
-            {/* primary actions — Confirm Payment (blue) on the LEFT,
-                the green punch button on the RIGHT. "Order Punched" labels
-                ONLY the first send of a ticket — once a KOT/BOT exists the
-                order is already punched, so further rounds read
-                "Send to Kitchen" (user request). */}
+            {/* primary actions — Confirm Payment (blue) on the LEFT, the
+                green punch/update button on the RIGHT (user request):
+                · fresh ticket with items → "Punch Order" (first KOT)
+                · punched ticket with pending changes → "Update Order"
+                · fully synced punched ticket → no green button (Generate
+                  Bill takes over) — "Send to Kitchen" is gone for good. */}
             <div className="flex gap-2">
               <Button
                 className="h-10 flex-1 gap-1.5 rounded-lg bg-blue-600 text-[13px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
@@ -3209,21 +3347,24 @@ export function TerminalView({
                 {busy ? <Loader2 className="size-4 animate-spin" /> : <Banknote className="size-4" />}
                 Confirm Payment
               </Button>
-              {cart.length > 0 && (
-                <Button
-                  className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
-                  onClick={() => sendOrder()}
-                  disabled={!ticketReady || busy}
-                  title={
-                    alreadyPunched
-                      ? 'Send the new items to the kitchen as a new KOT/BOT round'
-                      : 'Punch the order — the kitchen ticket (KOT) is issued; print it any time from the ⋯ menu'
-                  }
-                >
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  {alreadyPunched ? 'Send to Kitchen' : 'Order Punched'}
-                </Button>
-              )}
+              {(() => {
+                const isNewPunch = (!activeOrder || !alreadyPunched) && cart.length > 0
+                const isUpdate = !!activeOrder && alreadyPunched && pendingOrderChanges
+                if (!isNewPunch && !isUpdate) return null
+                return (
+                  <Button
+                    className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
+                    onClick={() => (isUpdate ? updateOrder() : sendOrder())}
+                    disabled={busy || (isNewPunch ? !ticketReady : false)}
+                    title={isUpdate
+                      ? 'Sync the ticket — new items ship to the kitchen as a fresh KOT/BOT round; qty edits and the discount land on the bill'
+                      : 'Punch the order — the kitchen ticket (KOT) is issued; print it any time from the ⋯ menu'}
+                  >
+                    {busy ? <Loader2 className="size-4 animate-spin" /> : isUpdate ? <RefreshCw className="size-4" /> : <Send className="size-4" />}
+                    {isUpdate ? 'Update Order' : 'Punch Order'}
+                  </Button>
+                )
+              })()}
             </div>
           </div>
         </section>
@@ -3391,14 +3532,34 @@ export function TerminalView({
         onPrinted={handlePrinted}
       />
 
-      {/* Rename Item — bill-only labels; KOT/BOT keep the original names */}
-      <RenameItemsDialog
-        open={renameDlg}
-        onOpenChange={setRenameDlg}
-        order={activeOrder}
-        busy={busy}
-        onRename={handleRenameItem}
-      />
+      {/* Cart-line rename — unsent lines only (punched items are locked,
+          user request); the new name travels with the punch */}
+      <Dialog open={renameCartLine != null} onOpenChange={(v) => { if (!v) { setRenameCartLine(null); setRenameCartValue('') } }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Rename item</DialogTitle>
+            <DialogDescription>
+              Renames the unsent line before it goes to the kitchen — the bill and the KOT print this name.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={renameCartValue}
+            maxLength={80}
+            onChange={(e) => setRenameCartValue(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') commitCartRename() }}
+            aria-label="New item name"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => { setRenameCartLine(null); setRenameCartValue('') }}>
+              Cancel
+            </Button>
+            <Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" disabled={!renameCartValue.trim()} onClick={commitCartRename}>
+              Save name
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <MenuManagerDialog
         open={menuMgrOpen}

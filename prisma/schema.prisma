@@ -619,6 +619,10 @@ model PosOrder {
   cancelKotNo    Int?
   splitFromId    String? // parent order this bill was split from
   mergedFrom     String? // JSON array of source order ids merged into this bill
+  // ── Events & Banquet bridge — the POS order raised from a BEO
+  // ("Send to POS") references its source event so the Banquet page can
+  // show the live kitchen / settlement status of every banquet order. ──
+  eventId        String?
   voidedAt       DateTime?
   voidReason     String?
   refundedAt     DateTime?
@@ -640,6 +644,7 @@ model PosOrder {
   @@index([billNo])
   @@index([reservationId])
   @@index([folioId])
+  @@index([eventId])
   @@index([propertyId, status])
   @@index([propertyId, createdAt])
   @@index([propertyId, settledAt])

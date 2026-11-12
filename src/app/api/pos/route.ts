@@ -21,13 +21,14 @@ import { afterMutation } from '@/lib/cache'
  *   analyzer — ticket analyzer: timings + server performance
  *
  * Actions (POST /api/pos { action: … }):
- *   create_order · add_items · update_item_qty · set_item_status
+ *   create_order · add_items · update_order (punched-ticket sync) ·
+ *   update_item_qty · set_item_status
  *   update_order_status · apply_discount · close_order (settle/resettle) ·
  *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · seat_reservation
- *   add_waiter (supervisor+)
+ *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
  *
  * close_order takes a payments[] array (split settlements supported):
  *   { action: 'close_order', orderId, payments: [
@@ -910,6 +911,13 @@ async function handlePosPost(request: NextRequest) {
       }
 
       await addItemsToOrder(orderId, rawItems, propertyId, outletId)
+      // ── discount typed in the subtotal boxes travels with the punch —
+      // no separate Apply step any more (user request: remove the Apply
+      // button; the amount lands on the ticket with the KOT round). ──
+      const punchDiscount = Math.max(0, Number(body.discountAmount ?? 0))
+      if (punchDiscount > 0) {
+        await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(punchDiscount) } })
+      }
       // ── KOT round — every "send to kitchen" bumps the round counter so
       // this round's kitchen ticket gets a NEW KOT number. A different
       // waiter picked for the round takes over serving (serverName) and
@@ -971,6 +979,12 @@ async function handlePosPost(request: NextRequest) {
         }
       }
       await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined)
+      // ── discount typed in the subtotal boxes travels with the send —
+      // applied atomically with the items (no separate Apply step). ──
+      const punchDiscount = Math.max(0, Number(body.discountAmount ?? 0))
+      if (punchDiscount > 0) {
+        await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(punchDiscount) } })
+      }
       // ── new round, new KOT — a freshly picked waiter takes over the
       // ticket (their name prints on this round's kitchen ticket); the
       // round counter gives the kitchen a new KOT number to track. ──
@@ -991,6 +1005,95 @@ async function handlePosPost(request: NextRequest) {
         `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
         postedBy,
       )
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── update_order (user request: "Update Order" button) ──
+    // One atomic sync for an ALREADY-PUNCHED ticket: new cart lines go to
+    // the kitchen as a fresh KOT round, buffered qty edits apply to the
+    // existing lines, and a pending discount lands on the ticket — all in
+    // one mutation so the terminal's busy state and the response stay
+    // consistent.
+    if (action === 'update_order') {
+      const orderId = String(body.orderId ?? '')
+      const rawItems = Array.isArray(body.items)
+        ? (body.items as { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string }[])
+        : []
+      const qtyEdits = Array.isArray(body.qtyEdits)
+        ? (body.qtyEdits as { itemId?: string; quantity?: number }[])
+            .map((e) => ({ itemId: String(e.itemId ?? ''), quantity: Math.floor(Number(e.quantity ?? 0)) }))
+            .filter((e) => e.itemId && Number.isFinite(e.quantity))
+        : []
+      const hasDiscount = body.discountAmount !== undefined
+      const discountAmount = Math.max(0, Number(body.discountAmount ?? 0))
+      if (!orderId) return bad('orderId is required')
+      if (rawItems.length === 0 && qtyEdits.length === 0 && !hasDiscount && body.serverName === undefined && body.deliveryPersonId === undefined) {
+        return bad('Nothing to update — items, qtyEdits, discountAmount, serverName or deliveryPersonId')
+      }
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      // 1) new lines → kitchen (KOT round bumps only when items ship)
+      if (rawItems.length > 0) {
+        await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined)
+      }
+
+      // 2) buffered qty edits on the existing lines (0 voids the line)
+      let qtyApplied = 0
+      for (const edit of qtyEdits) {
+        const item = await db.orderItem.findFirst({ where: { id: edit.itemId, orderId } })
+        if (!item) continue
+        if (edit.quantity <= 0) {
+          await db.orderItem.update({ where: { id: edit.itemId }, data: { status: 'voided', quantity: 0, totalPrice: 0 } })
+        } else if (edit.quantity !== item.quantity) {
+          await db.orderItem.update({
+            where: { id: edit.itemId },
+            data: { quantity: edit.quantity, totalPrice: round2(item.unitPrice * edit.quantity) },
+          })
+        }
+        qtyApplied++
+      }
+
+      // 3) order-level fields — pending discount + waiter/rider refresh
+      const patch: Record<string, unknown> = {}
+      if (hasDiscount) patch.discountAmount = round2(discountAmount)
+      if (body.serverName !== undefined) {
+        const v = String(body.serverName ?? '').trim()
+        patch.serverName = v === '' ? null : v
+      }
+      if (body.deliveryPersonId !== undefined) {
+        const v = String(body.deliveryPersonId ?? '').trim()
+        patch.deliveryPersonId = v === '' ? null : v
+      }
+
+      let kotSeq = order.kotSeq
+      if (rawItems.length > 0) {
+        const r = await db.posOrder.update({
+          where: { id: orderId },
+          data: { kotSeq: { increment: 1 }, ...patch },
+          select: { kotSeq: true, serverName: true },
+        })
+        kotSeq = r.kotSeq
+        await logActivity(
+          propertyId,
+          orderId,
+          'kot_issued',
+          `KOT #${kotSeq} · update — ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${qtyApplied > 0 ? ` · ${qtyApplied} qty change${qtyApplied === 1 ? '' : 's'}` : ''}${r.serverName ? ` · Waiter: ${r.serverName}` : ''}`,
+          postedBy,
+        )
+      } else if (Object.keys(patch).length > 0) {
+        await db.posOrder.update({ where: { id: orderId }, data: patch as Parameters<typeof db.posOrder.update>[0]['data'] })
+        await logActivity(
+          propertyId,
+          orderId,
+          'order_updated',
+          `Ticket updated${qtyApplied > 0 ? ` · ${qtyApplied} qty change${qtyApplied === 1 ? '' : 's'}` : ''}${hasDiscount ? ` · discount ${discountAmount > 0 ? discountAmount : 'cleared'}` : ''}`,
+          postedBy,
+        )
+      }
+
+      const updated = await recomputeOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
 
@@ -1164,6 +1267,7 @@ async function handlePosPost(request: NextRequest) {
 
       // ── Charge to room: folio transaction + AR journal ──
       let roomCharge: { folioId: string; reservationId: string } | null = null
+      let roomChargeTxnId: string | null = null
       if (hasRoomCharge) {
         const p = payments.find((x) => x.method === 'room_charge')!
         const reservationId = String(p.reservationId ?? body.reservationId ?? order.reservationId ?? '')
@@ -1201,7 +1305,7 @@ async function handlePosPost(request: NextRequest) {
           : 'f_and_b'
         const summary = activeItems.slice(0, 3).map((i) => i.menuItem.name).join(', ') + (activeItems.length > 3 ? ` +${activeItems.length - 3}` : '')
 
-        await db.folioTransaction.create({
+        const folioTxn = await db.folioTransaction.create({
           data: {
             folioId: folio.id,
             transactionType,
@@ -1215,6 +1319,7 @@ async function handlePosPost(request: NextRequest) {
             propertyId,
           },
         })
+        roomChargeTxnId = folioTxn.id
         await db.folio.update({ where: { id: folio.id }, data: { balance: { increment: grandTotal } } })
         // the front-desk folio list is server-cached (getOrSet) — drop it so
         // the POS room-charge amount shows at the desk immediately
@@ -1285,10 +1390,19 @@ async function handlePosPost(request: NextRequest) {
       // (propertyId passed so account lookups stay property-scoped and can
       // self-heal a missing chart of accounts)
       if (roomCharge) {
-        await postPosRoomCharge({
+        const posted = await postPosRoomCharge({
           orderId: order.id, folioId: roomCharge.folioId, outletName, outletCode,
           amount: net, taxAmount: order.taxAmount, postedBy, propertyId,
         })
+        // LINK the folio transaction to its journal — without journalEntryId
+        // the sync-sales backfill cannot tell this charge is already posted
+        // and would double-post it on the next run.
+        if (posted.entryId && roomChargeTxnId) {
+          await db.folioTransaction.update({
+            where: { id: roomChargeTxnId },
+            data: { journalEntryId: posted.entryId },
+          }).catch(() => {})
+        }
       }
       const directPayments = payments.filter((p) => p.method !== 'room_charge')
       if (directPayments.length > 0) {
@@ -2408,6 +2522,77 @@ async function handlePosPost(request: NextRequest) {
       return NextResponse.json({ order: created ? serializeOrder(created) : null }, { headers: NO_STORE })
     }
 
+    // ── banquet_to_pos (Events & Banquet ↔ POS bridge, user request) ──
+    // Raises (or tops up) the banquet POS order for an event's BEO: the
+    // sheet's service lines become ad-hoc order items on a `banquet`-type
+    // ticket linked back to the event via PosOrder.eventId, so the kitchen
+    // display, POS orders audit and settlement all track the banquet while
+    // the Banquet page shows the live ticket status. Settling from POS can
+    // also charge an in-house guest's room (Front Desk folio link).
+    if (action === 'banquet_to_pos') {
+      const eventId = String(body.eventId ?? '')
+      const eventName = String(body.eventName ?? '').trim()
+      const rawItems = Array.isArray(body.items)
+        ? (body.items as { name?: string; price?: number; taxRate?: number; quantity: number }[])
+        : []
+      if (!eventId) return bad('eventId is required')
+      if (rawItems.length === 0) return bad('At least one BEO line is required')
+      const event = await db.event.findFirst({ where: { id: eventId, propertyId } })
+      if (!event) return bad('Event not found', 404)
+
+      // banquet tickets live under the property's restaurant outlet (any
+      // outlet as fallback) so menu/KOT plumbing keeps working
+      let outlet = await db.outlet.findFirst({ where: { propertyId, type: 'restaurant' }, orderBy: { name: 'asc' } })
+      if (!outlet) outlet = await db.outlet.findFirst({ where: { propertyId }, orderBy: { name: 'asc' } })
+      if (!outlet) return bad('No outlet exists yet — create one in POS Settings first')
+
+      // reuse this event's open banquet ticket; settled sheets raise a new one
+      const existing = await db.posOrder.findFirst({
+        where: { propertyId, eventId, orderType: 'banquet', status: { notIn: TERMINAL_STATUSES } },
+        orderBy: { createdAt: 'desc' },
+      })
+
+      const orderId = existing?.id ?? (await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: outlet.id,
+          orderType: 'banquet',
+          eventId,
+          guestName: event.organizerName || eventName || 'Banquet guest',
+          guestPhone: event.organizerPhone,
+          guestCount: Math.max(1, event.expectedPax || 1),
+          tableNumber: null,
+          status: 'open',
+        },
+      })).id
+
+      await addItemsToOrder(
+        orderId,
+        rawItems.map((i) => ({
+          name: String(i.name ?? 'Banquet item').slice(0, 80),
+          price: Math.max(0, Number(i.price ?? 0)),
+          taxRate: Number.isFinite(Number(i.taxRate)) ? Number(i.taxRate) : 0.13,
+          quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)),
+        })),
+        propertyId,
+        outlet.id,
+      )
+      const kotRound = await db.posOrder.update({
+        where: { id: orderId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true },
+      })
+      const updated = await recomputeOrder(orderId)
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_issued',
+        `KOT #${kotRound.kotSeq} · banquet sheet — ${event.name}${existing ? ' (updated)' : ''}`,
+        postedBy,
+      )
+      return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
     // ── charge_to_room (manual folio post — legacy quick-charge dialogs in
     //    Room Service / Restaurant / Business Center) ──
     // Body: { reservationId, amount, description?, outletId? }
@@ -2464,11 +2649,18 @@ async function handlePosPost(request: NextRequest) {
       // keep the AR journal in sync with the manual folio post (never
       // throws — postPosRoomCharge swallows its own errors). propertyId is
       // passed so the account lookup stays property-scoped (and can
-      // self-heal a missing chart of accounts).
-      await postPosRoomCharge({
+      // self-heal a missing chart of accounts). The resulting journal is
+      // LINKED to the folio transaction so the sync-sales backfill skips it.
+      const posted = await postPosRoomCharge({
         orderId: reservationId, folioId: folio.id, outletName: 'Room Service',
         amount, taxAmount: 0, postedBy, propertyId,
       })
+      if (posted.entryId) {
+        await db.folioTransaction.update({
+          where: { id: folioTransaction.id },
+          data: { journalEntryId: posted.entryId },
+        }).catch(() => {})
+      }
 
       afterMutation('folio')
       afterMutation('reservations')

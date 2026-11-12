@@ -53,20 +53,20 @@ export async function GET(request: NextRequest) {
           id: true, firstName: true, lastName: true, email: true, phone: true,
           vipLevel: true, nationality: true, address: true, city: true, country: true,
           createdAt: true, updatedAt: true,
-          // reservations power the Guest Ledger picker's room / company line
-          ...(search
-            ? {
-                reservations: {
-                  select: {
-                    company: true,
-                    status: true,
-                    room: { select: { number: true } },
-                  },
-                  take: 5,
-                  orderBy: { checkIn: 'desc' } as Prisma.ReservationOrderByWithRelationInput,
-                },
-              }
-            : {}),
+          // reservations power BOTH the Guest Ledger picker's room/company
+          // line AND the POS Room Service in-house guest list — the select
+          // used to be search-only, which left RoomServiceView with
+          // g.reservations === undefined → zero in-house rooms (user report)
+          reservations: {
+            select: {
+              id: true,
+              company: true,
+              status: true,
+              room: { select: { number: true } },
+            },
+            take: 5,
+            orderBy: { checkIn: 'desc' } as Prisma.ReservationOrderByWithRelationInput,
+          },
         },
         // Limit results when searching to prevent flooding with single-char queries
         ...(search ? { take: 20 } : { take: 100 }),

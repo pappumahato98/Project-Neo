@@ -580,9 +580,55 @@ export async function postEventsRevenue(params: {
 }
 
 /**
+ * Auto-post an event/banquet DEPOSIT payment.
+ * The BEO confirmation books the full contract value against Accounts
+ * Receivable (postEventsRevenue); a deposit receipt then settles part of
+ * that receivable in cash — DR Cash on Hand, CR Accounts Receivable.
+ */
+export async function postEventDeposit(params: {
+  eventId: string
+  eventName: string
+  amount: number
+  postedBy: string
+  propertyId?: string
+}): Promise<void> {
+  const { eventId, eventName, amount, postedBy, propertyId } = params
+  const amt = round2(amount)
+  if (amt <= 0) return
+
+  try {
+    const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    if (!cashAcct || !arAcct) {
+      console.warn('[AutoPost] Missing Cash/AR accounts for event deposit, skipping')
+      return
+    }
+
+    await createJournalEntry({
+      description: `Event Deposit — ${eventName}`,
+      reference: `EVTDEP-${eventId.slice(0, 8)}`,
+      sourceModule: 'events',
+      sourceId: eventId,
+      createdBy: postedBy,
+      propertyId,
+      lines: [
+        { accountId: cashAcct.id, debit: amt, credit: 0, narration: `Deposit received — ${eventName}` },
+        { accountId: arAcct.id, debit: 0, credit: amt, narration: `Event receivable settled — ${eventName}` },
+      ],
+    })
+  } catch (error) {
+    console.error('[AutoPost] postEventDeposit error:', error)
+  }
+}
+
+/**
  * Auto-post POS room charge (order charged to guest folio).
  * DR Accounts Receivable (not Cash), CR Revenue, CR VAT.
  * This is used when a POS order is charged to a room instead of paid directly.
+ *
+ * Returns the PostResult (entryId) so the caller can LINK the folio
+ * transaction to its journal — without the link, the sync-sales backfill
+ * cannot tell the transaction is already journaled and double-posts it.
  */
 export async function postPosRoomCharge(params: {
   orderId: string
@@ -593,7 +639,7 @@ export async function postPosRoomCharge(params: {
   taxAmount: number
   postedBy: string
   propertyId?: string
-}): Promise<void> {
+}): Promise<PostResult> {
   const { orderId, folioId, outletName, outletCode, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
@@ -615,7 +661,7 @@ export async function postPosRoomCharge(params: {
 
     if (!arAcct || !revAcct) {
       console.warn('[AutoPost] Missing AR or Revenue accounts for POS room charge, skipping')
-      return
+      return { success: false, error: 'Missing AR or Revenue accounts for POS room charge' }
     }
 
     const lines: JournalLineInput[] = [
@@ -626,7 +672,7 @@ export async function postPosRoomCharge(params: {
       lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: `VAT on F&B (room charge) — ${outletName}` })
     }
 
-    await createJournalEntry({
+    return createJournalEntry({
       description: `POS Room Charge — ${outletName}`,
       reference: `POS-ROOM-${orderId.slice(0, 8)}`,
       sourceModule: 'pos',
@@ -637,6 +683,7 @@ export async function postPosRoomCharge(params: {
     })
   } catch (error) {
     console.error('[AutoPost] postPosRoomCharge error:', error)
+    return { success: false }
   }
 }
 

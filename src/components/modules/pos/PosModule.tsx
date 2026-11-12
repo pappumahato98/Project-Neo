@@ -6,6 +6,7 @@ import { useNavigationStore, useAuthStore } from '@/lib/store'
 import { usePosRealtime } from '@/hooks/use-pos-realtime'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
+import { BanquetModule } from './BanquetModule'
 import { KitchenView } from './KitchenView'
 import { OrdersView } from './OrdersView'
 import { SettlementView } from './SettlementView'
@@ -48,6 +49,12 @@ export function PosModule() {
       {/* page bodies — all mounted, hidden while inactive (state survives) */}
       <div className={cn('min-h-0 flex-1', activeTab !== 'terminal' && 'hidden')}>
         <TerminalView serverName={serverName} />
+      </div>
+      {/* Events & Banquet — relocated INTO the POS module (user request):
+          a solo page with its own tabs (Events · BEO / Orders · Calendar)
+          opened from the Banquet header tab or the sidebar */}
+      <div className={cn('min-h-0 flex-1', activeTab !== 'banquet' && 'hidden')}>
+        <BanquetModule />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'kitchen' && 'hidden')}>
         <KitchenView />

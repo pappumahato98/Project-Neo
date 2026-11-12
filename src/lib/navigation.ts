@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, CalendarDays, BedDouble, Clock, UtensilsCrossed,
-  ClipboardCheck, Users, UserCog, PartyPopper, Calculator, Package,
+  ClipboardCheck, Users, UserCog, Calculator, Package,
   Wrench, TrendingUp, Globe, LifeBuoy, BarChart3, Settings, UserCircle,
   Shield, UserCheck,
 } from 'lucide-react'
@@ -104,6 +104,9 @@ export const NAV_ITEMS: NavItem[] = [
     color: 'text-orange-600',
     children: [
       { id: 'terminal', label: 'POS Terminal' },
+      // Events & Banquet relocated INTO the POS module (user request) —
+      // its header tab sits right before "New ticket"
+      { id: 'banquet', label: 'Events & Banquet' },
       { id: 'kitchen', label: 'Kitchen Display' },
       { id: 'orders', label: 'Orders' },
       { id: 'settlement', label: 'Settlement' },
@@ -175,16 +178,6 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'staff-communication', label: 'Communication' },
       { id: 'staff-documents', label: 'Documents' },
       { id: 'staff-performance', label: 'Performance' },
-    ],
-  },
-  {
-    id: 'events',
-    label: 'Events & Banquet',
-    icon: PartyPopper,
-    color: 'text-orange-500',
-    children: [
-      { id: 'events', label: 'Events' },
-      { id: 'banquet-orders', label: 'BEO / Orders' },
     ],
   },
   {

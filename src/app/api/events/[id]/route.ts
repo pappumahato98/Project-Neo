@@ -3,7 +3,7 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { postEventsRevenue } from '@/lib/accounting/auto-post'
+import { postEventsRevenue, postEventDeposit } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 export async function GET(
@@ -66,10 +66,29 @@ export async function PATCH(
     if (body.depositPaid !== undefined) data.depositPaid = body.depositPaid
     if (body.notes !== undefined) data.notes = body.notes
 
+    // ── deposit receipt (user request: Events & Banquet ↔ Accounting) ──
+    // `depositPayment` ADDS to depositPaid (a receipt, not a setter) and
+    // journals DR Cash / CR Accounts Receivable — settling part of the
+    // event receivable booked at confirmation.
+    const depositPayment = Number(body.depositPayment)
+    if (Number.isFinite(depositPayment) && depositPayment > 0) {
+      data.depositPaid = Math.max(0, existingEvent.depositPaid + depositPayment)
+    }
+
     const event = await db.event.update({
       where: { id },
       data,
     })
+
+    if (Number.isFinite(depositPayment) && depositPayment > 0) {
+      const postedBy = `${auth.user.firstName} ${auth.user.lastName}`.trim() || 'Front Office'
+      postEventDeposit({
+        eventId: id,
+        eventName: event.name || 'Event',
+        amount: depositPayment,
+        postedBy,
+      }).catch(() => {})
+    }
 
     // Auto-post journal entry when event revenue is set and status is completed
     if (body.totalRevenue !== undefined && body.totalRevenue > 0 && (body.status === 'completed' || body.status === 'confirmed')) {
@@ -83,6 +102,29 @@ export async function PATCH(
         taxAmount,
         postedBy,
       }).catch(() => {})
+    }
+
+    // ── confirmation raises the banquet setup task for Housekeeping /
+    //    Room Management (user request: cross-module linkage). Idempotent:
+    //    one open setup task per event. ──
+    if (body.status === 'confirmed' && existingEvent.status !== 'confirmed') {
+      const openSetup = await db.hkWorkFlow.findFirst({
+        where: { propertyId, title: `Banquet setup — ${event.name}`, status: { not: 'completed' } },
+      })
+      if (!openSetup) {
+        await db.hkWorkFlow.create({
+          data: {
+            propertyId,
+            title: `Banquet setup — ${event.name}`,
+            description: `Venue preparation for “${event.name}” (${event.expectedPax} pax)${event.venue ? ` at ${event.venue}` : ''}. Raised automatically on event confirmation — visible on the Housekeeping Work Flow board.`,
+            priority: 'high',
+            category: 'service',
+            area: event.venue ?? 'Banquet venue',
+            status: 'open',
+            dueDate: event.startDate,
+          },
+        })
+      }
     }
 
     broadcastEvent('event:updated', event)

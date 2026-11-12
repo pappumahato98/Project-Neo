@@ -9,7 +9,7 @@ import {
   HelpCircle, Clock,
   Shield, Mail, Phone, MapPin, Calendar,
   Globe, ChevronRight, ChevronLeft, ChevronsUpDown,
-  Armchair, ShoppingBag, BedDouble, Plus,
+  Armchair, ShoppingBag, BedDouble, Plus, PartyPopper,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -719,13 +719,17 @@ function PosPageNav({ activeSubModule }: { activeSubModule: string | null }) {
  * app header DIRECTLY AFTER the ‹ page › navigator (they used to live in a
  * toolbar row below the header). Writes to the POS terminal store; the
  * mounted TerminalView reacts by resetting the ticket for the new type.
- * Only visible on the POS Terminal page so the other POS pages
- * (kitchen, orders, reports…) keep a clean header.
+ * The pills + New ticket only show on the POS Terminal page; the BANQUET
+ * tab (Events & Banquet page) shows on EVERY POS page, arranged right
+ * BEFORE the "New ticket" button (user request).
  */
-function PosOrderTypeNav() {
+function PosOrderTypeNav({ isTerminal }: { isTerminal: boolean }) {
   const orderType = usePosTerminalStore((s) => s.orderType)
   const requestOrderType = usePosTerminalStore((s) => s.requestOrderType)
   const requestNewTicket = usePosTerminalStore((s) => s.requestNewTicket)
+  const navigateTo = useNavigationStore((s) => s.navigateTo)
+  const activeSubModule = useNavigationStore((s) => s.activeSubModule)
+  const banquetActive = activeSubModule === 'banquet'
 
   // Order-type pills — Dine-In · Room Service · Take-Away (user-specified
   // order; the take-away pill moved last so room service sits next to dine-in)
@@ -737,7 +741,7 @@ function PosOrderTypeNav() {
 
   return (
     <div role="group" aria-label="Order type" className="flex shrink-0 items-center gap-1">
-      {pills.map((p) => {
+      {isTerminal && pills.map((p) => {
         const Icon = p.icon
         const active = orderType === p.id
         return (
@@ -763,17 +767,41 @@ function PosOrderTypeNav() {
           </button>
         )
       })}
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-8 shrink-0 gap-1 rounded-lg px-2.5"
-        onClick={requestNewTicket}
-        title="Start a new empty ticket"
+
+      {/* Banquet — the Events & Banquet page, arranged before "New ticket"
+          (user request); visible on every POS page. Clicking opens the
+          module's own solo page with its tabs at the top. */}
+      <button
+        type="button"
+        onClick={() => navigateTo('pos', 'banquet')}
+        aria-pressed={banquetActive}
+        aria-current={banquetActive ? 'page' : undefined}
+        title="Events & Banquet — events, BEO orders, calendar"
+        className={cn(
+          'inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all lg:px-3',
+          banquetActive
+            ? 'bg-orange-600 text-white shadow-sm'
+            : 'bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:hover:bg-orange-900/60',
+        )}
       >
-        <Plus className="size-3.5" />
-        <span className="hidden lg:inline">New ticket</span>
-        <span className="sr-only lg:hidden">New ticket</span>
-      </Button>
+        <PartyPopper className="size-4 shrink-0" />
+        <span className="hidden lg:inline">Banquet</span>
+        <span className="sr-only lg:hidden">Banquet — Events &amp; Banquet page</span>
+      </button>
+
+      {isTerminal && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 shrink-0 gap-1 rounded-lg px-2.5"
+          onClick={requestNewTicket}
+          title="Start a new empty ticket"
+        >
+          <Plus className="size-3.5" />
+          <span className="hidden lg:inline">New ticket</span>
+          <span className="sr-only lg:hidden">New ticket</span>
+        </Button>
+      )}
     </div>
   )
 }
@@ -786,8 +814,10 @@ export function AppHeader() {
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'
-  // Order-type pills only on the POS terminal page (after the navigator)
+  // Order-type pills only on the POS terminal page (after the navigator);
+  // the Banquet tab stays in the header on EVERY POS page
   const isPosTerminal = activeModule === 'pos' && (activeSubModule ?? 'terminal') === 'terminal'
+  const isPos = activeModule === 'pos'
 
   return (
     <>
@@ -802,9 +832,10 @@ export function AppHeader() {
           <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />
         )}
 
-        {/* Order type — Dine-In / Take-Away / Room Service + New ticket,
-            directly after the page navigator (POS terminal page only) */}
-        {isPosTerminal && <PosOrderTypeNav />}
+        {/* Order type — Dine-In / Take-Away / Room Service + Banquet tab +
+            New ticket, directly after the page navigator (POS pages; the
+            pills and New ticket only on the terminal page) */}
+        {isPos && <PosOrderTypeNav isTerminal={isPosTerminal} />}
 
         {/* Dual Calendar Date (hidden on small screens) */}
         {showDualCalendar && (

@@ -34,7 +34,6 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
   'rooms': () => import('@/components/modules/rooms/RoomManagementModule'),
   'pos': () => import('@/components/modules/pos/PosModule').then(m => ({ default: m.PosModule })),
   'operations': () => import('@/components/modules/operations/OperationsModule'),
-  'events': () => import('@/components/modules/events/EventsModule'),
   'accounting': () => import('@/components/modules/accounting/AccountingModule'),
   'inventory': () => import('@/components/modules/inventory/InventoryModule'),
   'maintenance': () => import('@/components/modules/maintenance/MaintenanceModule'),

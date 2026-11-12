@@ -242,6 +242,7 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
   pos: {
     _self: 'Restaurant',
     terminal: 'Restaurant',
+    banquet: 'Restaurant',
     kitchen: 'Kitchen Display',
     orders: 'Restaurant',
     settlement: 'Revenue Reports',
@@ -293,11 +294,6 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     'staff-communication': 'Staff Directory',
     'staff-documents': 'Staff Directory',
     'staff-performance': 'Staff Directory',
-  },
-  events: {
-    _self: 'Restaurant',
-    events: 'Restaurant',
-    'banquet-orders': 'Restaurant',
   },
   accounting: {
     _self: 'Chart of Accounts',
