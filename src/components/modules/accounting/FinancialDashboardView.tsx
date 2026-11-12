@@ -1,7 +1,8 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { toast } from 'sonner'
 import { AccountingError } from './AccountingErrorBoundary'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -14,6 +15,7 @@ import {
   DollarSign, TrendingUp, TrendingDown, Wallet, FileText,
   AlertTriangle, Clock, ArrowUpRight, ArrowDownRight,
   BarChart3, Receipt, CreditCard, BookOpen, CheckCircle2,
+  Store, Upload,
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
@@ -114,6 +116,25 @@ interface SyncStatus {
   lastAutoPost: string | null
 }
 
+interface SalesSummaryPeriod {
+  posDirect: number
+  posToRoom: number
+  frontDesk: number
+  total: number
+}
+
+interface SalesSummaryData {
+  today: SalesSummaryPeriod
+  month: SalesSummaryPeriod
+}
+
+interface BackfillResult {
+  ok: boolean
+  posOrdersPosted: number
+  folioTransactionsPosted: number
+  skipped: number
+}
+
 // ── Quick Actions Config ─────────────────────────────────────
 const quickActions = [
   { id: 'create-invoice', label: 'Create Invoice', icon: Receipt, subModule: 'invoices', color: 'text-purple-600 dark:text-purple-400', bgColor: 'bg-purple-100 dark:bg-purple-900/30' },
@@ -197,9 +218,35 @@ export function FinancialDashboardView() {
   // Fetch sync status
   const {
     data: syncStatusData,
+    refetch: refetchSyncStatus,
   } = useQuery<SyncStatus>({
     queryKey: ['accounting-sync-status', pid],
     queryFn: () => apiFetch('/api/accounting/sync-status'),
+  })
+
+  // Fetch POS + front desk sales summary (journal-independent)
+  const {
+    data: salesData,
+    isLoading: salesLoading,
+  } = useQuery<SalesSummaryData>({
+    queryKey: ['sales-summary', pid],
+    queryFn: () => apiFetch('/api/accounting/sync-sales'),
+    retry: 1,
+  })
+
+  // Backfill historical POS + folio sales into the general ledger
+  const backfillMutation = useMutation<BackfillResult, Error>({
+    mutationFn: () => apiFetch('/api/accounting/sync-sales', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }),
+    onSuccess: (result) => {
+      toast.success(
+        `Backfilled ${result.posOrdersPosted} POS order${result.posOrdersPosted === 1 ? '' : 's'} and ${result.folioTransactionsPosted} folio transaction${result.folioTransactionsPosted === 1 ? '' : 's'} to journals (${result.skipped} skipped)`,
+      )
+      refetchSyncStatus()
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to backfill sales to journals'),
   })
 
   // Combined loading / error
@@ -374,6 +421,63 @@ export function FinancialDashboardView() {
           })}
         </div>
       )}
+
+      {/* ── Sales — POS + Front Desk (journal-independent) ── */}
+      <Card className="p-3">
+        <CardHeader className="p-0 pb-2">
+          <CardTitle className="text-xs font-semibold flex items-center gap-2">
+            <div className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 p-1">
+              <Store className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            Sales — POS + Front Desk
+            <span className="text-[10px] font-normal text-muted-foreground ml-1">(from source data, not journals)</span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 text-[10px] shrink-0 ml-auto"
+              disabled={backfillMutation.isPending}
+              onClick={() => backfillMutation.mutate()}
+            >
+              <Upload className={cn('h-3 w-3 mr-1', backfillMutation.isPending && 'animate-pulse')} />
+              {backfillMutation.isPending ? 'Backfilling…' : 'Backfill sales to journals'}
+            </Button>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {salesLoading ? (
+            <LoadingState variant="table" rows={2} columns={4} />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([
+                { label: 'Today', data: salesData?.today },
+                { label: 'Month to date', data: salesData?.month },
+              ] as const).map(({ label, data }) => (
+                <div key={label} className="space-y-1.5">
+                  <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">{label}</p>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] w-20 shrink-0 text-muted-foreground">POS direct</span>
+                    <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div className="h-full rounded-full bg-emerald-500" style={{ width: data && data.total > 0 ? `${Math.max((data.posDirect / data.total) * 100, data.posDirect > 0 ? 4 : 0)}%` : '0%' }} />
+                    </div>
+                    <span className="text-[10px] font-medium w-24 text-right shrink-0">{formatNPR(data?.posDirect ?? 0)}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] w-20 shrink-0 text-muted-foreground">Front desk</span>
+                    <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div className="h-full rounded-full bg-purple-500" style={{ width: data && data.total > 0 ? `${Math.max((data.frontDesk / data.total) * 100, data.frontDesk > 0 ? 4 : 0)}%` : '0%' }} />
+                    </div>
+                    <span className="text-[10px] font-medium w-24 text-right shrink-0">{formatNPR(data?.frontDesk ?? 0)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t pt-1">
+                    <span className="text-[10px] text-muted-foreground">Total sales{(data?.posToRoom ?? 0) > 0 && <span className="text-muted-foreground/70"> · incl. {formatNPR(data?.posToRoom ?? 0)} POS → room</span>}</span>
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{formatNPR(data?.total ?? 0)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Cash Flow Trend ──────────────────────────────────── */}
       <Card className="p-3">

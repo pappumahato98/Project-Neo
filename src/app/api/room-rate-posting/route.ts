@@ -407,6 +407,7 @@ export async function POST(request: NextRequest) {
       taxAmount: totalNewTax,
       description: `Room charges for ${newDates.length} night(s) — ${roomNumber}`,
       postedBy: poster,
+      propertyId,
     }).catch(err => console.error('[auto-post] Room revenue posting failed:', err))
 
     return NextResponse.json({

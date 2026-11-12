@@ -146,7 +146,7 @@ async function main() {
     { typeId: roomTypes[4].id, count: 7 },
     { typeId: roomTypes[5].id, count: 5 },
   ]
-  const roomStatuses = ['vacant_clean','vacant_clean','vacant_clean','occupied','occupied','occupied','occupied','dirty','out_of_order']
+  const roomStatuses = ['vacant_clean','vacant_clean','vacant_clean','occupied','occupied','occupied','occupied','vacant_dirty','out_of_order']
   const wings = ['East','West','North']
   const rooms = []
   let roomIdx = 0
@@ -368,7 +368,7 @@ async function main() {
   // ─── 15. Housekeeping Tasks ───────────────────────────────
   const hkStatuses = ['pending','assigned','in_progress','cleaned','inspected']
   const hkPriorities = ['low','normal','normal','high','high','rush']
-  const dirtyRooms = allRooms.filter(r => r.status === 'dirty' || r.status === 'occupied')
+  const dirtyRooms = allRooms.filter(r => r.status === 'vacant_dirty' || r.status === 'occupied')
   const hkTasks = []
   for (let i = 0; i < 25; i++) {
     const room = dirtyRooms.length > 0 ? pick(dirtyRooms) : pick(allRooms)

@@ -175,13 +175,16 @@ export function BillPrintDialog({
       L.push(`<div class="c sm pre">${esc(cancelInfo?.reason ?? '')}</div>`)
     } else if (isKot) {
       for (const i of activeItems) {
-        L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
+        // "Open Order" lines — ad-hoc rows typed at the terminal — carry
+        // their label on the KOT/BOT (user request)
+        const oo = i.isOpenOrder ? ' <span class="oo">[OPEN ORDER]</span>' : ''
+        L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${oo}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
       }
     } else {
       L.push('<div class="r h"><span>ITEM</span><span class="h3">QTY&nbsp;&nbsp;RATE&nbsp;&nbsp;&nbsp;&nbsp;AMT</span></div>')
       for (const i of activeItems) {
         L.push(
-          `<div class="i"><span class="nm">${esc(billName(i))}${i.isComplimentary ? ' **COMP**' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
+          `<div class="i"><span class="nm">${esc(billName(i))}${i.isComplimentary ? ' **COMP**' : ''}${i.isOpenOrder ? ' [OPEN ORDER]' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
           `<span class="nums">${i.quantity}&nbsp;&nbsp;${i.unitPrice.toFixed(0)}&nbsp;&nbsp;${(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</span></div>`,
         )
       }
@@ -226,6 +229,7 @@ export function BillPrintDialog({
       .i .nm { flex: 1; overflow: hidden; }
       .i .nums { white-space: nowrap; }
       .note { font-size: 9px; font-style: italic; }
+      .oo { font-size: 9px; font-weight: bold; }
       .total { font-weight: bold; font-size: 14px; margin-top: 3px; }
     </style></head><body>${L.join('\n')}</body></html>`
 
@@ -361,6 +365,7 @@ export function BillPrintDialog({
                       <td className="py-0.5">{isKot ? <span className="text-[13px] font-bold">{i.quantity}</span> : i.quantity}</td>
                       <td className="py-0.5">
                         {billName(i)}
+                        {i.isOpenOrder && <span className="ml-1 rounded-sm bg-violet-100 px-1 text-[8px] font-bold uppercase tracking-wide text-violet-700">Open Order</span>}
                         {i.isComplimentary && <span className="ml-1 font-bold">** COMP **</span>}
                         {i.notes && <div className="text-[9px] italic">↳ {i.notes}</div>}
                         {isKot && i.status === 'served' && <div className="text-[9px] uppercase opacity-60">served</div>}

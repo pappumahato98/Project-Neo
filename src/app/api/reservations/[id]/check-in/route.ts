@@ -185,6 +185,10 @@ export async function POST(
     }
 
     afterMutation('reservations')
+    // The room status changed to occupied — refresh rooms + housekeeping
+    // caches so pickers and boards don't serve stale availability.
+    afterMutation('rooms')
+    afterMutation('housekeeping')
     return NextResponse.json({ reservation: updatedReservation }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Check-in error:', error)

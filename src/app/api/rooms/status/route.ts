@@ -158,11 +158,12 @@ export async function PUT(req: NextRequest) {
               await db.hkTask.create({
                 data: {
                   roomId,
-                  taskType: 'scheduled_clean',
+                  taskType: 'deep_clean',
                   status: 'pending',
                   priority: 'normal',
                   scheduledTime: new Date(),
                   notes: `Auto-created: Room ${room.number} set to dirty${reason ? ` — ${reason}` : ''}`,
+                  propertyId,
                 },
               })
             } catch (hkErr) {
@@ -194,7 +195,10 @@ export async function PUT(req: NextRequest) {
       })
     )
 
+    // Room statuses changed + HK tasks may have been created — invalidate
+    // the housekeeping cache alongside rooms.
     afterMutation('rooms')
+    afterMutation('housekeeping')
 
     // For single update, maintain backward compatibility
     if (!isBulk) {

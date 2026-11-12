@@ -90,6 +90,10 @@ export interface PosOrderItem {
   /** VAT rate of the underlying menu item (0 = non-vatable) — carried from
    *  the server so the Order Details column can flag non-VAT lines */
   taxRate?: number | null
+  /** true for ad-hoc rows typed through the Open Order popup (materialized
+   *  as throwaway 'Custom' menu items) — these lines carry an "Open Order"
+   *  label in the ticket column and the KOT/BOT (user request) */
+  isOpenOrder?: boolean
 }
 
 export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment' | 'banquet'
@@ -700,6 +704,9 @@ export interface CartLine {
   taxRate: number
   quantity: number
   notes?: string
+  /** ad-hoc line from the Open Order popup — travels as name/price/taxRate
+   *  when the ticket is punched (no real menuItemId yet) */
+  isOpenOrder?: boolean
 }
 
 export function cartTotals(cart: CartLine[], discount = 0, settings?: { enableServiceCharge?: boolean; serviceChargeRate?: number; roundTo?: number } | null) {

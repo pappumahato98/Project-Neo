@@ -527,7 +527,7 @@ export async function POST(request: NextRequest) {
       const nepalToday = getNepalToday()
       const nepalTomorrow = getNepalTomorrow()
 
-      const [inHouseReservations, todayTransactions, allRooms, property, arrivalsCount, departuresCount] = await withPoolRetry(() => Promise.all([
+      const [inHouseReservations, todayTransactions, allRooms, property, arrivalsCount, departuresCount, posOrdersToday] = await withPoolRetry(() => Promise.all([
         db.reservation.findMany({
           where: {
             propertyId,
@@ -558,6 +558,21 @@ export async function POST(request: NextRequest) {
             status: { in: ['checked_in', 'checked_out'] },
           },
         }),
+        // POS direct sales (cash/card at the outlet) settled today — these
+        // never create folioTransactions, so without this query they would
+        // be missing from the audit revenue entirely.
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: 'closed',
+            // room_charge orders already created folioTransactions (counted
+            // above) — exclude them to avoid double counting; complimentary
+            // orders are gifts, not revenue.
+            paymentStatus: { notIn: ['room_charge', 'complimentary'] },
+            settledAt: { gte: nepalToday, lt: nepalTomorrow },
+          },
+          select: { totalAmount: true },
+        }),
       ]))
 
       const totalRooms = property?.totalRooms ?? allRooms.length
@@ -566,8 +581,12 @@ export async function POST(request: NextRequest) {
 
       const roomRevenue = inHouseReservations.reduce((sum, r) => sum + r.roomRate, 0)
       const fbRevenue = todayTransactions.filter((t) => t.transactionType === 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
-      const otherRevenue = todayTransactions.filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
-      const totalRev = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0)
+      // POS direct sales are folded into otherRevenue (the NightAudit model
+      // only has room/f&b/other buckets — F&B outlet splits are too complex
+      // to attribute here, so POS direct is reported as other/POS sales).
+      const posDirectRevenue = posOrdersToday.reduce((sum, o) => sum + o.totalAmount, 0)
+      const otherRevenue = todayTransactions.filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b').reduce((sum, t) => sum + t.amount, 0) + posDirectRevenue
+      const totalRev = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0) + posDirectRevenue
       const totalTax = todayTransactions.reduce((sum, t) => sum + t.taxAmount, 0)
       const calculatedAdr = occupiedRooms > 0 ? Math.round(roomRevenue / occupiedRooms) : 0
       const calculatedRevpar = Math.round(calculatedAdr * (occupancyPct / 100))
@@ -607,6 +626,7 @@ export async function POST(request: NextRequest) {
         otherRevenue: netOther,
         taxCollected: tax,
         postedBy,
+        propertyId,
       }).catch(() => {})
 
       // ── Auto-post pending room charges for all in-house reservations ───
@@ -768,7 +788,9 @@ export async function POST(request: NextRequest) {
               data: { status: 'vacant_dirty' },
             })
 
-            // Create housekeeping checkout task
+            // Create housekeeping checkout task (scheduledTime is a REQUIRED
+            // field — omitting it throws PrismaClientValidationError and 500s
+            // the whole close-day)
             await db.hkTask.create({
               data: {
                 roomId: res.roomId,
@@ -776,6 +798,7 @@ export async function POST(request: NextRequest) {
                 priority: 'high',
                 status: 'pending',
                 assignedTo: null,
+                scheduledTime: new Date(),
                 notes: `Auto checkout cleaning — ${guestName}`,
                 propertyId,
               },
@@ -810,7 +833,7 @@ export async function POST(request: NextRequest) {
       }
 
       // 3. Compute revenue/occupancy for the audit record
-      const [todayTransactions, allRooms, property, arrivalsCount, departuresCount] = await withPoolRetry(() => Promise.all([
+      const [todayTransactions, allRooms, property, arrivalsCount, departuresCount, posOrdersToday] = await withPoolRetry(() => Promise.all([
         db.folioTransaction.findMany({
           where: { propertyId, createdAt: { gte: nepalToday, lt: nepalTomorrow } },
           select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
@@ -831,6 +854,21 @@ export async function POST(request: NextRequest) {
             status: { in: ['checked_in', 'checked_out'] },
           },
         }),
+        // POS direct sales (cash/card at the outlet) settled today — these
+        // never create folioTransactions, so include them to avoid missing
+        // outlet revenue in the audit.
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: 'closed',
+            // room_charge orders already created folioTransactions (counted
+            // above) — exclude them to avoid double counting; complimentary
+            // orders are gifts, not revenue.
+            paymentStatus: { notIn: ['room_charge', 'complimentary'] },
+            settledAt: { gte: nepalToday, lt: nepalTomorrow },
+          },
+          select: { totalAmount: true },
+        }),
       ]))
 
       const totalRooms = property?.totalRooms ?? allRooms.length
@@ -838,8 +876,12 @@ export async function POST(request: NextRequest) {
       const occupancyPct = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0
       const roomRevenue = inHouseReservations.reduce((sum, r) => sum + r.roomRate, 0)
       const fbRevenue = todayTransactions.filter((t) => t.transactionType === 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
-      const otherRevenue = todayTransactions.filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b').reduce((sum, t) => sum + t.amount, 0)
-      const totalRev = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0)
+      // POS direct sales folded into otherRevenue (NightAudit only has
+      // room/f&b/other buckets — F&B outlet splits are too complex to
+      // attribute here, so POS direct is reported as other/POS sales).
+      const posDirectRevenue = posOrdersToday.reduce((sum, o) => sum + o.totalAmount, 0)
+      const otherRevenue = todayTransactions.filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b').reduce((sum, t) => sum + t.amount, 0) + posDirectRevenue
+      const totalRev = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0) + posDirectRevenue
       const totalTax = todayTransactions.reduce((sum, t) => sum + t.taxAmount, 0)
       const calculatedAdr = occupiedRooms > 0 ? Math.round(roomRevenue / occupiedRooms) : 0
       const calculatedRevpar = Math.round(calculatedAdr * (occupancyPct / 100))
@@ -877,8 +919,13 @@ export async function POST(request: NextRequest) {
         otherRevenue,
         taxCollected: totalTax,
         postedBy,
+        propertyId,
       }).catch(() => {})
 
+      // Room statuses changed + HK tasks created above — invalidate those
+      // caches too so Room Management / Housekeeping boards refresh.
+      afterMutation('rooms')
+      afterMutation('housekeeping')
       afterMutation('operations')
 
       return NextResponse.json({

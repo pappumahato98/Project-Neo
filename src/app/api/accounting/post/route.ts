@@ -6,18 +6,23 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // ─── Account code constants ─────────────────────────────────────────────
+// MUST stay aligned with the canonical chart seeded by /api/accounting/setup
+// and /api/accounts (see DEFAULT_CHART_OF_ACCOUNTS in those routes).
 const ACCT = {
   CASH: '1000',
   ACCOUNTS_RECEIVABLE: '1200',
-  CARD_RECEIVABLE: '1300',
+  CARD_RECEIVABLE: '1210',
   ACCOUNTS_PAYABLE: '2000',
-  VAT_PAYABLE: '2100',
+  VAT_PAYABLE: '2020',
   ROOM_REVENUE: '4000',
-  FB_REVENUE: '4100',
-  EVENTS_REVENUE: '4400',
-  OTHER_REVENUE: '4500',
+  FB_RESTAURANT: '4020',
+  FB_BAR: '4030',
+  FB_ROOM_SERVICE: '4040',
+  FB_REVENUE: '4020', // kept for backwards-compatible call sites → F&B — Restaurant
+  EVENTS_REVENUE: '4050',
+  OTHER_REVENUE: '4100',
   SALARY_WAGES: '5000',
-  INVENTORY_FOOD_COST: '5300',
+  INVENTORY_FOOD_COST: '5100',
 } as const
 
 type ModuleType =

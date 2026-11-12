@@ -46,7 +46,7 @@ import {
   type PosOutlet, type PosTable, type PosMenuItem, type TaxConfig,
 } from './pos-data'
 import { usePropertyStore, useAuthStore } from '@/lib/store'
-import { getPosPrefs, setPosPrefs } from '@/lib/pos-prefs'
+import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
 
 const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
   { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
@@ -115,11 +115,13 @@ export function SettingsView() {
   const { user } = useAuthStore()
   const [defaultOutletId, setDefaultOutletId] = React.useState('')
   const [collapseSidebar, setCollapseSidebar] = React.useState(true)
+  const [iconStyle, setIconStyle] = React.useState<PosIconStyle>('auto')
   React.useEffect(() => {
     if (!user?.id) return
     const prefs = getPosPrefs(user.id)
     setDefaultOutletId(prefs.defaultOutletId)
     setCollapseSidebar(prefs.collapseSidebar)
+    setIconStyle(prefs.iconStyle)
     // one-shot init from localStorage — setState here is intentional
      
   }, [user?.id])
@@ -135,6 +137,18 @@ export function SettingsView() {
   function saveCollapseSidebar(v: boolean) {
     setCollapseSidebar(v)
     setPosPrefs(user?.id, { collapseSidebar: v })
+  }
+
+  /** Menu icon density (user request) — touch screens show category/item
+   *  icons; non-touch screens hide them for a compact text layout. */
+  function saveIconStyle(v: PosIconStyle) {
+    setIconStyle(v)
+    setPosPrefs(user?.id, { iconStyle: v })
+    toast.success(
+      v === 'touch' ? 'Touch screen — menu icons shown'
+      : v === 'standard' ? 'Non-touch — menu icons hidden'
+      : `Auto-detect — ${resolveShowIcons('auto') ? 'touch screen, icons shown' : 'non-touch, icons hidden'}`,
+    )
   }
 
   // ── two-column layout: which settings section is active ──
@@ -480,6 +494,37 @@ export function SettingsView() {
                 onCheckedChange={saveCollapseSidebar}
                 aria-label="Collapse sidebar when POS opens"
               />
+            </div>
+
+            {/* menu icon density — touch vs non-touch (user request) */}
+            <div className="space-y-1.5">
+              <Label className="text-xs">Menu icons (touch screen)</Label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { v: 'touch' as const, label: 'Touch', hint: 'Icons shown' },
+                  { v: 'standard' as const, label: 'Non-touch', hint: 'Icons hidden' },
+                  { v: 'auto' as const, label: 'Auto', hint: resolveShowIcons('auto') ? 'Touch detected' : 'Non-touch detected' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.v}
+                    type="button"
+                    onClick={() => saveIconStyle(opt.v)}
+                    aria-pressed={iconStyle === opt.v}
+                    className={cn(
+                      'rounded-xl border px-2 py-2 text-center transition-colors',
+                      iconStyle === opt.v
+                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
+                        : 'border-border hover:bg-muted/60',
+                    )}
+                  >
+                    <span className={cn('block text-xs font-semibold', iconStyle === opt.v && 'text-blue-700 dark:text-blue-300')}>{opt.label}</span>
+                    <span className="block text-[9px] text-muted-foreground">{opt.hint}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Touch screen terminals show category &amp; item icons; non-touch screens hide them for a compact layout. Also switchable from the Menu List ⋯ menu.
+              </p>
             </div>
           </CardContent>
         </Card>

@@ -189,14 +189,18 @@ export async function PATCH(
           data: { status: 'vacant_dirty' },
         })
         // Auto-create housekeeping task for the dirty room
+        // (scheduledTime is REQUIRED on HkTask — omitting it throws
+        // PrismaClientValidationError and silently kills the task creation)
         try {
           await db.hkTask.create({
             data: {
               roomId: currentRes.roomId,
-              taskType: 'checkout_clean',
+              taskType: 'checkout',
               status: 'pending',
               priority: 'high',
+              scheduledTime: new Date(),
               notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after check-out`,
+              propertyId,
             },
           })
         } catch (hkErr) {
@@ -222,10 +226,12 @@ export async function PATCH(
           await db.hkTask.create({
             data: {
               roomId: currentRes.roomId,
-              taskType: 'checkout_clean',
+              taskType: 'checkout',
               status: 'pending',
               priority: 'high',
+              scheduledTime: new Date(),
               notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after ${updateData.status === 'cancelled' ? 'cancellation' : 'no-show'} of checked-in guest`,
+              propertyId,
             },
           })
         } catch (hkErr) {
@@ -251,10 +257,12 @@ export async function PATCH(
           await db.hkTask.create({
             data: {
               roomId: currentRes.roomId,
-              taskType: 'room_change_clean',
+              taskType: 'stayover',
               status: 'pending',
               priority: 'medium',
+              scheduledTime: new Date(),
               notes: `Auto-created: Room ${currentRes.room.number} needs cleaning after room change`,
+              propertyId,
             },
           })
         } catch (hkErr) {
@@ -302,6 +310,10 @@ export async function PATCH(
     }))
 
     afterMutation('reservations')
+    // Room statuses were mutated above (occupied / vacant_dirty) — make sure
+    // the rooms + housekeeping caches refresh alongside the reservation cache.
+    afterMutation('rooms')
+    afterMutation('housekeeping')
 
     // Auto-post room revenue to accounting on check-in (fire-and-forget)
     if (updateData.status === 'checked_in' && reservation.folios.length > 0) {
@@ -317,6 +329,7 @@ export async function PATCH(
         taxAmount: (reservation.roomRate ?? 0) * 0.13, // Nepal VAT 13%
         description: `Check-in room revenue — Room ${reservation.room?.number ?? ''}`,
         postedBy: 'System',
+        propertyId,
       }).catch(err => console.error('[auto-post] Check-in room revenue posting failed:', err))
     }
 
@@ -356,6 +369,8 @@ export async function DELETE(
 
     await withRetry(() => db.reservation.delete({ where: { id } }))
     afterMutation('reservations')
+    afterMutation('rooms')
+    afterMutation('housekeeping')
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Delete reservation error:', error)

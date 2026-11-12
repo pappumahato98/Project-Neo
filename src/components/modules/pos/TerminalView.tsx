@@ -51,6 +51,7 @@ import {
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
+  Check, MonitorSmartphone, MousePointer2, Zap,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -93,7 +94,7 @@ import {
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
-import { getPosPrefs, setPosPrefs } from '@/lib/pos-prefs'
+import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -366,6 +367,10 @@ export function TerminalView({
   const [guestCount, setGuestCount] = React.useState(2)
   const [cart, setCart] = React.useState<CartLine[]>([])
   const [discountPct, setDiscountPct] = React.useState(0)
+  // discount typed as an ABSOLUTE amount (Rs) — kept in lockstep with the %
+  // box: editing either derives the other (user request: discount by Amount
+  // & % with a Clear Discount control in the subtotal)
+  const [discountAmt, setDiscountAmt] = React.useState(0)
   const [activeOrderId, setActiveOrderId] = React.useState<string | null>(null)
   const [payOpen, setPayOpen] = React.useState(false)
   // snapshot of the order being settled — survives resetTicket() so the
@@ -611,6 +616,24 @@ export function TerminalView({
     setPosPrefs(user?.id, { defaultOutletId: v })
   }
 
+  // ── menu icon density (user request) — touch screens show category/item
+  //    icons, non-touch screens hide them for a compact text layout. The
+  //    preference is per user per device (Menu List ⋯ menu / POS Settings)
+  //    and applies live through the 'pos-prefs-changed' event. ──
+  const [iconStyle, setIconStyle] = React.useState<PosIconStyle>('auto')
+  React.useEffect(() => {
+    const apply = () => setIconStyle(getPosPrefs(user?.id).iconStyle)
+    apply()
+    window.addEventListener('pos-prefs-changed', apply)
+    return () => window.removeEventListener('pos-prefs-changed', apply)
+  }, [user?.id])
+  const showIcons = resolveShowIcons(iconStyle)
+  /** Save the icon density from the Menu List ⋯ menu (live-applies). */
+  function pickIconStyle(v: PosIconStyle) {
+    setPosPrefs(user?.id, { iconStyle: v })
+    setIconStyle(v)
+  }
+
   // ── header order-type pills ↔ terminal (usePosTerminalStore) ──
   // The store is the single source of truth for orderType. USER picks from
   // the header pills bump typeChangeSignal — the effect below resets the
@@ -667,6 +690,7 @@ export function TerminalView({
       setActiveOrderId(null)
       setCart([])
       setDiscountPct(0)
+      setDiscountAmt(0)
       setTableNumber(null)
       setGuest(null)
       setPreGuestDetails(null)
@@ -677,12 +701,14 @@ export function TerminalView({
   const serverSubtotal = serverItems.reduce((s, i) => s + i.totalPrice, 0)
   const cartSubtotal = cart.reduce((s, l) => s + l.price * l.quantity, 0)
   const baseSubtotal = round2(serverSubtotal + cartSubtotal)
-  const discountAmount = round2(baseSubtotal * discountPct / 100)
+  // discount — the Amount (Rs) box is the source of truth; the % box derives
+  // from it and vice versa (user request: discount by Amount & %)
+  const discountAmount = round2(Math.min(discountAmt, baseSubtotal))
   // cart preview WITHOUT discount — the mock's totals rows compose the
   // whole ticket (server side + cart side) instead
   const totals = cartTotals(cart, 0, settings)
   const shownDiscount = activeOrder
-    ? (discountPct > 0 ? discountAmount : round2(activeOrder.discountAmount ?? 0))
+    ? (discountAmt > 0 ? discountAmount : round2(activeOrder.discountAmount ?? 0))
     : discountAmount
   // activeOrder.totalAmount already nets the server-side discount; add the
   // pending delta so the preview tracks the % input before "Apply"
@@ -733,6 +759,7 @@ export function TerminalView({
     setActiveOrderId(order.id)
     setCart([])
     setDiscountPct(0)
+    setDiscountAmt(0)
     setPreGuestDetails(null)
     // mirror the ticket's extended customer info into the tab state
     setCustomerAddress(order.customerAddress ?? '')
@@ -880,7 +907,7 @@ export function TerminalView({
   }
 
   function resetTicket() {
-    setCart([]); setDiscountPct(0); setActiveOrderId(null)
+    setCart([]); setDiscountPct(0); setDiscountAmt(0); setActiveOrderId(null)
     setTableNumber(null); setGuest(null); setGuestCount(2)
     setPreGuestDetails(null)
     setCustomerAddress(''); setCustomerPanVat(''); setCompanyId('')
@@ -995,17 +1022,44 @@ export function TerminalView({
 
   function sendOrder(onSent?: (order: PosOrder | null) => void) {
     punchItems(
-      cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined })),
+      cart.map((l) => (
+        l.isOpenOrder
+          // ad-hoc Open Order lines have no real menuItemId — they travel as
+          // name/price/taxRate and the server materializes the rows
+          ? { name: l.name, price: l.price, taxRate: l.taxRate, quantity: l.quantity, notes: l.notes || undefined }
+          : { menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined }
+      )),
       onSent,
     )
   }
 
-  /** Open Order popup submit — punch the ad-hoc rows straight into the
-   *  ticket (manual items, VAT / non-VAT per row). */
-  function punchManualItems(rows: { name: string; price: number; taxRate: number; quantity: number }[]) {
-    punchItems(rows, (sent) => {
-      if (sent) setManualDlg(false)
+  /** Open Order popup submit (user request) — "Add Order" drops the typed
+   *  rows into the Order Details column as NEW (unsent) ticket lines. NO
+   *  waiter or table is required at this point: the mandatory context
+   *  (table + waiter / room / rider) is enforced when the ticket is sent.
+   *  Exclusive-VAT rows bill the typed rate + VAT on top; inclusive-VAT rows
+   *  carry the VAT inside the typed amount (net extracted server-side). */
+  function addManualRowsToCart(rows: { name: string; price: number; taxRate: number; quantity: number; vatable: boolean }[]) {
+    if (rows.length === 0) return
+    setCart((c) => {
+      const next = [...c]
+      for (const r of rows) {
+        next.push({
+          menuItemId: `open-order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: r.name,
+          price: r.price,
+          taxRate: r.taxRate,
+          quantity: r.quantity,
+          isOpenOrder: true,
+        })
+      }
+      return next
     })
+    setManualDlg(false)
+    toast.success(
+      `${rows.length} Open Order item${rows.length === 1 ? '' : 's'} added — review & send`,
+      { duration: 4000 },
+    )
   }
 
   /**
@@ -1052,10 +1106,44 @@ export function TerminalView({
     action.mutate(
       { action: 'apply_discount', orderId: activeOrder.id, discountAmount },
       {
-        onSuccess: () => { toast.success(`Discount applied — ${discountPct}%`); setDiscountPct(0) },
+        onSuccess: () => {
+          toast.success(`Discount applied — ${fmt(discountAmount)}${discountPct > 0 ? ` (${round2(discountPct)}%)` : ''}`)
+          setDiscountPct(0)
+          setDiscountAmt(0)
+        },
         onError: (e: Error) => toast.error(e.message || 'Could not apply discount'),
       },
     )
+  }
+
+  /** Clear Discount — zeroes both boxes and removes a discount already
+   *  saved on the ticket (user request). */
+  function clearDiscount() {
+    setDiscountPct(0)
+    setDiscountAmt(0)
+    if (activeOrder && round2(activeOrder.discountAmount ?? 0) > 0) {
+      action.mutate(
+        { action: 'apply_discount', orderId: activeOrder.id, discountAmount: 0 },
+        {
+          onSuccess: () => toast.success('Discount cleared'),
+          onError: (e: Error) => toast.error(e.message || 'Could not clear discount'),
+        },
+      )
+    }
+  }
+
+  /** % box edited — derive the amount from the current subtotal. */
+  function changeDiscountPct(v: number) {
+    const pct = Math.min(100, Math.max(0, v))
+    setDiscountPct(pct)
+    setDiscountAmt(round2(baseSubtotal * pct / 100))
+  }
+
+  /** Amount box edited — derive the percent from the current subtotal. */
+  function changeDiscountAmt(v: number) {
+    const amt = Math.max(0, v)
+    setDiscountAmt(amt)
+    setDiscountPct(baseSubtotal > 0 ? round2(amt / baseSubtotal * 100) : 0)
   }
 
   // ── ticket operations ──
@@ -1698,11 +1786,6 @@ export function TerminalView({
   const vatRate = rateCounts.size > 0
     ? Array.from(rateCounts.entries()).sort((a, b) => b[1] - a[1])[0][0]
     : 13
-  // does the ticket hold non-vatable lines? (drives the "vatable only"
-  // hint on the VAT row — the non-VAT amount is excluded from the tax)
-  const hasNonVatLines =
-    serverItems.some((i) => (i.taxRate ?? 0) === 0) ||
-    cart.some((l) => (l.taxRate ?? 0) === 0)
 
   return (
     <div className="flex flex-col gap-3 pb-16 lg:h-full lg:min-h-0 lg:pb-0">
@@ -2470,15 +2553,45 @@ export function TerminalView({
                     })}
                   </SelectContent>
                 </Select>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-muted-foreground"
-                  aria-label="Menu manager"
-                  onClick={() => setMenuMgrOpen(true)}
-                >
-                  <EllipsisVertical className="size-4" />
-                </Button>
+                {/* ⋯ menu — Menu manager + the menu icon density (user
+                    request: touch screens show category/item icons, non-touch
+                    screens hide them; also editable in POS Settings) */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground"
+                      aria-label="Menu list options"
+                    >
+                      <EllipsisVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    <DropdownMenuItem onClick={() => setMenuMgrOpen(true)}>
+                      <BookOpen className="size-4" /> Menu manager
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <p className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Menu icons
+                    </p>
+                    <DropdownMenuItem onClick={() => { pickIconStyle('touch'); toast.success('Touch screen — menu icons shown') }}>
+                      <MonitorSmartphone className="size-4" />
+                      <span className="flex-1">Touch screen (icons)</span>
+                      {iconStyle === 'touch' && <Check className="size-3.5 text-emerald-600" />}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => { pickIconStyle('standard'); toast.success('Non-touch — menu icons hidden') }}>
+                      <MousePointer2 className="size-4" />
+                      <span className="flex-1">Non-touch (no icons)</span>
+                      {iconStyle === 'standard' && <Check className="size-3.5 text-emerald-600" />}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => { pickIconStyle('auto'); toast.success(`Auto-detect — ${resolveShowIcons('auto') ? 'touch screen, icons shown' : 'non-touch, icons hidden'}`) }}>
+                      <Zap className="size-4" />
+                      <span className="flex-1">Auto-detect</span>
+                      {iconStyle === 'auto' && <Check className="size-3.5 text-emerald-600" />}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
 
@@ -2556,7 +2669,7 @@ export function TerminalView({
                         : 'text-foreground/80 hover:bg-muted',
                     )}
                   >
-                    <LayoutGrid className="size-3.5 shrink-0" />
+                    {showIcons && <LayoutGrid className="size-3.5 shrink-0" />}
                     <span className="min-w-0 flex-1">All Items</span>
                     <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{curatedMenuCount}</span>
                   </button>
@@ -2577,9 +2690,13 @@ export function TerminalView({
                             : 'text-foreground/80 hover:bg-muted',
                         )}
                       >
-                        <span className={cn('flex size-6.5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
-                          <CatIcon className="size-3.5" />
-                        </span>
+                        {/* icon only on touch layouts (user request: remove the
+                            icon from the category rail on non-touch screens) */}
+                        {showIcons && (
+                          <span className={cn('flex size-6.5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white', meta.tile)}>
+                            <CatIcon className="size-3.5" />
+                          </span>
+                        )}
                         <span className="min-w-0 flex-1 truncate" title={c}>{c}</span>
                         <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{count}</span>
                       </button>
@@ -2603,53 +2720,71 @@ export function TerminalView({
                       <div
                         key={item.id}
                         className={cn(
-                          'overflow-hidden rounded-xl border bg-card text-left transition-all',
+                          'flex flex-col overflow-hidden rounded-xl border bg-card text-left transition-all',
                           qty > 0
                             ? 'border-blue-500 ring-2 ring-blue-500/60'
                             : 'border-border hover:border-blue-300',
                           !item.available && 'opacity-55',
                         )}
                       >
-                        <div className={cn('relative flex aspect-[5/3] items-center justify-center bg-gradient-to-br', meta.tile)}>
-                          <ItemIcon className="size-9 text-white/90" aria-hidden />
-                          {qty > 0 && (
-                            <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white shadow">
-                              {qty}
-                            </span>
+                        {/* touch layout — the gradient icon tile; hidden on
+                            non-touch screens for a compact text grid (user
+                            request: menu icons follow the screen type) */}
+                        {showIcons && (
+                          <div className={cn('relative flex aspect-[5/3] items-center justify-center bg-gradient-to-br', meta.tile)}>
+                            <ItemIcon className="size-9 text-white/90" aria-hidden />
+                            {qty > 0 && (
+                              <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white shadow">
+                                {qty}
+                              </span>
+                            )}
+                            {!item.available && (
+                              <span className="absolute inset-0 flex items-center justify-center bg-card/55 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-[1px]">
+                                Unavailable
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className={cn('flex flex-1 flex-col', showIcons ? 'p-2.5' : 'p-3')}>
+                          {/* name — two full lines with leading so long dishes
+                              read completely (user request: names were clipped
+                              and hard to see) */}
+                          <p className="line-clamp-2 min-h-[2.15rem] text-[13px] font-semibold leading-[1.15] text-foreground" title={item.name}>{item.name}</p>
+                          {!showIcons && !item.available && (
+                            <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Unavailable</span>
                           )}
-                          {!item.available && (
-                            <span className="absolute inset-0 flex items-center justify-center bg-card/55 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-[1px]">
-                              Unavailable
-                            </span>
-                          )}
-                        </div>
-                        <div className="p-2.5">
-                          <p className="truncate text-[13px] font-semibold text-foreground" title={item.name}>{item.name}</p>
-                          <div className="mt-1 flex items-center justify-between gap-1">
+                          <div className="mt-auto flex items-end justify-between gap-1 pt-1.5">
                             {/* nowrap keeps the price on one line — a wrapped
                                 "Rs 1,200" made tiles in the grid uneven */}
-                            <span className="whitespace-nowrap text-[13px] font-bold tabular-nums text-foreground">{fmt(item.price)}</span>
-                            <span className="flex items-center gap-1">
+                            <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[13px] font-bold tabular-nums text-foreground">
+                              {fmt(item.price)}
+                              {!showIcons && qty > 0 && (
+                                <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[9.5px] font-bold text-white" aria-label={`In order: ${qty}`}>
+                                  {qty}
+                                </span>
+                              )}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1">
                               {qty > 0 && (
                                 <>
                                   <button
-                                    className="flex size-6 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
+                                    className="flex size-7 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                                     aria-label={`Reduce ${item.name}`}
                                     disabled={!item.available}
                                     onClick={() => bumpCart(item.id, -1)}
                                   >
-                                    <Minus className="size-3" />
+                                    <Minus className="size-3.5" />
                                   </button>
-                                  <span className="w-4 text-center text-xs font-bold text-foreground">{qty}</span>
+                                  {showIcons && <span className="w-4 text-center text-xs font-bold text-foreground">{qty}</span>}
                                 </>
                               )}
                               <button
-                                className="flex size-6 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
+                                className="flex size-7 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                                 aria-label={`Add ${item.name}`}
                                 disabled={!item.available}
                                 onClick={() => addToCart(item)}
                               >
-                                <Plus className="size-3.5" />
+                                <Plus className="size-4" />
                               </button>
                             </span>
                           </div>
@@ -2699,17 +2834,14 @@ export function TerminalView({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
                 {/* Open Order — manual (ad-hoc) item creation popup: type any
-                    number of one-off items (VAT / non-VAT each) and punch them
-                    straight into this ticket — nothing comes from the menu
-                    database (user request). Dine-in requires the table before
-                    the popup opens; the waiter is enforced at punch time. */}
+                    number of one-off items (VAT / non-VAT each) and Add Order
+                    drops them into the Order Details column as new ticket
+                    lines — nothing comes from the menu database (user
+                    request). No table or waiter needed to open the popup; the
+                    mandatory context is enforced when the ticket is sent. */}
                 <DropdownMenuItem
                   onClick={() => {
                     if (!outlet) { toast.error('Pick an outlet first'); return }
-                    if (orderType === 'dine_in' && tableNumber == null && !activeOrder) {
-                      toast.error('Select a table first — Open Order punches items into a ticket', { duration: 5000 })
-                      return
-                    }
                     setManualDlg(true)
                   }}
                 >
@@ -2802,27 +2934,29 @@ export function TerminalView({
             <div>
               <div className="space-y-1.5">
                 {/* saved (sent) items — server-authoritative qty/cancel.
-                    Each line shows its unit price × qty, and a Non-VAT chip
-                    when the item's tax rate is zero (user request: make the
-                    non-vatable deduction visible in this column). */}
+                    Each line shows its unit price × qty, and an Open Order
+                    chip when the line was typed through the Open Order popup
+                    (user request: ad-hoc rows carry the Open Order label
+                    here and on the KOT/BOT — never a "Non-VAT" label). */}
                 {serverItems.map((i) => {
                   const meta = categoryMeta(menuItems.find((m) => m.id === i.menuItemId)?.category ?? '')
                   const ItemIcon = meta.icon
-                  const nonVat = (i.taxRate ?? 0) === 0
                   return (
                     <div key={i.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-1.5">
-                      <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                        <ItemIcon className="size-4" />
-                      </span>
+                      {showIcons && (
+                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
+                          <ItemIcon className="size-4" />
+                        </span>
+                      )}
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={i.name}>
                           <span className="truncate">{i.name}</span>
-                          {nonVat && (
+                          {i.isOpenOrder && (
                             <span
-                              className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground"
-                              title="Non-vatable — no VAT is charged on this line"
+                              className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+                              title="Typed through the Open Order popup"
                             >
-                              Non-VAT
+                              Open Order
                             </span>
                           )}
                         </p>
@@ -2870,21 +3004,22 @@ export function TerminalView({
                   const item = outletMenu.find((m) => m.id === l.menuItemId)
                   const meta = categoryMeta(item?.category ?? '')
                   const ItemIcon = meta.icon
-                  const nonVat = (l.taxRate ?? 0) === 0
                   return (
                     <div key={l.menuItemId} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
-                      <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                        <ItemIcon className="size-4" />
-                      </span>
+                      {showIcons && (
+                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
+                          <ItemIcon className="size-4" />
+                        </span>
+                      )}
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={l.name}>
                           <span className="truncate">{l.name}</span>
-                          {nonVat && (
+                          {l.isOpenOrder && (
                             <span
-                              className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground"
-                              title="Non-vatable — no VAT is charged on this line"
+                              className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+                              title="Typed through the Open Order popup"
                             >
-                              Non-VAT
+                              Open Order
                             </span>
                           )}
                           <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase text-amber-700 dark:bg-amber-950 dark:text-amber-300">new</span>
@@ -2922,9 +3057,10 @@ export function TerminalView({
 
           {/* ── totals + primary actions (mock footer) ──
               Total always visible; the VAT / Discount / Sub Total breakdown
-              lives behind the dropdown chevron (Order Details request). */}
-          <div className="space-y-2 border-t border-border bg-card px-4 py-2.5">
-            <div className="space-y-1.5 text-[13px]">
+              lives behind the dropdown chevron (compact rows — user request:
+              reduce the subtotal spacing). */}
+          <div className="space-y-1.5 border-t border-border bg-card px-4 py-2">
+            <div className="space-y-1 text-[13px]">
               {/* dropdown — expand to view Sub Total · Discount · VAT */}
               <button
                 type="button"
@@ -2946,50 +3082,73 @@ export function TerminalView({
               </button>
 
               {totalsOpen && (
-                <div id="pos-totals-breakdown" className="space-y-1.5 rounded-xl bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center justify-between">
+                <div id="pos-totals-breakdown" className="space-y-1 rounded-lg bg-muted/40 px-2.5 py-1.5">
+                  <div className="flex items-center justify-between py-px">
                     <span className="text-muted-foreground">Sub Total</span>
                     <span className="font-semibold text-foreground">{fmt(baseSubtotal)}</span>
                   </div>
                   {(activeOrder?.serviceCharge ?? 0) + totals.serviceCharge > 0 && (
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between py-px">
                       <span className="text-muted-foreground">Service Charge ({settings?.serviceChargeRate ?? 10}%)</span>
                       <span className="font-semibold text-foreground">
                         {fmt(round2((activeOrder?.serviceCharge ?? 0) + totals.serviceCharge))}
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
-                      Discount
+                  {/* Discount — Amount (Rs) & % boxes + Clear Discount (user
+                      request). Editing either box derives the other from the
+                      live subtotal; Apply persists it on the punched ticket. */}
+                  <div className="flex items-center justify-between py-px">
+                    <span className="text-muted-foreground">Discount</span>
+                    <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
+                      {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 pb-0.5">
+                    <span className="flex items-center gap-1" title="Discount by amount (Rs)">
+                      <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={discountAmt || ''}
+                        onChange={(e) => changeDiscountAmt(Math.max(0, Number(e.target.value) || 0))}
+                        placeholder="0"
+                        aria-label="Discount amount"
+                        className="w-16 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                      />
+                    </span>
+                    <span className="flex items-center gap-1" title="Discount by percent">
                       <input
                         type="number"
                         min={0}
                         max={100}
                         value={discountPct || ''}
-                        onChange={(e) => setDiscountPct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                        onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
                         placeholder="0"
                         aria-label="Discount percent"
-                        className="w-11 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                        className="w-11 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
                       />
-                      %
-                      {activeOrder && discountPct > 0 && (
-                        <button
-                          onClick={applyDiscount}
-                          disabled={busy || discountAmount <= 0}
-                          className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
-                        >
-                          Apply
-                        </button>
-                      )}
+                      <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
                     </span>
-                    <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
-                      {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
-                    </span>
+                    <button
+                      onClick={applyDiscount}
+                      disabled={busy || !activeOrder || discountAmt <= 0}
+                      title={activeOrder ? 'Apply the discount to the ticket' : 'Send the order first — then apply the discount'}
+                      className="ml-auto rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      onClick={clearDiscount}
+                      disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
+                      className="rounded-md border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-40 dark:hover:bg-rose-950"
+                    >
+                      Clear Discount
+                    </button>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between py-px">
                     <span className="text-muted-foreground">
-                      VAT ({vatRate}%{hasNonVatLines ? ' · vatable items only' : ''})
+                      VAT ({vatRate}%)
                     </span>
                     <span className="font-semibold text-foreground">{fmt(round2((activeOrder?.taxAmount ?? 0) + totals.tax))}</span>
                   </div>
@@ -3158,7 +3317,9 @@ export function TerminalView({
         onAdd={handleAddDeliveryPerson}
       />
 
-      {/* Open Order — manual (ad-hoc) item creation popup with direct punch */}
+      {/* Open Order — manual (ad-hoc) item popup; "Add Order" drops the rows
+          into the Order Details column and the typed rows autosave as a
+          draft when the popup closes (user request) */}
       <ManualItemsDialog
         open={manualDlg}
         onOpenChange={setManualDlg}
@@ -3167,10 +3328,8 @@ export function TerminalView({
             ? ticketTitle(activeOrder)
             : `New ticket · ${ORDER_TYPE_LABEL[orderType] ?? orderType}${outlet ? ` · ${outlet.name}` : ''}`
         }
-        missingFields={missingFields}
         vatRate={vatRate}
-        busy={busy}
-        onPunch={punchManualItems}
+        onAdd={addManualRowsToCart}
       />
 
       <CancelOrderDialog
@@ -3310,11 +3469,20 @@ export function TerminalView({
 // ─── Open Order — manual (ad-hoc) item creation popup ─────────────
 //
 // Three-dots → Open Order: create any number of one-off items by hand
-// (NOT from the menu database — user request), each with a VAT /
-// non-Vatable toggle, and punch the whole batch straight into the ticket.
-// The server materializes every row as a throwaway 'Custom' MenuItem so
-// KOT/BOT, bills and reports keep working; the curated menu grid is
-// untouched (custom items are search-only).
+// (NOT from the menu database — user request). "Add Order" (user request)
+// drops the rows into the Order Details column as NEW ticket lines — no
+// waiter or table is required here; the mandatory context is enforced when
+// the ticket is sent. The server materializes every row as a throwaway
+// 'Custom' MenuItem so KOT/BOT, bills and reports keep working; the curated
+// menu grid is untouched (custom items are search-only) and every line
+// carries the "Open Order" label in the ticket column + KOT/BOT.
+//
+// VAT (user request): an EXCLUSIVE row bills the typed rate + VAT on top;
+// an INCLUSIVE row's typed rate already contains the VAT (113 at 13% =
+// Rs 100 net + Rs 13 VAT) — all of it lands in the ticket subtotal.
+//
+// DRAFT AUTOSAVE (user request): closing the popup — accidentally or not —
+// keeps the typed rows; reopening restores them until they are added.
 
 interface ManualItemRowState {
   key: number
@@ -3329,31 +3497,81 @@ function blankManualRow(): ManualItemRowState {
   return { key: ++manualRowSeq, name: '', price: '', qty: 1, vatable: true }
 }
 
+/** Draft persistence — per signed-in user, survives popup close & remounts. */
+function manualDraftKey(userId?: string | null): string {
+  return `meridian-pos-open-order-draft:${userId || 'anon'}`
+}
+function readManualDraft(userId?: string | null): ManualItemRowState[] | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(manualDraftKey(userId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ManualItemRowState[]
+    if (!Array.isArray(parsed) || parsed.length === 0) return null
+    const rows = parsed
+      .filter((r) => r && typeof r.name === 'string' && typeof r.price === 'string')
+      .map((r) => ({
+        ...blankManualRow(),
+        name: r.name,
+        price: r.price,
+        qty: Math.max(1, Math.min(9999, Math.floor(Number(r.qty) || 1))),
+        vatable: r.vatable !== false,
+      }))
+    return rows.length > 0 ? rows : null
+  } catch {
+    return null
+  }
+}
+function writeManualDraft(userId: string | null | undefined, rows: ManualItemRowState[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    const hasContent = rows.some((r) => r.name.trim() || r.price.trim())
+    if (hasContent) window.localStorage.setItem(manualDraftKey(userId), JSON.stringify(rows))
+    else window.localStorage.removeItem(manualDraftKey(userId))
+  } catch {
+    // quota / private mode — the draft is best-effort only
+  }
+}
+
 function ManualItemsDialog({
   open,
   onOpenChange,
   contextTitle,
-  missingFields,
   vatRate,
-  busy,
-  onPunch,
+  onAdd,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   /** where the batch lands — e.g. "Table 5 · Anna Jones" */
   contextTitle: string
-  /** mandatory ticket fields still missing (blocks the punch) */
-  missingFields: string[]
-  /** outlet VAT percent — the toggle applies it or zero */
+  /** outlet VAT percent */
   vatRate: number
-  busy: boolean
-  onPunch: (rows: { name: string; price: number; taxRate: number; quantity: number }[]) => void
+  /** Add Order — drop the rows into the Order Details column */
+  onAdd: (rows: { name: string; price: number; taxRate: number; quantity: number; vatable: boolean }[]) => void
 }) {
+  const { user } = useAuthStore()
   const [rows, setRows] = React.useState<ManualItemRowState[]>([blankManualRow()])
+  const [restoredCount, setRestoredCount] = React.useState(0)
 
+  // open → restore the autosaved draft (if any); the rows keep their keys
   React.useEffect(() => {
-    if (open) setRows([blankManualRow()])
-  }, [open])
+    if (open) {
+      const draft = readManualDraft(user?.id)
+      if (draft) {
+        setRows(draft)
+        setRestoredCount(draft.filter((r) => r.name.trim() || r.price.trim()).length)
+      } else {
+        setRows([blankManualRow()])
+        setRestoredCount(0)
+      }
+    }
+  }, [open, user?.id])
+
+  // DRAFT AUTOSAVE — every edit refreshes the draft so an accidental close
+  // (X, overlay click, Esc) never loses the typed rows (user request)
+  React.useEffect(() => {
+    if (open) writeManualDraft(user?.id, rows)
+  }, [rows, open, user?.id])
 
   function patchRow(key: number, patch: Partial<ManualItemRowState>) {
     setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x)))
@@ -3363,11 +3581,10 @@ function ManualItemsDialog({
   }
 
   // tolerant parse — cashiers type "1,200" or "450."
-  // EXCLUSIVE VAT (user request): a NON-VAT row treats the typed amount as
-  // VAT-INCLUSIVE — the outlet VAT rate is DEDUCTED from it, so a manual
-  // rate of 113 at 13% bills Rs 100 (the Order Details column shows the
-  // deducted net). VAT-able rows keep the classic math: typed price is the
-  // net and VAT is added on top.
+  // EXCLUSIVE row: typed rate is the NET — VAT is added on top.
+  // INCLUSIVE row: typed rate already contains the VAT — the net is
+  // extracted (113 at 13% → Rs 100 net) and the full amount reaches the
+  // ticket (net + contained VAT = typed rate).
   const parsed = rows.map((r) => {
     const gross = Number(r.price.replace(/[,_\sRs]/gi, ''))
     const net = !r.vatable && Number.isFinite(gross) && gross > 0
@@ -3383,9 +3600,10 @@ function ManualItemsDialog({
   })
   const filled = parsed.filter((r) => r.name && Number.isFinite(r.price) && r.price >= 0)
   const hasInvalid = parsed.some((r) => r.name && (!Number.isFinite(r.price) || r.price < 0))
-  // line total / VAT use the EFFECTIVE net (post-deduction for non-VAT rows)
+  // line total uses the EFFECTIVE net; every row contributes VAT (exclusive
+  // rows add it on top, inclusive rows carry it inside the typed rate)
   const lineTotal = filled.reduce((s, r) => s + r.net * r.qty, 0)
-  const vatTotal = filled.reduce((s, r) => s + (r.vatable ? r.net * r.qty * (vatRate / 100) : 0), 0)
+  const vatTotal = filled.reduce((s, r) => s + r.net * r.qty * (vatRate / 100), 0)
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -3397,7 +3615,15 @@ function ManualItemsDialog({
       toast.error('Fix the highlighted prices — enter a valid amount')
       return
     }
-    onPunch(filled.map((r) => ({ name: r.name, price: round2(r.net), taxRate: r.vatable ? vatRate / 100 : 0, quantity: r.qty })))
+    // the rows are on the ticket now — drop the autosaved draft
+    writeManualDraft(user?.id, [])
+    onAdd(filled.map((r) => ({
+      name: r.name,
+      price: round2(r.net),
+      taxRate: vatRate / 100,
+      quantity: r.qty,
+      vatable: r.vatable,
+    })))
   }
 
   return (
@@ -3408,18 +3634,42 @@ function ManualItemsDialog({
       <DialogContent className="max-h-[88dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <BookOpen className="size-4 text-blue-600" /> Open Order — manual items
+            <BookOpen className="size-4 text-blue-600" /> Open Order
+            {/* ⓘ — the special character that carries the details (user
+                request: drop the long explanation, keep it one tap away) */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="About Open Order and VAT"
+                  className="flex size-5 items-center justify-center rounded-full text-[13px] font-bold text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950"
+                >
+                  ⓘ
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-72 text-xs" side="bottom">
+                <p className="font-semibold text-foreground">Open Order — one-off items</p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+                  <li>Typed items drop into the Order Details column — nothing comes from the menu database.</li>
+                  <li><span className="font-semibold text-foreground">VAT {vatRate}% +</span> (exclusive): the rate is the net; VAT is added on top.</li>
+                  <li><span className="font-semibold text-foreground">VAT Incl.</span> (inclusive): the rate already contains the VAT — 113 at {vatRate}% = Rs 100 net + Rs 13 VAT, so the full amount reaches the subtotal.</li>
+                  <li>Qty: type it or step with +/−. Closing this popup keeps a draft of the typed rows.</li>
+                </ul>
+              </PopoverContent>
+            </Popover>
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Type one-off items straight into{' '}
-            <span className="font-semibold text-foreground">{contextTitle}</span> — nothing comes from
-            the menu database. VAT rows add {vatRate}% on top of the rate; a non-VAT (exclusive VAT) row
-            treats the rate as VAT-inclusive and deducts the VAT — 113 becomes 100 at 13%. Set the qty
-            by typing or stepping, then punch the order.
+            Into <span className="font-semibold text-foreground">{contextTitle}</span>
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="flex min-h-0 flex-col gap-3">
+          {restoredCount > 0 && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Draft restored — {restoredCount} item{restoredCount === 1 ? '' : 's'} kept from last time.
+            </p>
+          )}
+
           {/* column captions (desktop) */}
           <div className="hidden grid-cols-[minmax(0,1fr)_104px_124px_112px_104px_34px] gap-2 px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground sm:grid">
             <span>Item name</span>
@@ -3434,9 +3684,9 @@ function ManualItemsDialog({
             {rows.map((row, idx) => {
               const p = parsed[idx]
               const priceBad = row.name.length > 0 && (!Number.isFinite(p.price) || p.price < 0)
-              const rowVat = p.vatable && p.net > 0 ? round2(p.net * p.qty * (vatRate / 100)) : 0
-              // non-VAT (exclusive) rows: the VAT sliced OUT of the typed rate
-              const vatDeducted = !p.vatable && p.price > 0 ? round2(p.price - p.net) : 0
+              const rowVat = p.net > 0 ? round2(p.net * p.qty * (vatRate / 100)) : 0
+              // inclusive rows: the VAT carried INSIDE the typed rate
+              const vatInside = !p.vatable && p.price > 0 ? round2(p.price - p.net) : 0
               return (
                 <div
                   key={row.key}
@@ -3493,36 +3743,40 @@ function ManualItemsDialog({
                       <Plus className="size-3.5" />
                     </button>
                   </div>
-                  {/* VAT / non-VAT toggle */}
+                  {/* VAT exclusive / inclusive toggle (user request: the two
+                      states are Exclusive VAT vs Inclusive VAT — no more
+                      "non-VAT" wording) */}
                   <div className="col-span-3 flex items-center gap-2 sm:col-span-1 sm:justify-center">
                     <Switch
                       checked={row.vatable}
                       onCheckedChange={(v) => patchRow(row.key, { vatable: v })}
-                      aria-label={`Item ${idx + 1} VAT applicable`}
+                      aria-label={`Item ${idx + 1} price excludes VAT`}
                     />
                     <span
                       className={cn(
                         'whitespace-nowrap text-[10px] font-bold uppercase tracking-wide',
-                        row.vatable ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground',
+                        row.vatable ? 'text-blue-600 dark:text-blue-400' : 'text-violet-600 dark:text-violet-400',
                       )}
+                      title={row.vatable
+                        ? `Exclusive VAT — the typed rate is the net; ${vatRate}% VAT is added on top`
+                        : `Inclusive VAT — the typed rate already contains the ${vatRate}% VAT`}
                     >
-                      {row.vatable ? `VAT ${vatRate}%` : 'Excl. VAT'}
+                      {row.vatable ? `VAT ${vatRate}% +` : 'VAT Incl.'}
                     </span>
                   </div>
-                  {/* line amount — the effective NET the ticket bills for
-                      this row. VAT rows show the VAT that WILL be added on
-                      top; non-VAT (exclusive) rows show the VAT-inclusive
-                      rate with the VAT deducted (113 → 100 at 13%) */}
+                  {/* line amount — the effective NET the ticket bills for this
+                      row plus the VAT that travels with it (added on top for
+                      exclusive rows, inside the rate for inclusive rows) */}
                   <div className="col-span-2 flex flex-col items-end justify-center pr-1 sm:col-span-1">
                     <span className="text-[13px] font-bold tabular-nums text-foreground">
                       {fmt(round2((Number.isFinite(p.net) ? p.net : 0) * p.qty))}
                     </span>
                     <span className="text-[9px] font-semibold uppercase tracking-wide tabular-nums text-muted-foreground">
                       {rowVat > 0
-                        ? `+ VAT ${fmt(rowVat)}`
-                        : vatDeducted > 0
-                          ? `− VAT ${fmt(round2(vatDeducted * p.qty))}`
-                          : 'no VAT'}
+                        ? vatInside > 0
+                          ? `incl. VAT ${fmt(round2(vatInside * p.qty))}`
+                          : `+ VAT ${fmt(rowVat)}`
+                        : 'no VAT'}
                     </span>
                   </div>
                   {/* remove row */}
@@ -3550,35 +3804,28 @@ function ManualItemsDialog({
             <Plus className="size-3.5" /> Add another item
           </Button>
 
-          {/* batch summary — line total (nets: exclusive rows already had
-              their VAT deducted), the VAT only vatable rows contribute, and
-              the grand total the ticket will carry */}
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-[12px]">
+          {/* batch summary — nets, the VAT traveling with them, and the grand
+              total the ticket will carry */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl bg-muted/40 px-3 py-1.5 text-[12px]">
             <span className="text-muted-foreground">
               {filled.length} item{filled.length === 1 ? '' : 's'}
             </span>
-            <span className="font-semibold text-foreground">Line total {fmt(lineTotal)}</span>
-            <span className="text-muted-foreground">VAT {fmt(round2(vatTotal))} (vatable only)</span>
-            <span className="font-bold text-foreground">Batch total {fmt(round2(lineTotal + vatTotal))}</span>
+            <span className="font-semibold text-foreground">Net {fmt(round2(lineTotal))}</span>
+            <span className="text-muted-foreground">VAT {fmt(round2(vatTotal))}</span>
+            <span className="font-bold text-foreground">Total {fmt(round2(lineTotal + vatTotal))}</span>
           </div>
-
-          {missingFields.length > 0 && (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-              Before punching, add: {missingFields.join(', ')} — in the Customer Info panel.
-            </p>
-          )}
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" className="h-9 rounded-lg" onClick={() => onOpenChange(false)}>
-              Cancel
+              Close
             </Button>
             <Button
               type="submit"
-              disabled={busy || filled.length === 0 || hasInvalid}
+              disabled={filled.length === 0 || hasInvalid}
               className="h-9 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white hover:bg-emerald-700 hover:text-white disabled:opacity-50"
             >
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-              Order Punched
+              <Plus className="size-4" />
+              Add Order
             </Button>
           </div>
         </form>

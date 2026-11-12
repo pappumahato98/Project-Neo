@@ -239,6 +239,7 @@ export async function POST(request: NextRequest) {
           taxAmount: totalNewTax,
           description: `Room charges for ${posted} night(s) — ${roomNumber}`,
           postedBy: poster,
+          propertyId,
         }).catch((err) => console.error('[bulk-post] Room revenue posting failed:', err))
 
         results.push({

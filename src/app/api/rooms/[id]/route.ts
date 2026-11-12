@@ -143,11 +143,12 @@ export async function PATCH(
         await db.hkTask.create({
           data: {
             roomId: id,
-            taskType: 'scheduled_clean',
+            taskType: 'deep_clean',
             status: 'pending',
             priority: 'normal',
             scheduledTime: new Date(),
             notes: `Auto-created: Room ${room.number} set to dirty manually`,
+            propertyId,
           },
         })
       } catch (hkErr) {
@@ -173,7 +174,10 @@ export async function PATCH(
       }
     }
 
+    // Room status may have changed + an HK task may have been created —
+    // invalidate the housekeeping cache alongside rooms.
     afterMutation('rooms')
+    afterMutation('housekeeping')
     return NextResponse.json({ room: updated }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Room PATCH error:', error)

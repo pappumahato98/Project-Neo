@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
+import { afterMutation } from '@/lib/cache'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -22,7 +23,7 @@ import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normB
  * Actions (POST /api/pos { action: … }):
  *   create_order · add_items · update_item_qty · set_item_status
  *   update_order_status · apply_discount · close_order (settle/resettle) ·
- *   void_order · refund_order
+ *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · seat_reservation
@@ -73,7 +74,7 @@ function bad(message: string, status = 400) {
 function serializeOrder<
   T extends {
     outlet?: { name: string } | null
-    items: { menuItem?: { name: string; taxRate?: number | null } | null }[]
+    items: { menuItem?: { name: string; taxRate?: number | null; category?: string | null } | null }[]
     billNo?: string | null
     company?: { name: string } | null
     deliveryPerson?: { name: string } | null
@@ -88,8 +89,16 @@ function serializeOrder<
     company: undefined,
     deliveryPersonName: o.deliveryPerson?.name ?? null,
     deliveryPerson: undefined,
-    // taxRate travels with each line so the terminal can flag non-VAT items
-    items: o.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name, taxRate: menuItem?.taxRate ?? null })),
+    // taxRate travels with each line so the terminal can flag non-VAT items;
+    // isOpenOrder flags ad-hoc rows typed through the Open Order popup
+    // (materialized as throwaway 'Custom' menu items — user request: these
+    // lines carry an "Open Order" label in the ticket column and KOT/BOT)
+    items: o.items.map(({ menuItem, ...it }) => ({
+      ...it,
+      name: menuItem?.name,
+      taxRate: menuItem?.taxRate ?? null,
+      isOpenOrder: menuItem?.category === 'Custom',
+    })),
   }
 }
 
@@ -99,7 +108,7 @@ function serializePayment<
     order?: {
       billNo?: string | null
       outlet?: { name: string } | null
-      items: { menuItem?: { name: string } | null }[]
+      items: { menuItem?: { name: string; category?: string | null } | null }[]
     } | null
   },
 >(p: T) {
@@ -111,7 +120,11 @@ function serializePayment<
           ...order,
           billNo: normBillNo(order.billNo),
           outletName: order.outlet?.name ?? null,
-          items: order.items.map(({ menuItem, ...it }) => ({ ...it, name: menuItem?.name })),
+          items: order.items.map(({ menuItem, ...it }) => ({
+            ...it,
+            name: menuItem?.name,
+            isOpenOrder: menuItem?.category === 'Custom',
+          })),
         }
       : null,
   }
@@ -122,7 +135,7 @@ async function loadOrder(orderId: string) {
   return db.posOrder.findUnique({
     where: { id: orderId },
     include: {
-      items: { include: { menuItem: { select: { name: true, taxRate: true } } } },
+      items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
       outlet: { select: { name: true } },
       company: { select: { name: true } },
       deliveryPerson: { select: { name: true } },
@@ -277,7 +290,7 @@ async function recomputeOrder(orderId: string) {
       discountAmount: round2(discount),
       serviceCharge: round2(serviceCharge),
     },
-    include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: true },
+    include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: true },
   })
 }
 
@@ -372,7 +385,7 @@ export async function GET(request: NextRequest) {
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
-          include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
+          include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
         db.reservation.findMany({
@@ -380,7 +393,10 @@ export async function GET(request: NextRequest) {
           include: {
             room: { select: { number: true } },
             guest: { select: { firstName: true, lastName: true, phone: true } },
-            folios: { where: { status: 'open' }, select: { id: true, balance: true }, take: 1 },
+            // newest folios first, NO status filter — checked-in guests
+            // without an open folio must still appear in the room-service
+            // picker (the JS pick below prefers an open one, else newest)
+            folios: { select: { id: true, balance: true, status: true }, orderBy: { createdAt: 'desc' }, take: 5 },
           },
         }),
         db.posTable.findMany({
@@ -412,18 +428,24 @@ export async function GET(request: NextRequest) {
         }),
       ])
 
-      const inHouseGuests = checkedIn
-        .filter((r) => r.folios.length > 0)
-        .map((r) => ({
+      // EVERY checked-in guest is pickable for room service — not just
+      // those with an open folio (walk-ins / imported reservations can lack
+      // one; close_order auto-creates the folio at settlement). The folio
+      // pick is best-effort: an open folio wins, else the newest one, else
+      // null (folioId null → server resolves/creates at charge time).
+      const inHouseGuests = checkedIn.map((r) => {
+        const folio = r.folios.find((f) => f.status === 'open') ?? r.folios[0]
+        return {
           reservationId: r.id,
-          folioId: r.folios[0].id,
+          folioId: folio?.id ?? null,
           roomNumber: r.room?.number ?? '—',
           guestName: `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.trim() || 'Guest',
           // room-service auto-fill — the in-house guest's phone travels with
           // the reservation so the Customer Info tab fills itself in
           guestPhone: r.guest?.phone ?? null,
-          folioBalance: r.folios[0].balance,
-        }))
+          folioBalance: folio?.balance ?? 0,
+        }
+      })
 
       // waiter names for the terminal's Waiter picker (unique, sorted)
       const waiters = Array.from(
@@ -486,7 +508,7 @@ export async function GET(request: NextRequest) {
     if (view === 'kitchen') {
       const orders = await db.posOrder.findMany({
         where: { propertyId, status: { in: ['open', 'in_progress', 'ready'] } },
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'asc' },
       })
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
@@ -518,7 +540,7 @@ export async function GET(request: NextRequest) {
 
       const orders = await db.posOrder.findMany({
         where: where as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
@@ -563,7 +585,7 @@ export async function GET(request: NextRequest) {
 
       const bills = await db.posOrder.findMany({
         where: { AND: and } as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
         orderBy: [{ settledAt: 'desc' }, { createdAt: 'desc' }],
         take: 300,
       })
@@ -710,7 +732,7 @@ export async function GET(request: NextRequest) {
                 status: true, paymentStatus: true, totalAmount: true, taxAmount: true,
                 discountAmount: true, serverName: true,
                 outlet: { select: { name: true } },
-                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true, taxRate: true } } } },
+                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
               },
             },
           },
@@ -1026,7 +1048,7 @@ async function handlePosPost(request: NextRequest) {
       if (displayName.length > 80) return bad('Bill name is too long (max 80 chars)')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -1075,7 +1097,7 @@ async function handlePosPost(request: NextRequest) {
 
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { outlet: true, items: { include: { menuItem: { select: { name: true, taxRate: true } } } } },
+        include: { outlet: true, items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.status === 'closed') return bad('Order is already closed')
@@ -1147,9 +1169,30 @@ async function handlePosPost(request: NextRequest) {
         const reservationId = String(p.reservationId ?? body.reservationId ?? order.reservationId ?? '')
         if (!reservationId) return bad('Select the in-house guest to charge')
         const folioId = String(p.folioId ?? body.folioId ?? order.folioId ?? '') || null
-        const folio =
+        let folio =
           (folioId ? await db.folio.findFirst({ where: { id: folioId, propertyId } }) : null) ??
           (await db.folio.findFirst({ where: { reservationId, propertyId, status: 'open' } }))
+        // a checked-in reservation can exist without any folio (walk-in /
+        // import gap) — auto-create an open guest folio so the room charge
+        // always lands on the guest ledger instead of failing the settle
+        if (!folio) {
+          const reservation = await db.reservation.findFirst({
+            where: { id: reservationId, propertyId },
+            select: { guestId: true },
+          })
+          if (reservation?.guestId) {
+            folio = await db.folio.create({
+              data: {
+                reservationId,
+                guestId: reservation.guestId,
+                folioType: 'guest',
+                status: 'open',
+                balance: 0,
+                propertyId,
+              },
+            })
+          }
+        }
         if (!folio) return bad('No open folio found for that guest')
 
         const transactionType =
@@ -1173,6 +1216,9 @@ async function handlePosPost(request: NextRequest) {
           },
         })
         await db.folio.update({ where: { id: folio.id }, data: { balance: { increment: grandTotal } } })
+        // the front-desk folio list is server-cached (getOrSet) — drop it so
+        // the POS room-charge amount shows at the desk immediately
+        afterMutation('folio')
         roomCharge = { folioId: folio.id, reservationId }
         p.folioId = folio.id
         p.reservationId = reservationId
@@ -1333,6 +1379,9 @@ async function handlePosPost(request: NextRequest) {
             },
           })
           await db.folio.update({ where: { id: folio.id }, data: { balance: { decrement: grandTotal } } })
+          // reversed folio balance — drop the cached folio list so the desk
+          // sees the corrected amount immediately
+          afterMutation('folio')
         }
       }
 
@@ -1860,7 +1909,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -1914,7 +1963,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true } } } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.paymentStatus !== 'unpaid') {
@@ -2003,6 +2052,9 @@ async function handlePosPost(request: NextRequest) {
             },
           })
           await db.folio.update({ where: { id: folio.id }, data: { balance: { decrement: grandTotal } } })
+          // reversed folio balance — drop the cached folio list so the desk
+          // sees the corrected amount immediately
+          afterMutation('folio')
         }
       }
 
@@ -2103,7 +2155,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A comp reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -2352,6 +2404,78 @@ async function handlePosPost(request: NextRequest) {
       )
       const created = await loadOrder(order.id)
       return NextResponse.json({ order: created ? serializeOrder(created) : null }, { headers: NO_STORE })
+    }
+
+    // ── charge_to_room (manual folio post — legacy quick-charge dialogs in
+    //    Room Service / Restaurant / Business Center) ──
+    // Body: { reservationId, amount, description?, outletId? }
+    // Posts an f_and_b FolioTransaction on the in-house guest's folio and
+    // bumps the balance; auto-creates an open folio when none exists yet.
+    if (action === 'charge_to_room') {
+      const reservationId = String(body.reservationId ?? '')
+      const amount = round2(Number(body.amount ?? 0))
+      const description = String(body.description ?? '').trim()
+      if (!reservationId) return bad('reservationId is required')
+      if (!Number.isFinite(amount) || amount <= 0) return bad('A positive amount is required')
+
+      const reservation = await db.reservation.findFirst({
+        where: { id: reservationId, propertyId },
+        select: { guestId: true },
+      })
+      if (!reservation) return bad('Reservation not found', 404)
+
+      // open folio first, else the newest one, else auto-create (mirrors close_order)
+      let folio = await db.folio.findFirst({ where: { reservationId, propertyId, status: 'open' } })
+      if (!folio) {
+        folio = await db.folio.findFirst({ where: { reservationId, propertyId }, orderBy: { createdAt: 'desc' } })
+      }
+      if (!folio && reservation.guestId) {
+        folio = await db.folio.create({
+          data: {
+            reservationId,
+            guestId: reservation.guestId,
+            folioType: 'guest',
+            status: 'open',
+            balance: 0,
+            propertyId,
+          },
+        })
+      }
+      if (!folio) return bad('No open folio found for that guest')
+
+      const folioTransaction = await db.folioTransaction.create({
+        data: {
+          folioId: folio.id,
+          transactionType: 'f_and_b',
+          description: `POS charge — ${description || 'Room service'}`,
+          amount,
+          taxAmount: 0,
+          totalAmount: amount,
+          reference: 'POS-MANUAL',
+          outlet: null,
+          postedBy,
+          propertyId,
+        },
+      })
+      await db.folio.update({ where: { id: folio.id }, data: { balance: { increment: amount } } })
+
+      // keep the AR journal in sync with the manual folio post (never
+      // throws — postPosRoomCharge swallows its own errors)
+      await postPosRoomCharge({
+        orderId: reservationId, folioId: folio.id, outletName: 'Room Service',
+        amount, taxAmount: 0, postedBy,
+      })
+
+      afterMutation('folio')
+      afterMutation('reservations')
+      await logActivity(
+        propertyId,
+        null,
+        'room_charge',
+        `${description || 'Room service'} · ${amount.toFixed(2)} posted to folio`,
+        postedBy,
+      )
+      return NextResponse.json({ ok: true, folioTransaction }, { headers: NO_STORE })
     }
 
     return bad('Unknown action')

@@ -147,8 +147,9 @@ export async function POST(req: NextRequest) {
     const propertyId = await resolvePropertyId(req)
 
     try {
-    // Ensure chart of accounts is initialized
-    const existing = await db.ledgerAccount.count()
+    // Ensure chart of accounts is initialized (property-scoped — a global
+    // count would skip seeding when another property already has accounts)
+    const existing = await db.ledgerAccount.count({ where: { propertyId } })
     let seeded = 0
     if (existing === 0) {
       let result

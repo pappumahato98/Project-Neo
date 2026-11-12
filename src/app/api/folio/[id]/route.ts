@@ -96,6 +96,7 @@ export async function POST(
             reference: reference || null,
             outlet: outlet || null,
             postedBy: 'System',
+            propertyId,
           },
         })
 
@@ -119,9 +120,9 @@ export async function POST(
         const guestName = `${folio.guest?.firstName || ''} ${folio.guest?.lastName || ''}`.trim() || 'Guest'
         const postedBy = `${auth.user.firstName} ${auth.user.lastName}`
         if (transactionType === 'room') {
-          postRoomRevenue({ folioId: id, reservationId: folio.reservationId, guestName, amount, taxAmount: calculatedTax, description, postedBy }).catch(() => {})
+          postRoomRevenue({ folioId: id, reservationId: folio.reservationId, guestName, amount, taxAmount: calculatedTax, description, postedBy, propertyId }).catch(() => {})
         } else {
-          postFolioCharge({ folioId: id, guestName, transactionType, amount, taxAmount: calculatedTax, description, outlet, postedBy }).catch(() => {})
+          postFolioCharge({ folioId: id, guestName, transactionType, amount, taxAmount: calculatedTax, description, outlet, postedBy, propertyId }).catch(() => {})
         }
 
       } else if (type === 'payment') {
@@ -135,6 +136,7 @@ export async function POST(
             reference: reference || null,
             cardType: cardType || null,
             receivedBy: receivedBy || 'System',
+            propertyId,
           },
         })
 
@@ -157,7 +159,7 @@ export async function POST(
         // Auto-post folio settlement (fire-and-forget)
         const guestName = `${folio.guest?.firstName || ''} ${folio.guest?.lastName || ''}`.trim() || 'Guest'
         const postedBy = `${auth.user.firstName} ${auth.user.lastName}`
-        postFolioSettlement({ folioId: id, guestName, paymentMethod, amount, postedBy }).catch(() => {})
+        postFolioSettlement({ folioId: id, guestName, paymentMethod, amount, postedBy, propertyId }).catch(() => {})
       }
 
       // Return updated folio

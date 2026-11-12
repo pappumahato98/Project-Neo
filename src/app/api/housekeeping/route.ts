@@ -239,6 +239,9 @@ export async function POST(request: NextRequest) {
         },
       })
 
+      // Room status was synced to 'inspected' — invalidate rooms + HK caches
+      afterMutation('rooms')
+      afterMutation('housekeeping')
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 
@@ -287,6 +290,9 @@ export async function POST(request: NextRequest) {
         },
       })
 
+      // Room status may have been force-synced — invalidate rooms + HK caches
+      afterMutation('rooms')
+      afterMutation('housekeeping')
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 
@@ -323,6 +329,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Room status may have changed — invalidate rooms + HK caches so the
+      // Room Management board and HK boards refresh.
+      afterMutation('rooms')
+      afterMutation('housekeeping')
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 
@@ -349,6 +359,9 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // Room status may have changed — invalidate rooms + HK caches
+      afterMutation('rooms')
+      afterMutation('housekeeping')
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 

@@ -72,12 +72,21 @@ interface JournalLineInput {
   narration?: string
 }
 
-async function findAccountByCode(code: string) {
+/** Result of an auto-post attempt (backfills use entryId for linking). */
+interface PostResult {
+  success: boolean
+  entryId?: string
+  error?: string
+}
+
+async function findAccountByCode(code: string, propertyId?: string) {
   // NOTE: LedgerAccount.code is unique *per property* (compound
   // @@unique([code, propertyId])), so findUnique({ where: { code } })
   // throws a PrismaClientValidationError at runtime — which silently
   // skipped EVERY auto-posted journal entry. findFirst is the safe lookup.
-  return db.ledgerAccount.findFirst({ where: { code } })
+  // When the caller's propertyId is known, scope the lookup so we never
+  // resolve an account from a different property's chart of accounts.
+  return db.ledgerAccount.findFirst({ where: { code, ...(propertyId ? { propertyId } : {}) } })
 }
 
 function round2(n: number): number {
@@ -94,8 +103,9 @@ async function createJournalEntry(params: {
   sourceModule: string
   sourceId?: string | null
   createdBy: string
+  propertyId?: string
   lines: JournalLineInput[]
-}): Promise<{ success: boolean; entryId?: string; error?: string }> {
+}): Promise<PostResult> {
   try {
     const { lines, ...rest } = params
 
@@ -117,13 +127,14 @@ async function createJournalEntry(params: {
       }
     }
 
-    // Derive propertyId from the accounts themselves.
+    // Derive propertyId from the caller (preferred — it knows the active
+    // property) or fall back to the accounts themselves.
     // CRITICAL: JournalEntry/JournalEntryLine default propertyId is 'prop-001',
     // but the seeded property id is 'prop-1' (and other deployments may differ).
     // Relying on the schema default causes a silent FK violation (P2003) that
     // skips EVERY auto-posted journal. Using the account's propertyId makes
     // the entry land on the same property as its accounts — always valid.
-    const propertyId = accounts[0]?.propertyId
+    const propertyId = rest.propertyId || accounts[0]?.propertyId
     if (!propertyId) {
       console.warn(`[AutoPost] Could not derive propertyId from accounts, skipping entry: ${rest.description}`)
       return { success: false, error: 'No propertyId on accounts' }
@@ -183,20 +194,21 @@ export async function postRoomRevenue(params: {
   taxAmount: number
   description?: string
   postedBy: string
-}): Promise<void> {
-  const { folioId, reservationId, guestName, amount, taxAmount, description, postedBy } = params
+  propertyId?: string
+}): Promise<PostResult> {
+  const { folioId, reservationId, guestName, amount, taxAmount, description, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
 
   try {
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-    const revAcct = await findAccountByCode(ACCT.ROOM_REVENUE)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    const revAcct = await findAccountByCode(ACCT.ROOM_REVENUE, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!arAcct || !revAcct) {
       console.warn('[AutoPost] Missing AR or Room Revenue accounts, skipping room revenue post')
-      return
+      return { success: false, error: 'Missing AR or Room Revenue accounts' }
     }
 
     const lines: JournalLineInput[] = [
@@ -207,16 +219,18 @@ export async function postRoomRevenue(params: {
       lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: 'VAT on room revenue' })
     }
 
-    await createJournalEntry({
+    return createJournalEntry({
       description: `Room Revenue — ${guestName}`,
       reference: `FOLIO-${folioId.slice(0, 8)}`,
       sourceModule: 'front_desk',
       sourceId: folioId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
     console.error('[AutoPost] postRoomRevenue error:', error)
+    return { success: false }
   }
 }
 
@@ -233,8 +247,9 @@ export async function postFolioCharge(params: {
   description?: string
   outlet?: string | null
   postedBy: string
-}): Promise<void> {
-  const { folioId, guestName, transactionType, amount, taxAmount, description, outlet, postedBy } = params
+  propertyId?: string
+}): Promise<PostResult> {
+  const { folioId, guestName, transactionType, amount, taxAmount, description, outlet, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
@@ -252,13 +267,13 @@ export async function postFolioCharge(params: {
     else if (transactionType === 'spa') revenueCode = ACCT.SPA_REVENUE
     else if (transactionType === 'business_center') revenueCode = ACCT.BUSINESS_CENTER_REVENUE
 
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-    const revAcct = await findAccountByCode(revenueCode)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    const revAcct = await findAccountByCode(revenueCode, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!arAcct || !revAcct) {
       console.warn(`[AutoPost] Missing accounts for ${transactionType}, skipping`)
-      return
+      return { success: false, error: `Missing accounts for ${transactionType}` }
     }
 
     const lines: JournalLineInput[] = [
@@ -269,16 +284,18 @@ export async function postFolioCharge(params: {
       lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: `VAT on ${transactionType}` })
     }
 
-    await createJournalEntry({
+    return createJournalEntry({
       description: `${transactionType} — ${guestName}`,
       reference: `FOLIO-${folioId.slice(0, 8)}`,
       sourceModule: 'front_desk',
       sourceId: folioId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
     console.error('[AutoPost] postFolioCharge error:', error)
+    return { success: false }
   }
 }
 
@@ -292,8 +309,9 @@ export async function postFolioSettlement(params: {
   paymentMethod: string
   amount: number
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { folioId, guestName, paymentMethod, amount, postedBy } = params
+  const { folioId, guestName, paymentMethod, amount, postedBy, propertyId } = params
   const total = round2(amount)
   if (total <= 0) return
 
@@ -308,8 +326,8 @@ export async function postFolioSettlement(params: {
       debitAccountCode = ACCT.CITY_LEDGER_RECEIVABLE
     }
 
-    const debitAcct = await findAccountByCode(debitAccountCode)
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+    const debitAcct = await findAccountByCode(debitAccountCode, propertyId)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
 
     if (!debitAcct || !arAcct) {
       console.warn('[AutoPost] Missing accounts for folio settlement, skipping')
@@ -322,6 +340,7 @@ export async function postFolioSettlement(params: {
       sourceModule: 'front_desk',
       sourceId: folioId,
       createdBy: postedBy,
+      propertyId,
       lines: [
         { accountId: debitAcct.id, debit: total, credit: 0, narration: `Payment received — ${guestName} via ${paymentMethod}` },
         { accountId: arAcct.id, debit: 0, credit: total, narration: `AR settlement — ${guestName}` },
@@ -342,8 +361,9 @@ export async function postPosRevenue(params: {
   amount: number
   taxAmount: number
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { orderId, outletName, outletCode, amount, taxAmount, postedBy } = params
+  const { orderId, outletName, outletCode, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
@@ -358,9 +378,9 @@ export async function postPosRevenue(params: {
     else if (code.includes('business') || code.includes('bc')) revenueCode = ACCT.BUSINESS_CENTER_REVENUE
     else if (code.includes('gift') || code.includes('shop')) revenueCode = ACCT.GIFT_SHOP_REVENUE
 
-    const cashAcct = await findAccountByCode(ACCT.CASH)
-    const revAcct = await findAccountByCode(revenueCode)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+    const revAcct = await findAccountByCode(revenueCode, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!cashAcct || !revAcct) {
       console.warn('[AutoPost] Missing accounts for POS revenue, skipping')
@@ -381,6 +401,7 @@ export async function postPosRevenue(params: {
       sourceModule: 'pos',
       sourceId: orderId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -400,16 +421,17 @@ export async function postPayroll(params: {
   netPay: number
   month: string
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { employeeName, department, grossPay, deductions, netPay, month, postedBy } = params
+  const { employeeName, department, grossPay, deductions, netPay, month, postedBy, propertyId } = params
   const gross = round2(grossPay)
   const deduct = round2(deductions)
   const net = round2(netPay)
 
   try {
-    const salaryAcct = await findAccountByCode(ACCT.SALARY_WAGES)
-    const cashAcct = await findAccountByCode(ACCT.BANK_NABIL)
-    const taxAcct = await findAccountByCode(ACCT.INCOME_TAX_PAYABLE)
+    const salaryAcct = await findAccountByCode(ACCT.SALARY_WAGES, propertyId)
+    const cashAcct = await findAccountByCode(ACCT.BANK_NABIL, propertyId)
+    const taxAcct = await findAccountByCode(ACCT.INCOME_TAX_PAYABLE, propertyId)
 
     if (!salaryAcct || !cashAcct) {
       console.warn('[AutoPost] Missing salary or bank accounts, skipping payroll post')
@@ -432,6 +454,7 @@ export async function postPayroll(params: {
       reference: `PAYROLL-${month}`,
       sourceModule: 'payroll',
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -449,8 +472,9 @@ export async function postNightAuditSummary(params: {
   taxCollected: number
   businessDate?: string
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { roomRevenue, fbRevenue, otherRevenue, taxCollected, businessDate, postedBy } = params
+  const { roomRevenue, fbRevenue, otherRevenue, taxCollected, businessDate, postedBy, propertyId } = params
   const room = round2(roomRevenue)
   const fb = round2(fbRevenue)
   const other = round2(otherRevenue)
@@ -460,11 +484,11 @@ export async function postNightAuditSummary(params: {
   if (totalRevenue === 0 && tax === 0) return
 
   try {
-    const cashAcct = await findAccountByCode(ACCT.CASH)
-    const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE)
-    const fbAcct = await findAccountByCode(ACCT.FB_RESTAURANT)
-    const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const cashAcct = await findAccountByCode(ACCT.CASH, propertyId)
+    const roomAcct = await findAccountByCode(ACCT.ROOM_REVENUE, propertyId)
+    const fbAcct = await findAccountByCode(ACCT.FB_RESTAURANT, propertyId)
+    const otherAcct = await findAccountByCode(ACCT.OTHER_REVENUE, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!cashAcct || !roomAcct) {
       console.warn('[AutoPost] Missing accounts for night audit, skipping')
@@ -485,6 +509,7 @@ export async function postNightAuditSummary(params: {
       reference: `NA-${dateStr}`,
       sourceModule: 'night_audit',
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -501,16 +526,17 @@ export async function postEventsRevenue(params: {
   amount: number
   taxAmount: number
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { eventId, eventName, amount, taxAmount, postedBy } = params
+  const { eventId, eventName, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
 
   try {
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-    const eventsAcct = await findAccountByCode(ACCT.EVENTS_REVENUE)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    const eventsAcct = await findAccountByCode(ACCT.EVENTS_REVENUE, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!arAcct || !eventsAcct) {
       console.warn('[AutoPost] Missing accounts for events revenue, skipping')
@@ -531,6 +557,7 @@ export async function postEventsRevenue(params: {
       sourceModule: 'events',
       sourceId: eventId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -551,8 +578,9 @@ export async function postPosRoomCharge(params: {
   amount: number
   taxAmount: number
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { orderId, folioId, outletName, outletCode, amount, taxAmount, postedBy } = params
+  const { orderId, folioId, outletName, outletCode, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
@@ -567,9 +595,9 @@ export async function postPosRoomCharge(params: {
     else if (code.includes('business') || code.includes('bc')) revenueCode = ACCT.BUSINESS_CENTER_REVENUE
     else if (code.includes('gift') || code.includes('shop')) revenueCode = ACCT.GIFT_SHOP_REVENUE
 
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-    const revAcct = await findAccountByCode(revenueCode)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    const revAcct = await findAccountByCode(revenueCode, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!arAcct || !revAcct) {
       console.warn('[AutoPost] Missing AR or Revenue accounts for POS room charge, skipping')
@@ -590,6 +618,7 @@ export async function postPosRoomCharge(params: {
       sourceModule: 'pos',
       sourceId: orderId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -644,8 +673,9 @@ export async function postPosSettlement(params: {
   amount: number // net revenue (excl. VAT)
   taxAmount: number
   postedBy: string
-}): Promise<void> {
-  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy } = params
+  propertyId?: string
+}): Promise<PostResult> {
+  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
 
@@ -657,13 +687,13 @@ export async function postPosSettlement(params: {
       byMethod.set(p.method, round2((byMethod.get(p.method) ?? 0) + p.amount))
     }
     const drLines = Array.from(byMethod.entries())
-    if (drLines.length === 0) return // room-charge-only settlement
+    if (drLines.length === 0) return { success: false, error: 'room-charge-only settlement' } // posted via folio flow
 
-    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode))
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode), propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
     if (!revAcct) {
       console.warn('[AutoPost] Missing revenue account for POS settlement, skipping')
-      return
+      return { success: false, error: 'Missing revenue account' }
     }
 
     const lines: JournalLineInput[] = []
@@ -672,7 +702,7 @@ export async function postPosSettlement(params: {
       const code = debitCodeForMethod(method)
       let acct = accountCache.get(code)
       if (!acct) {
-        acct = await findAccountByCode(code)
+        acct = await findAccountByCode(code, propertyId)
         accountCache.set(code, acct)
       }
       if (!acct) {
@@ -692,16 +722,18 @@ export async function postPosSettlement(params: {
       lines.push({ accountId: vatAcct.id, debit: 0, credit: tax, narration: `VAT — ${outletName}` })
     }
 
-    await createJournalEntry({
+    return createJournalEntry({
       description: `POS Settlement — ${outletName}`,
       reference: `POS-${orderId.slice(0, 8)}`,
       sourceModule: 'pos',
       sourceId: orderId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
     console.error('[AutoPost] postPosSettlement error:', error)
+    return { success: false }
   }
 }
 
@@ -719,8 +751,9 @@ export async function postPosRefund(params: {
   taxAmount: number
   reason: string
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy } = params
+  const { orderId, outletName, outletCode, payments, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
 
@@ -729,8 +762,8 @@ export async function postPosRefund(params: {
     for (const p of payments) byMethod.set(p.method, round2((byMethod.get(p.method) ?? 0) + p.amount))
     if (byMethod.size === 0) return
 
-    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode))
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const revAcct = await findAccountByCode(posRevenueCodeFor(outletName, outletCode), propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
     if (!revAcct) {
       console.warn('[AutoPost] Missing revenue account for POS refund, skipping')
       return
@@ -747,7 +780,7 @@ export async function postPosRefund(params: {
       const code = debitCodeForMethod(method)
       let acct = accountCache.get(code)
       if (!acct) {
-        acct = await findAccountByCode(code)
+        acct = await findAccountByCode(code, propertyId)
         accountCache.set(code, acct)
       }
       if (!acct) continue
@@ -760,6 +793,7 @@ export async function postPosRefund(params: {
       sourceModule: 'pos',
       sourceId: orderId,
       createdBy: postedBy,
+      propertyId,
       lines,
     })
   } catch (error) {
@@ -781,8 +815,9 @@ export async function postVoidReversal(params: {
   taxAmount: number
   voidReason: string
   voidedBy: string
+  propertyId?: string
 }): Promise<{ success: boolean; entryId?: string }> {
-  const { originalJournalEntryId, folioId, transactionType, description, amount, taxAmount, voidReason, voidedBy } = params
+  const { originalJournalEntryId, folioId, transactionType, description, amount, taxAmount, voidReason, voidedBy, propertyId } = params
 
   try {
     // If we have the original journal entry, reverse its lines directly
@@ -807,6 +842,7 @@ export async function postVoidReversal(params: {
           sourceModule: 'front_desk',
           sourceId: folioId,
           createdBy: voidedBy,
+          propertyId,
           lines: reversalLines,
         })
 
@@ -837,9 +873,9 @@ export async function postVoidReversal(params: {
     else if (transactionType === 'spa') revenueCode = ACCT.SPA_REVENUE
     else if (transactionType === 'business_center') revenueCode = ACCT.BUSINESS_CENTER_REVENUE
 
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
-    const revAcct = await findAccountByCode(revenueCode)
-    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
+    const revAcct = await findAccountByCode(revenueCode, propertyId)
+    const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
 
     if (!arAcct || !revAcct) {
       console.warn('[AutoPost] Missing accounts for void reversal, skipping')
@@ -861,6 +897,7 @@ export async function postVoidReversal(params: {
       sourceModule: 'front_desk',
       sourceId: folioId,
       createdBy: voidedBy,
+      propertyId,
       lines,
     })
 
@@ -882,8 +919,9 @@ export async function postVoidPaymentReversal(params: {
   amount: number
   voidReason: string
   voidedBy: string
+  propertyId?: string
 }): Promise<{ success: boolean; entryId?: string }> {
-  const { folioId, guestName, paymentMethod, amount, voidReason, voidedBy } = params
+  const { folioId, guestName, paymentMethod, amount, voidReason, voidedBy, propertyId } = params
   const total = round2(amount)
   if (total <= 0) return { success: false }
 
@@ -898,8 +936,8 @@ export async function postVoidPaymentReversal(params: {
       debitAccountCode = ACCT.CITY_LEDGER_RECEIVABLE
     }
 
-    const debitAcct = await findAccountByCode(debitAccountCode)
-    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE)
+    const debitAcct = await findAccountByCode(debitAccountCode, propertyId)
+    const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
 
     if (!debitAcct || !arAcct) {
       console.warn('[AutoPost] Missing accounts for void payment reversal, skipping')
@@ -914,6 +952,7 @@ export async function postVoidPaymentReversal(params: {
       sourceModule: 'front_desk',
       sourceId: folioId,
       createdBy: voidedBy,
+      propertyId,
       lines: [
         { accountId: arAcct.id, debit: total, credit: 0, narration: `REVERSAL: AR restored — Void: ${voidReason}` },
         { accountId: debitAcct.id, debit: 0, credit: total, narration: `REVERSAL: Payment reversed — ${guestName} via ${paymentMethod} — Void: ${voidReason}` },
@@ -937,13 +976,14 @@ export async function postPurchaseOrder(params: {
   vendorName: string
   totalAmount: number
   postedBy: string
+  propertyId?: string
 }): Promise<void> {
-  const { poId, poNumber, vendorName, totalAmount, postedBy } = params
+  const { poId, poNumber, vendorName, totalAmount, postedBy, propertyId } = params
   const total = round2(totalAmount)
 
   try {
-    const invAcct = await findAccountByCode(ACCT.FB_COGS)
-    const apAcct = await findAccountByCode(ACCT.ACCOUNTS_PAYABLE)
+    const invAcct = await findAccountByCode(ACCT.FB_COGS, propertyId)
+    const apAcct = await findAccountByCode(ACCT.ACCOUNTS_PAYABLE, propertyId)
 
     if (!invAcct || !apAcct) {
       console.warn('[AutoPost] Missing accounts for PO, skipping')
@@ -956,6 +996,7 @@ export async function postPurchaseOrder(params: {
       sourceModule: 'inventory',
       sourceId: poId,
       createdBy: postedBy,
+      propertyId,
       lines: [
         { accountId: invAcct.id, debit: total, credit: 0, narration: `Inventory purchase — PO ${poNumber}` },
         { accountId: apAcct.id, debit: 0, credit: total, narration: `AP — ${vendorName} — PO ${poNumber}` },
@@ -979,8 +1020,9 @@ export async function postPeriodCloseEntries(params: {
   startDate: Date
   endDate: Date
   closedBy: string
+  propertyId?: string
 }): Promise<{ success: boolean; entries: string[]; error?: string }> {
-  const { periodId, period, startDate, endDate, closedBy } = params
+  const { periodId, period, startDate, endDate, closedBy, propertyId } = params
   const entryIds: string[] = []
 
   try {
@@ -989,6 +1031,7 @@ export async function postPeriodCloseEntries(params: {
       where: {
         status: 'posted',
         date: { gte: startDate, lte: endDate },
+        ...(propertyId ? { propertyId } : {}),
       },
       include: { lines: { include: { account: true } } },
     })
@@ -1053,7 +1096,7 @@ export async function postPeriodCloseEntries(params: {
     }
 
     // We need Income Summary account — try to find or we'll use Retained Earnings directly
-    const retainedEarnings = await findAccountByCode(ACCT.RETAINED_EARNINGS)
+    const retainedEarnings = await findAccountByCode(ACCT.RETAINED_EARNINGS, propertyId)
     if (!retainedEarnings) {
       return { success: false, entries: [], error: 'Retained Earnings account not found' }
     }
@@ -1066,7 +1109,7 @@ export async function postPeriodCloseEntries(params: {
       // Resolve account codes to IDs
       const resolvedRevenueLines: JournalLineInput[] = []
       for (const line of revenueLines) {
-        const acct = await findAccountByCode(line.accountId)
+        const acct = await findAccountByCode(line.accountId, propertyId)
         if (acct) {
           resolvedRevenueLines.push({ ...line, accountId: acct.id })
         }
@@ -1086,6 +1129,7 @@ export async function postPeriodCloseEntries(params: {
         sourceModule: 'period_close',
         sourceId: periodId,
         createdBy: closedBy,
+        propertyId,
         lines: resolvedRevenueLines,
       })
       if (result.success && result.entryId) entryIds.push(result.entryId)
@@ -1095,7 +1139,7 @@ export async function postPeriodCloseEntries(params: {
     if (expenseLines.length > 0) {
       const resolvedExpenseLines: JournalLineInput[] = []
       for (const line of expenseLines) {
-        const acct = await findAccountByCode(line.accountId)
+        const acct = await findAccountByCode(line.accountId, propertyId)
         if (acct) {
           resolvedExpenseLines.push({ ...line, accountId: acct.id })
         }
@@ -1115,6 +1159,7 @@ export async function postPeriodCloseEntries(params: {
         sourceModule: 'period_close',
         sourceId: periodId,
         createdBy: closedBy,
+        propertyId,
         lines: resolvedExpenseLines,
       })
       if (result.success && result.entryId) entryIds.push(result.entryId)

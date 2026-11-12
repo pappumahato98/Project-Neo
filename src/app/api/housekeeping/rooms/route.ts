@@ -27,8 +27,9 @@ export async function GET(request: NextRequest) {
     const todayEnd = new Date()
     todayEnd.setHours(23, 59, 59, 999)
 
-    // Fetch all rooms with type info
+    // Fetch all rooms with type info (scoped to the active property)
     const roomsWhere: Prisma.RoomWhereInput = {
+      propertyId,
       status: { notIn: ['out_of_inventory'] },
     }
 
@@ -50,10 +51,14 @@ export async function GET(request: NextRequest) {
       orderBy: [{ floor: 'asc' }, { number: 'asc' }],
     })
 
-    // Fetch all active HK tasks
+    // Fetch OPEN HK tasks only (scoped to the active property).
+    // Terminal statuses (cleaned/inspected/failed) from days ago must NOT
+    // override the room's live status — the room status itself is the source
+    // of truth once the task lifecycle is finished.
     const allTasks = await db.hkTask.findMany({
       where: {
-        status: { in: ['pending', 'assigned', 'in_progress', 'cleaned', 'inspected', 'failed'] },
+        propertyId,
+        status: { in: ['pending', 'assigned', 'in_progress'] },
       },
       include: {
         room: { select: { id: true } },
@@ -61,7 +66,7 @@ export async function GET(request: NextRequest) {
       orderBy: { scheduledTime: 'desc' },
     })
 
-    // Map tasks by roomId (keep latest task per room)
+    // Map tasks by roomId (keep latest OPEN task per room)
     const taskByRoom = new Map<string, (typeof allTasks)[0]>()
     for (const task of allTasks) {
       const existing = taskByRoom.get(task.roomId)
@@ -71,8 +76,10 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch current reservations for rooms (checked_in, or arriving today)
+    // — scoped to the active property
     const reservations = await db.reservation.findMany({
       where: {
+        propertyId,
         status: { in: ['confirmed', 'checked_in', 'tentative'] },
         OR: [
           { checkIn: { lte: todayEnd }, checkOut: { gt: todayStart } },
@@ -122,7 +129,8 @@ export async function GET(request: NextRequest) {
           hkDisplayStatus = room.status
       }
 
-      // If there's an active task, derive status from task instead
+      // If there's an OPEN task, derive status from task instead
+      // (terminal task statuses never reach here — see allTasks query)
       if (task) {
         switch (task.status) {
           case 'pending':
@@ -133,15 +141,6 @@ export async function GET(request: NextRequest) {
             break
           case 'in_progress':
             hkDisplayStatus = 'cleaning'
-            break
-          case 'cleaned':
-            hkDisplayStatus = 'cleaned'
-            break
-          case 'inspected':
-            hkDisplayStatus = 'inspected'
-            break
-          case 'failed':
-            hkDisplayStatus = 'failed'
             break
         }
       }

@@ -157,7 +157,10 @@ function formatTaskType(type: string): string {
     checkout: 'Checkout', stayover: 'Stayover', turndown: 'Turndown',
     deep_clean: 'Deep Clean', maintenance: 'Maintenance',
   }
-  return map[type] || type
+  // Graceful fallback for legacy values (e.g. 'checkout_clean',
+  // 'room_change_clean', 'scheduled_clean') — replace underscores and
+  // title-case each word so they still render readably.
+  return map[type] || type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 function formatTime(iso: string): string {

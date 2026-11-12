@@ -11,7 +11,7 @@ import { broadcastEvent } from '@/lib/broadcast'
  * Dedicated check-out endpoint that handles the full check-out workflow:
  * 1. Validate reservation is checked_in
  * 2. Set room status to vacant_dirty
- * 3. Auto-create housekeeping checkout_clean task
+ * 3. Auto-create housekeeping checkout task
  * 4. Close the folio (if balance is 0)
  * 5. Update reservation status to checked_out
  * 6. Trigger folio settlement auto-post to accounting
@@ -97,6 +97,7 @@ export async function POST(
         paymentMethod,
         amount: paymentAmount,
         postedBy,
+        propertyId,
       }).catch(() => {})
     }
 
@@ -109,14 +110,17 @@ export async function POST(
           data: { status: 'vacant_dirty' },
         })
 
-        // Auto-create housekeeping checkout_clean task
+        // Auto-create housekeeping checkout task
+        // (scheduledTime is a REQUIRED field on HkTask — omitting it throws
+        // PrismaClientValidationError and 500s the whole check-out)
         await db.hkTask.create({
           data: {
             roomId: reservation.roomId,
-            taskType: 'checkout_clean',
+            taskType: 'checkout',
             priority: 'high',
             status: 'pending',
             assignedTo: null,
+            scheduledTime: new Date(),
             notes: `Checkout cleaning for Room ${reservation.room?.number} — Guest: ${guestName}`,
             propertyId,
           },

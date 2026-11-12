@@ -76,6 +76,14 @@ export async function GET(req: NextRequest) {
     const roomsToUpdate: { id: string; status: string }[] = []
 
     for (const room of rooms) {
+      // Normalize the legacy seed status 'dirty' → the valid 'vacant_dirty'
+      // so every consumer (check-in pickers, RoomBoard, HK board) understands
+      // the room state.
+      if (room.status === 'dirty') {
+        room.status = 'vacant_dirty'
+        roomsToUpdate.push({ id: room.id, status: 'vacant_dirty' })
+      }
+
       const hasActiveGuest = reservationMap.has(room.id)
 
       if (room.status === 'occupied' && !hasActiveGuest) {
@@ -162,7 +170,19 @@ export async function GET(req: NextRequest) {
       },
     }
     }, 120000)
-    return cachedJson(data, req, { tier: 'medium' })
+
+    // ── Optional ?status= filter (comma-separated list allowed, e.g.
+    // status=vacant_clean,inspected) — applied server-side AFTER the cached
+    // fetch so the shared room list stays cached while check-in pickers and
+    // transfer dialogs receive only the rooms they ask for. ──
+    const statusFilter = req.nextUrl.searchParams.get('status')
+    let responseData = data
+    if (statusFilter) {
+      const allowedStatuses = new Set(statusFilter.split(',').map((s) => s.trim()).filter(Boolean))
+      responseData = { ...data, rooms: data.rooms.filter((r) => allowedStatuses.has(r.status)) }
+    }
+
+    return cachedJson(responseData, req, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Rooms API error:', error)

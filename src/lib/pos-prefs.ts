@@ -7,21 +7,30 @@
  *  · defaultOutletId — the outlet the POS terminal opens with
  *  · collapseSidebar — collapse the app sidebar whenever the POS module
  *    opens, so the terminal gets the full screen width
+ *  · iconStyle — 'touch' (menu category/item icons on), 'standard' (icons
+ *    off, compact mouse layout) or 'auto' (follow the device's touchscreen)
  *
  * These are device-local by design: they describe how THIS user likes the
  * terminal to behave on THIS machine (a shared front-desk PC vs a tablet).
  */
+
+export type PosIconStyle = 'auto' | 'touch' | 'standard'
 
 export interface PosUserPrefs {
   /** outlet id the terminal should open with ('' = property default) */
   defaultOutletId: string
   /** collapse the sidebar when the POS module opens */
   collapseSidebar: boolean
+  /** menu icon density — 'touch' shows category/item icons (touch screens),
+   * 'standard' hides them for a compact mouse-driven layout, 'auto' follows
+   * the device's touch capability */
+  iconStyle: PosIconStyle
 }
 
 const DEFAULTS: PosUserPrefs = {
   defaultOutletId: '',
   collapseSidebar: true,
+  iconStyle: 'auto',
 }
 
 const key = (userId: string) => `meridian-pos-prefs:${userId}`
@@ -36,10 +45,31 @@ export function getPosPrefs(userId?: string | null): PosUserPrefs {
       defaultOutletId: typeof parsed.defaultOutletId === 'string' ? parsed.defaultOutletId : '',
       collapseSidebar:
         typeof parsed.collapseSidebar === 'boolean' ? parsed.collapseSidebar : DEFAULTS.collapseSidebar,
+      iconStyle:
+        parsed.iconStyle === 'touch' || parsed.iconStyle === 'standard' ? parsed.iconStyle : 'auto',
     }
   } catch {
     return { ...DEFAULTS }
   }
+}
+
+/** True when the current browser reports a touch-capable screen. */
+export function detectTouchScreen(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.matchMedia?.('(pointer: coarse)').matches
+      || (navigator.maxTouchPoints ?? 0) > 0
+      || 'ontouchstart' in window
+  } catch {
+    return false
+  }
+}
+
+/** Resolve the effective icon visibility for a saved preference. */
+export function resolveShowIcons(style: PosIconStyle): boolean {
+  if (style === 'touch') return true
+  if (style === 'standard') return false
+  return detectTouchScreen()
 }
 
 export function setPosPrefs(userId: string | null | undefined, patch: Partial<PosUserPrefs>): PosUserPrefs {

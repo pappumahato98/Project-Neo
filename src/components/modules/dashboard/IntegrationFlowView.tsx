@@ -209,7 +209,7 @@ export function IntegrationFlowView() {
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <Rule title="Check-in → Room + Folio + Accounting" detail="Room status → occupied; Guest folio created; Room rates auto-posted to folio & journal (DR AR, CR Room Revenue + VAT)" />
-          <Rule title="Check-out → Room + Housekeeping + Accounting" detail="Room status → vacant_dirty; HK checkout_clean task created (high priority); Folio closed if balance = 0; Payment → settlement entry (DR Cash, CR AR)" />
+          <Rule title="Check-out → Room + Housekeeping + Accounting" detail="Room status → vacant_dirty; HK checkout task created (high priority); Folio closed if balance = 0; Payment → settlement entry (DR Cash, CR AR)" />
           <Rule title="POS Charge to Room → Folio + Accounting" detail="FolioTransaction created on guest folio; Journal entry auto-posted (DR AR, CR F&B Revenue + VAT); POS order linked to folio via reservationId" />
           <Rule title="POS Cash Sale → Accounting" detail="Journal entry auto-posted on close: DR Cash, CR F&B Revenue + VAT; Inventory stock decremented per order item" />
           <Rule title="Void Transaction → Reversal Entry" detail="Folio amounts zeroed; Reversal journal entry created (swaps original DR/CR); Original entry marked 'voided'; Reservation totals decremented" />
