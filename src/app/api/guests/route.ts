@@ -22,14 +22,23 @@ export async function GET(request: NextRequest) {
     const where: Prisma.GuestWhereInput = { propertyId }
 
     if (search) {
-      // Build OR conditions — only direct fields (PgBouncer compatible)
-      where.OR = [
-        { firstName: { contains: search } },
-        { lastName: { contains: search } },
-        { email: { contains: search } },
-        { phone: { contains: search } },
-        { nationality: { contains: search } },
-      ]
+      // Multi-token search: EVERY token must appear in at least one field
+      // (AND-of-ORs). This makes full-name queries like "John Smith" match
+      // across firstName + lastName — a plain OR-contains on the raw string
+      // returned 0 results because no single field holds the full name
+      // (user report: Guest Ledger search "not found" for existing guests).
+      const tokens = search.split(/\s+/).filter(Boolean)
+      where.AND = tokens.map((t) => ({
+        OR: [
+          { firstName: { contains: t } },
+          { lastName: { contains: t } },
+          { email: { contains: t } },
+          { phone: { contains: t } },
+          { nationality: { contains: t } },
+          // room number search — the ledger picker promises "or room no."
+          { reservations: { some: { room: { number: { contains: t } } } } },
+        ],
+      }))
     }
 
     if (vipLevel) {
@@ -44,6 +53,20 @@ export async function GET(request: NextRequest) {
           id: true, firstName: true, lastName: true, email: true, phone: true,
           vipLevel: true, nationality: true, address: true, city: true, country: true,
           createdAt: true, updatedAt: true,
+          // reservations power the Guest Ledger picker's room / company line
+          ...(search
+            ? {
+                reservations: {
+                  select: {
+                    company: true,
+                    status: true,
+                    room: { select: { number: true } },
+                  },
+                  take: 5,
+                  orderBy: { checkIn: 'desc' } as Prisma.ReservationOrderByWithRelationInput,
+                },
+              }
+            : {}),
         },
         // Limit results when searching to prevent flooding with single-char queries
         ...(search ? { take: 20 } : { take: 100 }),

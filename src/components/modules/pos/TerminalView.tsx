@@ -1856,7 +1856,9 @@ export function TerminalView({
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto">
+              {/* pb-24 on mobile keeps the last table cards clear of the
+                  sticky order bar that overlays this scroller's bottom */}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-auto pb-24 lg:pb-0">
                 {/* quick-find search + table-actions three-dots menu
                     (replaced the old free/busy/resv legend) */}
                 <div className="flex items-center gap-1.5 px-3 pt-3">
@@ -2614,41 +2616,47 @@ export function TerminalView({
                 holds the order items. Mobile (<sm) collapses the rail into
                 a horizontal chip row above the items. */}
             <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-              {/* mobile — horizontal category chips */}
-              <div
-                className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 sm:hidden"
-                aria-label="Menu categories"
-              >
-                <button
-                  onClick={() => { setCategory(''); setSearch('') }}
-                  aria-pressed={!activeCategory}
-                  className={cn(
-                    'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
-                    !activeCategory
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-muted text-foreground hover:bg-muted/70',
-                  )}
+              {/* mobile — horizontal category chips (right-edge fade hints
+                  that the row scrolls; without it the last chip looked cut
+                  off / "not showing" — user report) */}
+              <div className="relative shrink-0 sm:hidden">
+                <div
+                  className="flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  aria-label="Menu categories"
                 >
-                  All
-                </button>
-                {categories.map((c) => {
-                  const active = !search && activeCategory === c
-                  return (
-                    <button
-                      key={c}
-                      onClick={() => { setCategory(active ? '' : c); setSearch('') }}
-                      aria-pressed={active}
-                      className={cn(
-                        'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-muted text-foreground hover:bg-muted/70',
-                      )}
-                    >
-                      {c}
-                    </button>
-                  )
-                })}
+                  <button
+                    onClick={() => { setCategory(''); setSearch('') }}
+                    aria-pressed={!activeCategory}
+                    className={cn(
+                      'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                      !activeCategory
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-muted text-foreground hover:bg-muted/70',
+                    )}
+                  >
+                    All
+                  </button>
+                  {categories.map((c) => {
+                    const active = !search && activeCategory === c
+                    return (
+                      <button
+                        key={c}
+                        onClick={() => { setCategory(active ? '' : c); setSearch('') }}
+                        aria-pressed={active}
+                        className={cn(
+                          'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors',
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-muted text-foreground hover:bg-muted/70',
+                        )}
+                      >
+                        {c}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* fade hint — more categories to the right */}
+                <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card to-transparent" aria-hidden />
               </div>
 
               {/* desktop — vertical categories rail, only as wide as the
@@ -2709,8 +2717,11 @@ export function TerminalView({
                   auto-fill + minmax keeps every card at least ~9.5rem wide so
                   the price and +/− stepper never get clipped at odd viewport
                   widths (fixed col counts squeezed cards to ~100px before,
-                  cutting off buttons and prices — user report). */}
-              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto px-4 pb-4">
+                  cutting off buttons and prices — user report).
+                  pb-28 on mobile: the sticky order bar overlaps the bottom of
+                  this scroller while stuck, so the extra in-scroll padding
+                  lets the last card row scroll fully clear of the bar. */}
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-auto px-4 pb-28 lg:pb-4">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
                   {search ? `Results — “${search}”` : activeCategory || 'All Items'}
                 </p>
