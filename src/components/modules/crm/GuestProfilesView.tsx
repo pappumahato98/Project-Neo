@@ -3,9 +3,10 @@ import { toast } from 'sonner'
 
 import { useState } from 'react'
 import { apiFetch } from '@/lib/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -22,14 +23,18 @@ import { Progress } from '@/components/ui/progress'
 import {
   Search, Filter, Users, Crown, Star, CalendarDays, DollarSign,
   Mail, Phone, Globe, Heart, BedDouble, Receipt, User,
-  TrendingUp, Award
+  TrendingUp, Award, Plus, Pencil, Building2, MapPin, CreditCard,
+  Smartphone, Link2,
 } from 'lucide-react'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
-import { format } from 'date-fns'
+import { format, isValid } from 'date-fns'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import {
+  GuestProfileFormDialog, type GuestProfileInput,
+} from '@/components/shared/guest-profile-form'
 
 // ── Types ────────────────────────────────────────────────────
 interface Reservation {
@@ -40,12 +45,7 @@ interface Reservation {
   checkOut: string
 }
 
-interface Guest {
-  id: string
-  firstName: string
-  lastName: string
-  email: string | null
-  phone: string | null
+interface Guest extends GuestProfileInput {
   nationality: string | null
   vipLevel: string
   loyaltyPoints: number
@@ -60,7 +60,6 @@ interface Guest {
 
 // ── Helpers ──────────────────────────────────────────────────
 function vipColor(level: string): string {
-
   switch (level) {
     case 'platinum':
       return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600'
@@ -82,9 +81,17 @@ function tierThreshold(tier: string): { min: number; max: number } {
   }
 }
 
+/** Safe date-fns format — invalid/missing values render as — instead of
+ *  throwing "Invalid time value" (user-reported crash on the profile sheet). */
+function fmt(d: string | null | undefined, pattern = 'MMM d, yyyy'): string {
+  if (!d) return '—'
+  const dt = new Date(d)
+  return isValid(dt) ? format(dt, pattern) : '—'
+}
+
 // ── VIP Badge ────────────────────────────────────────────────
-function VipBadge({ level }: { level: string }) {
-  if (level === 'none') return null
+function VipBadge({ level }: { level?: string | null }) {
+  if (!level || level === 'none') return null
 
   return (
     <Badge variant="outline" className={cn('gap-1 text-xs', vipColor(level))}>
@@ -96,19 +103,30 @@ function VipBadge({ level }: { level: string }) {
   )
 }
 
+function CategoryBadge({ category }: { category?: string | null }) {
+  if (!category) return <span className="text-xs text-muted-foreground">—</span>
+  return (
+    <Badge variant="secondary" className="text-[10px] font-semibold capitalize">
+      {category}
+    </Badge>
+  )
+}
+
 // ── Guest Profile Sheet ─────────────────────────────────────
 function GuestProfileSheet({
   guest,
   open,
   onOpenChange,
+  onEdit,
 }: {
   guest: Guest | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  onEdit: (guest: Guest) => void
 }) {
   if (!guest) return null
 
-  const fullName = `${guest.firstName} ${guest.lastName}`
+  const fullName = `${guest.title ? guest.title + ' ' : ''}${guest.firstName} ${guest.lastName}`
   const prefs: string[] = []
   try {
     if (guest.preferences) {
@@ -118,8 +136,9 @@ function GuestProfileSheet({
     }
   } catch { /* ignore */ }
 
-  const { min, max } = tierThreshold(guest.loyaltyTier)
-  const tierProgress = max > 0 ? Math.min(100, Math.round(((guest.loyaltyPoints - min) / (max - min)) * 100)) : 0
+  const { min, max } = tierThreshold(guest.loyaltyTier ?? 'none')
+  const points = guest.loyaltyPoints ?? 0
+  const tierProgress = max > 0 ? Math.min(100, Math.round(((points - min) / (max - min)) * 100)) : 0
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -128,23 +147,29 @@ function GuestProfileSheet({
           <SheetTitle className="flex items-center gap-2">
             {fullName}
             <VipBadge level={guest.vipLevel} />
+            <CategoryBadge category={guest.category} />
           </SheetTitle>
-          <SheetDescription>Guest Profile Details</SheetDescription>
+          <SheetDescription>Guest/Company Profile Details</SheetDescription>
         </SheetHeader>
 
         <div className="mt-2 space-y-2">
-          {/* Personal Info */}
+          {/* Profile Info */}
           <section className="space-y-2">
             <h3 className="text-sm font-semibold flex items-center gap-2">
               <User className="h-4 w-4" />
-              Personal Information
+              Profile Information
             </h3>
             <div className="grid grid-cols-2 gap-2">
               {[
                 { icon: Mail, label: 'Email', value: guest.email },
                 { icon: Phone, label: 'Phone', value: guest.phone },
+                { icon: Smartphone, label: 'Telephone', value: guest.telephone },
+                { icon: Link2, label: 'Website', value: guest.website },
+                { icon: Building2, label: 'Company', value: guest.companyName },
+                { icon: CreditCard, label: 'VAT / PAN', value: guest.vatPanNumber },
+                { icon: MapPin, label: 'Address', value: guest.address },
                 { icon: Globe, label: 'Nationality', value: guest.nationality },
-                { icon: CalendarDays, label: 'Member Since', value: format(new Date(guest.createdAt), 'MMM d, yyyy') },
+                { icon: CalendarDays, label: 'Member Since', value: fmt(guest.createdAt) },
               ].map((item) => (
                 <div key={item.label} className="rounded-lg border p-3">
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
@@ -155,6 +180,14 @@ function GuestProfileSheet({
                 </div>
               ))}
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 w-full gap-1.5 rounded-lg text-xs font-semibold"
+              onClick={() => onEdit(guest)}
+            >
+              <Pencil className="size-3.5" /> Edit profile
+            </Button>
           </section>
 
           <Separator />
@@ -168,7 +201,7 @@ function GuestProfileSheet({
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-lg border p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Total Stays</p>
-                <p className="text-xl font-bold">{guest.totalStays}</p>
+                <p className="text-xl font-bold">{guest.totalStays ?? 0}</p>
               </div>
               <div className="rounded-lg border p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Revenue</p>
@@ -176,7 +209,7 @@ function GuestProfileSheet({
               </div>
               <div className="rounded-lg border p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Points</p>
-                <p className="text-xl font-bold">{(guest.loyaltyPoints ?? 0).toLocaleString()}</p>
+                <p className="text-xl font-bold">{points.toLocaleString()}</p>
               </div>
             </div>
           </section>
@@ -184,7 +217,7 @@ function GuestProfileSheet({
           <Separator />
 
           {/* Loyalty */}
-          {guest.loyaltyTier !== 'none' && (
+          {guest.loyaltyTier && guest.loyaltyTier !== 'none' && (
             <section className="space-y-2">
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <Heart className="h-4 w-4" />
@@ -195,7 +228,7 @@ function GuestProfileSheet({
                   <div className="flex items-center gap-2">
                     <VipBadge level={guest.loyaltyTier} />
                   </div>
-                  <span className="text-sm text-muted-foreground">{(guest.loyaltyPoints ?? 0).toLocaleString()} pts</span>
+                  <span className="text-sm text-muted-foreground">{points.toLocaleString()} pts</span>
                 </div>
                 <div className="space-y-1">
                   <div className="flex justify-between text-xs text-muted-foreground">
@@ -235,7 +268,7 @@ function GuestProfileSheet({
               <BedDouble className="h-4 w-4" />
               Stay History
             </h3>
-            {guest.reservations.length === 0 ? (
+            {!guest.reservations || guest.reservations.length === 0 ? (
               <p className="text-sm text-muted-foreground">No stays recorded</p>
             ) : (
               <div className="rounded-lg border divide-y overflow-hidden">
@@ -244,7 +277,7 @@ function GuestProfileSheet({
                     <div className="space-y-0.5">
                       <p className="text-sm font-medium">{res.confirmationNo}</p>
                       <p className="text-xs text-muted-foreground">
-                        {format(new Date(res.checkIn), 'MMM d')} — {format(new Date(res.checkOut), 'MMM d, yyyy')}
+                        {fmt(res.checkIn, 'MMM d')} — {fmt(res.checkOut, 'MMM d, yyyy')}
                       </p>
                     </div>
                     <StatusBadge status={res.status} />
@@ -256,7 +289,7 @@ function GuestProfileSheet({
 
           {guest.lastStayAt && (
             <div className="text-xs text-muted-foreground text-right">
-              Last stay: {format(new Date(guest.lastStayAt), 'MMM d, yyyy')}
+              Last stay: {fmt(guest.lastStayAt)}
             </div>
           )}
         </div>
@@ -273,6 +306,8 @@ export function GuestProfilesView() {
   const [vipFilter, setVipFilter] = useState<string>('all')
   const [selectedGuest, setSelectedGuest] = useState<Guest | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingGuest, setEditingGuest] = useState<Guest | null>(null)
 
   const { data, isLoading, isError, error, refetch } = useQuery<{ guests: Guest[]; total: number }>({
     queryKey: ['guests', pid, searchQuery, vipFilter],
@@ -288,13 +323,13 @@ export function GuestProfilesView() {
   const total = data?.total || 0
 
   // Quick stats
-  const vipCount = guests.filter((g) => g.vipLevel !== 'none').length
+  const vipCount = guests.filter((g) => g.vipLevel && g.vipLevel !== 'none').length
   const totalRevenue = guests.reduce((sum, g) => sum + (g.totalRevenue ?? 0), 0)
   const avgSpend = total > 0 ? totalRevenue / total : 0
   const newThisMonth = guests.filter((g) => {
     const d = new Date(g.createdAt)
     const now = new Date()
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
+    return isValid(d) && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
   }).length
 
   const handleRowClick = (guest: Guest) => {
@@ -315,7 +350,7 @@ export function GuestProfilesView() {
   if (isLoading) {
     return (
       <div className="space-y-2 p-2">
-        <LoadingState variant="table" rows={8} columns={5} label="Loading guests…" />
+        <LoadingState variant="table" rows={8} columns={5} label="Loading profiles…" />
       </div>
     )
   }
@@ -327,8 +362,8 @@ export function GuestProfilesView() {
       {/* Quick Stats */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
-          { label: 'Total Guests', value: total, icon: Users, color: 'text-foreground' },
-          { label: 'VIP Guests', value: vipCount, icon: Crown, color: 'text-amber-600' },
+          { label: 'Total Profiles', value: total, icon: Users, color: 'text-foreground' },
+          { label: 'VIP Profiles', value: vipCount, icon: Crown, color: 'text-amber-600' },
           { label: 'Avg. Spend', value: formatNPR(Math.round(avgSpend)), icon: DollarSign, color: 'text-green-600' },
           { label: 'New This Month', value: newThisMonth, icon: TrendingUp, color: 'text-teal-600' },
         ].map((stat) => (
@@ -350,7 +385,7 @@ export function GuestProfilesView() {
           <div className="relative flex-1 sm:max-w-xs">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search by name, email, phone..."
+              placeholder="Search name, company, phone, VAT/PAN..."
               className="pl-8 h-7 text-xs"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -370,35 +405,46 @@ export function GuestProfilesView() {
             </SelectContent>
           </Select>
         </div>
-        <Badge variant="secondary" className="text-[11px]">
-          {guests.length} guest{guests.length !== 1 ? 's' : ''}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="text-[11px]">
+            {guests.length} profile{guests.length !== 1 ? 's' : ''}
+          </Badge>
+          <Button
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-orange-600 text-[11px] font-bold text-white hover:bg-orange-700"
+            onClick={() => { setEditingGuest(null); setFormOpen(true) }}
+          >
+            <Plus className="size-3.5" /> New Profile
+          </Button>
+        </div>
       </div>
 
-      {/* Guest Table */}
+      {/* Guest/Company Table */}
       <Card className="py-0">
         <ScrollArea className="max-h-[520px]">
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
               <TableRow>
-                <TableHead>Guest</TableHead>
-                <TableHead className="hidden md:table-cell">Email</TableHead>
+                <TableHead>Profile</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead className="hidden md:table-cell">Company</TableHead>
+                <TableHead className="hidden lg:table-cell">VAT / PAN</TableHead>
                 <TableHead className="hidden sm:table-cell">Phone</TableHead>
-                <TableHead className="hidden lg:table-cell">Nationality</TableHead>
+                <TableHead className="hidden xl:table-cell">Email</TableHead>
                 <TableHead>VIP</TableHead>
                 <TableHead className="hidden sm:table-cell">Stays</TableHead>
                 <TableHead className="hidden lg:table-cell">Revenue</TableHead>
-                <TableHead className="hidden md:table-cell">Last Stay</TableHead>
+                <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {guests.length === 0 ? (
                 hasActiveFilters ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="p-0">
+                    <TableCell colSpan={10} className="p-0">
                       <NoResultsState
                         query={searchQuery}
-                        searchLabel="guests"
+                        searchLabel="profiles"
                         filterNote={vipFilter !== 'all' ? `VIP Level: ${vipFilter.charAt(0).toUpperCase() + vipFilter.slice(1)}` : undefined}
                         onClear={() => {
                           setSearchQuery('')
@@ -409,11 +455,11 @@ export function GuestProfilesView() {
                   </TableRow>
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={8} className="p-0">
+                    <TableCell colSpan={10} className="p-0">
                       <EmptyState
                         icon={Users}
-                        title="No guest profiles yet"
-                        description="Profiles are created automatically when guests make their first reservation."
+                        title="No guest/company profiles yet"
+                        description="Create the first profile with New Profile — profiles are also created automatically from reservations and event organizers."
                       />
                     </TableCell>
                   </TableRow>
@@ -428,37 +474,50 @@ export function GuestProfilesView() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                          {guest.firstName.charAt(0)}{guest.lastName.charAt(0)}
+                          {guest.firstName?.charAt(0)}{guest.lastName?.charAt(0)}
                         </div>
                         <div>
                           <p className="font-medium text-sm">
+                            {guest.title ? <span className="text-muted-foreground">{guest.title} </span> : null}
                             {guest.firstName} {guest.lastName}
                           </p>
+                          <p className="text-[10px] text-muted-foreground">{fmt(guest.createdAt)}</p>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
-                      {guest.email || '—'}
+                    <TableCell><CategoryBadge category={guest.category} /></TableCell>
+                    <TableCell className="hidden max-w-[140px] truncate text-xs md:table-cell">
+                      {guest.companyName || '—'}
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
+                    <TableCell className="hidden text-xs lg:table-cell">
+                      {guest.vatPanNumber || '—'}
+                    </TableCell>
+                    <TableCell className="hidden text-xs sm:table-cell">
                       {guest.phone || '—'}
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell text-xs">
-                      {guest.nationality || '—'}
+                    <TableCell className="hidden max-w-[160px] truncate text-xs text-muted-foreground xl:table-cell">
+                      {guest.email || '—'}
                     </TableCell>
                     <TableCell>
                       <VipBadge level={guest.vipLevel} />
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell text-xs">
-                      {guest.totalStays}
+                    <TableCell className="hidden text-xs sm:table-cell">
+                      {guest.totalStays ?? 0}
                     </TableCell>
-                    <TableCell className="hidden lg:table-cell text-xs font-medium">
+                    <TableCell className="hidden text-xs font-medium lg:table-cell">
                       {formatNPR(guest.totalRevenue ?? 0)}
                     </TableCell>
-                    <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
-                      {guest.lastStayAt
-                        ? format(new Date(guest.lastStayAt), 'MMM d, yyyy')
-                        : '—'}
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-lg"
+                        aria-label={`Edit ${guest.firstName} ${guest.lastName}`}
+                        title="Edit profile"
+                        onClick={() => { setEditingGuest(guest); setFormOpen(true) }}
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))
@@ -473,6 +532,15 @@ export function GuestProfilesView() {
         guest={selectedGuest}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
+        onEdit={(g) => { setSheetOpen(false); setEditingGuest(g); setFormOpen(true) }}
+      />
+
+      {/* Create / edit profile — the shared popup form (user request) */}
+      <GuestProfileFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        initial={editingGuest}
+        onSaved={() => void refetch()}
       />
     </div>
   )

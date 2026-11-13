@@ -133,7 +133,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Users,
     color: 'text-rose-600',
     children: [
-      { id: 'profiles', label: 'Guest Profiles' },
+      { id: 'profiles', label: 'Guest/Company Profile' },
       { id: 'loyalty', label: 'Loyalty Program' },
       { id: 'campaigns', label: 'Campaigns' },
     ],

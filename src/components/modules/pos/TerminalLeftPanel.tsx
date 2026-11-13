@@ -65,6 +65,9 @@ import {
   type InHouseGuest, type PosCompany,
 } from './pos-data'
 import { groupByZone, type GuestDetailsValues } from './TicketDialogs'
+import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
+import { apiFetch } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
 
 // ─── shared types ─────────────────────────────────────────────────
 
@@ -499,9 +502,32 @@ function CustomerInfoTab({
 
   return (
     <div className="space-y-4">
-      {/* Customer Name */}
+      {/* Customer Name — linked to the CRM Guest/Company Profile database
+          (user request): pick an existing profile to auto-fill the contact
+          fields, or "+" to create one through the shared popup form. */}
       <div className="space-y-1.5">
-        <Label htmlFor="pos-left-customer-name" className="text-[11px] font-medium text-muted-foreground">Customer Name</Label>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="pos-left-customer-name" className="text-[11px] font-medium text-muted-foreground">Customer Name</Label>
+          <ProfileLinkButtons
+            onPick={(g) => {
+              const fullName = `${g.firstName} ${g.lastName}`.trim()
+              if (saved) {
+                onSyncCustomer({
+                  guestName: fullName || null,
+                  guestPhone: g.phone || null,
+                  guestAddress: g.address || null,
+                  panVatNo: g.vatPanNumber || null,
+                })
+              } else {
+                onPatchPreGuest({ guestName: fullName, guestPhone: g.phone ?? '' })
+                onPatchDraft({
+                  guestAddress: g.address ?? '',
+                  panVatNo: g.vatPanNumber ?? '',
+                })
+              }
+            }}
+          />
+        </div>
         <div className="relative">
           <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
@@ -678,6 +704,137 @@ function CustomerInfoTab({
 }
 
 // ─── Company search (name or PAN/VAT) with quick-create ──────────
+
+/** A CRM Guest/Company Profile (subset used by the POS customer picker). */
+interface CrmProfilePick {
+  id: string
+  firstName: string
+  lastName: string
+  phone?: string | null
+  address?: string | null
+  vatPanNumber?: string | null
+  title?: string | null
+  category?: string | null
+  companyName?: string | null
+  email?: string | null
+}
+
+/**
+ * "Link profile" + "+" buttons beside Customer Name (user request): pick a
+ * Guest/Company Profile from the CRM to auto-fill the contact fields, or
+ * create a new one through the shared popup form — same form the CRM, front
+ * desk and the banquet organizer use.
+ */
+function ProfileLinkButtons({
+  onPick,
+}: {
+  onPick: (g: CrmProfilePick) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [q, setQ] = React.useState('')
+  const [createOpen, setCreateOpen] = React.useState(false)
+  const [debounced, setDebounced] = React.useState('')
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(q), 300)
+    return () => clearTimeout(t)
+  }, [q])
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['crm-guests', debounced],
+    queryFn: () => apiFetch<{ guests: CrmProfilePick[] }>(`/api/guests?search=${encodeURIComponent(debounced)}`),
+    enabled: open && debounced.trim().length > 0,
+  })
+  const guests = data?.guests ?? []
+
+  return (
+    <div className="flex items-center gap-1">
+      <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) setQ('') }}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="Pick a Guest/Company Profile to auto-fill"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+          >
+            <Search className="size-3" /> Link profile
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-[300px] p-0">
+          <Command shouldFilter={false}>
+            <CommandInput
+              placeholder="Search Guest/Company Profile…"
+              value={q}
+              onValueChange={setQ}
+            />
+            <CommandList>
+              {isFetching ? (
+                <div className="flex items-center justify-center gap-1.5 py-6 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" /> Searching…
+                </div>
+              ) : debounced.trim().length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs text-muted-foreground">Type a name, company, phone or VAT/PAN</p>
+              ) : guests.length === 0 ? (
+                <div className="px-2 py-1.5">
+                  <p className="text-xs text-muted-foreground">No profile matches.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1.5 h-7 w-full gap-1 rounded-lg text-[11px] font-semibold"
+                    onClick={() => { setCreateOpen(true); setOpen(false) }}
+                  >
+                    <Plus className="size-3" /> Create “{debounced.trim()}”
+                  </Button>
+                </div>
+              ) : (
+                <CommandGroup heading="Guest/Company Profiles">
+                  {guests.slice(0, 8).map((g) => (
+                    <CommandItem
+                      key={g.id}
+                      value={g.id}
+                      onSelect={() => { onPick(g); setOpen(false); setQ('') }}
+                      className="gap-2"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
+                        {g.firstName[0]}{g.lastName[0]}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold">
+                          {g.title ? <span className="text-muted-foreground">{g.title} </span> : null}
+                          {g.firstName} {g.lastName}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {[g.category, g.companyName, g.phone, g.email].filter(Boolean).slice(0, 3).join(' · ') || 'No contact'}
+                        </span>
+                      </span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+
+      <button
+        type="button"
+        className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        title="Create a new Guest/Company Profile"
+        aria-label="Create a new Guest/Company Profile"
+        onClick={() => setCreateOpen(true)}
+      >
+        <Plus className="size-3.5" />
+      </button>
+
+      <GuestProfileFormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        presetName={debounced.trim() || undefined}
+        onSaved={(p) => onPick(p as CrmProfilePick)}
+      />
+    </div>
+  )
+}
 
 function CompanySearchField({
   pid,

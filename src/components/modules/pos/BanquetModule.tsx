@@ -48,7 +48,7 @@ import {
   ChevronLeft, ChevronRight, Send, Loader2, CheckCircle2, XCircle, PlayCircle,
   Building2, Wallet, ChefHat as KitchenIcon, ClipboardCheck, CalendarClock,
   MoreHorizontal, Eye, Copy, UserCheck, Phone, Mail, UserPlus, CalendarRange,
-  Clock, ShieldCheck,
+  Clock, ShieldCheck, MoveRight,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -80,6 +80,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
 import { usePropertyStore } from '@/lib/store'
 
 // ─── types ────────────────────────────────────────────────────────────
@@ -104,6 +105,10 @@ interface EventItem {
   depositAmount: number
   depositPaid: number
   notes?: string | null
+  // drag-n-drop audit trail (user request: calendar moves are recorded)
+  lastMoveReason?: string | null
+  lastMovedAt?: string | null
+  lastMovedBy?: string | null
 }
 
 interface EventsResponse {
@@ -178,6 +183,10 @@ interface CrmGuest {
   email?: string | null
   phone?: string | null
   vipLevel?: string | null
+  // Guest/Company Profile fields (user request — shown in the dropdown)
+  title?: string | null
+  category?: string | null
+  companyName?: string | null
 }
 
 const EVENT_TYPES = [
@@ -295,40 +304,9 @@ export function BanquetModule() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       <h1 className="sr-only">Events &amp; Banquet</h1>
 
-      {/* page header — own tabs at the top (user request) + the cross-module
-          link strip so operators see where banquet data flows */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-rose-500 text-white shadow-sm">
-            <PartyPopper className="size-4" />
-          </span>
-          <div>
-            <h2 className="text-[15px] font-bold tracking-tight text-foreground">Events &amp; Banquet</h2>
-            <p className="text-[11px] text-muted-foreground">
-              Events, banquet event orders and the function calendar
-            </p>
-          </div>
-        </div>
-        <div className="ml-auto hidden flex-wrap items-center gap-1.5 md:flex">
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Banquet tickets raised from a BEO appear in POS orders and the Kitchen Display">
-            <Utensils className="size-3 text-orange-600" /> POS · Kitchen
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Confirmations and deposits post to the 4050 Events & Banquets GL account">
-            <Wallet className="size-3 text-purple-600" /> Accounting
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Confirmation raises the banquet setup task on the Work Flow board">
-            <ClipboardCheck className="size-3 text-green-600" /> Housekeeping
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Banquet tickets can charge to an in-house guest's folio at settlement">
-            <Building2 className="size-3 text-blue-600" /> Front Desk
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Organizers are picked from (or auto-added to) the Guest CRM database">
-            <UserCheck className="size-3 text-teal-600" /> Guest CRM
-          </span>
-        </div>
-      </div>
-
-      {/* the module's own tabs (user request: shown at the top of the page) */}
+      {/* the module's own tabs (user request: shown at the top of the page;
+          the redundant page-title band + module link strip + KPI cards were
+          removed per user request — the tabs alone identify the page) */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as 'events' | 'beo' | 'calendar')} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
           <TabsTrigger value="events" className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold">
@@ -496,39 +474,10 @@ function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
     return true
   })
 
-  const upcoming = events.filter((e) => e.status === 'confirmed' || e.status === 'in_progress').length
   const activeQuick = QUICK_FILTERS.find((f) => f.id === quickFilter)!
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* summary cards */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard
-          icon={<DollarSign className="size-3.5 text-green-600" />}
-          tone="green"
-          label="Total Revenue"
-          value={data?.summary ? formatNPR(data.summary.totalRevenue) : '—'}
-        />
-        <SummaryCard
-          icon={<DollarSign className="size-3.5 text-blue-600" />}
-          tone="blue"
-          label="Deposits Paid"
-          value={data?.summary ? formatNPR(data.summary.totalDepositsPaid) : '—'}
-        />
-        <SummaryCard
-          icon={<DollarSign className="size-3.5 text-amber-600" />}
-          tone="amber"
-          label="Pending Deposits"
-          value={data?.summary ? formatNPR(data.summary.totalDepositsPending) : '—'}
-        />
-        <SummaryCard
-          icon={<Users className="size-3.5 text-purple-600" />}
-          tone="purple"
-          label="Upcoming Events"
-          value={data ? String(upcoming) : '—'}
-        />
-      </div>
-
       {/* today / next-up operations strip (user request: operational
           working — what's happening NOW, one glance) */}
       {(todaysEvents.length > 0 || nextUp) && (
@@ -633,119 +582,134 @@ function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
         </Button>
       </div>
 
-      {/* events table */}
-      <Card className="min-h-0 flex-1 py-0">
+      {/* events sheet — Excel-style grid (user request): every cell is a
+          bordered block with a consistent size, compact 11px text, and the
+          two-line cells wrap naturally (organizer ▸ name + phone, schedule ▸
+          start + end, handler ▸ name + phone). Wide on purpose — scrolls
+          horizontally like a spreadsheet instead of hiding columns. */}
+      <Card className="min-h-0 flex-1 overflow-hidden py-0">
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[520px]">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
-                <TableRow>
-                  <TableHead>Event</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead className="hidden md:table-cell">Organizer</TableHead>
-                  <TableHead className="hidden lg:table-cell">Venue</TableHead>
-                  <TableHead className="hidden lg:table-cell">Starts · Ends</TableHead>
-                  <TableHead className="text-center">Pax</TableHead>
-                  <TableHead className="hidden xl:table-cell">Taken By</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Revenue</TableHead>
-                  <TableHead className="text-right hidden md:table-cell">Deposit</TableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="py-4">
-                      <LoadingState variant="table" rows={5} columns={11} label="Loading events…" />
-                    </TableCell>
+          <ScrollArea className="h-full max-h-[560px]">
+            <div className="min-w-[1080px] overflow-x-auto">
+              <Table className="table-fixed w-full border-collapse text-[11px] [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+                <TableHeader className="bg-muted/95 backdrop-blur supports-[backdrop-filter]:bg-muted/85">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-[170px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Event</TableHead>
+                    <TableHead className="w-[86px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Type</TableHead>
+                    <TableHead className="w-[150px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Organizer</TableHead>
+                    <TableHead className="w-[120px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Venue</TableHead>
+                    <TableHead className="w-[150px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Starts ▸ Ends</TableHead>
+                    <TableHead className="w-[52px] bg-inherit px-2 py-1.5 text-center text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Pax</TableHead>
+                    <TableHead className="w-[140px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Taken By</TableHead>
+                    <TableHead className="w-[92px] bg-inherit px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Status</TableHead>
+                    <TableHead className="w-[92px] bg-inherit px-2 py-1.5 text-right text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Revenue</TableHead>
+                    <TableHead className="w-[92px] bg-inherit px-2 py-1.5 text-right text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Deposit</TableHead>
+                    <TableHead className="w-[38px] bg-inherit px-1 py-1.5" />
                   </TableRow>
-                ) : isError ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="p-0">
-                      <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} retryLabel="Reload events" />
-                    </TableCell>
-                  </TableRow>
-                ) : filtered.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="p-0">
-                      {searchQuery || filterStatus || filterType || quickFilter !== 'all' ? (
-                        <NoResultsState
-                          query={searchQuery || activeQuick.label}
-                          searchLabel="events"
-                          filterNote={[
-                            quickFilter !== 'all' ? `When: ${activeQuick.label}` : null,
-                            filterStatus ? `Status: ${filterStatus.replace('_', ' ')}` : null,
-                            filterType ? `Type: ${filterType}` : null,
-                          ].filter(Boolean).join(' · ') || undefined}
-                          onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterType(''); setQuickFilter('all') }}
-                        />
-                      ) : (
-                        <EmptyState
-                          icon={CalendarDays}
-                          title="No events yet"
-                          description="Booked events, banquets and conferences will appear here — create the first one with New Event."
-                        />
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filtered.map((event) => (
-                    <TableRow
-                      key={event.id}
-                      className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => setDetail(event)}
-                    >
-                      <TableCell className="max-w-[180px] truncate text-xs font-medium">{event.name}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className={eventTypeColors[event.eventType] ?? ''}>
-                          <span className="capitalize">{event.eventType}</span>
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="hidden max-w-[140px] md:table-cell">
-                        <p className="truncate text-xs">{event.organizerName || '—'}</p>
-                        {event.organizerPhone && (
-                          <p className="truncate text-[10px] text-muted-foreground">{formatPhone(event.organizerPhone)}</p>
-                        )}
-                      </TableCell>
-                      <TableCell className="hidden max-w-[120px] truncate text-xs lg:table-cell">{event.venue ?? '—'}</TableCell>
-                      <TableCell className="hidden text-xs lg:table-cell">
-                        <p className="font-medium">{fmtDateTime(event.startDate)}</p>
-                        <p className="text-[10px] text-muted-foreground">→ {fmtDateTime(event.endDate)}</p>
-                      </TableCell>
-                      <TableCell className="text-center text-xs">{event.expectedPax}</TableCell>
-                      <TableCell className="hidden xl:table-cell">
-                        {event.takenByName ? (
-                          <>
-                            <p className="max-w-[130px] truncate text-xs">{event.takenByName}</p>
-                            {event.takenByPhone && <p className="text-[10px] text-muted-foreground">{formatPhone(event.takenByPhone)}</p>}
-                          </>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell><StatusBadge status={event.status} /></TableCell>
-                      <TableCell className="text-right text-xs font-medium">{formatNPR(event.totalRevenue)}</TableCell>
-                      <TableCell className="text-right text-xs hidden md:table-cell">
-                        <span className={event.depositPaid >= event.depositAmount && event.depositAmount > 0 ? 'text-green-600' : 'text-amber-600'}>
-                          {formatNPR(event.depositPaid)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="pr-2" onClick={(e) => e.stopPropagation()}>
-                        <EventRowMenu
-                          event={event}
-                          onOpen={() => setDetail(event)}
-                          onEdit={() => { setEditing(event); setFormOpen(true) }}
-                          onDuplicate={() => setDuplicating(event)}
-                          onDeposit={() => setDepositFor(event)}
-                          onCreateBeo={() => onCreateBeo(event)}
-                        />
+                </TableHeader>
+                <TableBody>
+                  {isLoading ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="py-4">
+                        <LoadingState variant="table" rows={5} columns={11} label="Loading events…" />
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : isError ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="p-0">
+                        <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} retryLabel="Reload events" />
+                      </TableCell>
+                    </TableRow>
+                  ) : filtered.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={11} className="p-0">
+                        {searchQuery || filterStatus || filterType || quickFilter !== 'all' ? (
+                          <NoResultsState
+                            query={searchQuery || activeQuick.label}
+                            searchLabel="events"
+                            filterNote={[
+                              quickFilter !== 'all' ? `When: ${activeQuick.label}` : null,
+                              filterStatus ? `Status: ${filterStatus.replace('_', ' ')}` : null,
+                              filterType ? `Type: ${filterType}` : null,
+                            ].filter(Boolean).join(' · ') || undefined}
+                            onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterType(''); setQuickFilter('all') }}
+                          />
+                        ) : (
+                          <EmptyState
+                            icon={CalendarDays}
+                            title="No events yet"
+                            description="Booked events, banquets and conferences will appear here — create the first one with New Event."
+                          />
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filtered.map((event) => (
+                      <TableRow
+                        key={event.id}
+                        className="cursor-pointer bg-card hover:bg-muted/40"
+                        onClick={() => setDetail(event)}
+                      >
+                        {/* Event — name wraps */}
+                        <TableCell className="break-words align-top text-[11px] font-semibold leading-snug">
+                          {event.name}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <Badge variant="outline" className={cn('px-1.5 py-0 text-[9.5px] font-bold uppercase', eventTypeColors[event.eventType] ?? '')}>
+                            {event.eventType}
+                          </Badge>
+                        </TableCell>
+                        {/* Organizer — name on top, phone below */}
+                        <TableCell className="break-words align-top leading-tight">
+                          <p className="text-[11px] font-medium">{event.organizerName || '—'}</p>
+                          {event.organizerPhone && (
+                            <p className="text-[10px] text-muted-foreground">{formatPhone(event.organizerPhone)}</p>
+                          )}
+                        </TableCell>
+                        {/* Venue */}
+                        <TableCell className="break-words align-top text-[11px] leading-snug">{event.venue ?? '—'}</TableCell>
+                        {/* Schedule — start on top, end below */}
+                        <TableCell className="align-top leading-tight">
+                          <p className="text-[11px] font-medium">{fmtDateTime(event.startDate)}</p>
+                          <p className="text-[10px] text-muted-foreground">→ {fmtDateTime(event.endDate)}</p>
+                        </TableCell>
+                        <TableCell className="text-center align-top text-[11px] tabular-nums">{event.expectedPax}</TableCell>
+                        {/* Taken by — name on top, phone below */}
+                        <TableCell className="break-words align-top leading-tight">
+                          {event.takenByName ? (
+                            <>
+                              <p className="text-[11px]">{event.takenByName}</p>
+                              {event.takenByPhone && <p className="text-[10px] text-muted-foreground">{formatPhone(event.takenByPhone)}</p>}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <StatusBadge status={event.status} />
+                        </TableCell>
+                        <TableCell className="text-right align-top text-[11px] font-medium tabular-nums">{formatNPR(event.totalRevenue)}</TableCell>
+                        <TableCell className="text-right align-top text-[11px] tabular-nums">
+                          <span className={event.depositPaid >= event.depositAmount && event.depositAmount > 0 ? 'text-green-600' : 'text-amber-600'}>
+                            {formatNPR(event.depositPaid)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="px-1 align-top" onClick={(e) => e.stopPropagation()}>
+                          <EventRowMenu
+                            event={event}
+                            onOpen={() => setDetail(event)}
+                            onEdit={() => { setEditing(event); setFormOpen(true) }}
+                            onDuplicate={() => setDuplicating(event)}
+                            onDeposit={() => setDepositFor(event)}
+                            onCreateBeo={() => onCreateBeo(event)}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </ScrollArea>
         </CardContent>
       </Card>
@@ -943,10 +907,17 @@ interface EventFormValues {
   notes: string
 }
 
-function blankEventForm(): EventFormValues {
-  const now = new Date()
-  const start = new Date(now)
-  start.setMinutes(0, 0, 0)
+/** Blank form. `presetDate` (calendar double-click on an empty day)
+ *  anchors the default 4-hour function slot to that day. */
+function blankEventForm(presetDate?: Date | null): EventFormValues {
+  const base = presetDate ?? new Date()
+  const start = new Date(base)
+  if (presetDate) {
+    // sensible default function hours on a picked day
+    start.setHours(10, 0, 0, 0)
+  } else {
+    start.setMinutes(0, 0, 0)
+  }
   const end = new Date(start.getTime() + 4 * 60 * 60 * 1000) // default 4h function
   return {
     name: '',
@@ -998,24 +969,26 @@ function eventToForm(e: EventItem): EventFormValues {
  *  · duplicate mode (forceCreate) re-uses the same form for a copy booking
  */
 function EventFormDialog({
-  open, onOpenChange, initial, forceCreate,
+  open, onOpenChange, initial, forceCreate, presetDate,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   initial: EventItem | null
   forceCreate?: boolean
+  /** Pre-fill the date (calendar double-click on an empty day). */
+  presetDate?: Date | null
 }) {
   const invalidate = useBanquetInvalidator()
-  const [values, setValues] = React.useState<EventFormValues>(blankEventForm)
+  const [values, setValues] = React.useState<EventFormValues>(() => blankEventForm(presetDate))
   const [touched, setTouched] = React.useState<Record<string, boolean>>({})
   const isEdit = initial != null && !forceCreate
 
   React.useEffect(() => {
     if (open) {
-      setValues(initial ? eventToForm(initial) : blankEventForm())
+      setValues(initial ? eventToForm(initial) : blankEventForm(presetDate))
       setTouched({})
     }
-  }, [open, initial])
+  }, [open, initial, presetDate])
 
   const set = <K extends keyof EventFormValues>(k: K, v: EventFormValues[K]) =>
     setValues((s) => ({ ...s, [k]: v }))
@@ -1400,7 +1373,6 @@ function OrganizerField({
   const onCreated = (g: CrmGuest) => {
     pickGuest(g)
     setAddOpen(false)
-    toast.success(`Added to Guest CRM — ${g.firstName} ${g.lastName}`)
   }
 
   const typedName = values.organizerName.trim()
@@ -1427,7 +1399,7 @@ function OrganizerField({
               )}
             >
               <span className={cn('truncate', values.organizerName ? 'text-foreground' : 'text-muted-foreground')}>
-                {values.organizerName || 'Search CRM or type a name…'}
+                {values.organizerName || 'Search Guest/Company Profile…'}
               </span>
               <UserCheck className="size-3.5 shrink-0 text-muted-foreground" />
             </button>
@@ -1435,36 +1407,33 @@ function OrganizerField({
           <PopoverContent align="start" className="w-[320px] p-0">
             <Command shouldFilter={false}>
               <CommandInput
-                placeholder="Type the organizer name — CRM matches below…"
+                placeholder="Type a name — Guest/Company Profile matches below…"
                 value={values.organizerName}
                 onValueChange={(v) => { set('organizerName', v); set('organizerGuestId', null) }}
               />
               <CommandList>
                 {isFetching ? (
                   <div className="flex items-center justify-center gap-1.5 py-6 text-xs text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" /> Searching CRM…
+                    <Loader2 className="size-3.5 animate-spin" /> Searching profiles…
                   </div>
                 ) : (
                   <>
                     {typedName.length === 0 ? (
-                      <p className="px-3 py-4 text-center text-xs text-muted-foreground">Type to search the Guest CRM</p>
+                      <p className="px-3 py-4 text-center text-xs text-muted-foreground">Type to search the Guest/Company Profiles</p>
                     ) : guests.length === 0 ? (
                       <div className="px-2 py-1.5">
-                        <p className="text-xs text-muted-foreground">No CRM match for “{typedName}”.</p>
+                        <p className="text-xs text-muted-foreground">No profile matches “{typedName}”.</p>
                         <Button
                           size="sm"
                           variant="outline"
                           className="mt-1.5 h-7 w-full gap-1 rounded-lg text-[11px] font-semibold"
                           onClick={() => { setAddOpen(true); setOpen(false) }}
                         >
-                          <UserPlus className="size-3" /> Add “{typedName}” to CRM
+                          <UserPlus className="size-3" /> Create “{typedName}” as a profile
                         </Button>
-                        <p className="mt-1 text-[10px] text-muted-foreground">
-                          …or keep the free-typed name — it's linked to the CRM on save.
-                        </p>
                       </div>
                     ) : (
-                      <CommandGroup heading="Guest CRM profiles">
+                      <CommandGroup heading="Guest/Company Profiles">
                         {guests.map((g) => (
                           <CommandItem
                             key={g.id}
@@ -1476,9 +1445,12 @@ function OrganizerField({
                               {g.firstName[0]}{g.lastName[0]}
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-semibold">{g.firstName} {g.lastName}</span>
+                              <span className="block truncate text-xs font-semibold">
+                                {g.title ? <span className="text-muted-foreground">{g.title} </span> : null}
+                                {g.firstName} {g.lastName}
+                              </span>
                               <span className="block truncate text-[10px] text-muted-foreground">
-                                {[formatPhone(g.phone ?? ''), g.email].filter(Boolean).join(' · ') || 'No contact'}
+                                {[g.category, g.companyName, formatPhone(g.phone ?? ''), g.email].filter(Boolean).slice(0, 3).join(' · ') || 'No contact'}
                               </span>
                             </span>
                             {g.vipLevel && g.vipLevel !== 'none' && (
@@ -1495,14 +1467,15 @@ function OrganizerField({
           </PopoverContent>
         </Popover>
 
-        {/* "+" quick add — create the CRM profile right away (user request) */}
+        {/* "+" quick add — opens the full Guest/Company Profile popup form
+            (user request: same form as CRM, POS customer info, front desk) */}
         <Button
           type="button"
           variant="outline"
           size="icon"
           className="size-9 shrink-0 rounded-lg"
-          aria-label="Add a new organizer to the Guest CRM"
-          title="Add new organizer to Guest CRM"
+          aria-label="Create a new Guest/Company Profile for the organizer"
+          title="Create a new Guest/Company Profile"
           onClick={() => setAddOpen(true)}
         >
           <UserPlus className="size-4" />
@@ -1510,114 +1483,19 @@ function OrganizerField({
       </div>
 
       {markInvalid && (
-        <p className="text-[11px] font-medium text-rose-600">Organizer is required — pick a CRM profile or add a new one</p>
+        <p className="text-[11px] font-medium text-rose-600">Organizer is required — pick a profile or create a new one</p>
       )}
       <p className="text-[10px] text-muted-foreground">
-        Free-typed names are linked (or added) to the Guest CRM on save
+        Linked to the CRM Guest/Company Profile database — free-typed names are created on save
       </p>
 
-      <AddGuestMiniForm
+      <GuestProfileFormDialog
         open={addOpen}
         onOpenChange={setAddOpen}
         presetName={values.organizerName}
-        onCreated={onCreated}
+        onSaved={(p) => onCreated(p as CrmGuest)}
       />
     </div>
-  )
-}
-
-/** Quick-add a guest profile to the CRM from the event form's "+". */
-function AddGuestMiniForm({
-  open, onOpenChange, presetName, onCreated,
-}: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
-  presetName?: string
-  onCreated: (g: CrmGuest) => void
-}) {
-  const [first, setFirst] = React.useState('')
-  const [last, setLast] = React.useState('')
-  const [phone, setPhone] = React.useState('')
-  const [email, setEmail] = React.useState('')
-
-  React.useEffect(() => {
-    if (open) {
-      const tokens = (presetName ?? '').split(/\s+/).filter(Boolean)
-      setFirst(tokens[0] ?? '')
-      setLast(tokens.slice(1).join(' ') ?? '')
-      setPhone('')
-      setEmail('')
-    }
-  }, [open, presetName])
-
-  const create = useMutation({
-    mutationFn: async () => {
-      if (!first.trim()) throw new Error('First name is required')
-      const p = normalizePhone(phone)
-      if (p && !isValidPhone(p)) throw new Error('Invalid phone — 10 digits, optionally with + country code')
-      if (email && !isValidEmail(email)) throw new Error('Invalid email address')
-      const res = await apiFetch<{ guest: CrmGuest }>('/api/guests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firstName: first.trim(),
-          lastName: last.trim() || first.trim(),
-          phone: p || null,
-          email: email.trim() || null,
-          notes: 'Added as event organizer (Events & Banquet)',
-        }),
-      })
-      return res.guest
-    },
-    onSuccess: (g) => onCreated(g),
-    onError: (e: Error) => toast.error(e.message || 'Could not add the guest'),
-  })
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-1.5">
-            <UserPlus className="size-4 text-orange-600" /> Add organizer to Guest CRM
-          </DialogTitle>
-          <DialogDescription>
-            Creates a CRM profile the event (and future bookings) can link to.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <Label htmlFor="ag-first" className="text-[11px] text-muted-foreground">First Name <span className="text-rose-500">*</span></Label>
-              <Input id="ag-first" value={first} onChange={(e) => setFirst(e.target.value)} className="h-8 rounded-lg text-[13px]" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="ag-last" className="text-[11px] text-muted-foreground">Last Name</Label>
-              <Input id="ag-last" value={last} onChange={(e) => setLast(e.target.value)} className="h-8 rounded-lg text-[13px]" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="ag-phone" className="text-[11px] text-muted-foreground">Phone</Label>
-            <Input id="ag-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+977 98XXXXXXXX" className="h-8 rounded-lg text-[13px]" />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="ag-email" className="text-[11px] text-muted-foreground">Email</Label>
-            <Input id="ag-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="organizer@example.com" className="h-8 rounded-lg text-[13px]" />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button
-            size="sm"
-            className="gap-1.5 bg-orange-600 font-bold text-white hover:bg-orange-700"
-            disabled={create.isPending || !first.trim()}
-            onClick={() => create.mutate()}
-          >
-            {create.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
-            Add to CRM
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -2514,6 +2392,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function CalendarTab() {
   const { data, isLoading, isError, error, refetch } = useEventData()
+  const invalidate = useBanquetInvalidator()
   const [month, setMonth] = React.useState(() => {
     const d = new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -2521,6 +2400,21 @@ function CalendarTab() {
   const [detail, setDetail] = React.useState<EventItem | null>(null)
   const [editing, setEditing] = React.useState<EventItem | null>(null)
   const [depositFor, setDepositFor] = React.useState<EventItem | null>(null)
+  // new-event-from-calendar (double-click on an empty day, user request)
+  const [createOpen, setCreateOpen] = React.useState(false)
+  const [presetDate, setPresetDate] = React.useState<Date | null>(null)
+  // drag-n-drop move state (user request: moving an event records a reason)
+  const [dragged, setDragged] = React.useState<EventItem | null>(null)
+  const [dropTarget, setDropTarget] = React.useState<string | null>(null)
+  const [moveFor, setMoveFor] = React.useState<{ event: EventItem; toKey: string } | null>(null)
+  const [moveReason, setMoveReason] = React.useState('')
+  // mirrors moveReason for the mutationFn (avoids stale-closure captures)
+  const moveReasonRef = React.useRef('')
+
+  const setReason = (v: string) => {
+    setMoveReason(v)
+    moveReasonRef.current = v
+  }
 
   const events = data?.events ?? []
 
@@ -2571,9 +2465,50 @@ function CalendarTab() {
     setMonth(next)
   }
 
+  /** Shift an event's start/end by whole days, landing its START on the
+   *  target day (keeps the function's duration + time-of-day intact). */
+  const applyMove = useMutation({
+    mutationFn: async ({ event, toKey }: { event: EventItem; toKey: string }) => {
+      const reason = moveReasonRef.current
+      if (!reason || !reason.trim()) throw new Error('A reason is required to move an event')
+      const start = new Date(event.startDate)
+      const end = new Date(event.endDate ?? event.startDate)
+      const fromKey = localDateKey(start)
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        throw new Error('This event has invalid dates and cannot be moved')
+      }
+      const dayShift =
+        (new Date(`${toKey}T00:00`).getTime() - new Date(`${fromKey}T00:00`).getTime())
+        / (24 * 60 * 60 * 1000)
+      if (!Number.isFinite(dayShift) || dayShift === 0) {
+        throw new Error('Drop the event on a different day')
+      }
+      const nextStart = new Date(start.getTime() + dayShift * 24 * 60 * 60 * 1000)
+      const nextEnd = new Date(end.getTime() + dayShift * 24 * 60 * 60 * 1000)
+      return apiFetch(`/api/events/${event.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          startDate: nextStart.toISOString(),
+          endDate: nextEnd.toISOString(),
+          moveReason: reason.trim(),
+        }),
+      })
+    },
+    onSuccess: (_, v) => {
+      toast.success(`Moved — ${v.event.name} now starts ${fmtDate(v.toKey)}`, {
+        description: 'Reason recorded on the event.',
+      })
+      setReason('')
+      setMoveFor(null)
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not move the event'),
+  })
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="icon" className="size-8 rounded-lg" onClick={() => step(-1)} aria-label="Previous month">
           <ChevronLeft className="size-4" />
         </Button>
@@ -2591,9 +2526,13 @@ function CalendarTab() {
         >
           Today
         </Button>
-        <Badge variant="outline" className="ml-auto text-[11px]">
+        <Badge variant="outline" className="text-[11px]">
           {events.filter((e) => e.status !== 'cancelled').length} booked
         </Badge>
+        <p className="ml-auto hidden items-center gap-1.5 text-[10px] font-medium text-muted-foreground md:flex">
+          <MoveRight className="size-3.5" />
+          Drag an event to another day to move it · double-click a day for a new event · double-click an event to open it
+        </p>
       </div>
 
       <Card className="min-h-0 flex-1 overflow-hidden py-0">
@@ -2619,13 +2558,38 @@ function CalendarTab() {
                 const dayEvents = byDay.get(key) ?? []
                 const inMonth = d.getMonth() === month.getMonth()
                 const isToday = key === todayKey
+                const isDropTarget = dropTarget === key
                 return (
                   <div
                     key={key}
+                    // drop target — moving an event here opens the reason dialog
+                    onDragOver={(e) => {
+                      if (!dragged) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      if (dropTarget !== key) setDropTarget(key)
+                    }}
+                    onDragLeave={() => { if (dropTarget === key) setDropTarget(null) }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDropTarget(null)
+                      if (dragged) {
+                        setReason('')
+                        setMoveFor({ event: dragged, toKey: key })
+                        setDragged(null)
+                      }
+                    }}
+                    // double-click on EMPTY space → New Event form for this day
+                    onDoubleClick={() => {
+                      setEditing(null)
+                      setPresetDate(d)
+                      setCreateOpen(true)
+                    }}
                     className={cn(
-                      'min-h-[76px] border-b border-r border-border p-1 last:border-r-0',
+                      'min-h-[76px] border-b border-r border-border p-1 last:border-r-0 transition-colors',
                       !inMonth && 'bg-muted/20',
                       inMonth && 'bg-card',
+                      isDropTarget && 'bg-orange-50 ring-2 ring-inset ring-orange-400 dark:bg-orange-950/40',
                     )}
                   >
                     <p className={cn(
@@ -2636,13 +2600,24 @@ function CalendarTab() {
                     </p>
                     <div className="space-y-0.5">
                       {dayEvents.slice(0, 2).map((e) => (
-                        <button
+                        <div
                           key={`${key}-${e.id}`}
-                          type="button"
-                          onClick={() => setDetail(e)}
-                          title={`${e.name} — ${fmtDateTime(e.startDate)} · ${e.expectedPax} pax`}
+                          draggable
+                          onDragStart={(ev) => {
+                            setDragged(e)
+                            ev.dataTransfer.effectAllowed = 'move'
+                            ev.dataTransfer.setData('text/plain', e.id)
+                          }}
+                          onDragEnd={() => { setDragged(null); setDropTarget(null) }}
+                          // double-click the chip → view the event (user request)
+                          onDoubleClick={(ev) => {
+                            ev.stopPropagation()
+                            setDetail(e)
+                          }}
+                          title={`${e.name} — ${fmtDateTime(e.startDate)} · ${e.expectedPax} pax${e.lastMoveReason ? ` · moved: ${e.lastMoveReason}` : ''}\nDouble-click to open · drag to another day to move`}
                           className={cn(
-                            'block w-full truncate rounded px-1 py-px text-left text-[9.5px] font-bold uppercase tracking-wide transition-colors hover:brightness-95',
+                            'block w-full cursor-grab truncate rounded px-1 py-px text-left text-[9.5px] font-bold uppercase tracking-wide transition-all hover:brightness-95 active:cursor-grabbing',
+                            dragged?.id === e.id && 'opacity-40',
                             e.status === 'completed'
                               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                               : e.status === 'in_progress'
@@ -2653,7 +2628,8 @@ function CalendarTab() {
                           )}
                         >
                           {e.name}
-                        </button>
+                          {e.lastMoveReason && <MoveRight className="ml-0.5 inline size-2.5 shrink-0" aria-label="Moved" />}
+                        </div>
                       ))}
                       {dayEvents.length > 2 && (
                         <p className="px-1 text-[9px] font-semibold text-muted-foreground">+{dayEvents.length - 2} more</p>
@@ -2674,11 +2650,63 @@ function CalendarTab() {
         onDeposit={(e) => { setDetail(null); setDepositFor(e) }}
       />
       <EventFormDialog
-        open={editing != null}
-        onOpenChange={(v) => { if (!v) setEditing(null) }}
+        open={editing != null || createOpen}
+        onOpenChange={(v) => { if (!v) { setEditing(null); setCreateOpen(false); setPresetDate(null) } }}
         initial={editing}
+        presetDate={presetDate}
       />
       <DepositDialog event={depositFor} onClose={() => setDepositFor(null)} />
+
+      {/* move-reason dialog (user request: moving an event records the
+          operational reason — who/when/why is stored on the event) */}
+      <Dialog open={moveFor != null} onOpenChange={(v) => { if (!v) { setMoveFor(null); setReason('') } }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <MoveRight className="size-4 text-orange-600" />
+              Move “{moveFor?.event.name}”
+            </DialogTitle>
+            <DialogDescription>
+              {moveFor && (
+                <>
+                  {fmtDate(localDateKey(new Date(moveFor.event.startDate)))} → <span className="font-semibold text-foreground">{fmtDate(moveFor.toKey)}</span>.
+                  Give the operational reason — it is recorded on the event with your name and time.
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="move-reason" className="text-[11px] text-muted-foreground">
+              Reason for the change <span className="text-rose-500">*</span>
+            </Label>
+            <textarea
+              id="move-reason"
+              autoFocus
+              value={moveReason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              placeholder="e.g. Organizer requested a later date; venue double-booked…"
+              className="w-full resize-none rounded-lg border border-input bg-transparent px-3 py-2 text-[13px] shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+            {applyMove.isError && (
+              <p className="text-[11px] font-medium text-rose-600">{(applyMove.error as Error)?.message}</p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" className="rounded-lg" onClick={() => { setMoveFor(null); setReason('') }}>
+              Cancel
+            </Button>
+            <Button
+              className="rounded-lg bg-orange-600 hover:bg-orange-700"
+              disabled={applyMove.isPending || !moveReason.trim()}
+              onClick={() => { if (moveFor) applyMove.mutate(moveFor) }}
+            >
+              {applyMove.isPending ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <MoveRight className="mr-1.5 size-3.5" />}
+              Move event
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

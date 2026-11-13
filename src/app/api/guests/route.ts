@@ -34,7 +34,11 @@ export async function GET(request: NextRequest) {
           { lastName: { contains: t } },
           { email: { contains: t } },
           { phone: { contains: t } },
+          { telephone: { contains: t } },
           { nationality: { contains: t } },
+          // Guest/Company Profile search (user request: company, VAT/PAN)
+          { companyName: { contains: t } },
+          { vatPanNumber: { contains: t } },
           // room number search — the ledger picker promises "or room no."
           { reservations: { some: { room: { number: { contains: t } } } } },
         ],
@@ -53,6 +57,15 @@ export async function GET(request: NextRequest) {
           id: true, firstName: true, lastName: true, email: true, phone: true,
           vipLevel: true, nationality: true, address: true, city: true, country: true,
           createdAt: true, updatedAt: true,
+          // Guest/Company Profile fields (user request: full profile form)
+          title: true, category: true, companyName: true, vatPanNumber: true,
+          telephone: true, website: true,
+          // loyalty + lifetime stats — the Guest/Company Profile sheet renders
+          // all of these; leaving them out of the select previously produced
+          // undefined → "Invalid time value" / VipBadge crashes (user report)
+          loyaltyPoints: true, loyaltyTier: true, preferences: true,
+          totalStays: true, totalRevenue: true, lastStayAt: true,
+          idType: true, idNumber: true, gender: true, dateOfBirth: true, notes: true,
           // reservations power BOTH the Guest Ledger picker's room/company
           // line AND the POS Room Service in-house guest list — the select
           // used to be search-only, which left RoomServiceView with
@@ -60,8 +73,11 @@ export async function GET(request: NextRequest) {
           reservations: {
             select: {
               id: true,
+              confirmationNo: true,
               company: true,
               status: true,
+              checkIn: true,
+              checkOut: true,
               room: { select: { number: true } },
             },
             take: 5,
@@ -97,6 +113,8 @@ export async function POST(request: NextRequest) {
       firstName, lastName, email, phone, nationality,
       idType, idNumber, dateOfBirth, gender, address, city, country,
       vipLevel,
+      // Guest/Company Profile form fields (user request)
+      title, category, companyName, vatPanNumber, telephone, website,
     } = body
 
     if (!firstName || !lastName) {
@@ -122,6 +140,12 @@ export async function POST(request: NextRequest) {
         city: city || null,
         country: country || null,
         vipLevel: vipLevel || 'none',
+        title: title || null,
+        category: category || null,
+        companyName: companyName || null,
+        vatPanNumber: vatPanNumber || null,
+        telephone: telephone || null,
+        website: website || null,
       },
     }))
 

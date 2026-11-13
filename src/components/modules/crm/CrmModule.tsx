@@ -9,7 +9,7 @@ import { useNavigationStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
 const CRM_TABS = [
-  { id: 'profiles', label: 'Guest Profiles', icon: Contact },
+  { id: 'profiles', label: 'Guest/Company Profile', icon: Contact },
   { id: 'loyalty', label: 'Loyalty Program', icon: Award },
   { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
 ]
@@ -26,7 +26,7 @@ export function CrmModule() {
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Guest CRM</h1>
           <p className="text-xs text-muted-foreground">
-            Manage guest profiles, loyalty programs, and marketing campaigns
+            Manage guest &amp; company profiles, loyalty programs, and marketing campaigns
           </p>
         </div>
       </div>

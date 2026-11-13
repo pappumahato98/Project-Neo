@@ -90,6 +90,39 @@ export async function POST(request: NextRequest) {
 
     afterMutation('employees')
     broadcastEvent('employee:created', employee)
+
+    // ── HR & Payroll ↔ Guest/Company Profile link (user request): every
+    //    employee also gets a CRM profile with category "Staff" so staff can
+    //    be booked / billed / picked in the linked modules (POS customer
+    //    info, front-desk, banquet organizer). Idempotent — an existing
+    //    profile with the same name is reused, not duplicated. ──
+    try {
+      const existing = await db.guest.findFirst({
+        where: {
+          propertyId,
+          firstName: body.firstName,
+          lastName: body.lastName,
+        },
+      })
+      if (!existing) {
+        await db.guest.create({
+          data: {
+            propertyId,
+            firstName: body.firstName,
+            lastName: body.lastName,
+            category: 'Staff',
+            title: body.gender === 'female' ? 'Mrs' : body.gender === 'male' ? 'Mr' : null,
+            email: body.email || null,
+            phone: body.phone || null,
+            notes: `Staff profile — ${body.position || 'employee'} (${body.department || 'department'}), linked from HR & Payroll`,
+          },
+        })
+        afterMutation('guests')
+      }
+    } catch {
+      // The CRM link is best-effort — employee creation must never fail on it
+    }
+
     return NextResponse.json({ employee }, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

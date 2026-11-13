@@ -325,6 +325,25 @@ export async function apiFetch<T = unknown>(
       // JSON parse failed — fall through to generic message
     }
     if (errData?.error && typeof errData.error === 'string') {
+      // 409 room-conflict responses carry a structured `conflict` payload —
+      // keep it on the thrown Error so reservation dialogs can render the
+      // who/when details instead of a bare "CONFLICT" (user request: same
+      // room must not be re-reserved without a clear explanation).
+      if (errData.error === 'CONFLICT' && errData.conflict && typeof errData.conflict === 'object') {
+        const conflict = errData.conflict as {
+          confirmationNo?: string
+          guestName?: string
+          roomNumber?: string
+          checkIn?: string
+          checkOut?: string
+          status?: string
+        }
+        const err = new Error(
+          `Room ${conflict.roomNumber ?? ''} is already reserved (${conflict.guestName ?? 'another guest'}${conflict.confirmationNo ? `, ${conflict.confirmationNo}` : ''}). Pick another room or date range.`,
+        ) as Error & { conflict?: typeof conflict }
+        err.conflict = conflict
+        throw err
+      }
       if (errData.retryAfter && typeof errData.retryAfter === 'number') {
         throw new Error(`${errData.error} Try again in ${errData.retryAfter}s.`)
       }

@@ -53,6 +53,8 @@ export async function PATCH(
       'idType', 'idNumber', 'dateOfBirth', 'gender', 'address',
       'city', 'country', 'vipLevel', 'preferences', 'loyaltyPoints',
       'loyaltyTier', 'notes',
+      // Guest/Company Profile form fields (user request)
+      'title', 'category', 'companyName', 'vatPanNumber', 'telephone', 'website',
     ]
 
     const data: Record<string, unknown> = {}

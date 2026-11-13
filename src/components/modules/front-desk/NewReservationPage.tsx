@@ -13,7 +13,7 @@ import {
   ChevronRight, Pencil, Shield, Copy, Wifi, Car, Utensils,
   Tv, Dumbbell, Waves, Coffee, Eye, EyeOff, Star,
   CalendarCheck, Check, CheckIcon, ArrowRight, Moon, Receipt, Baby, Wallet,
-  ClipboardList, Tag, ShieldCheck, TrendingUp, ListChecks,
+  ClipboardList, Tag, ShieldCheck, TrendingUp, ListChecks, AlertTriangle, CalendarX,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,6 +36,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { EmptyState, FieldError, LoadingState, NoResultsInline, ValidationSummary } from '@/components/shared/states'
+import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 import type { DateRange } from 'react-day-picker'
 
 // ─── Types ────────────────────────────────────────────────────────────────
@@ -46,6 +47,7 @@ interface NewReservationDialogProps {
   onCreated?: (reservation: Record<string, unknown>) => void
 }
 
+// ── Data Types ──
 interface RoomData {
   id: string
   number: string
@@ -99,6 +101,19 @@ interface GuestData {
   address?: string | null
   city?: string | null
   country?: string | null
+}
+
+/** A reservation overlapping the picked date range — powers the
+ *  "already reserved" marking on the room grid (user request: the same
+ *  room must not be reserved twice). */
+interface OverlapReservation {
+  id: string
+  confirmationNo: string
+  status: string
+  checkIn: string
+  checkOut: string
+  roomId: string | null
+  guest?: { firstName?: string; lastName?: string } | null
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────
@@ -289,24 +304,9 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   const [guestSearchQuery, setGuestSearchQuery] = useState('')
   const [guestSearchOpen, setGuestSearchOpen] = useState(false)
   const [selectedGuest, setSelectedGuest] = useState<GuestData | null>(null)
-  const [createNewGuest, setCreateNewGuest] = useState(false)
-  const [guestProfileExpanded, setGuestProfileExpanded] = useState(false)
-  const [guestFields, setGuestFields] = useState({
-    title: '',
-    firstName: '',
-    lastName: '',
-    email: '',
-    phone: '',
-    nationality: '',
-    dateOfBirth: '',
-    gender: '',
-    idType: '',
-    idNumber: '',
-    address: '',
-    city: '',
-    country: '',
-    vipLevel: 'none',
-  })
+  // shared Guest/Company Profile popup (user request: linked CRM profile
+  // creation happens through the popup form, not an inline mini-form)
+  const [profileFormOpen, setProfileFormOpen] = useState(false)
 
   // ── Stay Details State ──
   const [reservationType, setReservationType] = useState('individual')
@@ -333,6 +333,17 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   // ── Validation State ──
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
+  // 409 room-conflict details from the API (user request: never silently
+  // re-reserve an already-reserved room)
+  const [conflictOpen, setConflictOpen] = useState(false)
+  const [conflictData, setConflictData] = useState<{
+    confirmationNo?: string
+    guestName?: string
+    roomNumber?: string
+    checkIn?: string
+    checkOut?: string
+    status?: string
+  } | null>(null)
 
   // ── Refs ──
   const guestSearchRef = useRef<HTMLDivElement>(null)
@@ -389,6 +400,31 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     enabled: debouncedSearch.trim().length >= 2,
   })
 
+  // ── Occupancy for the SELECTED date range (user request: a room that is
+  //    already reserved must not be bookable again for overlapping dates).
+  //    Fetches every active reservation overlapping [checkIn, checkOut] and
+  //    maps roomId → the blocking reservation so the room grid can disable
+  //    those rooms and explain WHY they're unavailable. ──
+  const { data: overlapData } = useQuery({
+    queryKey: ['reservations-overlap', pid, checkInDate, checkOutDate],
+    queryFn: () => apiFetch<{ reservations: OverlapReservation[] }>(
+      `/api/reservations?dateFrom=${encodeURIComponent(checkInDate)}&dateTo=${encodeURIComponent(checkOutDate)}`,
+    ),
+    enabled: !!checkInDate && !!checkOutDate && checkOutDate > checkInDate,
+    staleTime: 15_000,
+  })
+
+  const reservedRooms = useMemo(() => {
+    const map = new Map<string, OverlapReservation>()
+    for (const r of overlapData?.reservations ?? []) {
+      if (!r.roomId || ['cancelled', 'no_show'].includes(r.status)) continue
+      // keep the reservation that blocks the longest (first is fine — any
+      // overlap makes the room unavailable for the picked range)
+      if (!map.has(r.roomId)) map.set(r.roomId, r)
+    }
+    return map
+  }, [overlapData])
+
   // ── Derived Data ──
   const rooms: RoomData[] = useMemo(() => roomsData?.rooms || [], [roomsData])
   const roomTypes: RoomTypeData[] = useMemo(() => roomsData?.roomTypes || [], [roomsData])
@@ -410,6 +446,13 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     }
     return filtered
   }, [availableRooms, roomFilterType, roomFilterFloor, roomFilterStatus])
+
+  /** Rooms still selectable for the chosen dates — reserved rooms are
+   *  filtered out of the "N rooms available" count (user request). */
+  const freeRooms = useMemo(
+    () => filteredRooms.filter((r) => !reservedRooms.has(r.id)),
+    [filteredRooms, reservedRooms],
+  )
 
   const availableFloors = useMemo(() => {
     const floors = new Set(availableRooms.map((r) => r.floor))
@@ -467,6 +510,9 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   // ── When a room is selected, auto-populate room type and rate ──
   const handleRoomSelect = useCallback((room: RoomData) => {
+    // a room reserved for the picked range can never be selected (user
+    // request: no double-booking of the same room)
+    if (reservedRooms.has(room.id)) return
     setSelectedRoom(room)
     setSelectedRoomTypeId(room.typeId)
     const rt = roomTypes.find((t) => t.id === room.typeId)
@@ -481,7 +527,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
       const fallbackRate = DEFAULT_RATES[rt.code] || 5000
       setRoomRate(fallbackRate)
     }
-  }, [roomTypes])
+  }, [roomTypes, reservedRooms])
 
   // ── When rate plan changes, update rate ──
   const handleRatePlanChange = useCallback((ratePlanId: string) => {
@@ -495,26 +541,8 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   // ── When guest is selected, auto-fill ──
   const handleGuestSelect = useCallback((guest: GuestData) => {
     setSelectedGuest(guest)
-    setCreateNewGuest(false)
     setGuestSearchOpen(false)
     setGuestSearchQuery(`${guest.firstName} ${guest.lastName}`)
-    setGuestProfileExpanded(true)
-    setGuestFields({
-      title: '',
-      firstName: guest.firstName,
-      lastName: guest.lastName,
-      email: guest.email || '',
-      phone: guest.phone || '',
-      nationality: guest.nationality || '',
-      dateOfBirth: guest.dateOfBirth ? toDateOnly(new Date(guest.dateOfBirth)) : '',
-      gender: guest.gender || '',
-      idType: guest.idType || '',
-      idNumber: guest.idNumber || '',
-      address: guest.address || '',
-      city: guest.city || '',
-      country: guest.country || '',
-      vipLevel: guest.vipLevel || 'none',
-    })
     if (sameAsGuest) {
       setBookingContact((prev) => ({
         ...prev,
@@ -526,30 +554,10 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     }
   }, [sameAsGuest])
 
-  // ── Reset guest fields when switching to new guest ──
-  const handleCreateNewGuestToggle = useCallback(() => {
-    setCreateNewGuest(true)
-    setSelectedGuest(null)
-    setGuestSearchQuery('')
-    setGuestProfileExpanded(false)
-    setGuestFields({
-      title: '', firstName: '', lastName: '', email: '', phone: '',
-      nationality: '', dateOfBirth: '', gender: '', idType: '', idNumber: '',
-      address: '', city: '', country: '', vipLevel: 'none',
-    })
-  }, [])
-
   // ── Clear selected guest ──
   const handleClearGuest = useCallback(() => {
     setSelectedGuest(null)
     setGuestSearchQuery('')
-    setCreateNewGuest(false)
-    setGuestProfileExpanded(false)
-    setGuestFields({
-      title: '', firstName: '', lastName: '', email: '', phone: '',
-      nationality: '', dateOfBirth: '', gender: '', idType: '', idNumber: '',
-      address: '', city: '', country: '', vipLevel: 'none',
-    })
   }, [])
 
   // ── Special request chips toggle ──
@@ -569,31 +577,9 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   // ── Create Reservation Mutation ──
   const createReservation = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => {
-      // If no guest selected, create new guest first
-      if (!selectedGuest && guestFields.firstName && guestFields.lastName) {
-        const guestPayload: Record<string, unknown> = {
-          firstName: guestFields.firstName,
-          lastName: guestFields.lastName,
-          email: guestFields.email || null,
-          phone: guestFields.phone || null,
-          nationality: guestFields.nationality || null,
-          gender: guestFields.gender || null,
-          dateOfBirth: guestFields.dateOfBirth || null,
-          idType: guestFields.idType || null,
-          idNumber: guestFields.idNumber || null,
-          address: guestFields.address || null,
-          city: guestFields.city || null,
-          country: guestFields.country || null,
-          vipLevel: guestFields.vipLevel || 'none',
-        }
-        const newGuest = await apiFetch('/api/guests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(guestPayload),
-        })
-        payload.guestId = newGuest.guest.id
-      }
-
+      // The guest is always a linked CRM profile — either picked from the
+      // search or created through the shared Guest/Company Profile popup
+      // (user request), so the reservation always carries a guestId.
       return apiFetch('/api/reservations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -609,9 +595,18 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
       onOpenChange(false)
     },
     onError: (err: Error) => {
-      toast.error('Creation Failed', {
-        description: err.message,
-      })
+      // 409 room conflict — surface the structured details (who holds the
+      // room, which dates) in a dedicated dialog instead of a bare toast
+      // (user request: same room must not be re-reserved silently)
+      const conflict = (err as Error & { conflict?: { confirmationNo?: string; guestName?: string; roomNumber?: string; checkIn?: string; checkOut?: string; status?: string } }).conflict
+      if (conflict) {
+        setConflictData(conflict)
+        setConflictOpen(true)
+      } else {
+        toast.error('Creation Failed', {
+          description: err.message,
+        })
+      }
     },
     onSettled: () => {
       setIsSubmitting(false)
@@ -621,8 +616,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   // ── Validation ──
   const validate = useCallback((): boolean => {
     const errs: Record<string, string> = {}
-    if (!guestFields.firstName.trim()) errs.guestFirstName = 'First name is required'
-    if (!guestFields.lastName.trim()) errs.guestLastName = 'Last name is required'
+    if (!selectedGuest) errs.guest = 'Search an existing guest or create a Guest/Company Profile'
     if (!checkInDate) errs.checkIn = 'Check-in date is required'
     if (!checkOutDate) errs.checkOut = 'Check-out date is required'
     if (checkInDate && checkOutDate && checkOutDate <= checkInDate) {
@@ -631,7 +625,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     if (!selectedRoom && !selectedRoomTypeId) errs.room = 'Room or room type is required'
     setErrors(errs)
     return Object.keys(errs).length === 0
-  }, [guestFields.firstName, guestFields.lastName, checkInDate, checkOutDate, selectedRoom, selectedRoomTypeId])
+  }, [selectedGuest, checkInDate, checkOutDate, selectedRoom, selectedRoomTypeId])
 
   // ── Submit Handler ──
   const handleSubmit = useCallback(() => {
@@ -693,18 +687,6 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     bookingContactType, bookingContact, createReservation,
   ])
 
-  // ── Update guest field helper ──
-  const updateGuestField = useCallback((field: string, value: string) => {
-    setGuestFields((prev) => ({ ...prev, [field]: value }))
-    if (errors[`guest${field}`]) {
-      setErrors((prev) => {
-        const next = { ...prev }
-        delete next[`guest${field}`]
-        return next
-      })
-    }
-  }, [errors])
-
   // ── Review helpers ──
   const selectedRatePlan = useMemo(() => {
     if (!selectedRatePlanId) return null
@@ -730,10 +712,10 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
   const canGoNext = useMemo(() => {
     if (step === 1) return checkInDate !== '' && checkOutDate !== ''
-    if (step === 2) return selectedRoom !== null && roomRate > 0
+    if (step === 2) return selectedRoom !== null && roomRate > 0 && !reservedRooms.has(selectedRoom.id)
     // Steps 3 (Details) and 4 (Guest) always allow next/submit
     return true
-  }, [step, checkInDate, checkOutDate, selectedRoom, roomRate])
+  }, [step, checkInDate, checkOutDate, selectedRoom, roomRate, reservedRooms])
 
   const handleNext = useCallback(() => {
     if (step === 1 && (!checkInDate || !checkOutDate)) {
@@ -932,7 +914,12 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
             </SelectContent>
           </Select>
           <span className="ml-auto text-xs text-muted-foreground">
-            {filteredRooms.length} room{filteredRooms.length !== 1 ? 's' : ''} available
+            {freeRooms.length} room{freeRooms.length !== 1 ? 's' : ''} available
+            {filteredRooms.length > freeRooms.length && (
+              <span className="ml-1 text-amber-600" title="Rooms already reserved for the selected dates">
+                · {filteredRooms.length - freeRooms.length} reserved
+              </span>
+            )}
           </span>
         </div>
 
@@ -950,6 +937,11 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-1">
             {filteredRooms.map((room) => {
               const isSelected = selectedRoom?.id === room.id
+              // a reservation already covers this room for the picked dates
+              // (user request: same room can never be double-booked) — the
+              // card stays visible but is disabled and explains the block
+              const blocking = reservedRooms.get(room.id)
+              const isReserved = !!blocking
               const amenities = parseAmenities(room.type.amenities)
               const amenityCount = amenities.length
               const keyAmenities = amenities.slice(0, 3)
@@ -961,14 +953,22 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                   key={room.id}
                   type="button"
                   variant="outline"
+                  disabled={isReserved}
                   onClick={() => handleRoomSelect(room)}
                   className={cn(
-                    'h-auto w-full text-left p-4 rounded-xl border-2 transition-all',
-                    isSelected
-                      ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
-                      : 'border-border/60 hover:border-border bg-card',
+                    'relative h-auto w-full text-left p-4 rounded-xl border-2 transition-all',
+                    isReserved
+                      ? 'cursor-not-allowed border-border/40 bg-muted/40 opacity-70'
+                      : isSelected
+                        ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
+                        : 'border-border/60 hover:border-border bg-card',
                   )}
                 >
+                  {isReserved && (
+                    <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      Reserved
+                    </span>
+                  )}
                   <div className="space-y-2 w-full">
                     {/* Room number + type */}
                     <div className="flex items-start justify-between">
@@ -989,6 +989,17 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                       <span>·</span>
                       <span>{amenityCount} amenities</span>
                     </div>
+
+                    {/* blocking reservation — WHO holds the room for these dates */}
+                    {isReserved && blocking && (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                        {blocking.guest ? `${blocking.guest.firstName ?? ''} ${blocking.guest.lastName ?? ''}`.trim() : 'Another guest'}
+                        {' · '}{blocking.confirmationNo}
+                        <span className="block text-[10px] text-muted-foreground">
+                          {new Date(blocking.checkIn).toLocaleDateString()} → {new Date(blocking.checkOut).toLocaleDateString()}
+                        </span>
+                      </p>
+                    )}
 
                     {/* Key amenities */}
                     {keyAmenities.length > 0 && (
@@ -1237,175 +1248,103 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   const renderGuestStep = () => {
     const guestDisplayName = selectedGuest
       ? `${selectedGuest.firstName} ${selectedGuest.lastName}`
-      : createNewGuest
-        ? `${guestFields.firstName} ${guestFields.lastName}`.trim() || '—'
-        : '—'
+      : '—'
 
     return (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Left: Guest search/creation */}
         <div className="space-y-3">
-          {!createNewGuest ? (
-            <>
-              {/* Guest Search Combobox */}
-              <div className="relative" ref={guestSearchRef}>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    className="h-10 text-sm pl-10 pr-10"
-                    placeholder="Search guests by name or email…"
-                    value={guestSearchQuery}
-                    onChange={(e) => {
-                      setGuestSearchQuery(e.target.value)
-                      setGuestSearchOpen(true)
-                      if (selectedGuest) setSelectedGuest(null)
-                    }}
-                    onFocus={() => setGuestSearchOpen(true)}
-                  />
-                  {(guestSearchQuery || selectedGuest) && (
-                    <button
-                      onClick={handleClearGuest}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Search dropdown */}
-                {guestSearchOpen && guestsLoading && (
-                  <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg p-3 flex items-center justify-center">
-                    <LoadingState variant="inline" label="Searching guests…" />
-                  </div>
-                )}
-                {guestSearchOpen && !guestsLoading && guestSearchResults.length > 0 && (
-                  <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                    {guestSearchResults.map((guest) => (
-                      <button
-                        key={guest.id}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-accent text-left border-b border-border/50 last:border-0 transition-colors"
-                        onClick={() => handleGuestSelect(guest)}
-                      >
-                        <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
-                          <User className="h-4 w-4 text-muted-foreground" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-medium truncate">
-                            {guest.firstName} {guest.lastName}
-                          </div>
-                          <div className="text-xs text-muted-foreground truncate">
-                            {guest.email || guest.phone || '—'}
-                          </div>
-                        </div>
-                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {guestSearchOpen && !guestsLoading && debouncedSearch.length >= 2 && guestSearchResults.length === 0 && (
-                  <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg overflow-hidden">
-                    <NoResultsInline
-                      query={debouncedSearch}
-                      searchLabel="guests"
-                      onClear={() => setGuestSearchQuery('')}
-                    />
-                  </div>
+          <>
+            {/* Guest Search Combobox */}
+            <div className="relative" ref={guestSearchRef}>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  className="h-10 text-sm pl-10 pr-10"
+                  placeholder="Search guests by name, company, phone…"
+                  value={guestSearchQuery}
+                  onChange={(e) => {
+                    setGuestSearchQuery(e.target.value)
+                    setGuestSearchOpen(true)
+                    if (selectedGuest) setSelectedGuest(null)
+                  }}
+                  onFocus={() => setGuestSearchOpen(true)}
+                />
+                {(guestSearchQuery || selectedGuest) && (
+                  <button
+                    onClick={handleClearGuest}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 )}
               </div>
 
-              {/* Selected guest indicator */}
-              {selectedGuest && (
-                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  <span className="text-sm font-medium text-emerald-600">
-                    {selectedGuest.firstName} {selectedGuest.lastName}
-                  </span>
+              {/* Search dropdown */}
+              {guestSearchOpen && guestsLoading && (
+                <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg p-3 flex items-center justify-center">
+                  <LoadingState variant="inline" label="Searching guests…" />
                 </div>
               )}
+              {guestSearchOpen && !guestsLoading && guestSearchResults.length > 0 && (
+                <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                  {guestSearchResults.map((guest) => (
+                    <button
+                      key={guest.id}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-accent text-left border-b border-border/50 last:border-0 transition-colors"
+                      onClick={() => handleGuestSelect(guest)}
+                    >
+                      <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                        <User className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium truncate">
+                          {guest.firstName} {guest.lastName}
+                        </div>
+                        <div className="text-xs text-muted-foreground truncate">
+                          {guest.email || guest.phone || '—'}
+                        </div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {guestSearchOpen && !guestsLoading && debouncedSearch.length >= 2 && guestSearchResults.length === 0 && (
+                <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg overflow-hidden">
+                  <NoResultsInline
+                    query={debouncedSearch}
+                    searchLabel="guests"
+                    onClear={() => setGuestSearchQuery('')}
+                  />
+                </div>
+              )}
+            </div>
 
-              {/* New guest link */}
-              <button
-                type="button"
-                onClick={handleCreateNewGuestToggle}
-                className="text-xs text-primary hover:underline"
-              >
-                + New guest instead
-              </button>
-            </>
-          ) : (
-            <>
-              {/* New guest form */}
-              <div className="rounded-xl border border-border/60 bg-secondary/30 p-3.5 space-y-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium inline-flex items-center gap-1.5">
-                    <User className="h-3.5 w-3.5 text-muted-foreground" />
-                    Full name
-                  </Label>
-                  <Input
-                    className={cn(
-                      'h-9 text-sm',
-                      (errors.guestFirstName || errors.guestLastName) && 'border-destructive',
-                    )}
-                    placeholder="Full name"
-                    aria-invalid={!!(errors.guestFirstName || errors.guestLastName) || undefined}
-                    value={`${guestFields.firstName} ${guestFields.lastName}`.trim()}
-                    onChange={(e) => {
-                      const parts = e.target.value.trim().split(/\s+/)
-                      setGuestFields((prev) => ({
-                        ...prev,
-                        firstName: parts[0] || '',
-                        lastName: parts.slice(1).join(' ') || '',
-                      }))
-                      setErrors((prev) => {
-                        const next = { ...prev }
-                        delete next.guestFirstName
-                        delete next.guestLastName
-                        return next
-                      })
-                    }}
-                  />
-                  {(errors.guestFirstName || errors.guestLastName) && (
-                    <FieldError>Guest name is required</FieldError>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium inline-flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                    Email address
-                  </Label>
-                  <Input
-                    className="h-9 text-sm"
-                    type="email"
-                    placeholder="Email address"
-                    value={guestFields.email}
-                    onChange={(e) => updateGuestField('email', e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-medium inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                    Phone (optional)
-                  </Label>
-                  <Input
-                    className="h-9 text-sm"
-                    placeholder="Phone (optional)"
-                    value={guestFields.phone}
-                    onChange={(e) => updateGuestField('phone', e.target.value)}
-                  />
-                </div>
+            {/* Selected guest indicator */}
+            {selectedGuest && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                <span className="text-sm font-medium text-emerald-600">
+                  {selectedGuest.firstName} {selectedGuest.lastName}
+                </span>
               </div>
+            )}
+            {errors.guest && (
+              <p className="text-xs font-medium text-destructive">{errors.guest}</p>
+            )}
 
-              {/* Back to search link */}
-              <button
-                type="button"
-                onClick={handleClearGuest}
-                className="text-xs text-primary hover:underline inline-flex items-center gap-1"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                Pick an existing guest
-              </button>
-            </>
-          )}
+            {/* New profile — shared Guest/Company Profile popup form
+                (user request: linked CRM creation goes through the popup) */}
+            <Button
+              type="button"
+              variant="outline"
+              className="h-8 gap-1.5 rounded-lg text-xs font-semibold"
+              onClick={() => setProfileFormOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5" /> New Guest/Company Profile
+            </Button>
+          </>
         </div>
 
         {/* Right: Booking review panel */}
@@ -1654,6 +1593,69 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
         {/* Footer */}
         {renderFooter()}
       </DialogContent>
+
+      {/* Room-conflict dialog — the room was reserved by someone else for
+          overlapping dates while this form was open (user request) */}
+      <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <CalendarX className="size-5 text-amber-600" />
+              Room already reserved
+            </DialogTitle>
+            <DialogDescription>
+              Another active reservation overlaps the dates you picked — the
+              same room cannot be booked twice.
+            </DialogDescription>
+          </DialogHeader>
+          {conflictData && (
+            <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-[13px] dark:border-amber-900 dark:bg-amber-950/30">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <AlertTriangle className="size-3.5 text-amber-600" />
+                Room {conflictData.roomNumber ?? '—'} — {conflictData.guestName ?? 'another guest'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {conflictData.confirmationNo ? `Reservation ${conflictData.confirmationNo} · ` : ''}
+                {conflictData.checkIn ? new Date(conflictData.checkIn).toLocaleDateString() : ''} → {conflictData.checkOut ? new Date(conflictData.checkOut).toLocaleDateString() : ''}
+              </p>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              className="rounded-lg"
+              onClick={() => { setConflictOpen(false); setStep(1) }}
+            >
+              Change dates
+            </Button>
+            <Button
+              className="rounded-lg"
+              onClick={() => { setConflictOpen(false); setStep(2) }}
+            >
+              Pick another room
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Shared Guest/Company Profile popup (user request: linked CRM
+          profile creation from the front-desk existing-guest flow) */}
+      <GuestProfileFormDialog
+        open={profileFormOpen}
+        onOpenChange={setProfileFormOpen}
+        presetName={guestSearchQuery.trim() || undefined}
+        onSaved={(p: GuestProfileInput) => {
+          handleGuestSelect({
+            id: p.id ?? '',
+            firstName: p.firstName ?? '',
+            lastName: p.lastName ?? '',
+            email: p.email ?? null,
+            phone: p.phone ?? null,
+            nationality: p.nationality ?? null,
+            vipLevel: p.vipLevel ?? 'none',
+          })
+        }}
+      />
     </Dialog>
   )
 }

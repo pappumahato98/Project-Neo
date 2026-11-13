@@ -113,6 +113,7 @@ model Property {
   roomRestrictions       RoomRestriction[]
   dailyRates             DailyRate[]
   guests                 Guest[]
+  guestCategories       GuestCategory[]
   folios                 Folio[]
   folioTransactions      FolioTransaction[]
   folioPayments          FolioPayment[]
@@ -327,10 +328,34 @@ model DailyRate {
 }
 
 // ─── GUEST / CRM ──────────────────────────────────────────────
+
+/** Guest/Company Profile categories (user request: Individual / Company /
+ *  Staff / Bank / Wallet + custom ones created through the "+" button).
+ *  Seeded with the defaults on first list request. */
+model GuestCategory {
+  id         String   @id @default(cuid())
+  name       String
+  color      String?  // optional accent for badges
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([name, propertyId])
+  @@index([propertyId])
+}
+
 model Guest {
   id            String    @id @default(cuid())
   firstName     String
   lastName      String
+  // ── Guest/Company Profile form fields (user request: Mr/Mrs/Miss selector,
+  //    category selector with "+" create, company + VAT/PAN, contacts) ──
+  title         String?   // Mr, Mrs, Miss
+  category      String?   // Individual, Company, Staff, Bank, Wallet… (GuestCategory)
+  companyName   String?
+  vatPanNumber  String?
+  telephone     String?
+  website       String?
   email         String?
   phone         String?
   nationality   String?
@@ -986,6 +1011,11 @@ model Event {
   depositAmount  Float    @default(0)
   depositPaid    Float    @default(0)
   notes          String?
+  // ── calendar drag-n-drop audit trail (user request: moving an event on
+  //    the calendar records WHO moved it, WHEN, and the operational reason) ──
+  lastMoveReason  String?
+  lastMovedAt     DateTime?
+  lastMovedBy     String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   propertyId     String   @default("prop-001")

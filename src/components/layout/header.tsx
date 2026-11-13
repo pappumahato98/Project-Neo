@@ -759,7 +759,11 @@ function PosOrderTypeNav({ isTerminal, isBanquet }: { isTerminal: boolean; isBan
     <div role="group" aria-label="Order type" className="flex shrink-0 items-center gap-1">
       {showPills && pills.map((p) => {
         const Icon = p.icon
-        const active = orderType === p.id
+        // Only the TERMINAL page shows a pill as active/pressed. On the
+        // Banquet page (or any other POS page) no order-type pill may look
+        // selected alongside the highlighted Banquet tab — that duplicate
+        // "clicked" state was confusing (user request, blue-circle fix).
+        const active = isTerminal && orderType === p.id
         return (
           <button
             key={p.id}

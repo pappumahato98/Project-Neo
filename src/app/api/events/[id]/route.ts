@@ -70,6 +70,15 @@ export async function PATCH(
     if (body.depositAmount !== undefined) data.depositAmount = body.depositAmount
     if (body.depositPaid !== undefined) data.depositPaid = body.depositPaid
     if (body.notes !== undefined) data.notes = body.notes
+    // ── calendar drag-n-drop audit trail (user request: moving an event
+    //    records the operational reason) ──
+    if (body.moveReason !== undefined) {
+      const reason = String(body.moveReason ?? '').trim()
+      if (!reason) return cachedError('A reason is required to move an event', 400)
+      data.lastMoveReason = reason
+      data.lastMovedAt = new Date()
+      data.lastMovedBy = `${auth.user.firstName} ${auth.user.lastName}`.trim() || 'Unknown'
+    }
 
     // ── field validation on edits (user request: verified phone + email,
     //    mandatory venue / dates on the create form; edits keep the same
