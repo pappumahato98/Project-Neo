@@ -59,6 +59,7 @@ export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>
     'System Config': 'full',
     Security: 'full',
     'Audit Logs': 'full',
+    'Secret Management': 'full',
   },
   gm: {
     Reservations: 'full',
@@ -89,6 +90,7 @@ export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>
     'System Config': 'none',
     Security: 'view',
     'Audit Logs': 'view',
+    'Secret Management': 'view',
   },
   manager: {
     Reservations: 'full',
@@ -119,6 +121,7 @@ export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
   supervisor: {
     Reservations: 'full',
@@ -149,6 +152,7 @@ export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
   staff: {
     Reservations: 'view',
@@ -179,6 +183,7 @@ export const DEFAULT_PERMISSIONS: Record<string, Record<string, PermissionLevel>
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
 }
 
@@ -203,6 +208,7 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     'import-export': 'System Config',
     'feature-flags': 'System Config',
     'api-keys': 'System Config',
+    'secrets-management': 'Secret Management',
     integrations: 'System Config',
     'cache-management': 'System Config',
     'system-logs': 'Audit Logs',

@@ -27,7 +27,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
       return cachedError('Webhook not found', 404)
     }
 
-    return cachedJson({ subscription }, request, { tier: 'medium' })
+    // SECURITY: mask the signing secret in detail responses
+    const sanitized = { ...subscription, secret: subscription.secret ? '••••••••' : null }
+    return cachedJson({ subscription: sanitized }, request, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Webhook GET error:', error)
@@ -233,7 +235,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const subscription = await db.webhookSubscription.update({
       where: { id },
-      data: { secret: newSecret },
+      data: { secret: encryptIfNeeded(newSecret) }, // encrypted at rest
     })
 
     return NextResponse.json(

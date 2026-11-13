@@ -13,6 +13,7 @@ import { DatabaseManagementView } from './DatabaseManagementView'
 import { ImportExportView } from './ImportExportView'
 import { FeatureFlagsView } from './FeatureFlagsView'
 import { ApiKeysView } from './ApiKeysView'
+import { SecretsManagementView } from './SecretsManagementView'
 import { IntegrationsView } from './IntegrationsView'
 import { CacheManagementView } from './CacheManagementView'
 import { SystemLogsView } from './SystemLogsView'
@@ -46,6 +47,8 @@ export default function AdminModule() {
       return <FeatureFlagsView />
     case 'api-keys':
       return <ApiKeysView />
+    case 'secrets-management':
+      return <SecretsManagementView />
     case 'integrations':
       return <IntegrationsView />
     case 'cache-management':

@@ -12,6 +12,9 @@ export type SecurityEventType =
   | 'permission_denied'
   | 'token_replay_detected' | 'token_family_revoked'
   | 'logout_all_devices'
+  // Secret Management vault events
+  | 'master_key_rotated' | 'master_key_revoked'
+  | 'suspicious_secret_access' | 'secret_hard_deleted'
 
 export type SecurityLevel = 'info' | 'warning' | 'critical'
 

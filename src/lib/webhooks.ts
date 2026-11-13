@@ -15,6 +15,7 @@
 
 import { createHmac, timingSafeEqual } from 'crypto'
 import { db } from '@/lib/db'
+import { decrypt } from '@/lib/security/encrypt'
 
 // ─── Constants ────────────────────────────────────────────────────
 const MAX_RETRIES = 3
@@ -277,7 +278,9 @@ async function _deliverToSubscription(
   event: string,
 ): Promise<void> {
   // Sign the payload
-  const signature = signPayload(payloadStr, sub.secret)
+  // SECURITY: secret may be encrypted at rest (enc:v1:) — decrypt transparently
+  // (plain passthrough for legacy rows not yet migrated)
+  const signature = signPayload(payloadStr, decrypt(sub.secret))
 
   // Parse custom headers
   let customHeaders: Record<string, string> | null = null

@@ -2890,3 +2890,101 @@ model WebhookDelivery {
   @@index([createdAt])
   @@index([event])
 }
+
+// ─── SECRET MANAGEMENT (Enterprise Credential Vault) ─────────────────────
+// Envelope encryption: each secret version gets its own data-encryption key
+// (DEK); the DEK is wrapped by a master key (KEK) that lives in AWS KMS
+// (production) or the SECRETS_MASTER_KEY env var (local dev) — NEVER in the
+// database. The DB stores only ciphertext + wrapped DEK + IV + auth tag.
+
+model ManagedSecret {
+  id              String    @id @default(cuid())
+  name            String    // Human-readable display name
+  slug            String    // Stable identifier used by services (e.g. "smtp-password")
+  integrationType String    // smtp | payment-gateway | ota-channel | database | api-key | aws | webhook | other
+  environment     String    @default("development") // development | staging | production
+  propertyId      String?   // Tenant (Property) — null = platform-global secret
+  description     String?
+  status          String    @default("active") // active | revoked | expired
+  currentVersion  Int       @default(0)
+  expiresAt       DateTime?
+  lastRotatedAt   DateTime?
+  lastAccessedAt  DateTime?
+  accessCount     Int       @default(0)
+  createdBy       String
+  updatedBy       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  versions    ManagedSecretVersion[]
+  accessLogs  SecretAccessLog[]
+
+  @@unique([slug, environment, propertyId])
+  @@index([propertyId])
+  @@index([environment])
+  @@index([status])
+  @@index([integrationType])
+}
+
+// One row per secret version. Rotation creates a new row and revokes the old
+// one (retained for rollback). Revoked/expired versions are never decrypted.
+model ManagedSecretVersion {
+  id         String    @id @default(cuid())
+  secretId   String
+  version    Int
+  ciphertext String    // AES-256-GCM ciphertext of the secret value (hex)
+  wrappedDek String    // DEK wrapped by the master KEK — hex (local) or base64 (AWS KMS)
+  iv         String    // 96-bit GCM IV (hex)
+  authTag    String    // 128-bit GCM auth tag (hex)
+  keyVersion Int       // Master key version used to wrap the DEK
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  secret ManagedSecret @relation(fields: [secretId], references: [id], onDelete: Cascade)
+
+  @@unique([secretId, version])
+  @@index([secretId])
+  @@index([keyVersion])
+}
+
+// Immutable audit trail of every secret operation. Never contains secret
+// values — only actor, action, and masked metadata.
+model SecretAccessLog {
+  id          String   @id @default(cuid())
+  secretId    String
+  action      String   // create | view | rotate | revoke | delete | access | denied | decrypt-failed | verify
+  actorId     String?
+  actorEmail  String?
+  actorRole   String?
+  actorIp     String?
+  userAgent   String?
+  propertyId  String?
+  success     Boolean  @default(true)
+  details     String?  // JSON string (redacted via maskSensitive)
+  createdAt   DateTime @default(now())
+
+  secret ManagedSecret @relation(fields: [secretId], references: [id], onDelete: Cascade)
+
+  @@index([secretId, createdAt])
+  @@index([actorEmail, success, createdAt])
+  @@index([createdAt])
+}
+
+// Master key registry. Key MATERIAL never lives here:
+//   provider "local"   → material comes from SECRETS_MASTER_KEY env (dev only)
+//   provider "aws-kms" → material never leaves KMS; masterKeyRef = key ARN
+// masterKeyRef stores a fingerprint (sha256 of material prefix) for local, or
+// the KMS key ARN for AWS. Rotation creates a new version + rewraps DEKs.
+model EncryptionKey {
+  id           String    @id @default(cuid())
+  keyVersion   Int       @unique
+  provider     String    @default("local") // local | aws-kms
+  masterKeyRef String    // local: sha256 fingerprint; aws-kms: key ARN
+  status       String    @default("active") // active | retired | compromised
+  activatedAt  DateTime  @default(now())
+  retiredAt    DateTime?
+  createdBy    String
+
+  @@index([status])
+}

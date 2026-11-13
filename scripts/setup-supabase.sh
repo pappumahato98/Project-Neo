@@ -159,7 +159,7 @@ echo ""
 
 # ── Set admin password ──────────────────────────────────────────────
 echo -e "${BOLD}━━━ Setting admin password ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "  Default admin password: ${CYAN}Admin@123${RESET}"
+echo -e "  Admin password: set via SET_ADMIN_PASSWORD during seeding (never printed)"
 echo -e "  ${DIM}(Change after first login via Profile → Change Password)${RESET}"
 echo ""
 
@@ -180,7 +180,7 @@ echo -e "${GREEN}${BOLD}╔═════════════════�
 echo -e "${GREEN}${BOLD}║   ✓ Setup complete!                                         ║${RESET}"
 echo -e "${GREEN}${BOLD}╚════════════════════════════════════════════════════════════╝${RESET}"
 echo ""
-echo -e "  Login: ${CYAN}admin@meridian.com${RESET} / ${CYAN}Admin@123${RESET}"
+echo -e "  Login: admin@meridian.com (password from your secret manager)"
 echo ""
 echo "  Deploy to Vercel:  ${DIM}bash scripts/setup-vercel-env.sh${RESET}"
 echo "  Deploy to Render:   ${DIM}https://dashboard.render.com/blueprints${RESET}"

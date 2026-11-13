@@ -6,7 +6,17 @@
 --           permanent bypass powers in the deployed code (SUPER_ADMIN_EMAILS).
 -- Where   : Supabase Studio → SQL Editor → New query → paste → Run
 --
--- Login   : superadmin@meridian.com / Neo@Super2025!
+-- SECURITY: The password is NO LONGER stored in this file (it was committed to
+--           git historically — treat every value used before 2026-11 as
+--           COMPROMISED and generate a fresh one, see the runbook in
+--           docs/SECRETS_MANAGEMENT.md → "Emergency credential rotation").
+--
+-- HOW TO USE:
+--   1. Generate a strong password and its bcrypt hash:
+--        node -e "const b=require('bcryptjs');const p=require('crypto').randomBytes(18).toString('base64url');console.log('PASSWORD:',p);console.log('HASH:',b.hashSync(p,12))"
+--   2. Store the password in your secret manager (AWS Secrets Manager /
+--      bitwarden / 1Password) — NEVER in this file or in chat/logs.
+--   3. Substitute :superadmin_email and :superadmin_hash below and run.
 --
 -- Safe to re-run (upsert — updates password if the row already exists).
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -27,8 +37,8 @@ INSERT INTO "AuthUser" (
   "updatedAt"
 ) VALUES (
   'superadmin-001',
-  'superadmin@meridian.com',
-  '$2b$12$NfzhkmcVv3ZOu.HO/POWa.kLnBsQYmQgV60bZikjfLOFeakJkkK8G',  -- bcrypt("Neo@Super2025!", cost 12)
+  :'superadmin_email',
+  :'superadmin_hash',
   'Super',
   'Administrator',
   'admin',

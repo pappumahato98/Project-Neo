@@ -61,6 +61,12 @@ export const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
   DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
   StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
   FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
+  // Secret Management vault — slug is unique per environment+tenant
+  // (propertyId NULL = platform-global; SQLite treats NULLs as distinct in
+  // unique indexes, matching Postgres behavior for partial uniqueness).
+  ManagedSecret: [['ManagedSecret_slug_environment_propertyId_key', ['slug', 'environment', 'propertyId']]],
+  ManagedSecretVersion: [['ManagedSecretVersion_secretId_version_key', ['secretId', 'version']]],
+  EncryptionKey: [['EncryptionKey_keyVersion_key', ['keyVersion']]],
   // POS floor plan / settings — the count-then-seed race in ensurePosTables()
   // could double-insert the default floor plan on deployments where these
   // tables were created WITHOUT the unique constraint (Postgres path),

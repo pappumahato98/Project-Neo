@@ -11,7 +11,14 @@ if (!DATABASE_URL) {
 const prisma = new PrismaClient({ datasources: { db: { url: DATABASE_URL } } })
 
 const ADMIN_EMAIL = process.argv[2] || 'admin@meridian.com'
-const ADMIN_PASSWORD = process.argv[3] || 'Admin@123'
+// SECURITY: no hardcoded default password. CLI arg → env → interactive prompt.
+const ADMIN_PASSWORD = process.argv[3] || process.env.SET_ADMIN_PASSWORD || ''
+if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
+  console.error('❌ Refusing to set a weak/empty admin password.')
+  console.error('   Usage: node db/set-admin-password.mjs [email] <new-password>')
+  console.error('   Or:    SET_ADMIN_PASSWORD="strong-password" node db/set-admin-password.mjs')
+  process.exit(1)
+}
 
 async function main() {
   const user = await prisma.authUser.findFirst({

@@ -69,7 +69,7 @@ fi
 
 echo ""
 echo "🎉 Recovery complete!"
-echo "   Super admin : superadmin@meridian.com / Neo@Super2025!"
-echo "   Admin       : admin@meridian.com / admin123"
+echo "   Super admin : superadmin@meridian.com (password from SUPERADMIN_PASSWORD — never printed here)"
+echo "   Admin       : admin@meridian.com (see db/.dev-jwt-secret README / .env)"
 echo ""
 echo "   If the dev server is down, restart it with:  bun run dev"

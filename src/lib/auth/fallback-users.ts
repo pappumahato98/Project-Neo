@@ -27,7 +27,7 @@ export interface FallbackUser {
   lockedUntil?: Date | null
 }
 
-// Pre-hashed passwords: admin123, gm123, staff123
+// Pre-hashed passwords (values deliberately not recorded in source)
 const FALLBACK_USERS: FallbackUser[] = [
   {
     id: 'super-admin-001',
@@ -41,7 +41,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     phone: null,
     active: true,
     twoFactorEnabled: false,
-    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
+    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW',
   },
   {
     id: 'super-admin-002',
@@ -55,7 +55,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     phone: null,
     active: true,
     twoFactorEnabled: false,
-    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW', // Admin@2024
+    passwordHash: '$2b$10$Q7A4tGGh29G5bAdjlLpd8.NTilo0/WgXUb8Y7wpZLaWeBDvQXiueW',
   },
   {
     id: 'admin-001',
@@ -69,7 +69,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     phone: null,
     active: true,
     twoFactorEnabled: false,
-    passwordHash: '$2b$10$mVXDva52tw7UPQAaS5dK1O3ZNIrBohRTGWUjUJBL8dGVH4uqXgRN2', // admin123
+    passwordHash: '$2b$10$mVXDva52tw7UPQAaS5dK1O3ZNIrBohRTGWUjUJBL8dGVH4uqXgRN2',
   },
   {
     id: 'gm-001',
@@ -83,7 +83,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     phone: null,
     active: true,
     twoFactorEnabled: false,
-    passwordHash: '$2b$10$K5RJqS8IMK1A2gWjWuC4IuLYXYSvuGzFHG0Hwyt4aYAqn/4SUuOsq', // gm123
+    passwordHash: '$2b$10$K5RJqS8IMK1A2gWjWuC4IuLYXYSvuGzFHG0Hwyt4aYAqn/4SUuOsq',
   },
   {
     id: 'staff-001',
@@ -97,7 +97,7 @@ const FALLBACK_USERS: FallbackUser[] = [
     phone: null,
     active: true,
     twoFactorEnabled: false,
-    passwordHash: '$2b$10$D9AdjIKO5oaKungQqEr/sOuAIFLs76EcydN2ri/6.fmSMdVTTrs0q', // staff123
+    passwordHash: '$2b$10$D9AdjIKO5oaKungQqEr/sOuAIFLs76EcydN2ri/6.fmSMdVTTrs0q',
   },
 ]
 
@@ -275,8 +275,8 @@ export async function seedDefaultUsers() {
   const { db } = await import('@/lib/db')
 
   const users = [
-    { id: 'super-admin-001', email: 'pappumahato98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2024', firstName: 'Pappu', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
-    { id: 'super-admin-002', email: 'mypradip98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@2024', firstName: 'Pradip', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
+    { id: 'super-admin-001', email: 'pappumahato98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', firstName: 'Pappu', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
+    { id: 'super-admin-002', email: 'mypradip98@gmail.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', firstName: 'Pradip', lastName: 'Mahato', role: 'admin', department: 'Management', position: 'Super Administrator' },
     { id: 'admin-001', email: 'admin@meridian.com', password: process.env.DEFAULT_ADMIN_PASSWORD || 'admin123', firstName: 'Rajesh', lastName: 'Sharma', role: 'admin', department: 'Management', position: 'General Manager' },
     { id: 'gm-001', email: 'gm@meridian.com', password: process.env.DEFAULT_GM_PASSWORD || 'gm123', firstName: 'Sita', lastName: 'Adhikari', role: 'gm', department: 'Management', position: 'General Manager' },
     { id: 'staff-001', email: 'staff@meridian.com', password: process.env.DEFAULT_STAFF_PASSWORD || 'staff123', firstName: 'Hari', lastName: 'Thapa', role: 'staff', department: 'Front Office', position: 'Receptionist' },

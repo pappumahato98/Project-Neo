@@ -21,6 +21,11 @@ const supabase = createClient(SUPABASE_URL, SERVICE_ROLE, {
 
 // Find the admin AuthUser record in the database
 const { PrismaClient } = await import('@prisma/client')
+if (!process.env.SET_ADMIN_PASSWORD || process.env.SET_ADMIN_PASSWORD.length < 8) {
+  console.error('Refusing weak/empty admin password. Set SET_ADMIN_PASSWORD env var (≥8 chars).')
+  process.exit(1)
+}
+
 const prisma = new PrismaClient({
   datasources: { db: { url: DATABASE_URL } }
 })
@@ -41,7 +46,7 @@ console.log('Found admin profile:', adminProfile)
 const { data, error } = await supabase.auth.admin.createUser({
   id: adminProfile.id,
   email: adminProfile.email,
-  password: 'Admin@123',
+  password: process.env.SET_ADMIN_PASSWORD || '',
   email_confirm: true,
   user_metadata: {
     first_name: adminProfile.firstName,
@@ -54,7 +59,7 @@ if (error) {
   // Try updating existing user instead
   const { data: updateData, error: updateError } = await supabase.auth.admin.updateUserById(
     adminProfile.id,
-    { password: 'Admin@123', email_confirm: true }
+    { password: process.env.SET_ADMIN_PASSWORD || '', email_confirm: true }
   )
   if (updateError) {
     console.error('Error updating user:', updateError.message)

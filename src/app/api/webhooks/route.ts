@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { generateSecret, WEBHOOK_EVENTS } from '@/lib/webhooks'
+import { encryptIfNeeded } from '@/lib/security/encrypt'
 
 // ─── GET: List all webhook subscriptions ─────────────────────────
 export async function GET(request: NextRequest) {
@@ -31,7 +32,14 @@ export async function GET(request: NextRequest) {
       },
     })
 
-    return cachedJson({ subscriptions }, request, { tier: 'medium' })
+    // SECURITY: never expose the stored signing secret in list responses —
+    // legacy plaintext rows AND encrypted rows are both masked.
+    const sanitized = subscriptions.map((sub: { secret?: string } & Record<string, unknown>) => ({
+      ...sub,
+      secret: sub.secret ? '••••••••' : null,
+    }))
+
+    return cachedJson({ subscriptions: sanitized }, request, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Webhook list error:', error)
@@ -100,7 +108,7 @@ export async function POST(request: NextRequest) {
       data: {
         name,
         url,
-        secret: webhookSecret,
+        secret: encryptIfNeeded(webhookSecret), // encrypted at rest (AES-256-GCM)
         events: events.join(','),
         active: true,
         headers: headersJson,
@@ -112,7 +120,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ...subscription,
-        secret: webhookSecret, // Show secret only on creation
+        secret: encryptIfNeeded(webhookSecret), // encrypted at rest (AES-256-GCM) // Show secret only on creation
       },
       { status: 201, headers: clearCacheHeaders() },
     )

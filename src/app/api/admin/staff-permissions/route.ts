@@ -38,6 +38,7 @@ const DEFAULT_PERMISSIONS: Record<string, Record<string, 'full' | 'view' | 'none
     'System Config': 'full',
     Security: 'full',
     'Audit Logs': 'full',
+    'Secret Management': 'full',
   },
   gm: {
     Reservations: 'full',
@@ -68,6 +69,7 @@ const DEFAULT_PERMISSIONS: Record<string, Record<string, 'full' | 'view' | 'none
     'System Config': 'none',
     Security: 'view',
     'Audit Logs': 'view',
+    'Secret Management': 'view',
   },
   manager: {
     Reservations: 'full',
@@ -98,6 +100,7 @@ const DEFAULT_PERMISSIONS: Record<string, Record<string, 'full' | 'view' | 'none
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
   supervisor: {
     Reservations: 'full',
@@ -128,6 +131,7 @@ const DEFAULT_PERMISSIONS: Record<string, Record<string, 'full' | 'view' | 'none
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
   staff: {
     Reservations: 'view',
@@ -158,6 +162,7 @@ const DEFAULT_PERMISSIONS: Record<string, Record<string, 'full' | 'view' | 'none
     'System Config': 'none',
     Security: 'none',
     'Audit Logs': 'none',
+    'Secret Management': 'none',
   },
 }
 

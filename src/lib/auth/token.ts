@@ -12,20 +12,65 @@
 
 import { SignJWT, jwtVerify } from 'jose'
 import { createHash, randomBytes } from 'crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'fs'
+import { dirname, join } from 'path'
 
 // ─── Config ──────────────────────────────────────────────────────
 
-// Validate JWT secret — CRITICAL: must be set in production
-const _jwtSecretRaw = process.env.JWT_SECRET || 'meridian-hotel-jwt-secret-change-in-production'
+// SECURITY FIX: no committed default secret.
+//   production  → JWT_SECRET env var is REQUIRED (fail closed below).
+//   development → if JWT_SECRET is unset, a strong random secret is generated
+//                 once per installation and persisted to `db/.dev-jwt-secret`
+//                 (gitignored). It is never committed and never guessable.
+//                 Sessions survive restarts; removing the file re-keys dev.
+function resolveJwtSecret(): string {
+  const envSecret = process.env.JWT_SECRET
+  if (envSecret && envSecret.length >= 16 && envSecret !== 'change-me-to-a-long-random-secret-in-production') {
+    return envSecret
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'FATAL: JWT_SECRET environment variable is not set. ' +
+      'Refusing to start with an unset secret in production. ' +
+      'Set JWT_SECRET to a cryptographically random string (≥32 chars).'
+    )
+  }
+  // Dev-only persisted random secret (see .gitignore → db/.dev-jwt-secret)
+  const secretPath = join(process.cwd(), 'db', '.dev-jwt-secret')
+  try {
+    if (existsSync(secretPath)) {
+      const stored = readFileSync(secretPath, 'utf8').trim()
+      if (stored.length >= 64) {
+        if (!envSecret) {
+          console.warn('[auth] ⚠️  JWT_SECRET not set — using per-installation dev secret (db/.dev-jwt-secret). Set JWT_SECRET for shared dev environments.')
+        }
+        return stored
+      }
+    }
+    const generated = randomBytes(48).toString('hex')
+    mkdirSync(dirname(secretPath), { recursive: true })
+    writeFileSync(secretPath, generated + '\n', { mode: 0o600 })
+    try { chmodSync(secretPath, 0o600) } catch { /* Windows */ }
+    console.warn('[auth] ⚠️  JWT_SECRET not set — generated a per-installation dev secret at db/.dev-jwt-secret (gitignored).')
+    return generated
+  } catch {
+    // Filesystem unavailable (edge runtime, read-only fs) → ephemeral random secret.
+    // Tokens will not survive restarts, but never fall back to a committed default.
+    console.warn('[auth] ⚠️  JWT_SECRET not set and dev secret file unavailable — using ephemeral random secret.')
+    return randomBytes(48).toString('hex')
+  }
+}
+
+const _jwtSecretRaw = resolveJwtSecret()
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
   throw new Error(
     'FATAL: JWT_SECRET environment variable is not set. ' +
-    'Refusing to start with insecure default secret in production. ' +
+    'Refusing to start with an unset secret in production. ' +
     'Set JWT_SECRET to a cryptographically random string (≥32 chars).'
   )
 }
 if (!process.env.JWT_SECRET) {
-  console.warn('[auth] ⚠️  JWT_SECRET not set — using insecure default. Set JWT_SECRET in production!')
+  console.warn('[auth] ⚠️  JWT_SECRET not set — using a generated per-installation dev secret. Set JWT_SECRET in production!')
 }
 const JWT_SECRET = new TextEncoder().encode(_jwtSecretRaw)
 

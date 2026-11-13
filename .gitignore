@@ -24,6 +24,30 @@ node_modules
 .DS_Store
 *.pem
 
+# ─── SECURITY: credential & key material — never commit ──────────────
+*.key
+*.p12
+*.pfx
+*.jks
+*.kdbx
+*.keystore
+id_rsa*
+id_ed25519*
+*.tfvars
+*.tfvars.json
+.npmrc
+.netrc
+service-account*.json
+*-credentials.json
+*-credentials.yml
+gcp-*.json
+firebase-*.json
+# Dev-only persisted secrets (generated per-installation, see src/lib/auth/token.ts)
+db/.dev-jwt-secret
+# Vault exports / emergency rotation artifacts
+secrets-export*.json
+*.secret.bak
+
 # debug
 npm-debug.log*
 yarn-debug.log*

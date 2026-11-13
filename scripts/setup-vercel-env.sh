@@ -174,7 +174,7 @@ if [ "$SET_FAIL" -eq 0 ]; then
   echo -e "${GREEN}${BOLD}╚════════════════════════════════════════════════════════════╝${RESET}"
   echo ""
   echo "  Push a commit or redeploy to pick up the new variables."
-  echo "  Login: admin@meridian.com / Admin@123"
+  echo "  Login: admin@meridian.com (password from your secret manager)"
   echo ""
 else
   echo -e "${AMBER}⚠  Some variables failed to set. Check the errors above.${RESET}"

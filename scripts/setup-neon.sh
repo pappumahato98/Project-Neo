@@ -182,7 +182,7 @@ DATABASE_DIRECT_URL=${DIRECT_URL}
 NEON_DATABASE_URL=${POOLED_URL}
 
 # ─── JWT Secret ──────────────────────────────────────────────────────
-JWT_SECRET=change-me-to-a-long-random-secret-in-production
+JWT_SECRET="$(node -e 'console.log(require(\"crypto\").randomBytes(48).toString(\"hex\"))')"
 
 # ─── Keep-Alive ──────────────────────────────────────────────────────
 KEEP_ALIVE=true
