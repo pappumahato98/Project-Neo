@@ -54,16 +54,31 @@ export async function GET(request: NextRequest) {
   // Wait for schema sync before querying (prevents cold-start 42P01/42703 errors)
   await awaitSchemaSync()
   try {
-    // Extract params for cache key before wrapping in getOrSet
+    // Extract params for cache key before wrapping in getOrSet.
+    // EVERY param that changes the WHERE clause must be part of the key —
+    // the date-window filters (date / dateFrom+dateTo / checkInDate /
+    // checkOutDate / checkOutBefore) previously shared one cache entry
+    // with the plain list, so the reservation wizard's room-overlap check
+    // (dateFrom/dateTo) served the WRONG window's data and rooms stayed
+    // "reserved" for non-overlapping dates (user-reported bug).
     const { searchParams } = new URL(request.url)
     const cacheStatus = searchParams.get('status') || 'all'
     const cacheSearch = searchParams.get('search') || ''
     const cachePage = searchParams.get('page') || '1'
+    const cacheDate = searchParams.get('date') || ''
+    const cacheDateFrom = searchParams.get('dateFrom') || ''
+    const cacheDateTo = searchParams.get('dateTo') || ''
+    const cacheCheckIn = searchParams.get('checkInDate') || ''
+    const cacheCheckOut = searchParams.get('checkOutDate') || ''
+    const cacheCheckOutBefore = searchParams.get('checkOutBefore') || ''
 
     // ── Property isolation: scope ALL queries to the active property ──
     const propertyId = await resolvePropertyId(request)
 
-    const data = await getOrSet(propertyCacheKey(`reservations:list:${cacheStatus}:${cacheSearch}:${cachePage}`, propertyId), async () => {
+    const data = await getOrSet(propertyCacheKey(
+      `reservations:list:${cacheStatus}:${cacheSearch}:${cachePage}:${cacheDate}:${cacheDateFrom}:${cacheDateTo}:${cacheCheckIn}:${cacheCheckOut}:${cacheCheckOutBefore}`,
+      propertyId,
+    ), async () => {
     const status = searchParams.get('status')
     const search = searchParams.get('search')
     const date = searchParams.get('date')

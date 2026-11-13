@@ -22,7 +22,10 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get('endDate')
     const wantDashboard = searchParams.get('dashboard') === 'true'
 
-    const cacheKey = `invoices:list:${status || ''}:${type || ''}:${search || ''}:${startDate || ''}:${endDate || ''}`
+    // `dashboard` changes the response shape (aggregates vs list) — it must
+    // be part of the cache key or the dashboard request could be served a
+    // cached plain list (same class of bug as the reservations date filters)
+    const cacheKey = `invoices:list:${status || ''}:${type || ''}:${search || ''}:${startDate || ''}:${endDate || ''}:${wantDashboard ? 'dash' : ''}`
 
     const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
       const where: Prisma.InvoiceWhereInput = { propertyId }

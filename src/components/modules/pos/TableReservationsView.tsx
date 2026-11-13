@@ -54,8 +54,8 @@ interface ApiReservation {
 }
 
 function formatTimeSlot(dateStr: string): string {
-
   const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
@@ -80,7 +80,7 @@ function mapApiToReservation(r: ApiReservation): Reservation {
     partySize: Math.max(partySize, 1),
     status: STATUS_MAP[r.status] || 'confirmed',
     specialRequests: r.specialRequests || '',
-    date: new Date(r.checkIn).toISOString().split('T')[0],
+    date: (() => { const d = new Date(r.checkIn); return Number.isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0] })(),
   }
 }
 

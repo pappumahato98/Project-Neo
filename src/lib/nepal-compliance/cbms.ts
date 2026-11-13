@@ -203,13 +203,20 @@ export async function prepareCBMSPayload(invoice: SourceInvoice): Promise<CBMSPa
     discount: 0,
   }))
 
+  // Guard the date — a null/invalid invoice.date would make toISOString()
+  // throw "RangeError: Invalid time value" and kill the whole sync run
+  const invDate = new Date(invoice.date)
+  const invoiceDateStr = Number.isNaN(invDate.getTime())
+    ? new Date().toISOString().split('T')[0]
+    : invDate.toISOString().split('T')[0]
+
   return {
     username: settings.username ?? '',
     password: settings.password ?? '',
     sellerPan: settings.panNumber ?? '',
     buyerPan: invoice.customerPan ?? '',
     invoiceNumber: invoice.invoiceNumber,
-    invoiceDate: new Date(invoice.date).toISOString().split('T')[0],
+    invoiceDate: invoiceDateStr,
     totalAmount: Math.round(invoice.totalAmount),
     totalTax: Math.round(invoice.taxAmount),
     taxableAmount: Math.round(invoice.subtotal),

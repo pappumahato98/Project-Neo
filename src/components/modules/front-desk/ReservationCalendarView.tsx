@@ -282,11 +282,15 @@ export function ReservationCalendarView() {
     return map
   }, [reservations])
 
-  // Arrival / Departure day sets (for header dots)
+  // Arrival / Departure day sets (for header dots) — guarded so one bad
+  // date can't take the whole calendar down ("Invalid time value")
   const arrivalDays = useMemo(() => {
     const set = new Set<string>()
     for (const res of reservations) {
-      if (res.roomId) set.add(startOfDay(parseISO(res.checkIn)).toISOString())
+      if (!res.roomId || !res.checkIn) continue
+      const d = parseISO(res.checkIn)
+      if (Number.isNaN(d.getTime())) continue
+      set.add(startOfDay(d).toISOString())
     }
     return set
   }, [reservations])
@@ -294,7 +298,10 @@ export function ReservationCalendarView() {
   const departureDays = useMemo(() => {
     const set = new Set<string>()
     for (const res of reservations) {
-      if (res.roomId) set.add(startOfDay(parseISO(res.checkOut)).toISOString())
+      if (!res.roomId || !res.checkOut) continue
+      const d = parseISO(res.checkOut)
+      if (Number.isNaN(d.getTime())) continue
+      set.add(startOfDay(d).toISOString())
     }
     return set
   }, [reservations])
