@@ -41,7 +41,7 @@
  */
 
 import * as React from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   UtensilsCrossed, Wine, Sparkles, Briefcase, Search, Plus, Minus, Trash2,
@@ -95,6 +95,7 @@ import {
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
+import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -875,6 +876,29 @@ export function TerminalView({
       if (patch.guestCount !== undefined) setGuestCount(patch.guestCount)
       return next
     })
+  }
+
+  /** CRM Guest/Company Profile picked beside Customer Name (user request:
+   *  the POS customer-info search box links the CRM profile) — auto-fills
+   *  the ticket's contact fields from the profile. Saved tickets buffer the
+   *  fields (the Update Details button commits them); drafts write the
+   *  pre-order guest details + the draft's address / PAN-VAT directly. */
+  function applyCrmProfile(g: GuestProfileInput) {
+    const fullName = `${g.firstName ?? ''} ${g.lastName ?? ''}`.trim()
+    if (activeOrder) {
+      setCustBuffer((b) => ({
+        ...b,
+        name: fullName || b.name,
+        phone: g.phone || b.phone,
+        address: g.address || b.address,
+        panVat: g.vatPanNumber || b.panVat,
+      }))
+    } else {
+      updatePreGuest({ guestName: fullName, guestPhone: g.phone ?? '' })
+      setCustomerAddress(g.address ?? '')
+      setCustomerPanVat(g.vatPanNumber ?? '')
+    }
+    toast.success(fullName ? `Profile linked — ${fullName}` : 'Profile linked')
   }
 
   /** GuestDetailsDialog submit — order mode runs update_guest, pre-order mode
@@ -1698,6 +1722,30 @@ export function TerminalView({
     )
   }
 
+  /** A Guest/Company Profile saved from the shared popup in the Company
+   *  search (user request: the same form page the CRM uses) — mirrors it
+   *  into the bill-to company (create_company) and carries the contact
+   *  person into the ticket's customer fields. */
+  function handleProfileToCompany(p: GuestProfileInput) {
+    const companyName = (p.companyName ?? '').trim() || `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+    const contactName = `${p.title ? `${p.title} ` : ''}${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+    if (companyName) {
+      handleCreateCompany({
+        name: companyName,
+        address: (p.address ?? '').trim(),
+        panVatNo: (p.vatPanNumber ?? '').trim(),
+        phone: (p.phone ?? '').trim(),
+      })
+    }
+    if (contactName) {
+      if (activeOrder) {
+        setCustBuffer((b) => ({ ...b, name: b.name ?? contactName, phone: b.phone ?? (p.phone ?? '') }))
+      } else {
+        updatePreGuest({ guestName: contactName, guestPhone: p.phone ?? '' })
+      }
+    }
+  }
+
   /** Table Merge — join tables for a big party; open bills fold onto the
    *  primary table's bill (or move over when the primary has none). */
   function handleMergeTables(primaryTableNumber: number, sourceTableNumbers: number[]) {
@@ -2395,12 +2443,18 @@ export function TerminalView({
                   </div>
                 )}
 
-                {/* Customer Name — mandatory for take-away */}
+                {/* Customer Name — mandatory for take-away; linked to the
+                    CRM Guest/Company Profile database (user request): pick an
+                    existing profile to auto-fill the contact fields, or "+"
+                    to create one through the shared popup form */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">
-                    Customer Name
-                    {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
-                  </Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">
+                      Customer Name
+                      {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
+                    </Label>
+                    <ProfileLinkButtons onPick={applyCrmProfile} />
+                  </div>
                   <div className="relative">
                     <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
@@ -3581,14 +3635,19 @@ export function TerminalView({
         onMerge={handleMergeTables}
       />
 
-      <CreateCompanyDialog
+      {/* Company create — the SHARED Guest/Company Profile popup form
+          (user request: the POS customer-info search box inputs linked CRM
+          profiles through the same form page — title, category, VAT/PAN,
+          contacts); saving mirrors the profile into the bill-to company
+          and selects it */}
+      <GuestProfileFormDialog
         open={createCompanyDlg}
-        onOpenChange={setCreateCompanyDlg}
-        busy={busy}
-        prefill={createCompanyPrefill}
-        onCreate={handleCreateCompany}
+        onOpenChange={(v) => { setCreateCompanyDlg(v); if (!v) setCreateCompanyPrefill({}) }}
+        presetName={createCompanyPrefill.name}
+        presetVatPan={createCompanyPrefill.panVatNo}
+        presetCategory="Company"
+        onSaved={handleProfileToCompany}
       />
-
       {/* all open bills at one table — double-click / second click on a table */}
       <TableOrdersDialog
         open={tableOrdersFor != null}
@@ -4855,6 +4914,125 @@ function MergeTablesForm({
  * prefilled (digits → PAN field, otherwise the name); the "+" button next
  * to it opens the same popup empty.
  */
+// ─── CRM profile link (Customer Info tab) ─────────────────────────
+
+/**
+ * "Link profile" + "+" buttons beside Customer Name (user request): pick a
+ * Guest/Company Profile from the CRM to auto-fill the contact fields, or
+ * create a new one through the shared popup form — the SAME form the CRM,
+ * front desk and the banquet organizer use.
+ */
+function ProfileLinkButtons({
+  onPick,
+}: {
+  onPick: (g: GuestProfileInput) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [q, setQ] = React.useState('')
+  const [createOpen, setCreateOpen] = React.useState(false)
+  const [debounced, setDebounced] = React.useState('')
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(q), 300)
+    return () => clearTimeout(t)
+  }, [q])
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['crm-guests', debounced],
+    queryFn: () => apiFetch<{ guests: GuestProfileInput[] }>(`/api/guests?search=${encodeURIComponent(debounced)}`),
+    enabled: open && debounced.trim().length > 0,
+  })
+  const guests = data?.guests ?? []
+
+  return (
+    <div className="flex items-center gap-1">
+      <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) setQ('') }}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="Pick a Guest/Company Profile to auto-fill"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+          >
+            <Link2 className="size-3" /> Link profile
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-[300px] p-0">
+          <Command shouldFilter={false}>
+            <CommandInput
+              placeholder="Search Guest/Company Profile…"
+              value={q}
+              onValueChange={setQ}
+            />
+            <CommandList>
+              {isFetching ? (
+                <div className="flex items-center justify-center gap-1.5 py-6 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" /> Searching…
+                </div>
+              ) : debounced.trim().length === 0 ? (
+                <p className="px-3 py-4 text-center text-xs text-muted-foreground">Type a name, company, phone or VAT/PAN</p>
+              ) : guests.length === 0 ? (
+                <div className="px-2 py-1.5">
+                  <p className="text-xs text-muted-foreground">No profile matches.</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1.5 h-7 w-full gap-1 rounded-lg text-[11px] font-semibold"
+                    onClick={() => { setCreateOpen(true); setOpen(false) }}
+                  >
+                    <Plus className="size-3" /> Create “{debounced.trim()}”
+                  </Button>
+                </div>
+              ) : (
+                <CommandGroup heading="Guest/Company Profiles">
+                  {guests.slice(0, 8).map((g) => (
+                    <CommandItem
+                      key={g.id}
+                      value={g.id ?? g.firstName}
+                      onSelect={() => { onPick(g); setOpen(false); setQ('') }}
+                      className="gap-2"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
+                        {(g.firstName ?? '?')[0]}{(g.lastName ?? '?')[0]}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold">
+                          {g.title ? <span className="text-muted-foreground">{g.title} </span> : null}
+                          {g.firstName} {g.lastName}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {[g.category, g.companyName, g.phone, g.email].filter(Boolean).slice(0, 3).join(' · ') || 'No contact'}
+                        </span>
+                      </span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              )}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+
+      <button
+        type="button"
+        className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        title="Create a new Guest/Company Profile"
+        aria-label="Create a new Guest/Company Profile"
+        onClick={() => setCreateOpen(true)}
+      >
+        <Plus className="size-3.5" />
+      </button>
+
+      <GuestProfileFormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        presetName={debounced.trim() || undefined}
+        onSaved={(p) => onPick(p)}
+      />
+    </div>
+  )
+}
+
 function CompanySearchCombo({
   companies,
   selectedId,
@@ -4994,125 +5172,6 @@ function CompanySearchCombo({
       >
         <Plus className="size-4" />
       </Button>
-    </>
-  )
-}
-
-// ─── Create Company dialog (Customer Info tab '+' button) ───────
-
-function CreateCompanyDialog({
-  open, onOpenChange, busy, prefill, onCreate,
-}: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
-  busy: boolean
-  prefill: { name?: string; panVatNo?: string }
-  onCreate: (payload: { name: string; address: string; panVatNo: string; phone: string }) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        {/* inner form — fresh mount per open applies the search prefill */}
-        <CreateCompanyForm
-          key={`${open ? 'open' : 'closed'}:${prefill.name ?? ''}:${prefill.panVatNo ?? ''}`}
-          busy={busy}
-          prefill={prefill}
-          onCreate={onCreate}
-          onCancel={() => onOpenChange(false)}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function CreateCompanyForm({
-  busy, prefill, onCreate, onCancel,
-}: {
-  busy: boolean
-  prefill: { name?: string; panVatNo?: string }
-  onCreate: (payload: { name: string; address: string; panVatNo: string; phone: string }) => void
-  onCancel: () => void
-}) {
-  const [name, setName] = React.useState(prefill.name ?? '')
-  const [address, setAddress] = React.useState('')
-  const [panVatNo, setPanVatNo] = React.useState(prefill.panVatNo ? sanitizePanVat(prefill.panVatNo) : '')
-  const [phone, setPhone] = React.useState('')
-
-  const panInvalid = panVatNo.length > 0 && !isValidPanVat(panVatNo)
-  const phoneInvalid = phone.length > 0 && !isValidPhone(phone)
-
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) return
-    if (panInvalid || phoneInvalid) return
-    onCreate({ name: trimmed, address: address.trim(), panVatNo: panVatNo.trim(), phone: phone.trim() })
-  }
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2 text-base">
-          <Building2 className="size-4 text-blue-600" /> Create company profile
-        </DialogTitle>
-        <DialogDescription className="text-xs">
-          Bill-to company for this ticket — the PAN/VAT no. prints on the bill.
-        </DialogDescription>
-      </DialogHeader>
-
-      <form onSubmit={submit} className="space-y-3">
-        <div className="space-y-1.5">
-          <Label className="text-xs" htmlFor="cc-name">Company name *</Label>
-          <Input id="cc-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Himalayan Travels Pvt. Ltd." className="h-9 text-[13px]" autoFocus />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs" htmlFor="cc-address">Address</Label>
-          <Input id="cc-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Durbar Marg, Kathmandu" className="h-9 text-[13px]" />
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs" htmlFor="cc-panvat">Pan/Vat No.</Label>
-          <Input
-            id="cc-panvat"
-            value={panVatNo}
-            onChange={(e) => setPanVatNo(sanitizePanVat(e.target.value))}
-            placeholder="6–12 digits"
-            inputMode="numeric"
-            aria-invalid={panInvalid}
-            className="h-9 text-[13px]"
-          />
-          {panInvalid && (
-            <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-              PAN/VAT No. must be at least 6 digits.
-            </p>
-          )}
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-xs" htmlFor="cc-phone">Phone</Label>
-          <Input
-            id="cc-phone"
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(sanitizePhone(e.target.value))}
-            placeholder="01-4412345"
-            aria-invalid={phoneInvalid}
-            className="h-9 text-[13px]"
-          />
-          {phoneInvalid && (
-            <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-              9–10 digits, or + for international.
-            </p>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="outline" size="sm" className="h-9" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" className="h-9 gap-1.5 bg-blue-600 font-semibold text-white hover:bg-blue-700" disabled={busy || !name.trim() || panInvalid || phoneInvalid}>
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-            Create &amp; select
-          </Button>
-        </div>
-      </form>
     </>
   )
 }

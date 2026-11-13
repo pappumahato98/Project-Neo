@@ -975,6 +975,38 @@ export function useCrmGuestSearch(search: string) {
 }
 
 /**
+ * Bill-to companies (Customer Info tab's company picker) — cached
+ * directory. NOTE: this hook (and useCompanyCreate below) is imported by
+ * TerminalLeftPanel's CompanySearchField; it was accidentally dropped
+ * from this file at some point, which left a missing-export crash
+ * waiting on the next cold compile (user-reported instability).
+ */
+export function useCompanies(pid: string | undefined) {
+  return useQuery({
+    queryKey: ['pos', pid, 'companies'],
+    queryFn: () => apiFetch<{ companies: PosCompany[] }>('/api/companies'),
+    enabled: !!pid,
+    staleTime: 60000,
+  })
+}
+
+/** Create a bill-to company on the fly (company picker "+" / create row). */
+export function useCompanyCreate(pid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: { name: string; address?: string; panVatNo?: string; phone?: string }) =>
+      apiFetch<{ company: PosCompany; existed?: boolean }>('/api/companies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'companies'] })
+    },
+  })
+}
+
+/**
  * POS mutation — every action goes through POST /api/pos with an `action`
  * field. On success we invalidate the caches the action can affect:
  * LIGHT actions (item edits, punches, guest edits…) only refresh the

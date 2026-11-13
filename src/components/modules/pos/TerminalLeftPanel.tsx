@@ -65,7 +65,7 @@ import {
   type InHouseGuest, type PosCompany,
 } from './pos-data'
 import { groupByZone, type GuestDetailsValues } from './TicketDialogs'
-import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
+import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 import { apiFetch } from '@/lib/api'
 import { useQuery } from '@tanstack/react-query'
 
@@ -850,6 +850,7 @@ function CompanySearchField({
   onSelect: (c: PosCompany | null) => void
 }) {
   const { data, isLoading } = useCompanies(pid)
+  const createCo = useCompanyCreate(pid)
   const [open, setOpen] = React.useState(false)
   const [q, setQ] = React.useState('')
   const [createOpen, setCreateOpen] = React.useState(false)
@@ -870,12 +871,37 @@ function CompanySearchField({
     query.length > 0 && companies.some((c) => c.name.toLowerCase() === queryLower)
 
   /** Open the create-profile popup — a numeric query prefills the PAN/VAT
-   *  field, anything else prefills the company name. */
+   *  field, anything else prefills the profile name. The popup is the SAME
+   *  shared Guest/Company Profile form the CRM uses (user request: linked
+   *  CRM profiles are input through the popup page); saving also raises the
+   *  bill-to Company record so the ticket's company link stays intact. */
   const openCreate = (prefill: { name?: string; panVatNo?: string }) => {
     setCreatePrefill(prefill)
     setCreateOpen(true)
     setOpen(false)
     setQ('')
+  }
+
+  /** A profile saved from the shared popup — mirror it into the bill-to
+   *  Company directory (name / PAN/VAT / phone / address) and select it. */
+  const onProfileSaved = (p: GuestProfileInput) => {
+    const companyName = (p.companyName ?? '').trim() || `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+    if (!companyName) return
+    createCo.mutate(
+      {
+        name: companyName,
+        address: p.address ?? undefined,
+        panVatNo: p.vatPanNumber ?? undefined,
+        phone: p.phone ?? undefined,
+      },
+      {
+        onSuccess: (res) => {
+          toast.success(res.existed ? `${res.company.name} already exists — selected` : `Company “${res.company.name}” created`)
+          onSelect(res.company)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not create the company'),
+      },
+    )
   }
 
   return (
@@ -995,12 +1021,17 @@ function CompanySearchField({
         </Button>
       </div>
 
-      <CreateCompanyDialog
+      {/* Shared Guest/Company Profile popup (user request: the POS customer
+          info search box creates profiles through the same form page the CRM
+          uses — title, category, VAT/PAN, contacts — not a stripped-down
+          company dialog) */}
+      <GuestProfileFormDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        pid={pid}
-        prefill={createPrefill}
-        onCreated={(c) => onSelect(c)}
+        presetName={createPrefill.name}
+        presetVatPan={createPrefill.panVatNo}
+        presetCategory="Company"
+        onSaved={onProfileSaved}
       />
       {saved && companyName && (
         <p className="text-[10px] text-muted-foreground">Company changes save to the ticket instantly.</p>
@@ -1009,150 +1040,3 @@ function CompanySearchField({
   )
 }
 
-// ─── Create company profile dialog ────────────────────────────────
-
-function CreateCompanyDialog({
-  open,
-  onOpenChange,
-  pid,
-  prefill,
-  onCreated,
-}: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
-  pid: string | undefined
-  prefill: { name?: string; panVatNo?: string }
-  onCreated: (c: PosCompany) => void
-}) {
-  const createCo = useCompanyCreate(pid)
-  const [name, setName] = React.useState('')
-  const [address, setAddress] = React.useState('')
-  const [panVatNo, setPanVatNo] = React.useState('')
-  const [phone, setPhone] = React.useState('')
-
-  // apply the search prefill each time the dialog (re)opens — React's
-  // "adjust state during rendering" pattern instead of an effect
-  const prefillKey = `${open ? 'open' : 'closed'}:${prefill.name ?? ''}:${prefill.panVatNo ?? ''}`
-  const [appliedKey, setAppliedKey] = React.useState<string | null>(null)
-  if (appliedKey !== prefillKey) {
-    setAppliedKey(prefillKey)
-    setName(prefill.name ?? '')
-    setPanVatNo(prefill.panVatNo ? sanitizePanVat(prefill.panVatNo) : '')
-    setAddress('')
-    setPhone('')
-  }
-
-  const panInvalid = panVatNo.length > 0 && !isValidPanVat(panVatNo)
-  const phoneInvalid = phone.length > 0 && !isValidPhone(phone)
-
-  function submit() {
-    const trimmed = name.trim()
-    if (!trimmed) {
-      toast.error('Company name is required')
-      return
-    }
-    if (panInvalid) {
-      toast.error('PAN/VAT No. must be at least 6 digits')
-      return
-    }
-    if (phoneInvalid) {
-      toast.error('Enter a valid phone — 9–10 digits, or + for international')
-      return
-    }
-    createCo.mutate(
-      {
-        name: trimmed,
-        address: address.trim() || undefined,
-        panVatNo: panVatNo.trim() || undefined,
-        phone: phone.trim() || undefined,
-      },
-      {
-        onSuccess: (res) => {
-          toast.success(res.existed ? `${res.company.name} already exists — selected` : `Company “${res.company.name}” created`)
-          onCreated(res.company)
-          onOpenChange(false)
-        },
-        onError: (e: Error) => toast.error(e.message || 'Could not create company'),
-      },
-    )
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Create company profile</DialogTitle>
-          <DialogDescription>
-            Add a corporate / city-ledger account for VAT billing and credit sales.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="new-company-name" className="text-xs">Company name *</Label>
-            <Input
-              id="new-company-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Himalayan Adventures Pvt. Ltd."
-              className="h-9 text-[13px]"
-              autoFocus
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-company-address" className="text-xs">Address</Label>
-            <Input
-              id="new-company-address"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Lazimpat, Kathmandu"
-              className="h-9 text-[13px]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="new-company-panvat" className="text-xs">PAN/VAT No.</Label>
-              <Input
-                id="new-company-panvat"
-                value={panVatNo}
-                onChange={(e) => setPanVatNo(sanitizePanVat(e.target.value))}
-                placeholder="6–12 digits"
-                inputMode="numeric"
-                aria-invalid={panInvalid}
-                className="h-9 text-[13px]"
-              />
-              {panInvalid && (
-                <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                  At least 6 digits.
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="new-company-phone" className="text-xs">Phone</Label>
-              <Input
-                id="new-company-phone"
-                value={phone}
-                onChange={(e) => setPhone(sanitizePhone(e.target.value))}
-                placeholder="01-4412345"
-                type="tel"
-                aria-invalid={phoneInvalid}
-                className="h-9 text-[13px]"
-              />
-              {phoneInvalid && (
-                <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                  9–10 digits, or + for international.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={submit} disabled={createCo.isPending} className="gap-1.5">
-            {createCo.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-            Create profile
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}

@@ -80,7 +80,7 @@ export const PROFILE_TITLES = ['Mr', 'Mrs', 'Miss', 'Ms', 'Dr', 'Prof'] as const
  * Phone. Optional: Telephone, Email, Website.
  */
 export function GuestProfileFormDialog({
-  open, onOpenChange, initial, presetName, presetCategory, onSaved,
+  open, onOpenChange, initial, presetName, presetCategory, presetVatPan, onSaved,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -89,6 +89,8 @@ export function GuestProfileFormDialog({
   /** Free-typed name handed over from a search box (new profile). */
   presetName?: string
   presetCategory?: string
+  /** PAN/VAT digits handed over from a numeric company-search query. */
+  presetVatPan?: string
   /** Called with the created/updated profile so the caller can link it. */
   onSaved?: (profile: GuestProfileInput) => void
 }) {
@@ -114,7 +116,7 @@ export function GuestProfileFormDialog({
         lastName: '',
         category: initial?.category ?? presetCategory ?? '',
         companyName: initial?.companyName ?? '',
-        vatPanNumber: initial?.vatPanNumber ?? '',
+        vatPanNumber: initial?.vatPanNumber ?? presetVatPan ?? '',
         address: initial?.address ?? '',
         phone: initial?.phone ?? '',
         telephone: initial?.telephone ?? '',
@@ -124,7 +126,7 @@ export function GuestProfileFormDialog({
       setTouched({})
       setNewCat('')
     }
-  }, [open, initial, presetName, presetCategory])
+  }, [open, initial, presetName, presetCategory, presetVatPan])
 
   // categories — seeded defaults + custom ones (user request)
   const { data: catData } = useQuery({
