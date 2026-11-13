@@ -207,16 +207,16 @@ function startKeepAlive() {
 }
 
 // ─── Self-Healing Schema Sync ──────────────────────────────────────────
-// Comprehensive: covers ALL 105 tables and 1,379 non-id columns from the Prisma schema.
-// Data loaded from schema-patches.json (auto-generated from schema).
+// Comprehensive: covers ALL tables and non-id columns from the Prisma schema.
+// The healing core (schema-patches.json -> CREATE TABLE / ALTER TABLE) lives
+// in src/lib/schema-heal.ts -- shared with the request-time safety net
+// (healAndRetry) so a failed cold-start sync can be recovered on demand.
 // On server start:
 //   1. Checks which tables exist → creates missing ones with ALL columns
 //   2. Checks which columns exist → adds missing ones via ALTER TABLE ADD COLUMN
 //   3. Adds critical indexes and FK constraints
 // This eliminates the 42P01 (undefined table) error that occurred when
 // ALTER TABLE was called on a table that didn't exist in the deployed DB.
-import SCHEMA_PATCHES_RAW from '@/lib/schema-patches.json'
-const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
 
 // ─── Awaitable Schema Sync ────────────────────────────────────────────
 // Uses globalThis to communicate sync state to db.ts without creating
@@ -232,70 +232,6 @@ globalForSync.__schemaSyncPromise = new Promise<void>((resolve) => {
 })
 globalForSync.__schemaSyncDone = false
 
-// Unique constraints from Prisma schema (table → [[constraintName, columns]])
-const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
-  AuthUser: [['AuthUser_email_key', ['email']]],
-  RefreshToken: [['RefreshToken_tokenHash_key', ['tokenHash']]],
-  PasswordReset: [['PasswordReset_tokenHash_key', ['tokenHash']]],
-  Property: [['Property_code_key', ['code']]],
-  RoomType: [['RoomType_code_propertyId_key', ['code', 'propertyId']]],
-  Room: [['Room_number_propertyId_key', ['number', 'propertyId']]],
-  DailyRate: [['DailyRate_ratePlanId_date_key', ['ratePlanId', 'date']]],
-  Outlet: [['Outlet_code_propertyId_key', ['code', 'propertyId']]],
-  InventoryItem: [['InventoryItem_barcode_propertyId_key', ['barcode', 'propertyId']]],
-  LedgerAccount: [['LedgerAccount_code_propertyId_key', ['code', 'propertyId']]],
-  AccountingPeriod: [['AccountingPeriod_period_propertyId_key', ['period', 'propertyId']]],
-  PurchaseOrder: [['PurchaseOrder_poNumber_propertyId_key', ['poNumber', 'propertyId']]],
-  SupportTicket: [['SupportTicket_ticketNo_propertyId_key', ['ticketNo', 'propertyId']]],
-  Invoice: [['Invoice_invoiceNumber_propertyId_key', ['invoiceNumber', 'propertyId']]],
-  TaxReturn: [['TaxReturn_period_propertyId_key', ['period', 'propertyId']]],
-  CostCenter: [['CostCenter_code_propertyId_key', ['code', 'propertyId']]],
-  Grievance: [['Grievance_grievanceNumber_propertyId_key', ['grievanceNumber', 'propertyId']]],
-  SalaryStructure: [['SalaryStructure_employeeId_propertyId_key', ['employeeId', 'propertyId']]],
-  BankAccount: [['BankAccount_accountNumber_propertyId_key', ['accountNumber', 'propertyId']]],
-  ProfitCenter: [['ProfitCenter_code_propertyId_key', ['code', 'propertyId']]],
-  SystemSetting: [['SystemSetting_key_propertyId_key', ['key', 'propertyId']]],
-  CompetitorRate: [['CompetitorRate_competitorName_roomType_date_propertyId_key', ['competitorName', 'roomType', 'date', 'propertyId']]],
-  ShiftAssignment: [['ShiftAssignment_employeeId_date_key', ['employeeId', 'date']]],
-  Department: [['Department_name_propertyId_key', ['name', 'propertyId']], ['Department_code_propertyId_key', ['code', 'propertyId']]],
-  GoodsReceivedNote: [['GoodsReceivedNote_grnNumber_propertyId_key', ['grnNumber', 'propertyId']]],
-  DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
-  StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
-  FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
-  // POS floor plan / settings — the count-then-seed race in ensurePosTables()
-  // could double-insert the default floor plan on deployments where these
-  // tables were created WITHOUT the unique constraint (Postgres path),
-  // which made every table appear twice and broke the terminal's table
-  // picker (Radix Select requires unique option values).
-  PosTable: [['PosTable_outletId_number_key', ['outletId', 'number']]],
-  PosSetting: [['PosSetting_propertyId_key', ['propertyId']]],
-  // POS bill-to companies (Customer Info tab) — inline-create race in the
-  // terminal's '+' button could double-insert the same company name.
-  PosCompany: [['PosCompany_propertyId_name_key', ['propertyId', 'name']]],
-  // POS delivery persons (Take-away Delivery Person box) — same guard
-  // against double-insert from the '+' quick-add flow.
-  PosDeliveryPerson: [['PosDeliveryPerson_propertyId_name_key', ['propertyId', 'name']]],
-}
-
-/** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
-function buildCreateTablePG(table: string, columns: [string, string, string][]): string {
-  const colDefs = columns.map(([col, pgType]) => `  "${col}" ${pgType}`)
-  const uniques = (UNIQUE_CONSTRAINTS[table] || []).map(
-    ([name, cols]) => `  CONSTRAINT "${name}" UNIQUE (${cols.map(c => `"${c}"`).join(', ')})`
-  )
-  const allDefs = [`  "id" TEXT NOT NULL`, ...colDefs, ...uniques, `  CONSTRAINT "${table}_pkey" PRIMARY KEY ("id")`]
-  return `CREATE TABLE IF NOT EXISTS "${table}" (\n${allDefs.join(',\n')}\n)`
-}
-
-function buildCreateTableSQLite(table: string, columns: [string, string, string][]): string {
-  const colDefs = columns.map(([col, , sqliteType]) => `  "${col}" ${sqliteType}`)
-  const uniques = (UNIQUE_CONSTRAINTS[table] || []).map(
-    ([, cols]) => `  UNIQUE (${cols.map(c => `"${c}"`).join(', ')})`
-  )
-  const allDefs = [`  "id" TEXT NOT NULL PRIMARY KEY`, ...colDefs, ...uniques]
-  return `CREATE TABLE IF NOT EXISTS "${table}" (\n${allDefs.join(',\n')}\n)`
-}
-
 async function syncSchema() {
   // Short delay to let DB connection pool initialize first
   // (200ms — just enough for the pool to be ready on cold starts)
@@ -303,165 +239,29 @@ async function syncSchema() {
 
   try {
     const { db } = await import('@/lib/db')
+    const { healSchema } = await import('@/lib/schema-heal')
 
-    // Detect PostgreSQL vs SQLite by checking DATABASE_URL
-    // (faster and quieter than querying pg_tables which logs an error on SQLite)
-    const dbUrl = process.env.DATABASE_URL || ''
-    const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
-
-    console.log(`[schema-sync] Starting comprehensive sync (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`)
-
-    let addedColumns = 0
-    let addedTables = 0
-    let skipped = 0
-    let errors = 0
-
-    // Group patches by table: Map<tableName, [[col, pgType, sqliteType]]>
-    const tableColumns = new Map<string, [string, string, string][]>()
-    for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
-      if (!tableColumns.has(table)) tableColumns.set(table, [])
-      tableColumns.get(table)!.push([column, pgType, sqliteType])
+    // ── Core healing (tables + columns), with cold-wake retries ────────
+    // On free-tier hosts (Render) the database may not accept connections
+    // in the first moments after a cold wake. A single failed attempt used
+    // to leave the app running against an unhealed schema — every query on
+    // the affected tables then failed with 42703 ("column does not exist")
+    // until the next restart. Retry a few times; if ALL attempts fail, the
+    // request-time safety net (healAndRetry in schema-heal.ts) heals the
+    // affected tables on demand and retries the query.
+    let healed = false
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await healSchema({ db, log: true, full: true })
+        healed = true
+        break
+      } catch (err) {
+        console.warn(`[schema-sync] ⚠️ Attempt ${attempt}/3 failed:`, err instanceof Error ? err.message : String(err))
+        if (attempt < 3) await new Promise(r => setTimeout(r, 3_000 * attempt))
+      }
     }
-
-    if (isPostgres) {
-      // ── PostgreSQL Path ──────────────────────────────────────────────
-      // 1. Get existing tables in one query
-      const existingTablesRaw = await db.$queryRawUnsafe(
-        `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
-      ) as Array<{ tablename: string }>
-      const existingTableSet = new Set(existingTablesRaw.map(t => t.tablename))
-
-      // 2. Get existing columns in one query
-      const existingCols = await db.$queryRawUnsafe(
-        `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
-      ) as Array<{ table_name: string; column_name: string }>
-      const existingColSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
-
-      console.log(`[schema-sync] Found ${existingTableSet.size} existing tables, checking ${tableColumns.size} schema tables...`)
-
-      // 3. Create missing tables with ALL their columns
-      for (const [table, columns] of tableColumns) {
-        if (!existingTableSet.has(table)) {
-          const sql = buildCreateTablePG(table, columns)
-          try {
-            await db.$executeRawUnsafe(sql)
-            console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
-            addedTables++
-          } catch (err) {
-            console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
-            errors++
-          }
-          continue // Table was just created with all columns — skip column patching
-        }
-
-        // 4. Add missing columns to existing tables
-        for (const [col, pgType] of columns) {
-          if (existingColSet.has(`${table}.${col}`)) {
-            skipped++
-            continue
-          }
-          try {
-            await db.$executeRawUnsafe(
-              `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${col}" ${pgType}`
-            )
-            console.log(`[schema-sync] ✅ Added ${table}.${col}`)
-            addedColumns++
-          } catch (err) {
-            console.warn(`[schema-sync] ⚠️ Failed to add ${table}.${col}:`, err instanceof Error ? err.message : String(err))
-            errors++
-          }
-        }
-      }
-
-      // 5. Add critical indexes (non-fatal)
-      const indexes = [
-        `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
-        `CREATE INDEX IF NOT EXISTS "PosOrder_reservationId_idx" ON "PosOrder"("reservationId")`,
-        `CREATE INDEX IF NOT EXISTS "PosOrder_folioId_idx" ON "PosOrder"("folioId")`,
-        `CREATE INDEX IF NOT EXISTS "LedgerAccount_parentId_idx" ON "LedgerAccount"("parentId")`,
-        `CREATE INDEX IF NOT EXISTS "HkWorkFlow_propertyId_idx" ON "HkWorkFlow"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "ActivityLog_propertyId_idx" ON "ActivityLog"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "Reservation_propertyId_idx" ON "Reservation"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "Room_propertyId_idx" ON "Room"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "Guest_propertyId_idx" ON "Guest"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "Folio_propertyId_idx" ON "Folio"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "PosCompany_propertyId_idx" ON "PosCompany"("propertyId")`,
-        `CREATE INDEX IF NOT EXISTS "PosOrder_companyId_idx" ON "PosOrder"("companyId")`,
-      ]
-      for (const idxSQL of indexes) {
-        try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
-      }
-
-      // 6. Add critical FK constraints (non-fatal if fails)
-      const fks = [
-        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_reservationId_fkey"`,
-        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_reservationId_fkey" FOREIGN KEY ("reservationId") REFERENCES "Reservation"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
-        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_folioId_fkey"`,
-        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_folioId_fkey" FOREIGN KEY ("folioId") REFERENCES "Folio"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
-        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_companyId_fkey"`,
-        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "PosCompany"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
-        `ALTER TABLE "PosCompany" DROP CONSTRAINT IF EXISTS "PosCompany_propertyId_fkey"`,
-        `ALTER TABLE "PosCompany" ADD CONSTRAINT "PosCompany_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE`,
-      ]
-      for (const fkSQL of fks) {
-        try { await db.$executeRawUnsafe(fkSQL) } catch { /* non-fatal */ }
-      }
-
-    } else {
-      // ── SQLite Path ──────────────────────────────────────────────────
-      // Get list of existing tables
-      const sqliteTables = await db.$queryRawUnsafe(
-        `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
-      ) as Array<{ name: string }>
-      const existingTableSet = new Set(sqliteTables.map(t => t.name))
-
-      // Column cache per table
-      const tableCache = new Map<string, Set<string>>()
-
-      for (const [table, columns] of tableColumns) {
-        if (!existingTableSet.has(table)) {
-          // Create missing table
-          const sql = buildCreateTableSQLite(table, columns)
-          try {
-            await db.$executeRawUnsafe(sql)
-            console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
-            addedTables++
-          } catch (err) {
-            console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
-            errors++
-          }
-          continue
-        }
-
-        // Add missing columns to existing table
-        let colSet = tableCache.get(table)
-        if (!colSet) {
-          try {
-            const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
-            colSet = new Set(cols.map(c => c.name))
-            tableCache.set(table, colSet)
-          } catch {
-            errors++
-            continue
-          }
-        }
-
-        for (const [col, , sqliteType] of columns) {
-          if (colSet.has(col)) {
-            skipped++
-            continue
-          }
-          try {
-            await db.$executeRawUnsafe(
-              `ALTER TABLE "${table}" ADD COLUMN "${col}" ${sqliteType}`
-            )
-            console.log(`[schema-sync] ✅ Added ${table}.${col}`)
-            addedColumns++
-          } catch (err) {
-            errors++
-          }
-        }
-      }
+    if (!healed) {
+      console.warn('[schema-sync] ⚠️ All sync attempts failed — request-time healing (healAndRetry) will catch 42703/42P01 errors on demand')
     }
 
     // ── Unique-constraint healing (both providers) ─────────────────────
@@ -497,12 +297,6 @@ async function syncSchema() {
           err instanceof Error ? err.message : String(err),
         )
       }
-    }
-
-    if (addedColumns > 0 || addedTables > 0) {
-      console.log(`[schema-sync] ✅ Schema patched: ${addedColumns} columns added, ${addedTables} tables created, ${skipped} already exist, ${errors} errors`)
-    } else {
-      console.log(`[schema-sync] ✅ Schema is up to date (${skipped} columns checked)`)
     }
 
     // ── Auto-Seed Safety Net ──────────────────────────────────────────

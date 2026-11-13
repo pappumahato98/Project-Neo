@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
     // Seed the defaults once per property. Individual creates (NOT
     // createMany+skipDuplicates — unsupported on SQLite) keep it idempotent:
     // the @@unique([name, propertyId]) constraint makes dupes impossible.
-    const count = await db.guestCategory.count({ where: { propertyId } })
+    const count = await healAndRetry(() => db.guestCategory.count({ where: { propertyId } }), ['GuestCategory'])
     if (count === 0) {
       for (const name of DEFAULT_CATEGORIES) {
         await db.guestCategory
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
     if (!name) return cachedError('Category name is required', 400)
     if (name.length > 40) return cachedError('Category name is too long (max 40 characters)', 400)
 
-    const existing = await db.guestCategory.findFirst({ where: { name, propertyId } })
+    const existing = await healAndRetry(() => db.guestCategory.findFirst({ where: { name, propertyId } }), ['GuestCategory'])
     if (existing) {
       return cachedError(`Category "${name}" already exists`, 409)
     }

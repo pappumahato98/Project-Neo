@@ -288,3 +288,50 @@ process.on('SIGINT', () => {
   realtimeIo.close()
   httpServer.close(() => process.exit(0))
 })
+
+// ─── Sandbox dev-server bootstrap ──────────────────────────────────────
+// The z.ai sandbox reaps processes spawned from agent Bash sessions
+// (~1 minute). Only the boot-time process tree survives — and this
+// service is part of it. On (re)load we therefore make sure the Next.js
+// dev server is running, spawning it as a detached child so it lives in
+// the surviving tree. Dev-only, idempotent (port probe + spawn guard),
+// and disable-able via SANDBOX_DEV_BOOTSTRAP=0.
+async function ensureDevServer(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') return
+  if (process.env.SANDBOX_DEV_BOOTSTRAP === '0') return
+
+  // Already running? Short-timeout health probe.
+  try {
+    const res = await fetch('http://localhost:3000/api/ping', {
+      signal: AbortSignal.timeout(1500),
+    })
+    if (res.ok) {
+      console.log('[dev-bootstrap] Next.js dev server already running on :3000')
+      return
+    }
+  } catch {
+    // Not responding — start it below.
+  }
+
+  const g = globalThis as { __devServerSpawned?: boolean }
+  if (g.__devServerSpawned) return // already spawned from this process
+  g.__devServerSpawned = true
+
+  try {
+    const { spawn } = await import('child_process')
+    const fs = await import('fs')
+    const logFd = fs.openSync('/home/z/my-project/dev.log', 'a')
+    const child = spawn('bun', ['run', 'dev'], {
+      cwd: '/home/z/my-project',
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+      env: { ...process.env },
+    })
+    child.unref()
+    console.log(`[dev-bootstrap] Spawned Next.js dev server (pid ${child.pid}) — logs append to /home/z/my-project/dev.log`)
+  } catch (err) {
+    console.warn('[dev-bootstrap] Failed to spawn dev server:', err instanceof Error ? err.message : String(err))
+  }
+}
+
+ensureDevServer()

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -97,13 +98,13 @@ export async function POST(request: NextRequest) {
     //    info, front-desk, banquet organizer). Idempotent — an existing
     //    profile with the same name is reused, not duplicated. ──
     try {
-      const existing = await db.guest.findFirst({
+      const existing = await healAndRetry(() => db.guest.findFirst({
         where: {
           propertyId,
           firstName: body.firstName,
           lastName: body.lastName,
         },
-      })
+      }), ['Guest'])
       if (!existing) {
         await db.guest.create({
           data: {

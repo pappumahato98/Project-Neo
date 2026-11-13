@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -17,7 +18,7 @@ export async function GET(
     await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
-    const event = await db.event.findUnique({ where: { id } })
+    const event = await healAndRetry(() => db.event.findUnique({ where: { id } }), ['Event'])
 
     if (!event) {
       return cachedError('Event not found', 404)
@@ -48,7 +49,7 @@ export async function PATCH(
     const body = await request.json()
 
     // Verify event belongs to property
-    const existingEvent = await db.event.findUnique({ where: { id } })
+    const existingEvent = await healAndRetry(() => db.event.findUnique({ where: { id } }), ['Event'])
     if (!existingEvent || existingEvent.propertyId !== propertyId) {
       return cachedError('Event not found', 404)
     }
@@ -186,7 +187,7 @@ export async function DELETE(
     await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
-    const existing = await db.event.findUnique({ where: { id } })
+    const existing = await healAndRetry(() => db.event.findUnique({ where: { id } }), ['Event'])
     if (!existing || existing.propertyId !== propertyId) {
       return cachedError('Event not found', 404)
     }

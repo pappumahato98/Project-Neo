@@ -15,6 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import {
   getDriveClient,
@@ -66,7 +67,7 @@ async function exportDatabase(): Promise<Record<string, unknown>> {
     db.room.findMany({ take: 500 }),
     db.roomType.findMany(),
     db.reservation.findMany({ take: 500 }),
-    db.guest.findMany({ take: 500 }),
+    healAndRetry(() => db.guest.findMany({ take: 500 }), ['Guest']),
     db.folio.findMany({ take: 500 }),
     db.folioTransaction.findMany({ take: 500 }),
     db.ratePlan.findMany(),

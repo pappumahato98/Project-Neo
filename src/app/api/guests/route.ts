@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import type { Prisma } from '@prisma/client'
 import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -50,7 +51,11 @@ export async function GET(request: NextRequest) {
     }
 
     const cacheKey = propertyCacheKey(`guests:list:${search || ''}:${vipLevel || ''}`, propertyId)
-    const result = await getOrSet(cacheKey, async () => {
+    // Request-time schema healing: if the startup self-heal failed (e.g. a
+    // cold wake where the DB wasn't reachable yet), the first query fails
+    // with 42703 "column does not exist" — heal the Guest columns on
+    // demand and retry once instead of 500-ing until the next restart.
+    const result = await healAndRetry(() => getOrSet(cacheKey, async () => {
       const guests = await withRetry(() => db.guest.findMany({
         where,
         select: {
@@ -89,7 +94,7 @@ export async function GET(request: NextRequest) {
         orderBy: { createdAt: 'desc' },
       }))
       return { guests, total: guests.length }
-    }, 60000)
+    }, 60000), ['Guest'])
 
     return cachedJson(result, request, { tier: 'medium' })
   } catch (error) {
@@ -124,7 +129,7 @@ export async function POST(request: NextRequest) {
     // ── Property isolation: scope to the active property ──
     const propertyId = await resolvePropertyId(request)
 
-    const guest = await withRetry(() => db.guest.create({
+    const guest = await healAndRetry(() => withRetry(() => db.guest.create({
       data: {
         propertyId,
         firstName,
@@ -147,7 +152,7 @@ export async function POST(request: NextRequest) {
         telephone: telephone || null,
         website: website || null,
       },
-    }))
+    })), ['Guest'])
 
     afterMutation('guests')
     return NextResponse.json({ guest }, { status: 201, headers: clearCacheHeaders() })

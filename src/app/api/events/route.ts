@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
@@ -24,11 +25,11 @@ export async function GET(request: NextRequest) {
     if (status) where.status = status
     if (eventType) where.eventType = eventType
 
-    const events = await db.event.findMany({
+    const events = await healAndRetry(() => db.event.findMany({
       where,
       orderBy: { startDate: 'asc' },
       take: 50,
-    })
+    }), ['Event'])
 
     const total = await db.event.count({ where })
 
@@ -99,20 +100,20 @@ export async function POST(request: NextRequest) {
     //    the Guest database (cross-module linkage). ──
     let organizerGuestId: string | null = body.organizerGuestId ? String(body.organizerGuestId) : null
     if (organizerGuestId) {
-      const guest = await db.guest.findFirst({ where: { id: organizerGuestId, propertyId } })
+      const guest = await healAndRetry(() => db.guest.findFirst({ where: { id: organizerGuestId, propertyId } }), ['Guest'])
       if (!guest) organizerGuestId = null
     }
     if (!organizerGuestId && organizerName) {
       const tokens = organizerName.split(/\s+/).filter(Boolean)
       const firstName = tokens[0] ?? organizerName
       const lastName = tokens.slice(1).join(' ') || firstName
-      const existing = await db.guest.findFirst({
+      const existing = await healAndRetry(() => db.guest.findFirst({
         where: {
           propertyId,
           firstName: { equals: firstName },
           lastName: { equals: lastName },
         },
-      })
+      }), ['Guest'])
       organizerGuestId = existing?.id ?? (await db.guest.create({
         data: {
           propertyId,
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
       if (!existing) afterMutation('guests')
     }
 
-    const event = await db.event.create({
+    const event = await healAndRetry(() => db.event.create({
       data: {
         propertyId,
         name,
@@ -148,7 +149,7 @@ export async function POST(request: NextRequest) {
         depositPaid: body.depositPaid || 0,
         notes: body.notes || null,
       },
-    })
+    }), ['Event'])
 
     broadcastEvent('event:created', event)
     return NextResponse.json(event, { status: 201, headers: clearCacheHeaders() })

@@ -1,0 +1,372 @@
+/**
+ * schema-heal.ts — Reusable, on-demand schema self-healing.
+ *
+ * WHY THIS EXISTS:
+ *   The project deploys to Render (free tier) with Supabase PostgreSQL.
+ *   The startup sync in src/instrumentation.ts heals missing tables/columns
+ *   on boot — but it runs ONCE, and on a free-tier cold wake the database
+ *   may not accept connections in the first moments after the process
+ *   starts. When that happened, the sync aborted, marked itself done, and
+ *   every subsequent Guest/Event query failed with PostgreSQL 42703
+ *   ("column Guest.title does not exist") until the next restart.
+ *
+ *   This module extracts the healing core so it can ALSO run on demand:
+ *   `healAndRetry(fn, tables)` wraps a query — on a missing-schema error
+ *   (42703 / 42P01 / P2021 / P2022) it re-runs the column/table sync for
+ *   the affected tables and retries the query once. Idempotent SQL
+ *   (IF NOT EXISTS) makes this safe to run any number of times.
+ *
+ * USAGE:
+ *   import { healAndRetry } from '@/lib/schema-heal'
+ *   const guests = await healAndRetry(() => db.guest.findMany({...}), ['Guest'])
+ *
+ * DATA SOURCE:
+ *   src/lib/schema-patches.json — auto-generated from prisma/schema.prisma.
+ *   Regenerate with `bun run db:schema-patches` after every schema change.
+ */
+
+import type { PrismaClient } from '@prisma/client'
+import SCHEMA_PATCHES_RAW from '@/lib/schema-patches.json'
+
+const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
+
+// ─── Unique constraints from Prisma schema (table → [[name, columns]]) ──
+// Used by the CREATE TABLE builder so self-healed tables match the schema.
+export const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
+  AuthUser: [['AuthUser_email_key', ['email']]],
+  RefreshToken: [['RefreshToken_tokenHash_key', ['tokenHash']]],
+  PasswordReset: [['PasswordReset_tokenHash_key', ['tokenHash']]],
+  Property: [['Property_code_key', ['code']]],
+  RoomType: [['RoomType_code_propertyId_key', ['code', 'propertyId']]],
+  Room: [['Room_number_propertyId_key', ['number', 'propertyId']]],
+  DailyRate: [['DailyRate_ratePlanId_date_key', ['ratePlanId', 'date']]],
+  Outlet: [['Outlet_code_propertyId_key', ['code', 'propertyId']]],
+  InventoryItem: [['InventoryItem_barcode_propertyId_key', ['barcode', 'propertyId']]],
+  LedgerAccount: [['LedgerAccount_code_propertyId_key', ['code', 'propertyId']]],
+  AccountingPeriod: [['AccountingPeriod_period_propertyId_key', ['period', 'propertyId']]],
+  PurchaseOrder: [['PurchaseOrder_poNumber_propertyId_key', ['poNumber', 'propertyId']]],
+  SupportTicket: [['SupportTicket_ticketNo_propertyId_key', ['ticketNo', 'propertyId']]],
+  Invoice: [['Invoice_invoiceNumber_propertyId_key', ['invoiceNumber', 'propertyId']]],
+  TaxReturn: [['TaxReturn_period_propertyId_key', ['period', 'propertyId']]],
+  CostCenter: [['CostCenter_code_propertyId_key', ['code', 'propertyId']]],
+  Grievance: [['Grievance_grievanceNumber_propertyId_key', ['grievanceNumber', 'propertyId']]],
+  SalaryStructure: [['SalaryStructure_employeeId_propertyId_key', ['employeeId', 'propertyId']]],
+  BankAccount: [['BankAccount_accountNumber_propertyId_key', ['accountNumber', 'propertyId']]],
+  ProfitCenter: [['ProfitCenter_code_propertyId_key', ['code', 'propertyId']]],
+  SystemSetting: [['SystemSetting_key_propertyId_key', ['key', 'propertyId']]],
+  CompetitorRate: [['CompetitorRate_competitorName_roomType_date_propertyId_key', ['competitorName', 'roomType', 'date', 'propertyId']]],
+  ShiftAssignment: [['ShiftAssignment_employeeId_date_key', ['employeeId', 'date']]],
+  Department: [['Department_name_propertyId_key', ['name', 'propertyId']], ['Department_code_propertyId_key', ['code', 'propertyId']]],
+  GoodsReceivedNote: [['GoodsReceivedNote_grnNumber_propertyId_key', ['grnNumber', 'propertyId']]],
+  DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
+  StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
+  FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
+  // POS floor plan / settings — the count-then-seed race in ensurePosTables()
+  // could double-insert the default floor plan on deployments where these
+  // tables were created WITHOUT the unique constraint (Postgres path),
+  // which made every table appear twice and broke the terminal's table
+  // picker (Radix Select requires unique option values).
+  PosTable: [['PosTable_outletId_number_key', ['outletId', 'number']]],
+  PosSetting: [['PosSetting_propertyId_key', ['propertyId']]],
+  // POS bill-to companies (Customer Info tab) — inline-create race in the
+  // terminal's '+' button could double-insert the same company name.
+  PosCompany: [['PosCompany_propertyId_name_key', ['propertyId', 'name']]],
+  // POS delivery persons (Take-away Delivery Person box) — same guard
+  // against double-insert from the '+' quick-add flow.
+  PosDeliveryPerson: [['PosDeliveryPerson_propertyId_name_key', ['propertyId', 'name']]],
+  // CRM Guest/Company Profile categories — the '+' quick-create flow in the
+  // profile form races the same way bill-to companies used to.
+  GuestCategory: [['GuestCategory_propertyId_name_key', ['propertyId', 'name']]],
+}
+
+/** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
+function buildCreateTablePG(table: string, columns: [string, string, string][]): string {
+  const colDefs = columns.map(([col, pgType]) => `  "${col}" ${pgType}`)
+  const uniques = (UNIQUE_CONSTRAINTS[table] || []).map(
+    ([name, cols]) => `  CONSTRAINT "${name}" UNIQUE (${cols.map(c => `"${c}"`).join(', ')})`
+  )
+  const allDefs = [`  "id" TEXT NOT NULL`, ...colDefs, ...uniques, `  CONSTRAINT "${table}_pkey" PRIMARY KEY ("id")`]
+  return `CREATE TABLE IF NOT EXISTS "${table}" (\n${allDefs.join(',\n')}\n)`
+}
+
+function buildCreateTableSQLite(table: string, columns: [string, string, string][]): string {
+  const colDefs = columns.map(([col, , sqliteType]) => `  "${col}" ${sqliteType}`)
+  const uniques = (UNIQUE_CONSTRAINTS[table] || []).map(
+    ([, cols]) => `  UNIQUE (${cols.map(c => `"${c}"`).join(', ')})`
+  )
+  const allDefs = [`  "id" TEXT NOT NULL PRIMARY KEY`, ...colDefs, ...uniques]
+  return `CREATE TABLE IF NOT EXISTS "${table}" (\n${allDefs.join(',\n')}\n)`
+}
+
+export interface HealResult {
+  tablesCreated: number
+  columnsAdded: number
+  skipped: number
+  errors: number
+}
+
+/**
+ * Run the schema self-heal: create missing tables, add missing columns.
+ *
+ * @param db     Prisma client (passed in — instrumentation imports it
+ *               dynamically to stay Edge-compatible at module scope)
+ * @param tables Optional allow-list — heal only these tables (used by the
+ *               on-demand path so a Guest heal doesn't scan all 107 models)
+ * @param log    Log per-item ✅ progress (startup: true, on-demand: false)
+ * @param full   Also run the critical index + FK pass (startup only)
+ */
+export async function healSchema(opts: {
+  db: PrismaClient
+  tables?: string[]
+  log?: boolean
+  full?: boolean
+}): Promise<HealResult> {
+  const { db, tables, log = true, full = false } = opts
+
+  const dbUrl = process.env.DATABASE_URL || ''
+  const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
+
+  const result: HealResult = { tablesCreated: 0, columnsAdded: 0, skipped: 0, errors: 0 }
+  const scope = tables?.length ? ` for [${tables.join(', ')}]` : ''
+  if (log) {
+    console.log(`[schema-sync] Starting comprehensive sync (${isPostgres ? 'PostgreSQL' : 'SQLite'})${scope}...`)
+  }
+
+  // Group patches by table: Map<tableName, [[col, pgType, sqliteType]]>
+  const tableColumns = new Map<string, [string, string, string][]>()
+  for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
+    if (tables && !tables.includes(table)) continue
+    if (!tableColumns.has(table)) tableColumns.set(table, [])
+    tableColumns.get(table)!.push([column, pgType, sqliteType])
+  }
+
+  if (isPostgres) {
+    // ── PostgreSQL Path ──────────────────────────────────────────────
+    // 1. Get existing tables in one query
+    const existingTablesRaw = await db.$queryRawUnsafe(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+    ) as Array<{ tablename: string }>
+    const existingTableSet = new Set(existingTablesRaw.map(t => t.tablename))
+
+    // 2. Get existing columns in one query
+    const existingCols = await db.$queryRawUnsafe(
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+    ) as Array<{ table_name: string; column_name: string }>
+    const existingColSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
+
+    if (log) {
+      console.log(`[schema-sync] Found ${existingTableSet.size} existing tables, checking ${tableColumns.size} schema tables...`)
+    }
+
+    // 3. Create missing tables with ALL their columns
+    for (const [table, columns] of tableColumns) {
+      if (!existingTableSet.has(table)) {
+        const sql = buildCreateTablePG(table, columns)
+        try {
+          await db.$executeRawUnsafe(sql)
+          console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
+          result.tablesCreated++
+        } catch (err) {
+          console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
+          result.errors++
+        }
+        continue // Table was just created with all columns — skip column patching
+      }
+
+      // 4. Add missing columns to existing tables
+      for (const [col, pgType] of columns) {
+        if (existingColSet.has(`${table}.${col}`)) {
+          result.skipped++
+          continue
+        }
+        try {
+          await db.$executeRawUnsafe(
+            `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${col}" ${pgType}`
+          )
+          console.log(`[schema-sync] ✅ Added ${table}.${col}`)
+          result.columnsAdded++
+        } catch (err) {
+          console.warn(`[schema-sync] ⚠️ Failed to add ${table}.${col}:`, err instanceof Error ? err.message : String(err))
+          result.errors++
+        }
+      }
+    }
+
+    if (full) {
+      // 5. Add critical indexes (non-fatal)
+      const indexes = [
+        `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_reservationId_idx" ON "PosOrder"("reservationId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_folioId_idx" ON "PosOrder"("folioId")`,
+        `CREATE INDEX IF NOT EXISTS "LedgerAccount_parentId_idx" ON "LedgerAccount"("parentId")`,
+        `CREATE INDEX IF NOT EXISTS "HkWorkFlow_propertyId_idx" ON "HkWorkFlow"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "ActivityLog_propertyId_idx" ON "ActivityLog"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Reservation_propertyId_idx" ON "Reservation"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Room_propertyId_idx" ON "Room"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Guest_propertyId_idx" ON "Guest"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "Folio_propertyId_idx" ON "Folio"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "PosCompany_propertyId_idx" ON "PosCompany"("propertyId")`,
+        `CREATE INDEX IF NOT EXISTS "PosOrder_companyId_idx" ON "PosOrder"("companyId")`,
+        `CREATE INDEX IF NOT EXISTS "GuestCategory_propertyId_idx" ON "GuestCategory"("propertyId")`,
+      ]
+      for (const idxSQL of indexes) {
+        try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
+      }
+
+      // 6. Add critical FK constraints (non-fatal if fails)
+      const fks = [
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_reservationId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_reservationId_fkey" FOREIGN KEY ("reservationId") REFERENCES "Reservation"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_folioId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_folioId_fkey" FOREIGN KEY ("folioId") REFERENCES "Folio"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosOrder" DROP CONSTRAINT IF EXISTS "PosOrder_companyId_fkey"`,
+        `ALTER TABLE "PosOrder" ADD CONSTRAINT "PosOrder_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "PosCompany"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+        `ALTER TABLE "PosCompany" DROP CONSTRAINT IF EXISTS "PosCompany_propertyId_fkey"`,
+        `ALTER TABLE "PosCompany" ADD CONSTRAINT "PosCompany_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE`,
+      ]
+      for (const fkSQL of fks) {
+        try { await db.$executeRawUnsafe(fkSQL) } catch { /* non-fatal */ }
+      }
+    }
+  } else {
+    // ── SQLite Path ──────────────────────────────────────────────────
+    // Get list of existing tables
+    const sqliteTables = await db.$queryRawUnsafe(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
+    ) as Array<{ name: string }>
+    const existingTableSet = new Set(sqliteTables.map(t => t.name))
+
+    // Column cache per table
+    const tableCache = new Map<string, Set<string>>()
+
+    for (const [table, columns] of tableColumns) {
+      if (!existingTableSet.has(table)) {
+        // Create missing table
+        const sql = buildCreateTableSQLite(table, columns)
+        try {
+          await db.$executeRawUnsafe(sql)
+          console.log(`[schema-sync] ✅ Created table "${table}" with ${columns.length} columns`)
+          result.tablesCreated++
+        } catch (err) {
+          console.warn(`[schema-sync] ⚠️ Failed to create table "${table}":`, err instanceof Error ? err.message : String(err))
+          result.errors++
+        }
+        continue
+      }
+
+      // Add missing columns to existing table
+      let colSet = tableCache.get(table)
+      if (!colSet) {
+        try {
+          const cols = await db.$queryRawUnsafe(`PRAGMA table_info("${table}")`) as Array<{ name: string }>
+          colSet = new Set(cols.map(c => c.name))
+          tableCache.set(table, colSet)
+        } catch {
+          result.errors++
+          continue
+        }
+      }
+
+      for (const [col, , sqliteType] of columns) {
+        if (colSet.has(col)) {
+          result.skipped++
+          continue
+        }
+        try {
+          await db.$executeRawUnsafe(
+            `ALTER TABLE "${table}" ADD COLUMN "${col}" ${sqliteType}`
+          )
+          console.log(`[schema-sync] ✅ Added ${table}.${col}`)
+          result.columnsAdded++
+        } catch {
+          result.errors++
+        }
+      }
+    }
+  }
+
+  if (log) {
+    if (result.tablesCreated > 0 || result.columnsAdded > 0) {
+      console.log(`[schema-sync] ✅ Schema patched: ${result.columnsAdded} columns added, ${result.tablesCreated} tables created, ${result.skipped} already exist, ${result.errors} errors`)
+    } else {
+      console.log(`[schema-sync] ✅ Schema is up to date (${result.skipped} columns checked)`)
+    }
+  }
+
+  return result
+}
+
+// ─── On-demand healing (42703 / 42P01 safety net) ────────────────────────
+
+/**
+ * Detect "missing schema" errors worth healing + retrying:
+ *   - PostgreSQL 42703 — column "X" does not exist
+ *   - PostgreSQL 42P01 — relation "X" does not exist
+ *   - Prisma P2021 (table does not exist) / P2022 (column does not exist)
+ *   - SQLite "no such column" / "no such table"
+ */
+export function isMissingSchemaError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const code = (err as { code?: string }).code
+  if (code === 'P2021' || code === 'P2022') return true
+  const msg = err.message
+  if (/\bP202[12]\b/.test(msg)) return true
+  if (/no such (column|table)/i.test(msg)) return true
+  return /does not exist/i.test(msg) && /\b(column|relation|table)\b/i.test(msg)
+}
+
+// Dedupe concurrent heals + rate-limit repeats. ALTER TABLE ... IF NOT EXISTS
+// is idempotent, but concurrent ALTERs on the same table can lock-wait in
+// Postgres, and a persistently failing heal shouldn't run on every request.
+const inflightHeals = new Map<string, Promise<HealResult>>()
+const lastHealAttempt = new Map<string, number>()
+const HEAL_COOLDOWN_MS = 30_000
+
+async function healOnce(tables: string[]): Promise<HealResult> {
+  const key = tables.slice().sort().join(',')
+  let promise = inflightHeals.get(key)
+  if (!promise) {
+    promise = (async () => {
+      const { db } = await import('@/lib/db')
+      return healSchema({ db, tables, log: false, full: false })
+    })().finally(() => inflightHeals.delete(key))
+    inflightHeals.set(key, promise)
+  }
+  return promise
+}
+
+/**
+ * Run a query; if it fails because a table/column is missing (the startup
+ * self-heal failed or hasn't run — e.g. a cold wake on a free-tier host),
+ * heal the affected tables on demand and retry the query once.
+ *
+ * Safe for single statements (creates/updates/deletes): a failed statement
+ * applied nothing, so the retry cannot double-apply. Do NOT wrap multi-step
+ * side-effectful sequences — retry only re-runs `fn` itself.
+ */
+export async function healAndRetry<T>(fn: () => Promise<T>, tables: string[]): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (!isMissingSchemaError(err)) throw err
+
+    const key = tables.slice().sort().join(',')
+    const now = Date.now()
+    if (now - (lastHealAttempt.get(key) ?? 0) > HEAL_COOLDOWN_MS) {
+      lastHealAttempt.set(key, now)
+      try {
+        const healed = await healOnce(tables)
+        console.warn(
+          `[schema-heal] On-demand heal for [${tables.join(', ')}]: ` +
+          `+${healed.tablesCreated} tables, +${healed.columnsAdded} columns — retrying query`
+        )
+      } catch (healErr) {
+        console.warn(
+          '[schema-heal] On-demand heal failed:',
+          healErr instanceof Error ? healErr.message : String(healErr)
+        )
+      }
+    }
+    return await fn()
+  }
+}

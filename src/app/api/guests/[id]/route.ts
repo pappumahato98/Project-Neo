@@ -1,4 +1,5 @@
 import { db, withRetry, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
+import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -15,7 +16,7 @@ export async function GET(
     await awaitSchemaSync()
     const { id } = await params
     const propertyId = await resolvePropertyId(req)
-    const guest = await db.guest.findUnique({
+    const guest = await healAndRetry(() => db.guest.findUnique({
       where: { id },
       include: {
         reservations: {
@@ -24,7 +25,7 @@ export async function GET(
           include: { room: { select: { number: true, type: { select: { name: true } } } } },
         },
       },
-    })
+    }), ['Guest'])
     if (!guest || guest.propertyId !== propertyId) {
       return cachedError('Guest not found', 404)
     }
@@ -84,10 +85,10 @@ export async function PATCH(
       return cachedError('Guest not found', 404)
     }
 
-    const updated = await withRetry(() => db.guest.update({
+    const updated = await healAndRetry(() => withRetry(() => db.guest.update({
       where: { id },
       data,
-    }))
+    })), ['Guest'])
 
     afterMutation('guests')
     return NextResponse.json({ guest: updated, message: 'Guest updated successfully' }, { headers: clearCacheHeaders() })
