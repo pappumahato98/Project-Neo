@@ -719,17 +719,23 @@ function PosPageNav({ activeSubModule }: { activeSubModule: string | null }) {
  * app header DIRECTLY AFTER the ‹ page › navigator (they used to live in a
  * toolbar row below the header). Writes to the POS terminal store; the
  * mounted TerminalView reacts by resetting the ticket for the new type.
- * The pills + New ticket only show on the POS Terminal page; the BANQUET
- * tab (Events & Banquet page) shows on EVERY POS page, arranged right
- * BEFORE the "New ticket" button (user request).
+ * The pills + New ticket show on the POS Terminal page AND stay visible on
+ * the Banquet page (user request: clicking the Banquet tab must NOT hide
+ * the already-visible header controls); the BANQUET tab itself shows on
+ * EVERY POS page, arranged right BEFORE the "New ticket" button.
  */
-function PosOrderTypeNav({ isTerminal }: { isTerminal: boolean }) {
+function PosOrderTypeNav({ isTerminal, isBanquet }: { isTerminal: boolean; isBanquet: boolean }) {
   const orderType = usePosTerminalStore((s) => s.orderType)
   const requestOrderType = usePosTerminalStore((s) => s.requestOrderType)
   const requestNewTicket = usePosTerminalStore((s) => s.requestNewTicket)
   const navigateTo = useNavigationStore((s) => s.navigateTo)
   const activeSubModule = useNavigationStore((s) => s.activeSubModule)
   const banquetActive = activeSubModule === 'banquet'
+
+  // Pills stay mounted on the terminal AND banquet pages; picking one from
+  // the Banquet page hops back to the terminal with the new ticket type so
+  // the cashier lands where the ticket actually lives.
+  const showPills = isTerminal || isBanquet
 
   // Order-type pills — Dine-In · Room Service · Take-Away (user-specified
   // order; the take-away pill moved last so room service sits next to dine-in)
@@ -739,16 +745,26 @@ function PosOrderTypeNav({ isTerminal }: { isTerminal: boolean }) {
     { id: 'take_away', label: 'Take-Away', icon: ShoppingBag },
   ]
 
+  const pickOrderType = (id: 'dine_in' | 'room_service' | 'take_away') => {
+    requestOrderType(id)
+    if (isBanquet) navigateTo('pos', 'terminal')
+  }
+
+  const startNewTicket = () => {
+    requestNewTicket()
+    if (isBanquet) navigateTo('pos', 'terminal')
+  }
+
   return (
     <div role="group" aria-label="Order type" className="flex shrink-0 items-center gap-1">
-      {isTerminal && pills.map((p) => {
+      {showPills && pills.map((p) => {
         const Icon = p.icon
         const active = orderType === p.id
         return (
           <button
             key={p.id}
             type="button"
-            onClick={() => requestOrderType(p.id)}
+            onClick={() => pickOrderType(p.id)}
             aria-pressed={active}
             title={`New ${p.label} ticket`}
             className={cn(
@@ -789,12 +805,12 @@ function PosOrderTypeNav({ isTerminal }: { isTerminal: boolean }) {
         <span className="sr-only lg:hidden">Banquet — Events &amp; Banquet page</span>
       </button>
 
-      {isTerminal && (
+      {(isTerminal || isBanquet) && (
         <Button
           variant="outline"
           size="sm"
           className="h-8 shrink-0 gap-1 rounded-lg px-2.5"
-          onClick={requestNewTicket}
+          onClick={startNewTicket}
           title="Start a new empty ticket"
         >
           <Plus className="size-3.5" />
@@ -814,9 +830,10 @@ export function AppHeader() {
   const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'
-  // Order-type pills only on the POS terminal page (after the navigator);
-  // the Banquet tab stays in the header on EVERY POS page
+  // Order-type pills on the POS terminal + Banquet pages (after the
+  // navigator); the Banquet tab stays in the header on EVERY POS page
   const isPosTerminal = activeModule === 'pos' && (activeSubModule ?? 'terminal') === 'terminal'
+  const isPosBanquet = activeModule === 'pos' && activeSubModule === 'banquet'
   const isPos = activeModule === 'pos'
 
   return (
@@ -833,9 +850,11 @@ export function AppHeader() {
         )}
 
         {/* Order type — Dine-In / Take-Away / Room Service + Banquet tab +
-            New ticket, directly after the page navigator (POS pages; the
-            pills and New ticket only on the terminal page) */}
-        {isPos && <PosOrderTypeNav isTerminal={isPosTerminal} />}
+            New ticket, directly after the page navigator. The pills + New
+            ticket stay visible on the POS Terminal AND Banquet pages (user
+            request: the Banquet tab must not hide them); the Banquet tab
+            itself shows on every POS page */}
+        {isPos && <PosOrderTypeNav isTerminal={isPosTerminal} isBanquet={isPosBanquet} />}
 
         {/* Dual Calendar Date (hidden on small screens) */}
         {showDualCalendar && (

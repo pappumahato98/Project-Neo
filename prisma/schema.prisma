@@ -966,11 +966,21 @@ model Event {
   organizerName  String
   organizerPhone String?
   organizerEmail String?
+  // CRM link — the organizer profile in the Guest database (picked from the
+  // combobox or auto-created via the "+" quick-add, user request)
+  organizerGuestId String?
+  // ── who took / handled the booking (user request: "who taken event with
+  //    phone number & who organize event") — the sales/banquet executive
+  //    responsible for the account, shown on the events list ──
+  takenByName    String?
+  takenByPhone   String?
   eventType      String // corporate, wedding, birthday, conference, meeting
   venue          String?
   startDate      DateTime
   endDate        DateTime
   expectedPax    Int
+  // actual attendance recorded after the event (banquet operations)
+  actualPax      Int?
   status         String   @default("confirmed") // tentative, confirmed, in_progress, completed, cancelled
   totalRevenue   Float    @default(0)
   depositAmount  Float    @default(0)

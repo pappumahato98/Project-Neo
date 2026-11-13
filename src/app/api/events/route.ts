@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { normalizePhone, isValidPhone, isValidEmail } from '@/lib/validation'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
@@ -52,18 +53,91 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const propertyId = await resolvePropertyId(request)
+
+    // ── mandatory-field validation (user request) ──
+    const name = String(body.name ?? '').trim()
+    const organizerName = String(body.organizerName ?? '').trim()
+    const venue = String(body.venue ?? '').trim()
+    const phone = normalizePhone(String(body.organizerPhone ?? ''))
+    const email = String(body.organizerEmail ?? '').trim()
+    const takenByName = String(body.takenByName ?? '').trim()
+    const takenByPhone = normalizePhone(String(body.takenByPhone ?? ''))
+
+    if (!name) return cachedError('Event name is required', 400)
+    if (!organizerName) return cachedError('Organizer is required — pick a CRM profile or add a new one', 400)
+    if (!phone) return cachedError('Phone number is required', 400)
+    if (!isValidPhone(phone)) {
+      return cachedError('Invalid phone number — enter 10 digits, optionally with + country code (e.g. +977 98XXXXXXXX)', 400)
+    }
+    if (email && !isValidEmail(email)) {
+      return cachedError('Invalid email address', 400)
+    }
+    if (!venue) return cachedError('Venue is required', 400)
+    if (takenByPhone && !isValidPhone(takenByPhone)) {
+      return cachedError('Invalid handler phone — enter 10 digits, optionally with + country code', 400)
+    }
+    if (!body.startDate || !body.endDate) {
+      return cachedError('Start and end date & time are required', 400)
+    }
+    const startDate = new Date(body.startDate)
+    const endDate = new Date(body.endDate)
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      return cachedError('Invalid start / end date & time', 400)
+    }
+    if (endDate.getTime() < startDate.getTime()) {
+      return cachedError('End date & time cannot be before the start', 400)
+    }
+
+    // ── organizer CRM link (user request: "if already data in CRM database
+    //    or '+' add new"). When the form carries an explicit guest id we
+    //    trust it; otherwise we look the name up and fall back to creating
+    //    a CRM profile for the organizer so every event organizer lives in
+    //    the Guest database (cross-module linkage). ──
+    let organizerGuestId: string | null = body.organizerGuestId ? String(body.organizerGuestId) : null
+    if (organizerGuestId) {
+      const guest = await db.guest.findFirst({ where: { id: organizerGuestId, propertyId } })
+      if (!guest) organizerGuestId = null
+    }
+    if (!organizerGuestId && organizerName) {
+      const tokens = organizerName.split(/\s+/).filter(Boolean)
+      const firstName = tokens[0] ?? organizerName
+      const lastName = tokens.slice(1).join(' ') || firstName
+      const existing = await db.guest.findFirst({
+        where: {
+          propertyId,
+          firstName: { equals: firstName },
+          lastName: { equals: lastName },
+        },
+      })
+      organizerGuestId = existing?.id ?? (await db.guest.create({
+        data: {
+          propertyId,
+          firstName,
+          lastName,
+          phone: phone || null,
+          email: email || null,
+          notes: 'Created as event organizer (Events & Banquet)',
+        },
+      })).id
+      if (!existing) afterMutation('guests')
+    }
+
     const event = await db.event.create({
       data: {
         propertyId,
-        name: body.name,
-        organizerName: body.organizerName || '',
-        organizerPhone: body.organizerPhone || null,
-        organizerEmail: body.organizerEmail || null,
+        name,
+        organizerName,
+        organizerPhone: phone || null,
+        organizerEmail: email || null,
+        organizerGuestId,
+        takenByName: takenByName || null,
+        takenByPhone: takenByPhone || null,
         eventType: body.eventType || 'corporate',
-        venue: body.venue || null,
-        startDate: new Date(body.startDate),
-        endDate: new Date(body.endDate),
+        venue: venue || null,
+        startDate,
+        endDate,
         expectedPax: body.expectedPax || 0,
+        actualPax: body.actualPax ?? null,
         status: body.status || 'tentative',
         totalRevenue: body.totalRevenue || 0,
         depositAmount: body.depositAmount || 0,

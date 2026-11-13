@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postEventsRevenue, postEventDeposit } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { normalizePhone, isValidPhone, isValidEmail } from '@/lib/validation'
 
 export async function GET(
   request: NextRequest,
@@ -53,18 +54,35 @@ export async function PATCH(
     const data: Record<string, unknown> = {}
     if (body.name) data.name = body.name
     if (body.organizerName) data.organizerName = body.organizerName
-    if (body.organizerPhone !== undefined) data.organizerPhone = body.organizerPhone
+    if (body.organizerPhone !== undefined) data.organizerPhone = body.organizerPhone ? normalizePhone(String(body.organizerPhone)) : body.organizerPhone
     if (body.organizerEmail !== undefined) data.organizerEmail = body.organizerEmail
+    if (body.organizerGuestId !== undefined) data.organizerGuestId = body.organizerGuestId || null
+    if (body.takenByName !== undefined) data.takenByName = body.takenByName || null
+    if (body.takenByPhone !== undefined) data.takenByPhone = body.takenByPhone ? normalizePhone(String(body.takenByPhone)) : null
     if (body.eventType) data.eventType = body.eventType
     if (body.venue !== undefined) data.venue = body.venue
     if (body.startDate) data.startDate = new Date(body.startDate)
     if (body.endDate) data.endDate = new Date(body.endDate)
     if (body.expectedPax !== undefined) data.expectedPax = body.expectedPax
+    if (body.actualPax !== undefined) data.actualPax = body.actualPax ?? null
     if (body.status) data.status = body.status
     if (body.totalRevenue !== undefined) data.totalRevenue = body.totalRevenue
     if (body.depositAmount !== undefined) data.depositAmount = body.depositAmount
     if (body.depositPaid !== undefined) data.depositPaid = body.depositPaid
     if (body.notes !== undefined) data.notes = body.notes
+
+    // ── field validation on edits (user request: verified phone + email,
+    //    mandatory venue / dates on the create form; edits keep the same
+    //    format rules so bad data can't sneak in through PATCH) ──
+    if (data.organizerPhone && !isValidPhone(String(data.organizerPhone))) {
+      return cachedError('Invalid phone number — enter 10 digits, optionally with + country code (e.g. +977 98XXXXXXXX)', 400)
+    }
+    if (data.organizerEmail && !isValidEmail(String(data.organizerEmail))) {
+      return cachedError('Invalid email address', 400)
+    }
+    if (data.takenByPhone && !isValidPhone(String(data.takenByPhone))) {
+      return cachedError('Invalid handler phone — enter 10 digits, optionally with + country code', 400)
+    }
 
     // ── deposit receipt (user request: Events & Banquet ↔ Accounting) ──
     // `depositPayment` ADDS to depositPaid (a receipt, not a setter) and

@@ -64,6 +64,8 @@ export async function GET(req: NextRequest) {
         totalAmount,
         eventStatus: event.status,
         organizerName: event.organizerName,
+        organizerPhone: event.organizerPhone,
+        takenByName: event.takenByName,
         venue: event.venue,
         expectedPax: event.expectedPax,
         depositAmount: event.depositAmount,

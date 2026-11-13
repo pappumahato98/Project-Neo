@@ -9,10 +9,18 @@
  *
  *   EVENTS        full event registry — create / edit / delete, status
  *                 workflow (tentative → confirmed → in progress → completed),
- *                 deposit receipts and per-event revenue breakdown.
+ *                 deposit receipts and per-event revenue breakdown. The New
+ *                 Event form enforces the mandatory operational fields
+ *                 (name, CRM organizer, verified phone, venue, start & end
+ *                 date+time) and records WHO took the booking (handler with
+ *                 phone). Each row carries a three-dots menu with every
+ *                 related function (edit, deposit, workflow, BEO, POS,
+ *                 duplicate, delete) + Today / This week / Upcoming quick
+ *                 filters and a "happening today" operations strip.
  *   BEO / ORDERS  Banquet Event Order sheets per event — service line items
- *                 (catering, AV, decoration…), draft → confirmed flow and
- *                 "Send to POS", which raises the banquet kitchen ticket.
+ *                 (catering, AV, decoration…), draft → confirmed flow,
+ *                 "Send to POS" (raises the banquet kitchen ticket) and a
+ *                 printable BEO sheet for the banquet hall.
  *   CALENDAR      month grid of every booked event.
  *
  * Cross-module links (user request):
@@ -27,6 +35,8 @@
  *                 flow task (venue prep) for the ops board.
  *   · Front Desk  banquet tickets settle from POS with "charge to room",
  *                 posting straight onto the in-house guest's folio.
+ *   · Guest CRM   the organizer is picked from (or auto-added to) the CRM
+ *                 guest database — Event.organizerGuestId links them.
  */
 
 import * as React from 'react'
@@ -37,9 +47,12 @@ import {
   DollarSign, ClipboardList, ChefHat, Monitor, Printer, Flower2, Utensils,
   ChevronLeft, ChevronRight, Send, Loader2, CheckCircle2, XCircle, PlayCircle,
   Building2, Wallet, ChefHat as KitchenIcon, ClipboardCheck, CalendarClock,
+  MoreHorizontal, Eye, Copy, UserCheck, Phone, Mail, UserPlus, CalendarRange,
+  Clock, ShieldCheck,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
+import { normalizePhone, isValidPhone, isValidEmail, formatPhone } from '@/lib/validation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -57,6 +70,14 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
+} from '@/components/ui/command'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { usePropertyStore } from '@/lib/store'
@@ -69,11 +90,15 @@ interface EventItem {
   organizerName: string
   organizerPhone?: string | null
   organizerEmail?: string | null
+  organizerGuestId?: string | null
+  takenByName?: string | null
+  takenByPhone?: string | null
   eventType: string
   venue?: string | null
   startDate: string
   endDate: string
   expectedPax: number
+  actualPax?: number | null
   status: string
   totalRevenue: number
   depositAmount: number
@@ -123,6 +148,8 @@ interface BeoOrder {
   totalAmount: number
   eventStatus?: string
   organizerName?: string
+  organizerPhone?: string | null
+  takenByName?: string | null
   venue?: string | null
   expectedPax?: number
   depositAmount?: number
@@ -141,6 +168,16 @@ interface BeoOrdersResponse {
     draft: number
     totalAmount: number
   }
+}
+
+/** A CRM guest profile as returned by /api/guests */
+interface CrmGuest {
+  id: string
+  firstName: string
+  lastName: string
+  email?: string | null
+  phone?: string | null
+  vipLevel?: string | null
 }
 
 const EVENT_TYPES = [
@@ -175,15 +212,41 @@ const STATUS_FLOW: Record<string, { next?: string; label?: string }[]> = {
   in_progress: [{ next: 'completed', label: 'Complete' }, { next: 'cancelled', label: 'Cancel' }],
 }
 
+/** Standard function venues offered as datalist suggestions (plus every
+ *  venue already used by a booked event — operational quick-pick). */
+const VENUE_SUGGESTIONS = [
+  'Grand Ballroom',
+  'Conference Hall',
+  'Garden Lawn',
+  'Rooftop Terrace',
+  'Poolside Deck',
+  'Multi-purpose Hall',
+  'Meeting Room 1',
+  'Meeting Room 2',
+  'Executive Boardroom',
+]
+
+// ─── helpers ──────────────────────────────────────────────────────────
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-function toDateInput(d: string | Date | undefined | null): string {
+/** ISO / Date → value for <input type="datetime-local"> (local time). */
+function toDateTimeInput(d: string | Date | undefined | null): string {
   if (!d) return ''
   const dt = typeof d === 'string' ? new Date(d) : d
   if (Number.isNaN(dt.getTime())) return ''
-  return dt.toISOString().slice(0, 10)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`
+}
+
+/** Local-time YYYY-MM-DD key (timezone-safe for calendars & filters). */
+function localDateKey(d: Date | string): string {
+  const dt = typeof d === 'string' ? new Date(d) : d
+  if (Number.isNaN(dt.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
 }
 
 function fmtDate(d: string | Date | undefined | null): string {
@@ -193,10 +256,40 @@ function fmtDate(d: string | Date | undefined | null): string {
   return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
+function fmtTime(d: string | Date | undefined | null): string {
+  if (!d) return ''
+  const dt = typeof d === 'string' ? new Date(d) : d
+  if (Number.isNaN(dt.getTime())) return ''
+  return dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
+function fmtDateTime(d: string | Date | undefined | null): string {
+  if (!d) return '—'
+  return `${fmtDate(d)} · ${fmtTime(d)}`
+}
+
+/** Tiny debounce hook for the CRM search-as-you-type. */
+function useDebounced<T>(value: T, delay = 300): T {
+  const [debounced, setDebounced] = React.useState(value)
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(t)
+  }, [value, delay])
+  return debounced
+}
+
 // ─── main module ──────────────────────────────────────────────────────
 
 export function BanquetModule() {
   const [tab, setTab] = React.useState<'events' | 'beo' | 'calendar'>('events')
+  // Cross-tab hand-off: "New BEO sheet" from an event row's three-dots menu
+  // switches to the BEO tab and opens the editor pre-filled for that event.
+  const [beoCreateFor, setBeoCreateFor] = React.useState<EventItem | null>(null)
+
+  const openBeoFor = React.useCallback((e: EventItem) => {
+    setBeoCreateFor(e)
+    setTab('beo')
+  }, [])
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -229,6 +322,9 @@ export function BanquetModule() {
           <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Banquet tickets can charge to an in-house guest's folio at settlement">
             <Building2 className="size-3 text-blue-600" /> Front Desk
           </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" title="Organizers are picked from (or auto-added to) the Guest CRM database">
+            <UserCheck className="size-3 text-teal-600" /> Guest CRM
+          </span>
         </div>
       </div>
 
@@ -247,10 +343,13 @@ export function BanquetModule() {
         </TabsList>
 
         <TabsContent value="events" className="mt-0 min-h-0 flex-1">
-          <EventsTab />
+          <EventsTab onCreateBeo={openBeoFor} />
         </TabsContent>
         <TabsContent value="beo" className="mt-0 min-h-0 flex-1">
-          <BeoTab />
+          <BeoTab
+            autoCreateFor={beoCreateFor}
+            onAutoCreateConsumed={() => setBeoCreateFor(null)}
+          />
         </TabsContent>
         <TabsContent value="calendar" className="mt-0 min-h-0 flex-1">
           <CalendarTab />
@@ -286,39 +385,119 @@ function useBanquetInvalidator() {
     void qc.invalidateQueries({ queryKey: ['events', pid] })
     void qc.invalidateQueries({ queryKey: ['banquet-orders', pid] })
     void qc.invalidateQueries({ queryKey: ['pos', pid] })
+    void qc.invalidateQueries({ queryKey: ['crm-guests'] })
   }, [qc, pid])
+}
+
+/** "Send to POS" — raises / tops up the banquet kitchen ticket for a BEO.
+ *  Shared by the BEO card and the event row's three-dots menu. */
+function useSendBeoToPos() {
+  const invalidate = useBanquetInvalidator()
+  return useMutation({
+    mutationFn: async (o: { eventId: string; eventName: string; items: BeoItem[] }) => {
+      if (o.items.length === 0) throw new Error('Add service lines to the sheet first')
+      return apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'banquet_to_pos',
+          eventId: o.eventId,
+          eventName: o.eventName,
+          items: o.items.map((i) => ({
+            name: (i.description ? `${i.service}: ${i.description}` : i.service).slice(0, 80),
+            price: i.unitPrice,
+            quantity: i.quantity,
+            taxRate: 0.13,
+          })),
+        }),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Banquet ticket raised in POS — the kitchen display and orders track it', { duration: 5000 })
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not send the sheet to POS'),
+  })
 }
 
 // ══════════════════════════════════════════════════════════════════════
 // EVENTS TAB
 // ══════════════════════════════════════════════════════════════════════
 
-function EventsTab() {
+type QuickFilter = 'all' | 'today' | 'week' | 'upcoming'
+
+const QUICK_FILTERS: { id: QuickFilter; label: string; icon: React.ElementType }[] = [
+  { id: 'all', label: 'All', icon: CalendarRange },
+  { id: 'today', label: 'Today', icon: CalendarClock },
+  { id: 'week', label: 'This Week', icon: CalendarDays },
+  { id: 'upcoming', label: 'Upcoming', icon: Clock },
+]
+
+function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
   const { data, isLoading, isError, error, refetch } = useEventData()
   const [searchQuery, setSearchQuery] = React.useState('')
   const [filterStatus, setFilterStatus] = React.useState('')
   const [filterType, setFilterType] = React.useState('')
+  const [quickFilter, setQuickFilter] = React.useState<QuickFilter>('all')
   const [formOpen, setFormOpen] = React.useState(false)
   const [editing, setEditing] = React.useState<EventItem | null>(null)
+  const [duplicating, setDuplicating] = React.useState<EventItem | null>(null)
   const [detail, setDetail] = React.useState<EventItem | null>(null)
   const [depositFor, setDepositFor] = React.useState<EventItem | null>(null)
 
   const events = data?.events ?? []
+
+  const todayKey = localDateKey(new Date())
+  const weekStart = new Date()
+  weekStart.setHours(0, 0, 0, 0)
+  weekStart.setDate(weekStart.getDate() - weekStart.getDay()) // Sunday
+  const weekEnd = new Date(weekStart)
+  weekEnd.setDate(weekStart.getDate() + 7)
+
+  /** events whose [start, end] span includes today (operations glance) */
+  const todaysEvents = events.filter((e) => {
+    if (e.status === 'cancelled') return false
+    const s = localDateKey(e.startDate)
+    const en = localDateKey(e.endDate ?? e.startDate)
+    return s <= todayKey && todayKey <= en
+  })
+
+  /** the next event starting after today (when nothing runs today) */
+  const nextUp = events
+    .filter((e) => e.status !== 'cancelled' && e.status !== 'completed' && localDateKey(e.startDate) > todayKey)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0]
+
   const filtered = events.filter((e) => {
     if (filterStatus && e.status !== filterStatus) return false
     if (filterType && e.eventType !== filterType) return false
+    if (quickFilter !== 'all') {
+      const start = new Date(e.startDate)
+      const end = new Date(e.endDate ?? e.startDate)
+      if (quickFilter === 'today') {
+        const s = localDateKey(e.startDate)
+        const en = localDateKey(e.endDate ?? e.startDate)
+        if (!(s <= todayKey && todayKey <= en)) return false
+      } else if (quickFilter === 'week') {
+        if (!(end >= weekStart && start < weekEnd)) return false
+      } else if (quickFilter === 'upcoming') {
+        if (!(start >= new Date(`${todayKey}T00:00`) && e.status !== 'cancelled' && e.status !== 'completed')) return false
+      }
+    }
     if (searchQuery) {
       const q = searchQuery.toLowerCase()
       return (
         e.name.toLowerCase().includes(q)
         || e.organizerName.toLowerCase().includes(q)
         || (e.venue ?? '').toLowerCase().includes(q)
+        || (e.takenByName ?? '').toLowerCase().includes(q)
+        || (e.organizerPhone ?? '').includes(q)
       )
     }
     return true
   })
 
   const upcoming = events.filter((e) => e.status === 'confirmed' || e.status === 'in_progress').length
+  const activeQuick = QUICK_FILTERS.find((f) => f.id === quickFilter)!
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -350,12 +529,61 @@ function EventsTab() {
         />
       </div>
 
+      {/* today / next-up operations strip (user request: operational
+          working — what's happening NOW, one glance) */}
+      {(todaysEvents.length > 0 || nextUp) && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50/70 px-2.5 py-2 dark:border-orange-900 dark:bg-orange-950/40">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">
+            <CalendarClock className="size-3.5" />
+            {todaysEvents.length > 0 ? `Happening today (${todaysEvents.length})` : 'Next up'}
+          </span>
+          {(todaysEvents.length > 0 ? todaysEvents : [nextUp!]).slice(0, 4).map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              onClick={() => setDetail(e)}
+              title={`${e.name} — ${fmtDateTime(e.startDate)} · ${e.venue ?? 'venue TBD'}${e.takenByName ? ` · handled by ${e.takenByName}` : ''}`}
+              className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-orange-300 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-orange-100 dark:border-orange-800 dark:hover:bg-orange-900/50"
+            >
+              <Clock className="size-3 shrink-0 text-orange-600" />
+              <span className="truncate">{e.name}</span>
+              <span className="shrink-0 text-[10px] font-bold text-orange-600 dark:text-orange-300">{fmtTime(e.startDate)}</span>
+              <span className="hidden shrink-0 text-muted-foreground sm:inline">· {e.venue ?? 'TBD'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* filters + New Event */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[180px] max-w-sm flex-1">
+        {/* quick date filters (operational working) */}
+        <div role="group" aria-label="Quick date filter" className="flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
+          {QUICK_FILTERS.map((f) => {
+            const Icon = f.icon
+            const active = quickFilter === f.id
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setQuickFilter(f.id)}
+                aria-pressed={active}
+                title={`Show ${f.label.toLowerCase()} events`}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-bold transition-colors',
+                  active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Icon className="size-3.5" />
+                <span className="hidden md:inline">{f.label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="relative min-w-[170px] max-w-sm flex-1">
           <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search events, organizer, venue…"
+            placeholder="Search events, organizer, venue, handler…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className={cn('h-8 rounded-lg pl-8 text-xs', searchQuery && 'pr-7')}
@@ -373,7 +601,7 @@ function EventsTab() {
           )}
         </div>
         <Select value={filterStatus || 'all'} onValueChange={(v) => setFilterStatus(v === 'all' ? '' : v)}>
-          <SelectTrigger className="h-8 w-[130px] rounded-lg text-xs" aria-label="Filter by status">
+          <SelectTrigger className="h-8 w-[126px] rounded-lg text-xs" aria-label="Filter by status">
             <SelectValue placeholder="All Status" />
           </SelectTrigger>
           <SelectContent>
@@ -386,7 +614,7 @@ function EventsTab() {
           </SelectContent>
         </Select>
         <Select value={filterType || 'all'} onValueChange={(v) => setFilterType(v === 'all' ? '' : v)}>
-          <SelectTrigger className="h-8 w-[120px] rounded-lg text-xs" aria-label="Filter by type">
+          <SelectTrigger className="h-8 w-[118px] rounded-lg text-xs" aria-label="Filter by type">
             <SelectValue placeholder="All Types" />
           </SelectTrigger>
           <SelectContent>
@@ -416,8 +644,9 @@ function EventsTab() {
                   <TableHead>Type</TableHead>
                   <TableHead className="hidden md:table-cell">Organizer</TableHead>
                   <TableHead className="hidden lg:table-cell">Venue</TableHead>
-                  <TableHead className="hidden lg:table-cell">Dates</TableHead>
+                  <TableHead className="hidden lg:table-cell">Starts · Ends</TableHead>
                   <TableHead className="text-center">Pax</TableHead>
+                  <TableHead className="hidden xl:table-cell">Taken By</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Revenue</TableHead>
                   <TableHead className="text-right hidden md:table-cell">Deposit</TableHead>
@@ -427,28 +656,29 @@ function EventsTab() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="py-4">
-                      <LoadingState variant="table" rows={5} columns={10} label="Loading events…" />
+                    <TableCell colSpan={11} className="py-4">
+                      <LoadingState variant="table" rows={5} columns={11} label="Loading events…" />
                     </TableCell>
                   </TableRow>
                 ) : isError ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="p-0">
+                    <TableCell colSpan={11} className="p-0">
                       <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} retryLabel="Reload events" />
                     </TableCell>
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="p-0">
-                      {searchQuery || filterStatus || filterType ? (
+                    <TableCell colSpan={11} className="p-0">
+                      {searchQuery || filterStatus || filterType || quickFilter !== 'all' ? (
                         <NoResultsState
-                          query={searchQuery}
+                          query={searchQuery || activeQuick.label}
                           searchLabel="events"
                           filterNote={[
+                            quickFilter !== 'all' ? `When: ${activeQuick.label}` : null,
                             filterStatus ? `Status: ${filterStatus.replace('_', ' ')}` : null,
                             filterType ? `Type: ${filterType}` : null,
                           ].filter(Boolean).join(' · ') || undefined}
-                          onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterType('') }}
+                          onClear={() => { setSearchQuery(''); setFilterStatus(''); setFilterType(''); setQuickFilter('all') }}
                         />
                       ) : (
                         <EmptyState
@@ -472,10 +702,28 @@ function EventsTab() {
                           <span className="capitalize">{event.eventType}</span>
                         </Badge>
                       </TableCell>
-                      <TableCell className="hidden max-w-[140px] truncate text-xs md:table-cell">{event.organizerName || '—'}</TableCell>
+                      <TableCell className="hidden max-w-[140px] md:table-cell">
+                        <p className="truncate text-xs">{event.organizerName || '—'}</p>
+                        {event.organizerPhone && (
+                          <p className="truncate text-[10px] text-muted-foreground">{formatPhone(event.organizerPhone)}</p>
+                        )}
+                      </TableCell>
                       <TableCell className="hidden max-w-[120px] truncate text-xs lg:table-cell">{event.venue ?? '—'}</TableCell>
-                      <TableCell className="hidden text-xs lg:table-cell">{fmtDate(event.startDate)}</TableCell>
+                      <TableCell className="hidden text-xs lg:table-cell">
+                        <p className="font-medium">{fmtDateTime(event.startDate)}</p>
+                        <p className="text-[10px] text-muted-foreground">→ {fmtDateTime(event.endDate)}</p>
+                      </TableCell>
                       <TableCell className="text-center text-xs">{event.expectedPax}</TableCell>
+                      <TableCell className="hidden xl:table-cell">
+                        {event.takenByName ? (
+                          <>
+                            <p className="max-w-[130px] truncate text-xs">{event.takenByName}</p>
+                            {event.takenByPhone && <p className="text-[10px] text-muted-foreground">{formatPhone(event.takenByPhone)}</p>}
+                          </>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
                       <TableCell><StatusBadge status={event.status} /></TableCell>
                       <TableCell className="text-right text-xs font-medium">{formatNPR(event.totalRevenue)}</TableCell>
                       <TableCell className="text-right text-xs hidden md:table-cell">
@@ -483,17 +731,15 @@ function EventsTab() {
                           {formatNPR(event.depositPaid)}
                         </span>
                       </TableCell>
-                      <TableCell className="pr-2">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-7 text-muted-foreground"
-                          aria-label={`Open ${event.name}`}
-                          title="Open event details"
-                          onClick={(e) => { e.stopPropagation(); setDetail(event) }}
-                        >
-                          <ChevronRight className="size-4" />
-                        </Button>
+                      <TableCell className="pr-2" onClick={(e) => e.stopPropagation()}>
+                        <EventRowMenu
+                          event={event}
+                          onOpen={() => setDetail(event)}
+                          onEdit={() => { setEditing(event); setFormOpen(true) }}
+                          onDuplicate={() => setDuplicating(event)}
+                          onDeposit={() => setDepositFor(event)}
+                          onCreateBeo={() => onCreateBeo(event)}
+                        />
                       </TableCell>
                     </TableRow>
                   ))
@@ -510,6 +756,14 @@ function EventsTab() {
         onOpenChange={(v) => { setFormOpen(v); if (!v) setEditing(null) }}
         initial={editing}
       />
+      {/* duplicate = create-form pre-filled from an existing event (name
+          copied with " (copy)", id / status / deposits reset) */}
+      <EventFormDialog
+        open={duplicating != null}
+        onOpenChange={(v) => { if (!v) setDuplicating(null) }}
+        initial={duplicating ? { ...duplicating, name: `${duplicating.name} (copy)` } : null}
+        forceCreate={duplicating != null}
+      />
       <EventDetailDialog
         event={detail}
         onClose={() => setDetail(null)}
@@ -518,6 +772,124 @@ function EventsTab() {
       />
       <DepositDialog event={depositFor} onClose={() => setDepositFor(null)} />
     </div>
+  )
+}
+
+/**
+ * The per-row three-dots menu (user request) — every related function for an
+ * event in one place: open, edit, duplicate, record deposit, the status
+ * workflow (confirm / start / complete / cancel), build the BEO sheet, send
+ * it to the POS kitchen and delete.
+ */
+function EventRowMenu({
+  event, onOpen, onEdit, onDuplicate, onDeposit, onCreateBeo,
+}: {
+  event: EventItem
+  onOpen: () => void
+  onEdit: () => void
+  onDuplicate: () => void
+  onDeposit: () => void
+  onCreateBeo: () => void
+}) {
+  const invalidate = useBanquetInvalidator()
+  const sendToPos = useSendBeoToPos()
+  const { data: beoData } = useBeoData()
+  const beo = beoData?.orders.find((o) => o.eventId === event.id)
+  const hasBeoItems = (beo?.items?.length ?? 0) > 0
+
+  const setStatus = useMutation({
+    mutationFn: async (status: string) => {
+      return apiFetch(`/api/events/${event.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+    },
+    onSuccess: (_d, status) => {
+      toast.success(
+        status === 'confirmed' ? 'Event confirmed — revenue posted and the banquet setup task raised'
+          : status === 'in_progress' ? 'Event started'
+          : status === 'completed' ? 'Event completed'
+          : 'Event cancelled',
+      )
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not update the status'),
+  })
+
+  const remove = useMutation({
+    mutationFn: async () => apiFetch(`/api/events/${event.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success(`Event deleted — ${event.name}`)
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not delete the event'),
+  })
+
+  const flow = STATUS_FLOW[event.status] ?? []
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 text-muted-foreground hover:text-foreground"
+          aria-label={`Actions for ${event.name}`}
+          title="Event actions"
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuItem onClick={onOpen}>
+          <Eye className="size-4" /> Open details
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onEdit}>
+          <Pencil className="size-4" /> Edit event
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onDuplicate}>
+          <Copy className="size-4" /> Duplicate booking
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Workflow</DropdownMenuLabel>
+        {flow.map((f) => (
+          <DropdownMenuItem
+            key={f.next}
+            disabled={setStatus.isPending}
+            className={cn(f.next === 'cancelled' && 'text-rose-600 focus:text-rose-600')}
+            onClick={() => setStatus.mutate(f.next!)}
+          >
+            {f.next === 'cancelled' ? <XCircle className="size-4" /> : f.next === 'in_progress' ? <PlayCircle className="size-4" /> : <CheckCircle2 className="size-4" />}
+            {f.label} event
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuItem onClick={onDeposit}>
+          <DollarSign className="size-4" /> Record deposit
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Operations</DropdownMenuLabel>
+        <DropdownMenuItem onClick={onCreateBeo}>
+          <ClipboardList className="size-4" /> {hasBeoItems ? 'Edit BEO sheet' : 'New BEO sheet'}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={!hasBeoItems || sendToPos.isPending}
+          onClick={() => beo && sendToPos.mutate({ eventId: beo.eventId, eventName: beo.eventName, items: beo.items })}
+        >
+          {sendToPos.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+          Send to POS kitchen
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="text-rose-600 focus:text-rose-600"
+          disabled={remove.isPending}
+          onClick={() => { if (window.confirm(`Delete “${event.name}”? This cannot be undone.`)) remove.mutate() }}
+        >
+          {remove.isPending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+          Delete event
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -557,10 +929,13 @@ interface EventFormValues {
   organizerName: string
   organizerPhone: string
   organizerEmail: string
+  organizerGuestId: string | null
+  takenByName: string
+  takenByPhone: string
   eventType: string
   venue: string
-  startDate: string
-  endDate: string
+  startDate: string // datetime-local value
+  endDate: string // datetime-local value
   expectedPax: string
   totalRevenue: string
   depositAmount: string
@@ -569,16 +944,22 @@ interface EventFormValues {
 }
 
 function blankEventForm(): EventFormValues {
-  const today = new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const start = new Date(now)
+  start.setMinutes(0, 0, 0)
+  const end = new Date(start.getTime() + 4 * 60 * 60 * 1000) // default 4h function
   return {
     name: '',
     organizerName: '',
     organizerPhone: '',
     organizerEmail: '',
+    organizerGuestId: null,
+    takenByName: '',
+    takenByPhone: '',
     eventType: 'corporate',
     venue: '',
-    startDate: today,
-    endDate: today,
+    startDate: toDateTimeInput(start),
+    endDate: toDateTimeInput(end),
     expectedPax: '50',
     totalRevenue: '',
     depositAmount: '',
@@ -593,55 +974,89 @@ function eventToForm(e: EventItem): EventFormValues {
     organizerName: e.organizerName ?? '',
     organizerPhone: e.organizerPhone ?? '',
     organizerEmail: e.organizerEmail ?? '',
+    organizerGuestId: e.organizerGuestId ?? null,
+    takenByName: e.takenByName ?? '',
+    takenByPhone: e.takenByPhone ?? '',
     eventType: e.eventType,
     venue: e.venue ?? '',
-    startDate: toDateInput(e.startDate),
-    endDate: toDateInput(e.endDate),
+    startDate: toDateTimeInput(e.startDate) || toDateTimeInput(new Date()),
+    endDate: toDateTimeInput(e.endDate) || toDateTimeInput(e.startDate),
     expectedPax: String(e.expectedPax ?? 0),
     totalRevenue: e.totalRevenue ? String(e.totalRevenue) : '',
     depositAmount: e.depositAmount ? String(e.depositAmount) : '',
     status: e.status,
-    notes: e.notes ?? '',
+    notes: e.notes && !e.notes.trim().startsWith('{') ? e.notes : '',
   }
 }
 
+/**
+ * The New Event form (user request):
+ *  · mandatory: event name, organizer (CRM picker or "+" add-new), phone
+ *    (10 digits, + country code supported), venue, start & end date+time
+ *  · email optional but format-verified
+ *  · "who taken event" — the handler who booked it, with their phone
+ *  · duplicate mode (forceCreate) re-uses the same form for a copy booking
+ */
 function EventFormDialog({
-  open, onOpenChange, initial,
+  open, onOpenChange, initial, forceCreate,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   initial: EventItem | null
+  forceCreate?: boolean
 }) {
   const invalidate = useBanquetInvalidator()
   const [values, setValues] = React.useState<EventFormValues>(blankEventForm)
-  const isEdit = initial != null
+  const [touched, setTouched] = React.useState<Record<string, boolean>>({})
+  const isEdit = initial != null && !forceCreate
 
   React.useEffect(() => {
-    if (open) setValues(initial ? eventToForm(initial) : blankEventForm())
+    if (open) {
+      setValues(initial ? eventToForm(initial) : blankEventForm())
+      setTouched({})
+    }
   }, [open, initial])
 
-  const set = <K extends keyof EventFormValues>(k: K, v: string) =>
+  const set = <K extends keyof EventFormValues>(k: K, v: EventFormValues[K]) =>
     setValues((s) => ({ ...s, [k]: v }))
+  const touch = (k: string) => setTouched((t) => ({ ...t, [k]: true }))
+
+  // ── live validation (user request: verified phone + email) ──
+  const phoneValid = values.organizerPhone === '' || isValidPhone(values.organizerPhone)
+  const handlerPhoneValid = values.takenByPhone === '' || isValidPhone(values.takenByPhone)
+  const emailValid = values.organizerEmail === '' || isValidEmail(values.organizerEmail)
+  const datesValid = !!values.startDate && !!values.endDate
+    && new Date(values.endDate).getTime() >= new Date(values.startDate).getTime()
+
+  const mandatoryOk =
+    values.name.trim() !== ''
+    && values.organizerName.trim() !== ''
+    && values.organizerPhone.trim() !== ''
+    && values.venue.trim() !== ''
+    && !!values.startDate
+    && !!values.endDate
+  const formValid = mandatoryOk && phoneValid && handlerPhoneValid && emailValid && datesValid
 
   const save = useMutation({
     mutationFn: async () => {
+      if (!formValid) throw new Error('Fix the highlighted fields first')
       const payload = {
         name: values.name.trim(),
         organizerName: values.organizerName.trim(),
-        organizerPhone: values.organizerPhone.trim() || null,
+        organizerPhone: normalizePhone(values.organizerPhone),
         organizerEmail: values.organizerEmail.trim() || null,
+        organizerGuestId: values.organizerGuestId,
+        takenByName: values.takenByName.trim() || null,
+        takenByPhone: values.takenByPhone.trim() ? normalizePhone(values.takenByPhone) : null,
         eventType: values.eventType,
-        venue: values.venue.trim() || null,
-        startDate: values.startDate,
-        endDate: values.endDate || values.startDate,
+        venue: values.venue.trim(),
+        startDate: new Date(values.startDate).toISOString(),
+        endDate: new Date(values.endDate).toISOString(),
         expectedPax: Math.max(0, Math.floor(Number(values.expectedPax) || 0)),
         totalRevenue: Math.max(0, Number(values.totalRevenue) || 0),
         depositAmount: Math.max(0, Number(values.depositAmount) || 0),
         status: values.status,
         notes: values.notes.trim() || null,
-      }
-      if (!payload.name || !payload.organizerName || !payload.startDate) {
-        throw new Error('Event name, organizer and start date are required')
       }
       if (isEdit && initial) {
         return apiFetch(`/api/events/${initial.id}`, {
@@ -664,15 +1079,20 @@ function EventFormDialog({
     onError: (e: Error) => toast.error(e.message || 'Could not save the event'),
   })
 
+  const mark = (ok: boolean) => cn(
+    'h-9 rounded-lg text-[13px]',
+    !ok && 'border-rose-400 focus-visible:ring-rose-400 dark:border-rose-700',
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit event' : 'New event'}</DialogTitle>
+          <DialogTitle>{isEdit ? 'Edit event' : forceCreate ? 'Duplicate event' : 'New event'}</DialogTitle>
           <DialogDescription>
             {isEdit
               ? 'Update the booking details — changes save directly to the event registry.'
-              : 'Book a new event or banquet. Confirming it later posts revenue and raises the setup task.'}
+              : 'Book a new event or banquet. Fields marked * are required; the organizer is linked to the Guest CRM.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -683,21 +1103,24 @@ function EventFormDialog({
               id="evt-name"
               value={values.name}
               onChange={(e) => set('name', e.target.value)}
+              onBlur={() => touch('name')}
               placeholder="Sharma Wedding Reception"
-              className="h-9 rounded-lg text-[13px]"
+              className={mark(!!values.name.trim() || !touched.name)}
+              aria-invalid={touched.name && !values.name.trim() ? true : undefined}
             />
+            {touched.name && !values.name.trim() && (
+              <p className="text-[11px] font-medium text-rose-600">Event name is required</p>
+            )}
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="evt-organizer" className="text-[11px] text-muted-foreground">Organizer <span className="text-rose-500">*</span></Label>
-            <Input
-              id="evt-organizer"
-              value={values.organizerName}
-              onChange={(e) => set('organizerName', e.target.value)}
-              placeholder="Ramesh Sharma"
-              className="h-9 rounded-lg text-[13px]"
-            />
-          </div>
+          {/* organizer — CRM combobox + "+" quick add (user request) */}
+          <OrganizerField
+            values={values}
+            set={set}
+            markInvalid={touched.organizerName && !values.organizerName.trim()}
+            onBlur={() => touch('organizerName')}
+          />
+
           <div className="space-y-1.5">
             <Label htmlFor="evt-type" className="text-[11px] text-muted-foreground">Type</Label>
             <Select value={values.eventType} onValueChange={(v) => set('eventType', v)}>
@@ -713,58 +1136,107 @@ function EventFormDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="evt-phone" className="text-[11px] text-muted-foreground">Phone</Label>
-            <Input
-              id="evt-phone"
-              type="tel"
-              value={values.organizerPhone}
-              onChange={(e) => set('organizerPhone', e.target.value)}
-              placeholder="98XXXXXXXX"
-              className="h-9 rounded-lg text-[13px]"
-            />
+            <Label htmlFor="evt-phone" className="text-[11px] text-muted-foreground">Phone <span className="text-rose-500">*</span></Label>
+            <div className="relative">
+              <Input
+                id="evt-phone"
+                type="tel"
+                inputMode="tel"
+                value={values.organizerPhone}
+                onChange={(e) => set('organizerPhone', e.target.value)}
+                onBlur={() => touch('phone')}
+                placeholder="+977 98XXXXXXXX"
+                aria-invalid={touched.phone && !phoneValid ? true : undefined}
+                className={mark(phoneValid)}
+              />
+              {values.organizerPhone && phoneValid && (
+                <ShieldCheck className="absolute right-2 top-1/2 size-4 -translate-y-1/2 text-emerald-600" aria-label="Valid phone number" />
+              )}
+            </div>
+            {touched.phone && !phoneValid && (
+              <p className="text-[11px] font-medium text-rose-600">10 digits, optionally with + country code (e.g. +977 9841234567)</p>
+            )}
+            {touched.phone && values.organizerPhone.trim() === '' && (
+              <p className="text-[11px] font-medium text-rose-600">Phone number is required</p>
+            )}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="evt-email" className="text-[11px] text-muted-foreground">Email</Label>
-            <Input
-              id="evt-email"
-              type="email"
-              value={values.organizerEmail}
-              onChange={(e) => set('organizerEmail', e.target.value)}
-              placeholder="organizer@example.com"
-              className="h-9 rounded-lg text-[13px]"
-            />
+            <Label htmlFor="evt-email" className="text-[11px] text-muted-foreground">Email <span className="text-muted-foreground/70">(optional)</span></Label>
+            <div className="relative">
+              <Input
+                id="evt-email"
+                type="email"
+                value={values.organizerEmail}
+                onChange={(e) => set('organizerEmail', e.target.value)}
+                onBlur={() => touch('email')}
+                placeholder="organizer@example.com"
+                aria-invalid={touched.email && !emailValid ? true : undefined}
+                className={mark(emailValid)}
+              />
+              {values.organizerEmail && emailValid && (
+                <ShieldCheck className="absolute right-2 top-1/2 size-4 -translate-y-1/2 text-emerald-600" aria-label="Valid email" />
+              )}
+            </div>
+            {touched.email && !emailValid && (
+              <p className="text-[11px] font-medium text-rose-600">Enter a valid email address</p>
+            )}
           </div>
 
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="evt-venue" className="text-[11px] text-muted-foreground">Venue</Label>
+            <Label htmlFor="evt-venue" className="text-[11px] text-muted-foreground">Venue <span className="text-rose-500">*</span></Label>
             <Input
               id="evt-venue"
               value={values.venue}
               onChange={(e) => set('venue', e.target.value)}
+              onBlur={() => touch('venue')}
               placeholder="Grand Ballroom"
-              className="h-9 rounded-lg text-[13px]"
+              list="evt-venue-list"
+              className={mark(!!values.venue.trim() || !touched.venue)}
+              aria-invalid={touched.venue && !values.venue.trim() ? true : undefined}
             />
+            <datalist id="evt-venue-list">
+              {VENUE_SUGGESTIONS.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+            {touched.venue && !values.venue.trim() && (
+              <p className="text-[11px] font-medium text-rose-600">Venue is required</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="evt-start" className="text-[11px] text-muted-foreground">Start Date <span className="text-rose-500">*</span></Label>
+            <Label htmlFor="evt-start" className="text-[11px] text-muted-foreground">Start Date &amp; Time <span className="text-rose-500">*</span></Label>
             <Input
               id="evt-start"
-              type="date"
+              type="datetime-local"
               value={values.startDate}
               onChange={(e) => set('startDate', e.target.value)}
-              className="h-9 rounded-lg text-[13px]"
+              onBlur={() => touch('start')}
+              className={cn('h-9 rounded-lg text-[13px]', touched.start && !values.startDate && 'border-rose-400 dark:border-rose-700')}
+              aria-invalid={touched.start && !values.startDate ? true : undefined}
             />
+            {touched.start && !values.startDate && (
+              <p className="text-[11px] font-medium text-rose-600">Start date &amp; time is required</p>
+            )}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="evt-end" className="text-[11px] text-muted-foreground">End Date</Label>
+            <Label htmlFor="evt-end" className="text-[11px] text-muted-foreground">End Date &amp; Time <span className="text-rose-500">*</span></Label>
             <Input
               id="evt-end"
-              type="date"
+              type="datetime-local"
+              min={values.startDate || undefined}
               value={values.endDate}
               onChange={(e) => set('endDate', e.target.value)}
-              className="h-9 rounded-lg text-[13px]"
+              onBlur={() => touch('end')}
+              className={cn('h-9 rounded-lg text-[13px]', touched.end && !datesValid && 'border-rose-400 dark:border-rose-700')}
+              aria-invalid={touched.end && !datesValid ? true : undefined}
             />
+            {touched.end && !values.endDate && (
+              <p className="text-[11px] font-medium text-rose-600">End date &amp; time is required</p>
+            )}
+            {touched.end && values.endDate && !datesValid && (
+              <p className="text-[11px] font-medium text-rose-600">End cannot be before the start</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -792,6 +1264,44 @@ function EventFormDialog({
                 <SelectItem value="cancelled" className="text-[13px]">Cancelled</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+
+          {/* who taken the event — handler with phone (user request) */}
+          <div className="space-y-1.5">
+            <Label htmlFor="evt-taken-name" className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <UserCheck className="size-3" /> Taken By (who booked it)
+            </Label>
+            <Input
+              id="evt-taken-name"
+              value={values.takenByName}
+              onChange={(e) => set('takenByName', e.target.value)}
+              placeholder="Sales / banquet executive"
+              className="h-9 rounded-lg text-[13px]"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="evt-taken-phone" className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <Phone className="size-3" /> Handler Phone
+            </Label>
+            <div className="relative">
+              <Input
+                id="evt-taken-phone"
+                type="tel"
+                inputMode="tel"
+                value={values.takenByPhone}
+                onChange={(e) => set('takenByPhone', e.target.value)}
+                onBlur={() => touch('handlerPhone')}
+                placeholder="+977 98XXXXXXXX"
+                aria-invalid={touched.handlerPhone && !handlerPhoneValid ? true : undefined}
+                className={mark(handlerPhoneValid)}
+              />
+              {values.takenByPhone && handlerPhoneValid && (
+                <ShieldCheck className="absolute right-2 top-1/2 size-4 -translate-y-1/2 text-emerald-600" aria-label="Valid phone number" />
+              )}
+            </div>
+            {touched.handlerPhone && !handlerPhoneValid && (
+              <p className="text-[11px] font-medium text-rose-600">10 digits, optionally with + country code</p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -836,11 +1346,274 @@ function EventFormDialog({
           <Button
             size="sm"
             className="gap-1.5 bg-orange-600 font-bold text-white hover:bg-orange-700"
-            disabled={save.isPending || !values.name.trim() || !values.organizerName.trim() || !values.startDate}
+            disabled={save.isPending || !mandatoryOk || !phoneValid || !handlerPhoneValid || !emailValid || !datesValid}
             onClick={() => save.mutate()}
           >
             {save.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
-            {isEdit ? 'Save changes' : 'Create event'}
+            {isEdit ? 'Save changes' : forceCreate ? 'Create copy' : 'Create event'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── organizer field: CRM combobox + quick add ─────────────────────────
+
+/**
+ * The organizer picker (user request: "organizer if already data in CRM
+ * database or '+' add new"). A searchable combobox over the Guest CRM
+ * profiles — picking one fills the name / phone / email and links the event
+ * to the guest. Typing a new name keeps it free-text (the API then links or
+ * creates the CRM profile on save), and the "+" button opens a quick-add
+ * mini form that creates the guest immediately.
+ */
+function OrganizerField({
+  values, set, markInvalid, onBlur,
+}: {
+  values: EventFormValues
+  set: <K extends keyof EventFormValues>(k: K, v: EventFormValues[K]) => void
+  markInvalid: boolean
+  onBlur: () => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [addOpen, setAddOpen] = React.useState(false)
+  const debounced = useDebounced(values.organizerName, 300)
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['crm-guests', debounced],
+    queryFn: () => apiFetch<{ guests: CrmGuest[] }>(`/api/guests?search=${encodeURIComponent(debounced)}`),
+    enabled: open && debounced.trim().length > 0,
+  })
+
+  const guests = data?.guests ?? []
+  const linked = values.organizerGuestId != null
+
+  const pickGuest = (g: CrmGuest) => {
+    set('organizerName', `${g.firstName} ${g.lastName}`.trim())
+    set('organizerGuestId', g.id)
+    if (g.phone) set('organizerPhone', g.phone)
+    if (g.email) set('organizerEmail', g.email)
+    setOpen(false)
+  }
+
+  const onCreated = (g: CrmGuest) => {
+    pickGuest(g)
+    setAddOpen(false)
+    toast.success(`Added to Guest CRM — ${g.firstName} ${g.lastName}`)
+  }
+
+  const typedName = values.organizerName.trim()
+
+  return (
+    <div className="relative space-y-1.5">
+      <div className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+        <span id="evt-organizer-label">Organizer <span className="text-rose-500">*</span></span>
+        {linked ? (
+          <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+            <UserCheck className="size-2.5" /> CRM linked
+          </span>
+        ) : null}
+      </div>
+      <div className="flex gap-1.5">
+        <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) onBlur() }}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-labelledby="evt-organizer-label"
+              className={cn(
+                'flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-3 text-left text-[13px] shadow-sm transition-colors hover:bg-muted/50',
+                markInvalid && 'border-rose-400 dark:border-rose-700',
+              )}
+            >
+              <span className={cn('truncate', values.organizerName ? 'text-foreground' : 'text-muted-foreground')}>
+                {values.organizerName || 'Search CRM or type a name…'}
+              </span>
+              <UserCheck className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-[320px] p-0">
+            <Command shouldFilter={false}>
+              <CommandInput
+                placeholder="Type the organizer name — CRM matches below…"
+                value={values.organizerName}
+                onValueChange={(v) => { set('organizerName', v); set('organizerGuestId', null) }}
+              />
+              <CommandList>
+                {isFetching ? (
+                  <div className="flex items-center justify-center gap-1.5 py-6 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" /> Searching CRM…
+                  </div>
+                ) : (
+                  <>
+                    {typedName.length === 0 ? (
+                      <p className="px-3 py-4 text-center text-xs text-muted-foreground">Type to search the Guest CRM</p>
+                    ) : guests.length === 0 ? (
+                      <div className="px-2 py-1.5">
+                        <p className="text-xs text-muted-foreground">No CRM match for “{typedName}”.</p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="mt-1.5 h-7 w-full gap-1 rounded-lg text-[11px] font-semibold"
+                          onClick={() => { setAddOpen(true); setOpen(false) }}
+                        >
+                          <UserPlus className="size-3" /> Add “{typedName}” to CRM
+                        </Button>
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          …or keep the free-typed name — it's linked to the CRM on save.
+                        </p>
+                      </div>
+                    ) : (
+                      <CommandGroup heading="Guest CRM profiles">
+                        {guests.map((g) => (
+                          <CommandItem
+                            key={g.id}
+                            value={g.id}
+                            onSelect={() => pickGuest(g)}
+                            className="gap-2"
+                          >
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
+                              {g.firstName[0]}{g.lastName[0]}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold">{g.firstName} {g.lastName}</span>
+                              <span className="block truncate text-[10px] text-muted-foreground">
+                                {[formatPhone(g.phone ?? ''), g.email].filter(Boolean).join(' · ') || 'No contact'}
+                              </span>
+                            </span>
+                            {g.vipLevel && g.vipLevel !== 'none' && (
+                              <Badge variant="outline" className="shrink-0 text-[9px] capitalize">{g.vipLevel}</Badge>
+                            )}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                  </>
+                )}
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+
+        {/* "+" quick add — create the CRM profile right away (user request) */}
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-9 shrink-0 rounded-lg"
+          aria-label="Add a new organizer to the Guest CRM"
+          title="Add new organizer to Guest CRM"
+          onClick={() => setAddOpen(true)}
+        >
+          <UserPlus className="size-4" />
+        </Button>
+      </div>
+
+      {markInvalid && (
+        <p className="text-[11px] font-medium text-rose-600">Organizer is required — pick a CRM profile or add a new one</p>
+      )}
+      <p className="text-[10px] text-muted-foreground">
+        Free-typed names are linked (or added) to the Guest CRM on save
+      </p>
+
+      <AddGuestMiniForm
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        presetName={values.organizerName}
+        onCreated={onCreated}
+      />
+    </div>
+  )
+}
+
+/** Quick-add a guest profile to the CRM from the event form's "+". */
+function AddGuestMiniForm({
+  open, onOpenChange, presetName, onCreated,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  presetName?: string
+  onCreated: (g: CrmGuest) => void
+}) {
+  const [first, setFirst] = React.useState('')
+  const [last, setLast] = React.useState('')
+  const [phone, setPhone] = React.useState('')
+  const [email, setEmail] = React.useState('')
+
+  React.useEffect(() => {
+    if (open) {
+      const tokens = (presetName ?? '').split(/\s+/).filter(Boolean)
+      setFirst(tokens[0] ?? '')
+      setLast(tokens.slice(1).join(' ') ?? '')
+      setPhone('')
+      setEmail('')
+    }
+  }, [open, presetName])
+
+  const create = useMutation({
+    mutationFn: async () => {
+      if (!first.trim()) throw new Error('First name is required')
+      const p = normalizePhone(phone)
+      if (p && !isValidPhone(p)) throw new Error('Invalid phone — 10 digits, optionally with + country code')
+      if (email && !isValidEmail(email)) throw new Error('Invalid email address')
+      const res = await apiFetch<{ guest: CrmGuest }>('/api/guests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName: first.trim(),
+          lastName: last.trim() || first.trim(),
+          phone: p || null,
+          email: email.trim() || null,
+          notes: 'Added as event organizer (Events & Banquet)',
+        }),
+      })
+      return res.guest
+    },
+    onSuccess: (g) => onCreated(g),
+    onError: (e: Error) => toast.error(e.message || 'Could not add the guest'),
+  })
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-1.5">
+            <UserPlus className="size-4 text-orange-600" /> Add organizer to Guest CRM
+          </DialogTitle>
+          <DialogDescription>
+            Creates a CRM profile the event (and future bookings) can link to.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="ag-first" className="text-[11px] text-muted-foreground">First Name <span className="text-rose-500">*</span></Label>
+              <Input id="ag-first" value={first} onChange={(e) => setFirst(e.target.value)} className="h-8 rounded-lg text-[13px]" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="ag-last" className="text-[11px] text-muted-foreground">Last Name</Label>
+              <Input id="ag-last" value={last} onChange={(e) => setLast(e.target.value)} className="h-8 rounded-lg text-[13px]" />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ag-phone" className="text-[11px] text-muted-foreground">Phone</Label>
+            <Input id="ag-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+977 98XXXXXXXX" className="h-8 rounded-lg text-[13px]" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ag-email" className="text-[11px] text-muted-foreground">Email</Label>
+            <Input id="ag-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="organizer@example.com" className="h-8 rounded-lg text-[13px]" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button
+            size="sm"
+            className="gap-1.5 bg-orange-600 font-bold text-white hover:bg-orange-700"
+            disabled={create.isPending || !first.trim()}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />}
+            Add to CRM
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -873,9 +1646,9 @@ function EventDetailDialog({
     onSuccess: (_d, status) => {
       toast.success(
         status === 'confirmed' ? 'Event confirmed — revenue posted and the banquet setup task raised'
-        : status === 'in_progress' ? 'Event started'
-        : status === 'completed' ? 'Event completed'
-        : 'Event cancelled',
+          : status === 'in_progress' ? 'Event started'
+          : status === 'completed' ? 'Event completed'
+          : 'Event cancelled',
       )
       invalidate()
       onClose()
@@ -918,12 +1691,17 @@ function EventDetailDialog({
         <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
           <DetailRow icon={<Users className="size-3.5" />} label="Organizer" value={event.organizerName || '—'} />
           <DetailRow icon={<MapPin className="size-3.5" />} label="Venue" value={event.venue ?? 'TBD'} />
-          <DetailRow icon={<CalendarDays className="size-3.5" />} label="Start" value={fmtDate(event.startDate)} />
-          <DetailRow icon={<CalendarDays className="size-3.5" />} label="End" value={fmtDate(event.endDate)} />
+          <DetailRow icon={<CalendarDays className="size-3.5" />} label="Start" value={fmtDateTime(event.startDate)} />
+          <DetailRow icon={<CalendarDays className="size-3.5" />} label="End" value={fmtDateTime(event.endDate)} />
           <DetailRow icon={<Users className="size-3.5" />} label="Expected Pax" value={String(event.expectedPax)} />
           <DetailRow icon={<DollarSign className="size-3.5" />} label="Revenue" value={formatNPR(event.totalRevenue)} />
-          {event.organizerPhone ? <DetailRow icon={<MapPin className="size-3.5" />} label="Phone" value={event.organizerPhone} /> : null}
-          {event.organizerEmail ? <DetailRow icon={<MapPin className="size-3.5" />} label="Email" value={event.organizerEmail} /> : null}
+          {event.takenByName ? <DetailRow icon={<UserCheck className="size-3.5" />} label="Taken By" value={event.takenByName} /> : null}
+          {event.takenByPhone ? <DetailRow icon={<Phone className="size-3.5" />} label="Handler Phone" value={formatPhone(event.takenByPhone)} /> : null}
+          {event.organizerPhone ? <DetailRow icon={<Phone className="size-3.5" />} label="Phone" value={formatPhone(event.organizerPhone)} /> : null}
+          {event.organizerEmail ? <DetailRow icon={<Mail className="size-3.5" />} label="Email" value={event.organizerEmail} /> : null}
+          {event.organizerGuestId ? (
+            <DetailRow icon={<UserCheck className="size-3.5 text-emerald-600" />} label="CRM" value="Linked to Guest CRM profile" />
+          ) : null}
         </div>
 
         <Separator />
@@ -993,6 +1771,13 @@ function EventDetailDialog({
               icon={<Building2 className="size-3.5 text-blue-600" />}
               title="Front Desk"
               body="The banquet ticket settles from POS with “charge to room”, posting onto the in-house guest's folio."
+            />
+            <LinkRow
+              icon={<UserCheck className="size-3.5 text-teal-600" />}
+              title="Guest CRM"
+              body={event.organizerGuestId
+                ? `${event.organizerName} is linked to a CRM profile — history and loyalty carry over.`
+                : `${event.organizerName} will be linked to the Guest CRM on the next save.`}
             />
           </div>
         </div>
@@ -1148,11 +1933,25 @@ function DepositDialog({ event, onClose }: { event: EventItem | null; onClose: (
 // BEO / ORDERS TAB
 // ══════════════════════════════════════════════════════════════════════
 
-function BeoTab() {
+function BeoTab({
+  autoCreateFor, onAutoCreateConsumed,
+}: {
+  autoCreateFor: EventItem | null
+  onAutoCreateConsumed: () => void
+}) {
   const { data, isLoading, isError, error, refetch } = useBeoData()
   const [editing, setEditing] = React.useState<BeoOrder | null>(null)
   const [creatingFor, setCreatingFor] = React.useState<EventItem | null>(null)
   const { data: eventsData } = useEventData()
+
+  // Hand-off from the Events tab's "New BEO sheet" row action — opens the
+  // editor pre-filled for that event as soon as this tab mounts.
+  React.useEffect(() => {
+    if (autoCreateFor) {
+      setCreatingFor(autoCreateFor)
+      onAutoCreateConsumed()
+    }
+  }, [autoCreateFor, onAutoCreateConsumed])
 
   const orders = data?.orders ?? []
 
@@ -1212,33 +2011,9 @@ function BeoTab() {
 
 function BeoCard({ order, onEdit }: { order: BeoOrder; onEdit: () => void }) {
   const invalidate = useBanquetInvalidator()
+  const propertyName = usePropertyStore((s) => s.activeProperty?.name)
+  const sendToPos = useSendBeoToPos()
   const latestTicket = order.posTickets?.[0]
-
-  const sendToPos = useMutation({
-    mutationFn: async () => {
-      if (order.items.length === 0) throw new Error('Add service lines to the sheet first')
-      return apiFetch('/api/pos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'banquet_to_pos',
-          eventId: order.eventId,
-          eventName: order.eventName,
-          items: order.items.map((i) => ({
-            name: (i.description ? `${i.service}: ${i.description}` : i.service).slice(0, 80),
-            price: i.unitPrice,
-            quantity: i.quantity,
-            taxRate: 0.13,
-          })),
-        }),
-      })
-    },
-    onSuccess: () => {
-      toast.success('Banquet ticket raised in POS — the kitchen display and orders track it', { duration: 5000 })
-      invalidate()
-    },
-    onError: (e: Error) => toast.error(e.message || 'Could not send the sheet to POS'),
-  })
 
   const setStatus = useMutation({
     mutationFn: async (status: string) => {
@@ -1269,6 +2044,7 @@ function BeoCard({ order, onEdit }: { order: BeoOrder; onEdit: () => void }) {
                 {order.venue ? `${order.venue} · ` : ''}{fmtDate(order.startDate)}
                 {order.expectedPax ? ` · ${order.expectedPax} pax` : ''}
                 {order.organizerName ? ` · ${order.organizerName}` : ''}
+                {order.takenByName ? ` · taken by ${order.takenByName}` : ''}
               </p>
             </div>
           </div>
@@ -1355,10 +2131,20 @@ function BeoCard({ order, onEdit }: { order: BeoOrder; onEdit: () => void }) {
             <Pencil className="size-3.5" /> Edit sheet
           </Button>
           <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 rounded-lg text-[12px] font-semibold"
+            disabled={order.items.length === 0}
+            onClick={() => printBeoSheet(order, propertyName ?? 'Hotel')}
+            title="Print the Banquet Event Order sheet for the banquet hall / kitchen"
+          >
+            <Printer className="size-3.5" /> Print BEO
+          </Button>
+          <Button
             size="sm"
             className="h-8 gap-1.5 rounded-lg bg-orange-600 text-[12px] font-bold text-white hover:bg-orange-700"
             disabled={sendToPos.isPending || order.items.length === 0}
-            onClick={() => sendToPos.mutate()}
+            onClick={() => sendToPos.mutate({ eventId: order.eventId, eventName: order.eventName, items: order.items })}
             title="Raise / refresh the banquet ticket in POS — the kitchen display, orders and settlement track it"
           >
             {sendToPos.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
@@ -1368,6 +2154,131 @@ function BeoCard({ order, onEdit }: { order: BeoOrder; onEdit: () => void }) {
       </CardContent>
     </Card>
   )
+}
+
+/**
+ * Printable Banquet Event Order sheet (user request: more operational
+ * features) — opens a clean print document with the function sheet details,
+ * service lines, deposit status and signature blocks, then triggers the
+ * browser print dialog.
+ */
+function printBeoSheet(order: BeoOrder, propertyName: string) {
+  const w = window.open('', '_blank', 'width=900,height=1100')
+  if (!w) {
+    toast.error('Pop-up blocked — allow pop-ups to print the BEO sheet')
+    return
+  }
+
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const rows = order.items.map((i, idx) => `
+    <tr>
+      <td class="c">${idx + 1}</td>
+      <td><strong>${esc(i.service)}</strong></td>
+      <td>${esc(i.description || '—')}</td>
+      <td class="c">${i.quantity}</td>
+      <td class="r">Rs ${(i.unitPrice ?? 0).toLocaleString('en-IN')}</td>
+      <td class="r">Rs ${(i.total ?? 0).toLocaleString('en-IN')}</td>
+    </tr>`).join('')
+
+  const latest = order.posTickets?.[0]
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>BEO — ${esc(order.eventName)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Georgia, 'Times New Roman', serif; color: #1a1a1a; margin: 32px; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px double #1a1a1a; padding-bottom: 10px; }
+    .hotel { font-size: 22px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; }
+    .doc { text-align: right; }
+    .doc h1 { margin: 0; font-size: 18px; letter-spacing: 2px; }
+    .doc p { margin: 2px 0; font-size: 11px; color: #555; }
+    table.meta { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12.5px; }
+    table.meta td { border: 1px solid #bbb; padding: 6px 8px; }
+    table.meta td.k { background: #f4f4f4; font-weight: bold; width: 16%; white-space: nowrap; }
+    table.items { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+    table.items th { background: #1a1a1a; color: #fff; padding: 6px 8px; text-align: left; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+    table.items td { border: 1px solid #bbb; padding: 6px 8px; vertical-align: top; }
+    .c { text-align: center; } .r { text-align: right; }
+    tfoot td { font-weight: bold; background: #f4f4f4; }
+    .notes { margin-top: 14px; font-size: 12px; }
+    .sign { display: flex; justify-content: space-between; margin-top: 56px; font-size: 12px; }
+    .sign div { width: 30%; border-top: 1px solid #1a1a1a; padding-top: 5px; text-align: center; }
+    .foot { margin-top: 26px; text-align: center; font-size: 10px; color: #777; }
+    @media print { body { margin: 12mm; } }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <div class="hotel">${esc(propertyName)}</div>
+      <div style="font-size:11px;color:#555;">Banquet &amp; Events Department</div>
+    </div>
+    <div class="doc">
+      <h1>BANQUET EVENT ORDER</h1>
+      <p>BEO #&nbsp;${esc(order.eventId.slice(-8).toUpperCase())}</p>
+      <p>Sheet date: ${esc(fmtDate(order.orderDate))}</p>
+      <p>Status: ${esc(order.status.replace('_', ' ').toUpperCase())}</p>
+    </div>
+  </div>
+
+  <table class="meta">
+    <tr>
+      <td class="k">Event</td><td colspan="3"><strong>${esc(order.eventName)}</strong></td>
+    </tr>
+    <tr>
+      <td class="k">Organizer</td><td>${esc(order.organizerName ?? '—')}${order.organizerPhone ? ` · ${esc(formatPhone(order.organizerPhone))}` : ''}</td>
+      <td class="k">Taken By</td><td>${esc(order.takenByName ?? '—')}</td>
+    </tr>
+    <tr>
+      <td class="k">Venue</td><td>${esc(order.venue ?? 'TBD')}</td>
+      <td class="k">Expected Pax</td><td>${order.expectedPax ?? '—'}</td>
+    </tr>
+    <tr>
+      <td class="k">Function Date</td><td>${esc(fmtDateTime(order.startDate))}</td>
+      <td class="k">Until</td><td>${esc(fmtDateTime(order.endDate))}</td>
+    </tr>
+    <tr>
+      <td class="k">Deposit</td><td>Required Rs ${(order.depositAmount ?? 0).toLocaleString('en-IN')} · Paid Rs ${(order.depositPaid ?? 0).toLocaleString('en-IN')}</td>
+      <td class="k">POS Ticket</td><td>${latest ? `${esc(latest.billNo ?? 'open')} · ${esc(latest.status)}` : 'Not raised yet'}</td>
+    </tr>
+  </table>
+
+  <table class="items">
+    <thead>
+      <tr><th class="c">#</th><th>Service</th><th>Description</th><th class="c">Qty</th><th class="r">Unit Price</th><th class="r">Total</th></tr>
+    </thead>
+    <tbody>${rows}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="5" class="r">SHEET TOTAL (excl. VAT)</td>
+        <td class="r">Rs ${(order.totalAmount ?? 0).toLocaleString('en-IN')}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="notes">
+    <strong>Operational notes:</strong> Services are prepared per this sheet. Any change after confirmation must be
+    re-issued as a new BEO. VAT (13%) is applied at billing in POS. Settlement options: cash, card, city ledger
+    or charge to an in-house guest folio (Front Desk).
+  </div>
+
+  <div class="sign">
+    <div>Banquet Manager</div>
+    <div>Executive Chef</div>
+    <div>Organizer</div>
+  </div>
+
+  <div class="foot">Generated by ${esc(propertyName)} PMS — Events &amp; Banquet · ${new Date().toLocaleString('en-GB')}</div>
+
+  <script>window.onload = function () { window.print(); }</script>
+</body>
+</html>`
+
+  w.document.write(html)
+  w.document.close()
+  w.focus()
 }
 
 // ─── BEO editor dialog ────────────────────────────────────────────────
@@ -1412,7 +2323,7 @@ function BeoEditorDialog({
       } else if (event) {
         setRows([blankBeoRow()])
         setStatus('draft')
-        setOrderDate(toDateInput(event.startDate))
+        setOrderDate(toDateTimeInput(event.startDate).slice(0, 10))
       }
     }
   }, [open, order, event])
@@ -1613,7 +2524,9 @@ function CalendarTab() {
 
   const events = data?.events ?? []
 
-  // events per calendar day (yyyy-mm-dd), spanning each event's date range
+  // events per LOCAL calendar day (yyyy-mm-dd), spanning each event's date
+  // range — local-date keys so evening events land on the correct day in
+  // every timezone (e.g. Nepal +05:45 late-night functions)
   const byDay = React.useMemo(() => {
     const map = new Map<string, EventItem[]>()
     for (const e of events) {
@@ -1626,7 +2539,7 @@ function CalendarTab() {
       const stop = new Date(Math.max(start.getTime(), end.getTime()))
       let guard = 0
       while (cursor <= stop && guard < 62) {
-        const key = cursor.toISOString().slice(0, 10)
+        const key = localDateKey(cursor)
         const list = map.get(key) ?? []
         list.push(e)
         map.set(key, list)
@@ -1650,7 +2563,7 @@ function CalendarTab() {
     })
   }, [month])
 
-  const todayKey = new Date().toISOString().slice(0, 10)
+  const todayKey = localDateKey(new Date())
 
   const step = (delta: number) => {
     const next = new Date(month)
@@ -1702,7 +2615,7 @@ function CalendarTab() {
                 </div>
               ))}
               {cells.map((d) => {
-                const key = d.toISOString().slice(0, 10)
+                const key = localDateKey(d)
                 const dayEvents = byDay.get(key) ?? []
                 const inMonth = d.getMonth() === month.getMonth()
                 const isToday = key === todayKey
@@ -1727,7 +2640,7 @@ function CalendarTab() {
                           key={`${key}-${e.id}`}
                           type="button"
                           onClick={() => setDetail(e)}
-                          title={`${e.name} — ${fmtDate(e.startDate)} · ${e.expectedPax} pax`}
+                          title={`${e.name} — ${fmtDateTime(e.startDate)} · ${e.expectedPax} pax`}
                           className={cn(
                             'block w-full truncate rounded px-1 py-px text-left text-[9.5px] font-bold uppercase tracking-wide transition-colors hover:brightness-95',
                             e.status === 'completed'
