@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, resolvePropertyId } from '@/lib/db'
+import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -14,6 +14,7 @@ export async function GET(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const event = await db.event.findUnique({ where: { id } })
@@ -41,6 +42,7 @@ export async function PATCH(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const body = await request.json()
@@ -181,6 +183,7 @@ export async function DELETE(
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const { id } = await params
     const existing = await db.event.findUnique({ where: { id } })

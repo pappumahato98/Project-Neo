@@ -1,4 +1,4 @@
-import { db, withRetry, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -12,6 +12,7 @@ export async function GET(
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const { id } = await params
     const propertyId = await resolvePropertyId(req)
     const guest = await db.guest.findUnique({
@@ -44,6 +45,7 @@ export async function PATCH(
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const { id } = await params
     const propertyId = await resolvePropertyId(req)
     const body = await req.json()
@@ -105,6 +107,7 @@ export async function DELETE(
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
+    await awaitSchemaSync()
     const { id } = await params
     const propertyId = await resolvePropertyId(req)
 

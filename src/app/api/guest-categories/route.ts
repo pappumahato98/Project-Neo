@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, withRetry, resolvePropertyId } from '@/lib/db'
+import { db, withRetry, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
@@ -13,6 +13,9 @@ export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    // 42703 guard: the GuestCategory table may still be self-healing on a
+    // cold production start — wait for the startup sync before querying.
+    await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
 
     // Seed the defaults once per property. Individual creates (NOT
@@ -45,6 +48,9 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    // 42703 guard: the GuestCategory table may still be self-healing on a
+    // cold production start — wait for the startup sync before querying.
+    await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const name = String(body.name ?? '').trim()
