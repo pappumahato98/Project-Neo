@@ -1776,7 +1776,6 @@ function SecurityTab() {
     supervisor: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
     staff: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300',
   }
-  const activeProperty = usePropertyStore((s) => s.activeProperty)
   const roleBadge = roleColorMap[user?.role ?? 'staff'] ?? roleColorMap.staff
 
   return (

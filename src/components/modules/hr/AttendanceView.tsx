@@ -167,36 +167,36 @@ export function AttendanceView() {
   })
 
   // Filter attendance by search query (client-side)
+  const attendanceRecords: AttendanceRecord[] = (data as { attendance?: AttendanceRecord[] })?.attendance ?? []
+  const employeeList: EmployeeOption[] = (data as { employees?: EmployeeOption[] })?.employees ?? []
+
   const filteredAttendance = useMemo(() => {
-    const records = (data as any)?.attendance ?? []
-    if (!searchQuery) return records
+    if (!searchQuery) return attendanceRecords
     const q = searchQuery.toLowerCase()
-    return records.filter((r: AttendanceRecord) =>
+    return attendanceRecords.filter((r) =>
       r.name.toLowerCase().includes(q) ||
       r.department.toLowerCase().includes(q) ||
       r.position.toLowerCase().includes(q),
     )
-  }, [(data as any)?.attendance, searchQuery])
+  }, [attendanceRecords, searchQuery])
 
   // Employee list for clock-in selector
-  const employeeOptions: EmployeeOption[] = useMemo(() => {
-    return (data as any)?.employees ?? []
-  }, [(data as any)?.employees])
+  const employeeOptions = useMemo(() => employeeList, [employeeList])
 
   // Clocked-in employee IDs for today
   const clockedInIds = useMemo(() => {
     return new Set(
-      ((data as any)?.attendance ?? [])
-        .filter((a: AttendanceRecord) => a.checkIn && !a.checkOut)
-        .map((a: AttendanceRecord) => a.employeeId),
+      attendanceRecords
+        .filter((a) => a.checkIn && !a.checkOut)
+        .map((a) => a.employeeId),
     )
-  }, [(data as any)?.attendance])
+  }, [attendanceRecords])
 
   // Not-yet-recorded employees (for bulk)
   const unrecordedEmployees = useMemo(() => {
-    const recordedIds = new Set(((data as any)?.attendance ?? []).map((a: AttendanceRecord) => a.employeeId))
+    const recordedIds = new Set(attendanceRecords.map((a) => a.employeeId))
     return employeeOptions.filter((e) => !recordedIds.has(e.id))
-  }, [(data as any)?.attendance, employeeOptions])
+  }, [attendanceRecords, employeeOptions])
 
   const isToday = dateStr === today
   const isClockingIn = clockInMutation.isPending
