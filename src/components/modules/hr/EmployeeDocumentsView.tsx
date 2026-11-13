@@ -340,7 +340,7 @@ export function EmployeeDocumentsView() {
   // ② Loading State — documents query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6">
         <LoadingState variant="table" rows={6} columns={5} label="Loading documents…" />
       </div>
     )
@@ -349,7 +349,7 @@ export function EmployeeDocumentsView() {
   // ③ Error State — documents query failed
   if (isError) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6">
         <ErrorState
           message={(error as Error)?.message}
           onRetry={() => void refetch()}
@@ -360,7 +360,7 @@ export function EmployeeDocumentsView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

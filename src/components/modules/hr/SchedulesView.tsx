@@ -106,6 +106,7 @@ function fetchShiftAssignments(startDate: string, endDate: string, department?: 
   return apiFetch(`/api/schedules?${params.toString()}`)
 }
 
+
 function ShiftBadge({ shift, isDirty }: { shift: ShiftType; isDirty?: boolean }) {
   const config = SHIFT_CONFIG[shift]
   const Icon = config.icon
@@ -350,7 +351,7 @@ export function SchedulesView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

@@ -51,7 +51,7 @@ export function PricingView() {
   const isForbidden = /403|forbidden|permission/i.test(errorMsg)
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div>
         <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Pricing Rules</h1>
         <p className="text-xs text-muted-foreground">Rate plans and pricing configuration</p>

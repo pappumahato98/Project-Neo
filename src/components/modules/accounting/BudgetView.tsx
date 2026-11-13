@@ -251,7 +251,7 @@ export function BudgetView() {
   const currentYear = new Date().getFullYear()
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>

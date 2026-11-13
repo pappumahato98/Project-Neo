@@ -168,7 +168,7 @@ export function TrainingView() {
   // ② Loading State — training query in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6 overflow-y-auto">
         <LoadingState variant="cards" count={6} label="Loading training sessions…" />
       </div>
     )
@@ -177,7 +177,7 @@ export function TrainingView() {
   // ③ Error State — training query failed
   if (isError) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6 overflow-y-auto">
         <ErrorState
           message={(error as Error)?.message}
           onRetry={() => void refetch()}
@@ -188,7 +188,7 @@ export function TrainingView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

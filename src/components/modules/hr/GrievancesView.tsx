@@ -443,7 +443,7 @@ export function GrievancesView() {
   // ② Loading State — grievances/actions queries in flight
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6">
         <LoadingState variant="table" rows={6} columns={5} label="Loading grievances…" />
       </div>
     )
@@ -452,7 +452,7 @@ export function GrievancesView() {
   // ③ Error State — grievances query is fatal for this view
   if (grievancesIsError) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6">
         <ErrorState
           message={(grievancesError as Error)?.message}
           onRetry={() => void refetchGrievances()}
@@ -463,7 +463,7 @@ export function GrievancesView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

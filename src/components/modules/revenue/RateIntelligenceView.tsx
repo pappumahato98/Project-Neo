@@ -137,7 +137,7 @@ export function RateIntelligenceView() {
     : 'Meridian Hotel is positioned in the competitive value segment, offering rates 7-8% below the market leader while maintaining 5-star service standards. Current BAR of NPR 8,500 is below the market average of NPR 9,200, representing an opportunity to increase rates during high-demand periods.'
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Rate Intelligence</h1>

@@ -367,14 +367,14 @@ export function HrDashboardView() {
   // ② Loading State — dashboard queries in flight (KPI cards + panels)
   if (isLoading) {
     return (
-      <div className="flex flex-1 flex-col p-6">
+      <div className="flex flex-1 flex-col p-3 sm:p-4 md:p-6 overflow-y-auto">
         <LoadingState variant="cards" count={6} label="Loading HR dashboard…" />
       </div>
     )
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

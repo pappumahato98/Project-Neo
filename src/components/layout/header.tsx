@@ -602,7 +602,7 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
   // But since the sub-module IS the current page, we leave it as display-only text
 
   return (
-    <nav aria-label="Page breadcrumb" className="flex items-center gap-1.5 text-sm min-w-0">
+    <nav aria-label="Page breadcrumb" className="flex items-center gap-1.5 text-xs sm:text-sm min-w-0 max-w-[45vw] sm:max-w-none">
       {navItem.icon && <navItem.icon className={cn('size-4 shrink-0', navItem.color)} />}
       {hasChildren && subLabel ? (
         <>
@@ -838,7 +838,7 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-3 md:px-6">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-2.5 sm:px-4 md:px-6">
         {/* Mobile sidebar toggle — hamburger menu */}
         <SidebarTrigger className="-ml-1 md:hidden" />
         {/* Page name — the POS module swaps the breadcrumb for its arrow

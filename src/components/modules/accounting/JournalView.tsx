@@ -1428,7 +1428,7 @@ export function JournalView() {
                   <p>{savedEntry.narration}</p>
                 </div>
               )}
-              <div className="rounded-md border">
+              <div className="rounded-md border overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1534,7 +1534,7 @@ export function JournalView() {
                 <Separator />
 
                 {/* Lines table — Correction 10: renamed labels */}
-                <div className="rounded-md border">
+                <div className="rounded-md border overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
