@@ -44,12 +44,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     setEvents((prev) => [newEvent, ...prev].slice(0, 50))
   }, [])
 
-  const { isConnected } = useRealtime({
-    propertyId: activePropertyId,
-    modules: ['dashboard', 'front-desk', 'rooms', 'housekeeping', 'operations'],
-    onEvent: handleEvent,
-    enabled: isAuthenticated,
-  })
+  const { isConnected } = useRealtime()
 
   const markRead = useCallback((eventId: string) => {
     setEvents((prev) =>

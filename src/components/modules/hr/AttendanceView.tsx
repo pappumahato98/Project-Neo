@@ -168,7 +168,7 @@ export function AttendanceView() {
 
   // Filter attendance by search query (client-side)
   const filteredAttendance = useMemo(() => {
-    const records = data?.attendance ?? []
+    const records = (data as any)?.attendance ?? []
     if (!searchQuery) return records
     const q = searchQuery.toLowerCase()
     return records.filter((r: AttendanceRecord) =>
@@ -176,27 +176,27 @@ export function AttendanceView() {
       r.department.toLowerCase().includes(q) ||
       r.position.toLowerCase().includes(q),
     )
-  }, [data?.attendance, searchQuery])
+  }, [(data as any)?.attendance, searchQuery])
 
   // Employee list for clock-in selector
   const employeeOptions: EmployeeOption[] = useMemo(() => {
-    return data?.employees ?? []
-  }, [data?.employees])
+    return (data as any)?.employees ?? []
+  }, [(data as any)?.employees])
 
   // Clocked-in employee IDs for today
   const clockedInIds = useMemo(() => {
     return new Set(
-      (data?.attendance ?? [])
+      ((data as any)?.attendance ?? [])
         .filter((a: AttendanceRecord) => a.checkIn && !a.checkOut)
         .map((a: AttendanceRecord) => a.employeeId),
     )
-  }, [data?.attendance])
+  }, [(data as any)?.attendance])
 
   // Not-yet-recorded employees (for bulk)
   const unrecordedEmployees = useMemo(() => {
-    const recordedIds = new Set((data?.attendance ?? []).map((a: AttendanceRecord) => a.employeeId))
+    const recordedIds = new Set(((data as any)?.attendance ?? []).map((a: AttendanceRecord) => a.employeeId))
     return employeeOptions.filter((e) => !recordedIds.has(e.id))
-  }, [data?.attendance, employeeOptions])
+  }, [(data as any)?.attendance, employeeOptions])
 
   const isToday = dateStr === today
   const isClockingIn = clockInMutation.isPending
@@ -204,7 +204,7 @@ export function AttendanceView() {
 
   // Export attendance to Excel
   const handleExport = async () => {
-    const records = data?.attendance ?? []
+    const records = (data as any)?.attendance ?? []
     if (records.length === 0) { toast.error('No attendance data to export'); return }
     const headers = ['Employee', 'Department', 'Position', 'Check In', 'Check Out', 'Status', 'Late']
     const rows = records.map((r: AttendanceRecord) => [
@@ -385,7 +385,7 @@ export function AttendanceView() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Departments</SelectItem>
-              {data?.departmentSummary?.map((dept: DeptSummary) => (
+              {(data as any)?.departmentSummary?.map((dept: DeptSummary) => (
                 <SelectItem key={dept.department} value={dept.department}>{dept.department}</SelectItem>
               ))}
             </SelectContent>
@@ -424,7 +424,7 @@ export function AttendanceView() {
             size="sm"
             className="h-7 text-[11px] gap-1.5"
             onClick={handleExport}
-            disabled={!data?.attendance?.length}
+            disabled={!(data as any)?.attendance?.length}
           >
             <Download className="h-3.5 w-3.5" />
             Export
@@ -483,7 +483,7 @@ export function AttendanceView() {
             </div>
             <div>
               <p className="text-[10px] text-muted-foreground">Present</p>
-              <p className="text-lg font-bold">{data?.summary?.present ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.present ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -494,7 +494,7 @@ export function AttendanceView() {
             </div>
             <div>
               <p className="text-[10px] text-muted-foreground">Absent</p>
-              <p className="text-lg font-bold">{data?.summary?.absent ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.absent ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -505,7 +505,7 @@ export function AttendanceView() {
             </div>
             <div>
               <p className="text-[10px] text-muted-foreground">Late Arrivals</p>
-              <p className="text-lg font-bold">{data?.summary?.late ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.late ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -516,7 +516,7 @@ export function AttendanceView() {
             </div>
             <div>
               <p className="text-[10px] text-muted-foreground">On Leave</p>
-              <p className="text-lg font-bold">{data?.summary?.onLeave ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.onLeave ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -527,7 +527,7 @@ export function AttendanceView() {
             </div>
             <div>
               <p className="text-[10px] text-muted-foreground">Total</p>
-              <p className="text-lg font-bold">{data?.summary?.total ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.total ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -562,7 +562,7 @@ export function AttendanceView() {
                         ))}
                       </TableRow>
                     ))
-                  : data?.departmentSummary?.map((dept: DeptSummary) => (
+                  : (data as any)?.departmentSummary?.map((dept: DeptSummary) => (
                       <TableRow key={dept.department}>
                         <TableCell className="font-medium text-xs">{dept.department}</TableCell>
                         <TableCell className="text-center text-xs">{dept.total}</TableCell>

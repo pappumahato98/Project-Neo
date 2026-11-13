@@ -81,7 +81,7 @@ export function DemandCalendarView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">High Demand Days</p>
-              <p className="text-lg font-bold text-red-600">{data?.summary?.highDays ?? '—'}</p>
+              <p className="text-lg font-bold text-red-600">{(data as any)?.summary?.highDays ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -92,7 +92,7 @@ export function DemandCalendarView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Medium Days</p>
-              <p className="text-lg font-bold text-amber-600">{data?.summary?.mediumDays ?? '—'}</p>
+              <p className="text-lg font-bold text-amber-600">{(data as any)?.summary?.mediumDays ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -103,7 +103,7 @@ export function DemandCalendarView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Low Demand Days</p>
-              <p className="text-lg font-bold text-green-600">{data?.summary?.lowDays ?? '—'}</p>
+              <p className="text-lg font-bold text-green-600">{(data as any)?.summary?.lowDays ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -123,7 +123,7 @@ export function DemandCalendarView() {
             </div>
           ) : (
             <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
-              {data?.demandCalendar?.map((day: DemandDay) => {
+              {(data as any)?.demandCalendar?.map((day: DemandDay) => {
                 const isToday = day.date === today
                 const lc = levelColors[day.demandLevel] ?? levelColors.low
                 return (

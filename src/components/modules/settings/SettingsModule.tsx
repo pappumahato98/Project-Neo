@@ -200,7 +200,7 @@ function GeneralTab() {
 
   // Property fields come from activeProperty (source of truth for sidebar)
   // Other fields come from settings store
-  const [name, setName] = React.useState(activeProperty.name)
+  const [name, setName] = React.useState(activeProperty?.name || "Meridian Hotel")
   const [code, setCode] = React.useState(activeProperty.code)
   const [city, setCity] = React.useState(activeProperty.city)
   const [country, setCountry] = React.useState(settings.country)
@@ -214,7 +214,7 @@ function GeneralTab() {
   const [nightAudit, setNightAudit] = React.useState(settings.nightAuditTime)
 
   React.useEffect(() => {
-    setName(activeProperty.name)
+    setName(activeProperty?.name || "Meridian Hotel")
     setCode(activeProperty.code)
     setCity(activeProperty.city)
     setCountry(settings.country)
@@ -226,7 +226,7 @@ function GeneralTab() {
     setCheckIn(settings.defaultCheckIn)
     setCheckOut(settings.defaultCheckOut)
     setNightAudit(settings.nightAuditTime)
-  }, [activeProperty.name, activeProperty.code, activeProperty.city, settings.country, settings.phone, settings.email, settings.address, settings.website, settings.starRating, settings.defaultCheckIn, settings.defaultCheckOut, settings.nightAuditTime])
+  }, [activeProperty?.name || "Meridian Hotel", activeProperty.code, activeProperty.city, settings.country, settings.phone, settings.email, settings.address, settings.website, settings.starRating, settings.defaultCheckIn, settings.defaultCheckOut, settings.nightAuditTime])
 
   // Map settings field names to Property interface field names
   const SETTINGS_TO_PROPERTY_MAP: Record<string, string> = {
@@ -1776,6 +1776,7 @@ function SecurityTab() {
     supervisor: 'bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300',
     staff: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300',
   }
+  const activeProperty = usePropertyStore((s) => s.activeProperty)
   const roleBadge = roleColorMap[user?.role ?? 'staff'] ?? roleColorMap.staff
 
   return (
@@ -1807,7 +1808,7 @@ function SecurityTab() {
           <Separator />
           <InfoRow label="Department" value={user?.department} />
           <Separator />
-          <InfoRow label="Property" value={activeProperty.name} />
+          <InfoRow label="Property" value={activeProperty?.name || "Meridian Hotel"} />
         </CardContent>
       </Card>
 

@@ -55,7 +55,7 @@ export function AssetRegisterView() {
     queryFn: fetchAssets,
   })
 
-  const filteredAssets = data?.assets?.filter((asset: Asset) => {
+  const filteredAssets = (data as any)?.assets?.filter((asset: Asset) => {
     if (filterCategory && asset.category !== filterCategory) return false
     if (searchQuery) {
       const q = searchQuery.toLowerCase()
@@ -72,7 +72,7 @@ export function AssetRegisterView() {
           <p className="text-xs text-muted-foreground">Fixed assets and equipment tracking</p>
         </div>
         <Badge variant="outline" className="text-[11px]">
-          {data?.total ?? 0} assets
+          {(data as any)?.total ?? 0} assets
         </Badge>
       </div>
 
@@ -85,7 +85,7 @@ export function AssetRegisterView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Operational</p>
-              <p className="text-lg font-bold">{data?.operational ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.operational ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -96,7 +96,7 @@ export function AssetRegisterView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Needs Repair</p>
-              <p className="text-lg font-bold text-red-600">{data?.needsRepair ?? '—'}</p>
+              <p className="text-lg font-bold text-red-600">{(data as any)?.needsRepair ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -151,7 +151,7 @@ export function AssetRegisterView() {
             className={cn('h-7 rounded-md border bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
           >
             <option value="">All Categories</option>
-            {data?.categories?.map((cat: string) => (
+            {(data as any)?.categories?.map((cat: string) => (
               <option key={cat} value={cat}>{cat}</option>
             ))}
           </select>

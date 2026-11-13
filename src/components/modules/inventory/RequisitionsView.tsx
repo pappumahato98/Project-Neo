@@ -116,7 +116,7 @@ export function RequisitionsView() {
     }),
   })
 
-  const filteredReqs = data?.requisitions?.filter((req: Requisition) => {
+  const filteredReqs = (data as any)?.requisitions?.filter((req: Requisition) => {
     if (statusFilter !== 'all' && req.status !== statusFilter) return false
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
@@ -268,7 +268,7 @@ export function RequisitionsView() {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-[11px]">
-            {data?.total ?? 0} requisitions
+            {(data as any)?.total ?? 0} requisitions
           </Badge>
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
@@ -286,7 +286,7 @@ export function RequisitionsView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Pending</p>
-              <p className="text-lg font-bold">{data?.summary?.pending ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.pending ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -297,7 +297,7 @@ export function RequisitionsView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Approved</p>
-              <p className="text-lg font-bold">{data?.summary?.approved ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.approved ?? '—'}</p>
             </div>
           </div>
         </Card>
@@ -308,7 +308,7 @@ export function RequisitionsView() {
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Received</p>
-              <p className="text-lg font-bold">{data?.summary?.received ?? '—'}</p>
+              <p className="text-lg font-bold">{(data as any)?.summary?.received ?? '—'}</p>
             </div>
           </div>
         </Card>

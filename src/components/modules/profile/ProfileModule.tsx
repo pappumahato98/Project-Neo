@@ -690,7 +690,7 @@ function EmploymentDetailsTab() {
     enabled: !!user?.id,
   })
 
-  const hireDate = profileData?.user?.hireDate
+  const hireDate = (profileData as any)?.user?.hireDate
 
   return (
     <div className="space-y-4">
@@ -799,8 +799,8 @@ function EmploymentDetailsTab() {
                 <AccessBadge label="Front Desk" active />
                 <AccessBadge label="Reservations" active />
                 <AccessBadge label="Housekeeping" active />
-                <AccessBadge label="System Settings" />
-                <AccessBadge label="User Management" />
+                <AccessBadge label="System Settings" active={false} />
+                <AccessBadge label="User Management" active={false} />
               </>
             )}
           </div>
@@ -1733,9 +1733,9 @@ function ActivityLogTab() {
     refetchInterval: 120000,
   })
 
-  const logs = data?.logs ?? []
-  const stats = data?.stats ?? { total: 0, logins: 0, today: 0 }
-  const modules = data?.modules ?? []
+  const logs = (data as any)?.logs ?? []
+  const stats = (data as any)?.stats ?? { total: 0, logins: 0, today: 0 }
+  const modules = (data as any)?.modules ?? []
 
   return (
     <div className="space-y-4">
