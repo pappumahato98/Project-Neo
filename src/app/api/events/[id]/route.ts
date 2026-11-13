@@ -90,10 +90,19 @@ export async function PATCH(
       }).catch(() => {})
     }
 
-    // Auto-post journal entry when event revenue is set and status is completed
-    if (body.totalRevenue !== undefined && body.totalRevenue > 0 && (body.status === 'completed' || body.status === 'confirmed')) {
-      const taxAmount = body.totalRevenue * 0.13 // assume 13% VAT
-      const netAmount = body.totalRevenue - taxAmount
+    // Auto-post journal entry when the event is (freshly) confirmed or
+    // completed — the toast in the Banquet page promises "revenue posted",
+    // so ANY confirm path posts, not just explicit totalRevenue edits
+    // (user request: reliable Events & Banquet ↔ Accounting link). The
+    // amount falls back to the event's STORED totalRevenue when the body
+    // doesn't carry one; postEventsRevenue is idempotent per event.
+    const freshConfirm = (body.status === 'confirmed' || body.status === 'completed')
+      && existingEvent.status !== body.status
+    const bookableStatus = ['confirmed', 'completed'].includes(body.status ?? event.status)
+    const revenueAmount = Number(body.totalRevenue ?? event.totalRevenue ?? 0)
+    if (bookableStatus && revenueAmount > 0 && (body.totalRevenue !== undefined || freshConfirm)) {
+      const taxAmount = revenueAmount * 0.13 // assume 13% VAT
+      const netAmount = revenueAmount - taxAmount
       const postedBy = `${auth.user.firstName} ${auth.user.lastName}`
       postEventsRevenue({
         eventId: id,
@@ -101,6 +110,7 @@ export async function PATCH(
         amount: netAmount,
         taxAmount,
         postedBy,
+        propertyId,
       }).catch(() => {})
     }
 

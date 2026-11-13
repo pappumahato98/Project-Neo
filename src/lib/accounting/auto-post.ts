@@ -541,13 +541,25 @@ export async function postEventsRevenue(params: {
   taxAmount: number
   postedBy: string
   propertyId?: string
-}): Promise<void> {
+}): Promise<PostResult | undefined> {
   const { eventId, eventName, amount, taxAmount, postedBy, propertyId } = params
   const netAmount = round2(amount)
   const tax = round2(taxAmount)
   const total = round2(netAmount + tax)
 
   try {
+    // Idempotency (user request: reliable banquet ↔ Accounting link) — a
+    // confirmed event posts its contract value ONCE. Re-confirmations,
+    // repeated BEO saves or backfills never double-book the receivable.
+    const reference = `EVENT-${eventId.slice(0, 8)}`
+    const alreadyPosted = await db.journalEntry.findFirst({
+      where: { reference, sourceModule: 'events', sourceId: eventId },
+      select: { id: true },
+    })
+    if (alreadyPosted) {
+      return { success: true, entryId: alreadyPosted.id, error: 'already-posted' }
+    }
+
     const arAcct = await findAccountByCode(ACCT.ACCOUNTS_RECEIVABLE, propertyId)
     const eventsAcct = await findAccountByCode(ACCT.EVENTS_REVENUE, propertyId)
     const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
@@ -567,7 +579,7 @@ export async function postEventsRevenue(params: {
 
     await createJournalEntry({
       description: `Events Revenue — ${eventName}`,
-      reference: `EVENT-${eventId.slice(0, 8)}`,
+      reference,
       sourceModule: 'events',
       sourceId: eventId,
       createdBy: postedBy,

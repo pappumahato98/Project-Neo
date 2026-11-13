@@ -98,6 +98,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
     const { eventId, eventName, items, status, orderDate } = body
 
@@ -119,7 +120,10 @@ export async function POST(request: NextRequest) {
 
     broadcastEvent('banquet_order:created', { eventId, ...orderData })
 
-    // Auto-post to accounting when banquet order is confirmed (fire-and-forget)
+    // Auto-post to accounting when banquet order is confirmed (fire-and-forget).
+    // propertyId scopes the GL lookup AND lets findAccountByCode self-heal
+    // (seed the chart of accounts) when a property has none yet — without
+    // it the posting silently skipped (user request: reliable link).
     if (orderData.status === 'confirmed' || orderData.status === 'in_progress') {
       postEventsRevenue({
         eventId,
@@ -127,6 +131,7 @@ export async function POST(request: NextRequest) {
         amount: orderData.totalAmount,
         taxAmount: orderData.totalAmount * 0.13, // Nepal VAT 13%
         postedBy: 'System',
+        propertyId,
       }).catch(err => console.error('[auto-post] Banquet order (POST) events revenue posting failed:', err))
     }
 
@@ -184,6 +189,7 @@ export async function PATCH(request: NextRequest) {
         amount: totalAmount,
         taxAmount: totalAmount * 0.13, // Nepal VAT 13%
         postedBy: 'System',
+        propertyId,
       }).catch(err => console.error('[auto-post] Banquet order (PATCH) events revenue posting failed:', err))
     }
 

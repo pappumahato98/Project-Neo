@@ -146,13 +146,14 @@ const MODULE_DOCS: ModuleDoc[] = [
     icon: PartyPopper,
     color: 'orange-500',
     overview:
-      'Plan and manage events, banquet orders, and BEO documentation.',
+      'Plan and manage events, banquet orders, and BEO documentation — lives inside the Point of Sale module (POS header "Banquet" tab or Point of Sale → Events & Banquet).',
     features: [
-      'Event calendar with drag-and-drop',
-      'BEO / order management',
-      'Deposit tracking',
+      'Event registry with status workflow and deposit receipts',
+      'BEO / order management with "Send to POS" kitchen tickets',
+      'Deposit tracking and accounting auto-posting',
+      'Linked to Front Desk folios, Housekeeping setup tasks and the function calendar',
     ],
-    tip: 'Create events well in advance for proper resource allocation.',
+    tip: 'Confirm a BEO to auto-post its contract value to Accounting and raise the banquet setup task for Housekeeping.',
   },
   {
     id: 'accounting',
