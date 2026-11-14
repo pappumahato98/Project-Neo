@@ -17,6 +17,21 @@ import { keyFingerprint, type KeyProvider, type WrappedDek } from '../envelope'
 const LOCAL_KEY_VERSIONS: Record<number, string | undefined> = {}
 let _materialCache: Map<number, Buffer> | null = null
 
+/**
+ * Ephemeral fallback base — minted ONCE per process so that master-key
+ * rotation (which clears the material cache) still re-derives the SAME
+ * material. Without this, resetLocalKeyringCache() would produce a fresh
+ * random key mid-rotation and every re-wrap would fail GCM auth.
+ */
+let _ephemeralKeyHex: string | null = null
+function getEphemeralKeyHex(): string {
+  if (!_ephemeralKeyHex) {
+    _ephemeralKeyHex = randomBytes(32).toString('hex')
+    console.warn('[vault] ⚠️  SECRETS_MASTER_KEY not set — using EPHEMERAL random key (dev). Secrets will not decrypt after restart!')
+  }
+  return _ephemeralKeyHex
+}
+
 function deriveMaterial(version: number): Buffer {
   const primary = process.env.SECRETS_MASTER_KEY
   if (primary && /^[0-9a-f]{64}$/i.test(primary)) {
@@ -40,14 +55,14 @@ function deriveMaterial(version: number): Buffer {
 
   // Dev-only fallback chain (never production)
   const base = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET
-  if (!base) {
-    // Ephemeral random key — vault data won't survive restart, which is
-    // acceptable for a cold dev sandbox but loudly flagged.
-    console.warn('[vault] ⚠️  SECRETS_MASTER_KEY not set — using EPHEMERAL random key (dev). Secrets will not decrypt after restart!')
-    return randomBytes(32)
+  if (base) {
+    console.warn('[vault] ⚠️  SECRETS_MASTER_KEY not set — deriving dev key from ENCRYPTION_KEY/JWT_SECRET. Set SECRETS_MASTER_KEY for stable dev encryption.')
+    return createHash('sha256').update(`meridian-dev-kek:v${version}:`).update(base).digest()
   }
-  console.warn('[vault] ⚠️  SECRETS_MASTER_KEY not set — deriving dev key from ENCRYPTION_KEY/JWT_SECRET. Set SECRETS_MASTER_KEY for stable dev encryption.')
-  return createHash('sha256').update(`meridian-dev-kek:v${version}:`).update(base).digest()
+  // Ephemeral random key (stable within THIS process only) — vault data
+  // won't survive a restart, which is acceptable for a cold dev sandbox but
+  // loudly flagged. Rotation/re-wrap still works within the process.
+  return createHash('sha256').update(`meridian-dev-kek:v${version}:`).update(getEphemeralKeyHex()).digest()
 }
 
 function materialFor(version: number): Buffer {

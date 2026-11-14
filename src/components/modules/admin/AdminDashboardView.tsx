@@ -15,7 +15,7 @@ import {
   Shield, Users, Activity, Database, Lock, AlertTriangle,
   CheckCircle, Server, Clock, UserCheck, UserX, ArrowRight,
   HardDrive, Mail, Table2, Upload, ToggleLeft, Key, Globe,
-  Database as CacheIcon, Terminal, CreditCard,
+  Database as CacheIcon, Terminal, CreditCard, ShieldCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EmptyState, LoadingState } from '@/components/shared/states'
@@ -400,6 +400,7 @@ export function AdminDashboardView() {
           { label: 'Import / Export', icon: Upload, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-900/30', sub: 'import-export' },
           { label: 'Feature Flags', icon: ToggleLeft, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', sub: 'feature-flags' },
           { label: 'API Keys', icon: Key, color: 'text-sky-600', bg: 'bg-sky-100 dark:bg-sky-900/30', sub: 'api-keys' },
+          { label: 'Secrets', icon: ShieldCheck, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-900/30', sub: 'secrets-management' },
           { label: 'Integrations', icon: Globe, color: 'text-sky-600', bg: 'bg-sky-100 dark:bg-sky-900/30', sub: 'integrations' },
           { label: 'Cache Management', icon: CacheIcon, color: 'text-orange-600', bg: 'bg-orange-100 dark:bg-orange-900/30', sub: 'cache-management' },
           { label: 'System Logs', icon: Terminal, color: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-900/30', sub: 'system-logs' },

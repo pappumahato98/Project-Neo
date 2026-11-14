@@ -88,9 +88,9 @@ All fixes were verified live against the running system (see §4).
 
 ## 5. Residual / recommended next steps
 
-1. **H-4 reset-link base URL** — build reset links from `APP_ORIGIN`/`NEXT_PUBLIC_APP_URL` only, ignoring request-supplied `Origin` headers (small follow-up).
+1. ~~**H-4 reset-link base URL**~~ — **FIXED (follow-up session):** reset links are now built ONLY from `APP_ORIGIN`/`NEXT_PUBLIC_APP_URL`; the request origin is used exclusively in development, and production with no configured origin FAILS CLOSED (email suppressed + security event logged) rather than risk a Host-header-poisoned link.
 2. **Caddy `XTransformPort`** — the sandbox gateway forwards to arbitrary localhost ports by design (platform mechanism). The realtime service is now safe behind it (auth + loopback bind), but production gateways should whitelist exact upstream ports.
 3. **Supabase** — apply the appended RLS SQL in the Supabase SQL editor on any deployment with Supabase configured; consider moving realtime to authenticated private channels.
 4. **Production credentials** — set `DEFAULT_ADMIN_PASSWORD`/`DEFAULT_GM_PASSWORD`/`DEFAULT_STAFF_PASSWORD` on Render so the boot seeder doesn't use `admin123`-style defaults; rotate them now that defaults were historically documented.
-5. **WebhookSubscription.secret** is stored plaintext (HMAC key) — consider encrypting at rest like system settings.
-6. Add a CI check that every new `/api/**` route calls `requireAuth` (the audit-trail gap proves convention alone isn't enough).
+5. ~~**WebhookSubscription.secret** stored plaintext~~ — **FIXED (follow-up session):** signing secrets are now AES-256-GCM encrypted at rest on every write path (create, PUT update, PATCH regenerate); delivery decrypts transparently; list/detail responses always mask; legacy plaintext rows can be backfilled with `scripts/backfill-webhook-secrets.ts` (idempotent).
+6. ~~Add a CI check that every new `/api/**` route calls `requireAuth`~~ — **DONE (follow-up session):** `scripts/check-api-auth.ts` (246 routes checked; 11-entry public-by-design allowlist with justifications) runs locally via `scripts/security-scan.sh` and in CI via the `api-route-auth-guard` job in the workflow template.

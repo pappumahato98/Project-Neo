@@ -34,12 +34,34 @@ export async function POST(req: NextRequest) {
     // from request-supplied Origin / X-Forwarded-Host headers — an attacker
     // could set `Origin: https://evil.com` and the victim's emailed link
     // would leak the real reset token to evil.com. Trusted sources only:
-    // the configured APP_ORIGIN / NEXT_PUBLIC_APP_URL, else the request's
-    // own origin, else localhost.
-    const configuredOrigin = process.env.APP_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || ''
-    const baseUrl = configuredOrigin
-      || req.nextUrl.origin
-      || 'http://localhost:3000'
+    //   1. APP_ORIGIN / NEXT_PUBLIC_APP_URL (server config — canonical)
+    //   2. Request origin — DEV ONLY (sandbox previews, no real users)
+    //   3. Production with no configured origin → FAIL CLOSED: no link is
+    //      emailed (operator must set APP_ORIGIN) rather than risk a
+    //      Host-header-poisoned reset link.
+    const configuredOrigin = (process.env.APP_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || '')
+      .trim()
+      .replace(/\/+$/, '')
+    const isDevEnv = process.env.NODE_ENV === 'development'
+    let baseUrl = configuredOrigin
+    if (!baseUrl) {
+      if (isDevEnv) {
+        baseUrl = req.nextUrl.origin || 'http://localhost:3000'
+      } else {
+        logSecurityEvent({
+          type: 'password_change_failure',
+          level: 'warning',
+          email: normalizedEmail,
+          ipAddress: clientIp,
+          path: '/api/auth/forgot-password',
+          method: 'POST',
+          details: 'APP_ORIGIN not configured — reset email suppressed to prevent Host-header link poisoning',
+        })
+        return NextResponse.json({
+          message: 'If an account with that email exists, a reset link has been sent.',
+        })
+      }
+    }
 
     await awaitSchemaSync().catch(() => {})
     const user = await db.authUser.findUnique({
@@ -122,8 +144,6 @@ export async function POST(req: NextRequest) {
 
     // In production: always return generic message (don't leak token)
     // In development (SMTP not configured): return token so frontend can use it directly
-    const isDev = process.env.NODE_ENV === 'development'
-
     if (emailSent) {
       // Email was sent successfully
       return NextResponse.json({
@@ -132,7 +152,7 @@ export async function POST(req: NextRequest) {
     }
 
     // SMTP failed or not configured
-    if (isDev) {
+    if (isDevEnv) {
       // Development fallback: return the token so the frontend can switch to reset view
       return NextResponse.json({
         message: 'SMTP not configured. Reset token generated for development.',

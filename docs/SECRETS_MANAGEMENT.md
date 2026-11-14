@@ -326,8 +326,14 @@ value), then rotate the vault entry (§4.1), then check
    - Enable **Push protection** — blocks pushes containing detected secrets.
 2. **CI gitleaks job**: `.github/workflows/secret-scan.yml` scans every push/PR
    (full-history checkout). Non-blocking on historical known-safe files.
+   The workflow template (`docs/github/secret-scan.workflow.yml`) also runs the
+   **api-route-auth-guard** job (`bun scripts/check-api-auth.ts`) — every
+   `/api/**` route must call an auth primitive or be on the justified public
+   allowlist, so an unauthenticated route like the old `/api/audit-trail` gap
+   can never merge silently again.
 3. **Local pre-push check**: `bun run security:scan` (or `--deep` to include
-   build output) — grep-based credential-pattern scan.
+   build output) — grep-based credential-pattern scan **+ the route auth
+   guard** (fails on any new unauthenticated API route).
 4. **.gitignore** covers: `.env*` (except `.env.example`), `*.pem`, `*.key`,
    `*.p12/*.pfx`, `service-account*.json`, `*-credentials.json`, `gcp-*.json`,
    `id_rsa*`, `db/.dev-jwt-secret`, `*.kdbx`, `secrets-export*.json`.
@@ -344,7 +350,7 @@ value), then rotate the vault entry (§4.1), then check
 
 ```bash
 bun run test:security        # unit + integration + HTTP boundary (server-aware)
-bun run security:scan        # credential-pattern scan
+bun run security:scan        # credential-pattern scan + API route auth guard
 bun run security:scan --deep # + .next/static client bundles
 ```
 
@@ -377,8 +383,11 @@ CI should run `bun run test:security` + `bun run security:scan` on every PR.
 - [ ] Alert routing for `suspicious_secret_access` SecurityEvents
 - [ ] Run `bun run test:security` against the deployed environment once
 - [ ] Rotate the historical break-glass super-admin credential (§5.1)
-- [ ] Migrate legacy plaintext credentials (webhook secrets auto-encrypt on
-      next write; SMTP/CBMS already `enc:v1:` via SystemSetting)
+- [ ] Migrate legacy plaintext credentials (run `bunx tsx
+      scripts/backfill-webhook-secrets.ts` once to encrypt existing webhook
+      signing secrets at rest; SMTP/CBMS already `enc:v1:` via SystemSetting)
+- [ ] Set `APP_ORIGIN` on every production deployment (password-reset links
+      fail closed without it)
 
 ## 10. Recovery
 

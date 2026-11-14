@@ -41,6 +41,14 @@ if [ "${1:-}" = "--deep" ] && [ -d .next ]; then
   scan .next/static 2>/dev/null || true
 fi
 
+# ─── API route auth guard (every /api/** route must authenticate) ──────
+echo "── API route auth guard"
+if ! bun scripts/check-api-auth.ts; then
+  echo ""
+  echo "❌ Route auth guard failed — see offenders above."
+  exit 1
+fi
+
 if [ "$FOUND" -eq 1 ]; then
   echo ""
   echo "❌ Potential secrets detected — review the lines above."

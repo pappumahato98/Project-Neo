@@ -116,11 +116,13 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    // Return subscription with the secret only on creation
+    // Return subscription with the plaintext secret ONLY on creation
+    // (the DB row itself stores only the encrypted form; the client must
+    // save it now because it can never be retrieved again afterwards).
     return NextResponse.json(
       {
         ...subscription,
-        secret: encryptIfNeeded(webhookSecret), // encrypted at rest (AES-256-GCM) // Show secret only on creation
+        secret: webhookSecret,
       },
       { status: 201, headers: clearCacheHeaders() },
     )

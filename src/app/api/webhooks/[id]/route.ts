@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { triggerWebhook, generateSecret, WEBHOOK_EVENTS } from '@/lib/webhooks'
+import { encryptIfNeeded } from '@/lib/security/encrypt'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -121,7 +122,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       if (typeof body.secret !== 'string' || body.secret.length < 16) {
         return cachedError('Secret must be at least 16 characters', 400)
       }
-      updateData.secret = body.secret
+      // SECURITY: encrypt at rest (idempotent — already-encrypted values pass through)
+      updateData.secret = encryptIfNeeded(body.secret)
     }
 
     // Update propertyId if provided
