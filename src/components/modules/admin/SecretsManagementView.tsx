@@ -379,7 +379,7 @@ export function SecretsManagementView() {
           ) : secrets.length === 0 ? (
             <div className="p-8">
               <EmptyState
-                icon={<Vault className="size-10 text-muted-foreground" />}
+                icon={Vault}
                 title="No secrets yet"
                 description="Store integration credentials (SMTP, payment gateways, OTA channels…) encrypted at rest with automatic rotation and a full audit trail."
               />

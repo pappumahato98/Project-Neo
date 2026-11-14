@@ -44,7 +44,13 @@ const SIZE_TITLE: Record<StateSize, string> = {
   lg: 'text-base',
 }
 
-/** Circular (or rounded) tinted icon container used by all state components. */
+/** Circular (or rounded) tinted icon container used by all state components.
+ *\n * Accepts either a Lucide icon component (`icon={Wrench}` — the documented
+ * convention) or, defensively, an already-rendered icon element
+ * (`icon={<Wrench className="size-4" />}`). The latter is a frequent
+ * integration mistake; rendering it here as-is prevents a hard
+ * "Element type is invalid" crash of the entire module.
+ */
 export function StateBubble({
   icon: Icon,
   tone = 'neutral',
@@ -52,7 +58,7 @@ export function StateBubble({
   pulse = false,
   className,
 }: {
-  icon: LucideIcon
+  icon: LucideIcon | React.ReactElement
   tone?: StateTone
   size?: StateSize
   pulse?: boolean
@@ -69,7 +75,7 @@ export function StateBubble({
         className,
       )}
     >
-      <Icon className="size-6" />
+      {React.isValidElement(Icon) ? Icon : <Icon className="size-6" />}
     </div>
   )
 }
@@ -92,7 +98,7 @@ export function StateContainer({
   pulseIcon = false,
   className,
 }: {
-  icon?: LucideIcon
+  icon?: LucideIcon | React.ReactElement
   tone?: StateTone
   size?: StateSize
   title: string

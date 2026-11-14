@@ -342,7 +342,7 @@ export function WorkOrdersView() {
           />
         ) : (
           <EmptyState
-            icon={<Wrench className="h-8 w-8" />}
+            icon={Wrench}
             title="No work orders yet"
             description="Create the first maintenance work order"
             action={
