@@ -477,6 +477,92 @@ export async function postPayroll(params: {
 }
 
 /**
+ * Consolidated payroll-run journal — ONE entry per month instead of one per
+ * employee, with statutory deductions split into their own payable accounts:
+ *
+ *   DR 5000 Salaries & Wages        (base + allowances)
+ *   DR 5010 Overtime Pay            (approved OT total)
+ *      CR 1100 Bank                 (net payout)
+ *      CR 2030 Income Tax Payable   (monthly TDS, Sec 88)
+ *      CR 2040 Staff Deductions Payable (EPF/SSF employee + CIT + insurance + misc)
+ *
+ * Idempotent: a run reference (PAYROLL-RUN-<month>) is only posted once.
+ */
+export async function postPayrollRun(params: {
+  month: string
+  postedBy: string
+  propertyId?: string
+  totals: {
+    grossPay: number          // base + variable pay (excludes overtime)
+    overtime: number          // approved OT total
+    tds: number               // income tax withheld
+    otherDeductions: number   // EPF/SSF/CIT/insurance/misc employee deductions
+    netPay: number
+    employeeCount: number
+  }
+}): Promise<{ posted: boolean; entryId?: string; reason?: string }> {
+  const { month, postedBy, propertyId, totals } = params
+  const gross = round2(totals.grossPay)
+  const ot = round2(totals.overtime)
+  const tds = round2(totals.tds)
+  const otherDed = round2(totals.otherDeductions)
+  const net = round2(totals.netPay)
+
+  const reference = `PAYROLL-RUN-${month}`
+  try {
+    // Idempotency — skip if this run was already posted
+    const existing = await db.journalEntry.findFirst({
+      where: { sourceModule: 'payroll', reference, ...(propertyId ? { propertyId } : {}) },
+      select: { id: true },
+    })
+    if (existing) {
+      return { posted: false, reason: 'already-posted', entryId: existing.id }
+    }
+
+    const salaryAcct = await findAccountByCode(ACCT.SALARY_WAGES, propertyId)
+    const otAcct = await findAccountByCode(ACCT.OVERTIME_PAY, propertyId)
+    const bankAcct = await findAccountByCode(ACCT.BANK_NABIL, propertyId)
+    const tdsAcct = await findAccountByCode(ACCT.INCOME_TAX_PAYABLE, propertyId)
+    const dedAcct = await findAccountByCode('2040', propertyId)
+
+    if (!salaryAcct || !bankAcct) {
+      return { posted: false, reason: 'missing-accounts' }
+    }
+
+    const lines: JournalLineInput[] = [
+      { accountId: salaryAcct.id, debit: gross, credit: 0, narration: `Salaries & allowances — ${totals.employeeCount} employees (${month})` },
+    ]
+    if (ot > 0 && otAcct) {
+      lines.push({ accountId: otAcct.id, debit: ot, credit: 0, narration: `Overtime (${month})` })
+    }
+    lines.push({ accountId: bankAcct.id, debit: 0, credit: net, narration: `Net payroll payout (${month})` })
+    if (tds > 0 && tdsAcct) {
+      lines.push({ accountId: tdsAcct.id, debit: 0, credit: tds, narration: `Income tax (TDS) withheld (${month})` })
+    }
+    if (otherDed > 0 && dedAcct) {
+      lines.push({ accountId: dedAcct.id, debit: 0, credit: otherDed, narration: `EPF/SSF/CIT/insurance deductions (${month})` })
+    }
+
+    const entry = await createJournalEntry({
+      description: `Payroll run — ${month} (${totals.employeeCount} employees)`,
+      reference,
+      sourceModule: 'payroll',
+      createdBy: postedBy,
+      propertyId,
+      lines,
+    })
+
+    if (!entry.success) {
+      return { posted: false, reason: entry.error ?? 'post-failed' }
+    }
+    return { posted: true, entryId: entry.entryId }
+  } catch (error) {
+    console.error('[AutoPost] postPayrollRun error:', error)
+    return { posted: false, reason: 'error' }
+  }
+}
+
+/**
  * Auto-post night audit revenue summary.
  */
 export async function postNightAuditSummary(params: {

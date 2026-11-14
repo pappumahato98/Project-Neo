@@ -83,27 +83,6 @@ function formatMonthLabel(monthStr: string): string {
   return d.toLocaleString('default', { month: 'long', year: 'numeric' })
 }
 
-// Nepal standard deduction rates
-const DEDUCTION_RATES = {
-  providentFund: 0.10,
-  socialSecurity: 0.01,
-  professionalTax: 200,
-}
-
-function computeDeductions(baseSalary: number) {
-  const pf = Math.round(baseSalary * DEDUCTION_RATES.providentFund)
-  const ss = Math.round(baseSalary * DEDUCTION_RATES.socialSecurity)
-  const pt = DEDUCTION_RATES.professionalTax
-  const annual = baseSalary * 12
-  let annualTax = 0
-  if (annual > 1000000) annualTax = Math.round((annual - 1000000) * 0.30 + 125000)
-  else if (annual > 700000) annualTax = Math.round((annual - 700000) * 0.25 + 50000)
-  else if (annual > 400000) annualTax = Math.round((annual - 400000) * 0.20 + 1000)
-  else if (annual > 200000) annualTax = Math.round((annual - 200000) * 0.10)
-  const monthlyTax = Math.round(annualTax / 12)
-  return { providentFund: pf, socialSecurity: ss, professionalTax: pt, incomeTax: monthlyTax, total: pf + ss + pt + monthlyTax }
-}
-
 function PayrollStatusBadge({ status }: { status?: string }) {
   if (!status || status === 'pending') {
     return <Badge variant="outline" className="text-[10px] bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300">Pending</Badge>
@@ -137,16 +116,33 @@ export function PayrollView() {
     queryFn: () => apiFetch(`/api/payroll?month=${previousMonth}`),
   })
 
+  // Generate payroll run — Nepal compliance engine computes every line
   const processMutation = useMutation({
-    mutationFn: () => apiFetch('/api/payroll', {
+    mutationFn: () => apiFetch<{
+      month: string
+      created: number
+      skipped: number
+      noSalary: number
+      noSalaryNames: string[]
+      warnings: string[]
+      summary: { totalGross: number; totalVariable: number; totalOvertime: number; totalDeductions: number; totalNet: number }
+    }>('/api/payroll/run', {
       method: 'POST',
       body: JSON.stringify({ month: selectedMonth }),
     }),
-    onSuccess: () => {
-      toast.success('Payroll processed successfully')
+    onSuccess: (res) => {
+      const parts = [`${res.created} generated`]
+      if (res.skipped) parts.push(`${res.skipped} already existed`)
+      if (res.noSalary) parts.push(`${res.noSalary} skipped (no salary)`)
+      toast.success(`Payroll run complete — ${parts.join(', ')}`, {
+        description: `Net: ${formatNPR(res.summary.totalNet)} · Deductions: ${formatNPR(res.summary.totalDeductions)} (SSF/PF/TDS per Nepal engine)`,
+      })
+      for (const w of (res.warnings ?? []).slice(0, 3)) toast.warning(w)
       queryClient.invalidateQueries({ queryKey: ['payroll', pid] })
     },
-    onError: () => toast.error('Failed to process payroll'),
+    onError: (err) => toast.error('Failed to generate payroll run', {
+      description: err instanceof Error ? err.message : undefined,
+    }),
   })
 
   // Mark individual payroll as processed
@@ -162,25 +158,26 @@ export function PayrollView() {
     onError: () => toast.error('Failed to update payroll status'),
   })
 
-  // Mark all pending as processed
+  // Approve run — flips all pending to processed + posts ONE consolidated GL journal
   const markAllProcessedMutation = useMutation({
-    mutationFn: async () => {
-      const pendingEmployees = (data?.employees ?? []).filter((e) => !e.status || e.status === 'pending')
-      const results = await Promise.all(
-        pendingEmployees.map((emp) =>
-          emp.id ? apiFetch('/api/payroll', {
-            method: 'PATCH',
-            body: JSON.stringify({ id: emp.id, status: 'processed', processedAt: new Date().toISOString() }),
-          }) : Promise.resolve(null)
-        )
-      )
-      return results
-    },
-    onSuccess: () => {
-      toast.success('All pending payroll records marked as processed')
+    mutationFn: () => apiFetch<{ month: string; processed: number; journal: { posted: boolean; reason?: string } }>(`/api/payroll/run`, {
+      method: 'PATCH',
+      body: JSON.stringify({ month: selectedMonth, action: 'approve' }),
+    }),
+    onSuccess: (res) => {
+      toast.success(`Approved ${res.processed} payroll records`)
+      if (res.journal?.posted) {
+        toast.info('Journal posted to GL', {
+          description: 'DR Salaries & Wages + Overtime · CR Bank · CR Staff Deductions Payable',
+        })
+      } else if (res.journal?.reason === 'already-posted') {
+        toast.info('Journal already posted for this month')
+      }
       queryClient.invalidateQueries({ queryKey: ['payroll', pid] })
     },
-    onError: () => toast.error('Failed to process payroll records'),
+    onError: (err) => toast.error('Failed to approve payroll run', {
+      description: err instanceof Error ? err.message : undefined,
+    }),
   })
 
   const handleExportPayroll = async () => {
@@ -199,10 +196,8 @@ export function PayrollView() {
   const trendTotalNetPay = prevData?.summary && data?.summary ? data.summary.totalNetPay - prevData.summary.totalNetPay : null
   const trendTotalBaseSalary = prevData?.summary && data?.summary ? data.summary.totalBaseSalary - prevData.summary.totalBaseSalary : null
 
-  const detailDeductions = useMemo(() => {
-    if (!detailEmployee) return null
-    return computeDeductions(detailEmployee.baseSalary)
-  }, [detailEmployee])
+  // Detail dialog uses the STORED deductions — computed by the Nepal
+  // compliance engine at run generation (SSF/EPF + TDS Sec 88 + CIT + misc)
 
   // Available departments
   const departments = useMemo(() => {
@@ -245,12 +240,12 @@ export function PayrollView() {
           {pendingCount > 0 && (
             <Button variant="outline" size="sm" className="gap-2 h-7 text-[11px] text-green-700 border-green-300 hover:bg-green-50 dark:text-green-400 dark:border-green-800" onClick={() => markAllProcessedMutation.mutate()} disabled={markAllProcessedMutation.isPending}>
               {markAllProcessedMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
-              Mark All Processed
+              Approve Run &amp; Post to GL
             </Button>
           )}
           <Button size="sm" className="gap-2 h-7 text-[11px]" onClick={() => processMutation.mutate()} disabled={processMutation.isPending}>
             {processMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Banknote className="h-3.5 w-3.5" />}
-            Process Payroll
+            Generate Payroll Run
           </Button>
         </div>
       </div>
@@ -435,27 +430,25 @@ export function PayrollView() {
             </DialogTitle>
             <DialogDescription>{detailEmployee?.name} — {formatMonthLabel(selectedMonth)}</DialogDescription>
           </DialogHeader>
-          {detailEmployee && detailDeductions && (
+          {detailEmployee && (
             <div className="space-y-4">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Earnings</p>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between"><span className="text-xs">Basic Salary</span><span className="text-xs font-medium">{formatNPR(detailEmployee.baseSalary)}</span></div>
-                  {detailEmployee.variablePay > 0 && <div className="flex items-center justify-between"><span className="text-xs text-green-600">Variable Pay</span><span className="text-xs font-medium text-green-600">+{formatNPR(detailEmployee.variablePay)}</span></div>}
-                  {detailEmployee.overtime > 0 && <div className="flex items-center justify-between"><span className="text-xs text-amber-600">Overtime</span><span className="text-xs font-medium text-amber-600">+{formatNPR(detailEmployee.overtime)}</span></div>}
+                  {detailEmployee.variablePay > 0 && <div className="flex items-center justify-between"><span className="text-xs text-green-600">Allowances & Benefits</span><span className="text-xs font-medium text-green-600">+{formatNPR(detailEmployee.variablePay)}</span></div>}
+                  {detailEmployee.overtime > 0 && <div className="flex items-center justify-between"><span className="text-xs text-amber-600">Overtime (approved)</span><span className="text-xs font-medium text-amber-600">+{formatNPR(detailEmployee.overtime)}</span></div>}
                 </div>
                 <div className="flex items-center justify-between mt-2 pt-2 border-t"><span className="text-xs font-semibold">Gross Pay</span><span className="text-xs font-bold">{formatNPR(detailEmployee.baseSalary + detailEmployee.variablePay + detailEmployee.overtime)}</span></div>
               </div>
               <Separator />
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Deductions</p>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Deductions (Nepal compliance engine)</p>
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between"><span className="text-xs text-red-600">Provident Fund (10%)</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailDeductions.providentFund)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-xs text-red-600">Social Security (1%)</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailDeductions.socialSecurity)}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-xs text-red-600">Professional Tax</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailDeductions.professionalTax)}</span></div>
-                  {detailDeductions.incomeTax > 0 && <div className="flex items-center justify-between"><span className="text-xs text-red-600">Income Tax</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailDeductions.incomeTax)}</span></div>}
+                  <div className="flex items-center justify-between"><span className="text-xs text-red-600">SSF / EPF + TDS + CIT + misc</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailEmployee.deductions)}</span></div>
+                  <p className="text-[10px] text-muted-foreground">Itemized on the payslip (Payslip view) — FY 2081/82 slabs, SSF 31% split, EPF 10%+10%.</p>
                 </div>
-                <div className="flex items-center justify-between mt-2 pt-2 border-t"><span className="text-xs font-semibold text-red-600">Total Deductions</span><span className="text-xs font-bold text-red-600">-{formatNPR(detailDeductions.total)}</span></div>
+                <div className="flex items-center justify-between mt-2 pt-2 border-t"><span className="text-xs font-semibold text-red-600">Total Deductions</span><span className="text-xs font-bold text-red-600">-{formatNPR(detailEmployee.deductions)}</span></div>
               </div>
               <Separator />
               <div className="flex items-center justify-between p-3 rounded-lg bg-primary/5 border"><span className="text-sm font-bold">Net Pay</span><span className="text-sm font-bold">{formatNPR(detailEmployee.netPay)}</span></div>

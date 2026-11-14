@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { getSalaryBreakdown } from '@/lib/nepal-compliance/payroll-engine'
+import type { MaritalStatus } from '@/lib/nepal-compliance/tax-engine'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
@@ -14,10 +16,11 @@ export async function GET(request: NextRequest) {
     if (!employeeId || !month) {
       return cachedError('employeeId and month query params are required', 400)
     }
+    const propertyId = await resolvePropertyId(request)
 
-    // Fetch employee
-    const employee = await db.employee.findUnique({
-      where: { id: employeeId },
+    // Fetch employee (tenant-scoped)
+    const employee = await db.employee.findFirst({
+      where: { id: employeeId, propertyId },
       include: {
         benefits: { where: { isActive: true } },
         deductions: { where: { isActive: true } },
@@ -28,9 +31,10 @@ export async function GET(request: NextRequest) {
       return cachedError('Employee not found', 404)
     }
 
-    // Fetch salary structure
-    const salaryStructure = await db.salaryStructure.findUnique({
-      where: { employeeId },
+    // Fetch salary structure (compound unique [employeeId, propertyId] —
+    // findUnique({ where: { employeeId } }) is invalid and throws at runtime)
+    const salaryStructure = await db.salaryStructure.findFirst({
+      where: { employeeId, propertyId },
     })
 
     // Fetch payroll record for the month
@@ -71,12 +75,49 @@ export async function GET(request: NextRequest) {
     // Overtime from payroll
     const overtime = payroll?.overtime ?? 0
 
-    const netPay = grossEarnings + overtime - totalDeductions
+    // ── Nepal compliance engine — single source of truth ──
+    // FY 2081/82 slabs, SSF (31% total: 20% employer + 11% employee) or
+    // EPF (10%+10%), CIT rebate, insurance caps, monthly TDS (Sec 88).
+    const allowanceBenefits = employee.benefits
+      .filter(b => b.type === 'allowance')
+      .reduce((s, b) => s + b.amount, 0)
+    const miscDeductions = employee.deductions
+      .filter(d => !/provident|epf|\bpf\b|social security|\bssf\b|cit|income tax|\btds\b|tax/i.test(d.name))
+      .reduce((s, d) => s + d.amount, 0)
 
-    // Employer contributions (PF matching @ 10% of basic, SSF @ 1% of basic)
-    const employerPF = Math.round(basicSalary * 0.10)
-    const employerSSF = Math.round(basicSalary * 0.01)
-    const totalEmployerContribution = employerPF + employerSSF
+    const grossForTax = grossEarnings + overtime
+    const breakdown = getSalaryBreakdown(
+      grossForTax,
+      'SSF',
+      'unmarried' as MaritalStatus, // conservative default
+      {
+        ...(salaryStructure ? { basicSalary, allowances: grossEarnings - basicSalary } : {}),
+        additionalDeductions: miscDeductions,
+      },
+    )
+
+    const netPay = breakdown.netSalary
+
+    // Employer contributions per Nepal rules (engine-derived)
+    const employerSSF = breakdown.ssf?.employerContribution ?? 0
+    const employerPF = breakdown.epf?.employerContribution ?? 0
+    const totalEmployerContribution = employerSSF + employerPF
+
+    const statutoryBreakdown = {
+      ssf: breakdown.ssf ? {
+        employee: breakdown.ssf.employeeContribution,
+        employer: breakdown.ssf.employerContribution,
+        total: breakdown.ssf.total,
+      } : null,
+      epf: breakdown.epf ? {
+        employee: breakdown.epf.employeeContribution,
+        employer: breakdown.epf.employerContribution,
+      } : null,
+      monthlyTDS: breakdown.monthlyTDS,
+      cit: breakdown.citDeduction,
+      insurance: breakdown.insuranceDeduction,
+      annualTaxableIncome: breakdown.annualTaxableIncome,
+    }
 
     const payslip = {
       employee: {
@@ -102,10 +143,11 @@ export async function GET(request: NextRequest) {
       deductions: {
         items: deductions,
         totalDeductions,
+        statutory: statutoryBreakdown,
       },
       summary: {
         grossPay: grossEarnings + overtime,
-        totalDeductions,
+        totalDeductions: breakdown.totalDeductions,
         netPay,
       },
       employerContributions: {
