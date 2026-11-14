@@ -802,7 +802,7 @@ export function LoginPage() {
   const gradientBg = 'bg-gradient-to-br from-purple-700 via-pink-600 to-orange-400'
 
   /* ─── Left Panel Form Wrapper ─────────────────────────────── */
-  const leftPanelBase = 'relative overflow-hidden rounded-[2.5rem] bg-white/10 backdrop-blur-xl border border-white/20 shadow-2xl'
+  const leftPanelBase = 'relative overflow-hidden rounded-[2.5rem] bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl'
 
   /* ─── Right Testimonial Panel ─────────────────────────────── */
   const rightPanelBase = 'relative overflow-hidden rounded-[2rem] bg-slate-900/95 backdrop-blur-sm shadow-2xl'
@@ -1073,7 +1073,7 @@ export function LoginPage() {
           </div>
 
           {/* ─── RIGHT PANEL: Testimonial ─── */}
-          <div className={rightPanelBase + ' p-6 sm:p-8 lg:p-10 flex flex-col justify-between min-h-[280px] lg:min-h-0'}>
+          <div className={rightPanelBase + ' hidden lg:flex flex-col justify-between p-6 sm:p-8 lg:p-10 lg:min-h-0'}>
             <Starburst />
 
             <div className="relative z-10">

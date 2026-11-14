@@ -410,7 +410,8 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          {/* stack occupancy/beds selects on phones */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* Base Occupancy */}
             <div className="space-y-2">
               <Label htmlFor="baseOcc">Base Occupancy</Label>

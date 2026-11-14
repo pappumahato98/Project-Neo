@@ -69,8 +69,10 @@ export function NetworkStatusManager() {
     <>
       {showOffline && (
         <>
-          {/* spacer keeps the fixed banner from covering app content */}
-          <div aria-hidden="true" className="h-9 w-full" />
+          {/* spacer reserves the in-shell row the fixed banner occupies —
+              inside SidebarInset it pushes the header down without adding
+              document height (which previously broke the h-svh lock) */}
+          <div aria-hidden="true" className="h-9 w-full shrink-0" />
           <OfflineBanner onRetry={() => void checkNow()} />
         </>
       )}

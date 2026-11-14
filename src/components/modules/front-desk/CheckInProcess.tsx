@@ -1124,10 +1124,10 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
                 {amenities.length > 0 && (
                   <div className="flex flex-wrap gap-0.5 mt-1">
                     {amenities.slice(0, 3).map((a, i) => (
-                      <Badge key={i} variant="secondary" className="text-[8px] h-3.5 px-1">{a}</Badge>
+                      <Badge key={i} variant="secondary" className="text-[10px] h-3.5 px-1">{a}</Badge>
                     ))}
                     {amenities.length > 3 && (
-                      <span className="text-[8px] text-muted-foreground">+{amenities.length - 3}</span>
+                      <span className="text-[10px] text-muted-foreground">+{amenities.length - 3}</span>
                     )}
                   </div>
                 )}

@@ -7,6 +7,7 @@ import { NAV_ITEMS } from '@/lib/navigation'
 import { SidebarProvider, SidebarInset, useSidebar } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/sidebar-nav'
 import { AppHeader } from '@/components/layout/header'
+import { NetworkStatusManager } from '@/components/shared/network-status-manager'
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
@@ -273,6 +274,12 @@ export function AppShell() {
           large intrinsic width — which previously caused horizontal overflow
           and let the wrapper scroll under the fixed sidebar. */}
       <SidebarInset className="min-h-0 min-w-0">
+        {/* Connectivity banners INSIDE the locked shell — mounted above it
+            (in Providers) they added document height on top of the h-svh
+            frame, so the whole app scrolled ~36px (rubber-banded, bottom
+            cut off) whenever a banner appeared. In here the in-flow strips
+            push the header down within the shell instead. */}
+        <NetworkStatusManager />
         <AppHeader />
         <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
           <MainContent />

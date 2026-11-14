@@ -121,7 +121,7 @@ export function CashFlowView() {
       ) : error ? (
         <AccountingError error={error} onRetry={() => refetch()} title="Failed to load cash flow data" />
       ) : data && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Card className="p-3">
             <div className="flex items-center gap-2">
               <div className="rounded-full bg-slate-100 dark:bg-slate-800 p-1.5">

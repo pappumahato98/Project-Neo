@@ -51,7 +51,14 @@ import { toast } from 'sonner'
 function NavGroup({ item }: { item: NavItem }) {
   const { activeModule, activeSubModule, expandedItems, toggleExpanded, navigateTo } =
     useNavigationStore()
-  const { state: sidebarState } = useSidebar()
+  const { state: sidebarState, isMobile, setOpenMobile } = useSidebar()
+  // Navigate AND close the mobile drawer — leaving a 288px sheet open over
+  // the freshly navigated page read as "stuck" (the user had to backdrop-tap
+  // after every module change).
+  const navigateAndClose = (module: string, subModule?: string | null) => {
+    navigateTo(module, subModule)
+    if (isMobile) setOpenMobile(false)
+  }
   // module-row click behaviour (Settings → Display → Sidebar): false (new
   // default) = a single click navigates WITHOUT expanding; expanding takes a
   // double-click on the row or a click on its drop-down chevron
@@ -67,7 +74,7 @@ function NavGroup({ item }: { item: NavItem }) {
         <SidebarMenuButton
           tooltip={item.label}
           isActive={isActive}
-          onClick={() => navigateTo(item.id)}
+          onClick={() => navigateAndClose(item.id)}
         >
           {item.icon && <item.icon className={cn('size-4', isActive ? item.color : 'text-muted-foreground')} />}
           <span>{item.label}</span>
@@ -85,7 +92,7 @@ function NavGroup({ item }: { item: NavItem }) {
           isActive={isActive}
           onClick={() => {
             const firstChild = item.children[0]
-            navigateTo(item.id, firstChild?.id)
+            navigateAndClose(item.id, firstChild?.id)
           }}
           className={cn(
             'transition-colors',
@@ -113,11 +120,11 @@ function NavGroup({ item }: { item: NavItem }) {
       // classic: toggle FIRST (navigateTo below would auto-reveal the pages,
       // and a toggle after it would collapse them right back)
       toggleExpanded(item.id)
-      if (!isExpanded && !isActive) navigateTo(item.id, firstChild?.id)
+      if (!isExpanded && !isActive) navigateAndClose(item.id, firstChild?.id)
       return
     }
     const wasExpanded = isExpanded
-    navigateTo(item.id, firstChild?.id)
+    navigateAndClose(item.id, firstChild?.id)
     // navigateTo auto-reveals the module's pages in the sidebar — undo that
     // so the row click navigates WITHOUT expanding (user request). The undo
     // only runs when navigateTo actually added the module (it short-circuits
@@ -185,7 +192,7 @@ function NavGroup({ item }: { item: NavItem }) {
               <SidebarMenuSubItem key={child.id}>
                 <SidebarMenuSubButton
                   isActive={childActive}
-                  onClick={() => navigateTo(item.id, child.id)}
+                  onClick={() => navigateAndClose(item.id, child.id)}
                   className={cn(
                     'transition-colors cursor-pointer',
                     childActive && 'font-medium'
@@ -349,7 +356,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        {/* Sidebar toggle — visible on hover near logo */}
+        {/* Sidebar toggle — visible on hover near logo. On touch devices
+            (no hover capability) it stays visible: the rail + ⌘B are
+            mouse/keyboard-only, so without this a touch tablet between
+            768–1024px could never collapse the sidebar. */}
         <button
           type="button"
           onClick={toggleSidebar}
@@ -357,8 +367,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             'absolute -right-2.5 top-1/2 -translate-y-1/2 z-50',
             'flex items-center justify-center size-5 rounded-full',
             'bg-background border border-border shadow-sm',
-            'opacity-0 group-hover/sidebar-header:opacity-100 transition-opacity duration-200',
+            // larger invisible hit area for thumbs
+            'after:absolute after:-inset-2.5 after:content-[""]',
+            'opacity-100 pointer-events-auto',
+            'transition-opacity duration-200',
             'hover:bg-muted hover:scale-110',
+            // hover-capable pointers: hide until the header is hovered
+            '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:pointer-events-none',
+            '[@media(hover:hover)]:group-hover/sidebar-header:opacity-100 [@media(hover:hover)]:group-hover/sidebar-header:pointer-events-auto',
           )}
           aria-label="Toggle sidebar"
         >

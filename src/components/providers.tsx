@@ -9,7 +9,6 @@ import { setAccessToken, getAccessToken, setCsrfToken, getCsrfToken } from '@/li
 import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { GlobalErrorBoundary } from '@/components/error-boundary'
 import { StaleBundleRecovery } from '@/components/shared/stale-bundle-recovery'
-import { NetworkStatusManager } from '@/components/shared/network-status-manager'
 import { SessionExpiredDialog } from '@/components/shared/states/session-expired'
 import { setRealtimeQueryClient } from '@/hooks/use-realtime'
 
@@ -282,10 +281,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <QueryClientProvider client={queryClient}>
           <StaleBundleRecovery />
           {/* ── Global 10-state infrastructure ──
-              ④ offline banner + ⑤ slow-network banner (auto-managed,
-              refetches queries on reconnect) and ⑧ session-expired dialog
-              (fired by lib/api.ts on final 401). */}
-          <NetworkStatusManager />
+              ⑧ session-expired dialog (fired by lib/api.ts on final 401).
+              ④ offline + ⑤ slow-network banners moved INTO the app shell
+              (SidebarInset) — above it they broke the h-svh lock (see
+              app-shell.tsx). */}
           <SessionExpiredDialog />
           {children}
         </QueryClientProvider>

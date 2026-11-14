@@ -642,7 +642,8 @@ export function SettingsView() {
               <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                 <Plus className="size-3.5" /> Add table
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              {/* 2 columns on phones keeps the tiny number/capacity inputs usable */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <div className="space-y-1">
                   <Input
                     type="number" min={1}

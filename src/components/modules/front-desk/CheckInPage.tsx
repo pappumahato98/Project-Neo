@@ -1606,7 +1606,7 @@ export function CheckInPage() {
       </div>
 
       {/* ─── Footer Navigation ────────────────────────────────────── */}
-      <div className="fixed bottom-0 left-0 right-0 bg-background/80 backdrop-blur-xl border-t px-4 md:px-6 py-3 z-50">
+      <div className="fixed bottom-0 left-0 right-0 bg-background/80 backdrop-blur-xl border-t px-4 md:px-6 py-3 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] z-50">
         <div className={cn(showMoreInfo ? 'max-w-6xl' : 'max-w-4xl', 'mx-auto flex items-center justify-between')}>
           <Button
             variant="outline"

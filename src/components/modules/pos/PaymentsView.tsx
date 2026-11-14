@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -208,6 +208,8 @@ export function PaymentsView() {
       ) : (
         <Card>
           <ScrollArea className="h-full">
+            {/* mobile: horizontal ScrollBar makes the Radix viewport scroll left/right (stock viewport is overflow-x hidden); overflow-x-auto wrapper matches the codebase wide-table pattern */}
+            <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="sticky top-0 z-10 bg-card">
                 <tr className="border-b text-left text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -291,6 +293,8 @@ export function PaymentsView() {
                 )}
               </tbody>
             </table>
+            </div>
+            <ScrollBar orientation="horizontal" />
           </ScrollArea>
         </Card>
       )}

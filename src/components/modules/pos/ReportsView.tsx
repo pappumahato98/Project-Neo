@@ -391,7 +391,7 @@ function DailyPanel({ pid }: { pid: string | undefined }) {
                           style={{ height: `${Math.max(4, (revenue / max) * 100)}%` }}
                           title={`${h}:00 — ${fmt(revenue)}`}
                         />
-                        {h % 4 === 0 && <span className="text-[8px] text-muted-foreground">{h}</span>}
+                        {h % 4 === 0 && <span className="text-[9px] text-muted-foreground">{h}</span>}
                       </div>
                     )
                   })}

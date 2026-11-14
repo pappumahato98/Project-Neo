@@ -3,7 +3,7 @@ import { Building2 } from 'lucide-react'
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
+    <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950">
       <div className="flex flex-col items-center gap-6 p-8 max-w-md text-center">
         <div className="flex size-16 items-center justify-center rounded-full bg-muted">
           <Building2 className="size-8 text-muted-foreground" />

@@ -203,19 +203,24 @@
 }
 
 /* ─── Custom Scrollbar ─── */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: oklch(0.7 0 0 / 30%);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.6 0 0 / 50%);
+/* Scoped to precise pointers only — on touch devices overlay scrollbars
+   must stay native (a permanent 6px lane steals space and fights the
+   browser's swipe affordances). */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: oklch(0.7 0 0 / 30%);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.6 0 0 / 50%);
+  }
 }
 
 
@@ -301,10 +306,10 @@
 /* Enable smooth touch scrolling on all scroll containers */
 .overflow-y-auto,
 .overflow-auto,
+.overflow-x-auto,
 [data-slot="sidebar-inset"],
 .sidebar-scroll-area {
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  overscroll-behavior: contain;
 }
 
 /* Prevent body scroll lock issues on mobile when sidebar sheet is open */
@@ -312,14 +317,64 @@ body {
   overscroll-behavior-y: contain;
 }
 
-/* Ensure minimum touch target size for interactive elements (44px per WCAG) */
+/* Ensure comfortable touch targets on NAVIGATION surfaces only.
+   A blanket 44px minimum on every button/link/select destroyed the
+   dense ERP layouts on touch devices — h-7/h-8 toolbar buttons
+   overflowed their bars, table action rows inflated, and dialogs
+   exploded past their max-width. Density-critical controls (toolbars,
+   table actions, segmented controls) keep their designed compact size;
+   the places thumbs navigate constantly get ≥40px targets. */
 @media (pointer: coarse) {
-  button,
-  [role="button"],
-  a,
-  select,
-  summary {
-    min-height: 44px;
-    min-width: 44px;
+  [data-slot="sidebar-menu-button"],
+  [data-slot="sidebar-menu-sub-button"],
+  [data-slot="menu-item"],
+  [data-slot="navigation-menu-item"],
+  nav a {
+    min-height: 40px;
+  }
+}
+
+/* ─── Safe-area insets (viewport-fit=cover for notched devices) ─── */
+/* The root layout sets viewportFit: "cover" so the app paints under the
+   status bar / home indicator. These utilities pad the chrome surfaces
+   so interactive content stays clear of the notch and home bar. */
+.app-safe-top {
+  padding-top: max(0px, env(safe-area-inset-top));
+}
+.app-safe-bottom {
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+}
+.app-safe-x {
+  padding-left: max(0px, env(safe-area-inset-left));
+  padding-right: max(0px, env(safe-area-inset-right));
+}
+/* The mobile sidebar sheet (Radix Dialog) spans inset-y-0 — keep its
+   header/footer clear of the notch and home indicator. */
+[data-slot="sheet-content"][data-side="left"] {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* ─── Toasts move to the bottom on phones ─── */
+/* top-right toasts cover the bell/avatar in the h-14 header on ≤sm. */
+@media (max-width: 639px) {
+  [data-sonner-toaster] {
+    top: auto !important;
+    bottom: calc(max(0px, env(safe-area-inset-bottom)) + 1rem) !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: calc(100vw - 2rem) !important;
+  }
+}
+
+/* ─── Reduced motion: stop infinite animations ─── */
+/* Battery drain on low-power mobile devices; the ping/pulse are
+   decorative only. */
+@media (prefers-reduced-motion: reduce) {
+  .state-ping-soft,
+  .animate-pulse,
+  .animate-spin {
+    animation: none;
   }
 }

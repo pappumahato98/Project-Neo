@@ -510,8 +510,8 @@ function ReservationSummaryCard({
   return (
     <Card className="bg-muted/30 border-dashed overflow-hidden">
       <CardContent className="p-0">
-        {/* Top row: Guest + Room + Confirmation — 3 equal columns */}
-        <div className="grid grid-cols-3 divide-x divide-border/60">
+        {/* Top row: Guest + Room + Confirmation — 3 equal columns (stacked with horizontal dividers on phones) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-x divide-border/60">
           {/* Guest */}
           <div className="px-4 py-3 flex flex-col justify-center">
             <div className="flex items-center gap-1.5 mb-1">
@@ -546,7 +546,7 @@ function ReservationSummaryCard({
         </div>
 
         {/* Bottom row: Stay dates + Rate/Night + Posting stats */}
-        <div className="border-t border-border/60 grid grid-cols-3 divide-x divide-border/60">
+        <div className="border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-x divide-border/60">
           {/* Stay Period */}
           <div className="px-4 py-2.5 flex items-center gap-2 text-xs">
             <span className="text-muted-foreground">Stay:</span>

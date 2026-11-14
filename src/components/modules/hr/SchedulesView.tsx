@@ -479,6 +479,8 @@ export function SchedulesView() {
       <Card className="py-0">
         <CardContent className="p-0">
           <ScrollArea className="max-h-[600px]">
+            {/* overflow-x-auto wrapper (codebase wide-grid pattern); the horizontal ScrollBar below is what makes the Radix viewport touch-scrollable */}
+            <div className="overflow-x-auto">
             <div className="min-w-[900px]">
               {/* Day Headers */}
               <div className="grid grid-cols-[200px_repeat(7,1fr)] border-b bg-muted/50 sticky top-0 z-10">
@@ -546,6 +548,7 @@ export function SchedulesView() {
                   </div>
                 ))
               )}
+            </div>
             </div>
             <ScrollBar orientation="horizontal" />
           </ScrollArea>

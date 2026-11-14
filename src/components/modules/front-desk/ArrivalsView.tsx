@@ -549,7 +549,8 @@ export function ArrivalsView() {
       </div>
 
       {/* ─── Split Screen Body ─── */}
-      <div className="h-[calc(100vh-14rem)] min-h-[400px] flex flex-col lg:flex-row gap-3 overflow-hidden">
+      {/* fixed viewport height only at lg+ — below that the list flows naturally with the page */}
+      <div className="lg:h-[calc(100vh-14rem)] min-h-[400px] flex flex-col lg:flex-row gap-3 lg:overflow-hidden">
 
         {/* ─── Left Panel: Arrivals List ─── */}
         <div className={cn(

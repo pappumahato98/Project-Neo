@@ -116,13 +116,13 @@ export function DemandCalendarView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
+            <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-10 gap-1.5 sm:gap-2">
               {Array.from({ length: 30 }).map((_, i) => (
                 <div key={i} className="h-16 rounded-lg border bg-muted animate-pulse" />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
+            <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-10 gap-1.5 sm:gap-2">
               {(data as any)?.demandCalendar?.map((day: DemandDay) => {
                 const isToday = day.date === today
                 const lc = levelColors[day.demandLevel] ?? levelColors.low

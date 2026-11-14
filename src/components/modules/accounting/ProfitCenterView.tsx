@@ -646,7 +646,7 @@ export function ProfitCenterView() {
               <div className="space-y-6 pr-4">
 
                 {/* KPI Summary */}
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="text-center p-3 rounded-lg bg-muted/50">
                     <p className="text-xs text-muted-foreground">Revenue</p>
                     <p className="text-sm font-bold mt-1">{formatNPR(selectedCenter.revenue)}</p>
@@ -725,7 +725,7 @@ export function ProfitCenterView() {
                   <h4 className="text-xs font-semibold text-muted-foreground mb-3 uppercase tracking-wider">
                     Cost Breakdown
                   </h4>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {([
                       { label: 'Labor', value: selectedCenter.costBreakdown.labor, color: 'bg-amber-500' },
                       { label: 'Materials', value: selectedCenter.costBreakdown.materials, color: 'bg-orange-500' },

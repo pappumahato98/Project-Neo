@@ -457,7 +457,8 @@ export function InvoicesView() {
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            {/* stack date fields on phones */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="grid gap-1.5 col-span-1">
                 <Label className="text-xs">Date</Label>
                 <Input className="h-8 text-xs" type="date" value={formDate} onChange={e => setFormDate(e.target.value)} />

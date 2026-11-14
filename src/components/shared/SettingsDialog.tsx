@@ -1041,7 +1041,7 @@ export function SettingsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent className="sm:max-w-2xl flex flex-col p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-0">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm">
@@ -1057,8 +1057,8 @@ export function SettingsDialog({
         </DialogHeader>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0 mt-4">
-          <div className="px-6 border-b">
-            <TabsList className="w-full justify-start h-auto p-0 bg-transparent">
+          <div className="px-6 border-b overflow-x-auto">
+            <TabsList className="w-full justify-start h-auto p-0 bg-transparent !flex-nowrap">
               <TabsTrigger
                 value="general"
                 className="rounded-none border-b-2 border-transparent data-[state=active]:border-amber-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none px-3 pb-2.5 pt-2 text-xs font-medium gap-1.5"

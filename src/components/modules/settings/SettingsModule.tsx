@@ -133,7 +133,7 @@ function SettingRow({
   icon?: React.ElementType; label: string; description?: string; children: React.ReactNode
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
       <div className="flex items-center gap-3 min-w-0">
         {Icon && (
           <div className="flex size-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
@@ -147,7 +147,9 @@ function SettingRow({
           )}
         </div>
       </div>
-      <div className="shrink-0">{children}</div>
+      {/* controls wrap below the label on narrow screens instead of
+          colliding with it */}
+      <div className="shrink-0 max-w-full">{children}</div>
     </div>
   )
 }
@@ -453,17 +455,17 @@ function DisplayTab() {
         <CardContent className="space-y-4">
           {mounted && (
             <>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="flex size-8 items-center justify-center rounded-lg bg-muted shrink-0">
                     <Sun className="size-4 text-muted-foreground" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <Label className="text-sm font-medium">Theme</Label>
                     <p className="text-xs text-muted-foreground">Choose your preferred color scheme</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 rounded-lg border p-0.5">
+                <div className="flex items-center gap-1 rounded-lg border p-0.5 shrink-0">
                   {[
                     { value: 'light', icon: Sun, label: 'Light' },
                     { value: 'dark', icon: Moon, label: 'Dark' },
@@ -473,10 +475,10 @@ function DisplayTab() {
                       key={value}
                       size="sm"
                       variant={theme === value ? 'default' : 'ghost'}
-                      className="size-8 p-0 text-xs"
+                      className="h-8 px-2 text-xs"
                       onClick={() => { setTheme(value); toast.success(`${label} mode`) }}
                     >
-                      <Icon className="size-3.5 mr-1" />
+                      <Icon className="size-3.5" />
                       <span className="hidden sm:inline">{label}</span>
                     </Button>
                   ))}
@@ -543,7 +545,7 @@ function DisplayTab() {
               <Button
                 size="sm"
                 variant={state === 'expanded' ? 'default' : 'ghost'}
-                className="size-8 p-0 text-xs"
+                className="h-8 px-2.5 text-xs"
                 onClick={() => { if (state === 'collapsed') toggleSidebar() }}
               >
                 <span>Expanded</span>
@@ -551,7 +553,7 @@ function DisplayTab() {
               <Button
                 size="sm"
                 variant={state === 'collapsed' ? 'default' : 'ghost'}
-                className="size-8 p-0 text-xs"
+                className="h-8 px-2.5 text-xs"
                 onClick={() => { if (state === 'expanded') toggleSidebar() }}
               >
                 <span>Collapsed</span>
@@ -2374,8 +2376,12 @@ export function SettingsModule() {
         </div>
       )}
 
-      {/* Main Content — Two Column Layout */}
-      <div className="flex flex-1 min-h-0 gap-0">
+      {/* Main Content — Two Column Layout (desktop) / stacked selector +
+          content (mobile). flex-col below md: the mobile tab selector must
+          sit ABOVE the content — as a flex-row sibling with shrink-0 it
+          carved out a left column and pushed the cards off-screen (the
+          layout bug from the mobile screenshot). */}
+      <div className="flex flex-col md:flex-row flex-1 min-h-0 gap-0">
         {/* Left Sidebar — Tab Navigation (scroll only on hover) */}
         <div className="group hidden md:flex flex-col w-60 shrink-0 bg-muted/40 dark:bg-slate-800/40 border-r border-border self-stretch">
           <div className="flex-1 overflow-hidden group-hover:overflow-y-auto transition-[overflow] duration-200 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/60 group-hover:[&::-webkit-scrollbar-thumb]:bg-border rounded-md">
@@ -2414,7 +2420,7 @@ export function SettingsModule() {
         </div>
 
         {/* Mobile Tab Selector */}
-        <div className="md:hidden shrink-0 px-4">
+        <div className="md:hidden shrink-0 px-4 py-2">
           <Select value={activeTab} onValueChange={setActiveTab}>
             <SelectTrigger className="w-full h-10">
               <SelectValue />

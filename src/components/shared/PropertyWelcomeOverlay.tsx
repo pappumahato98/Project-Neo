@@ -33,12 +33,16 @@ export function PropertyWelcomeOverlay({ onDismiss }: PropertyWelcomeOverlayProp
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    /* scrollable on short/landscape viewports — the card is ~520px tall;
+       with a plain flex-center on a 360px-high screen the Skip/Continue
+       buttons sat below the fold and the overlay itself couldn't scroll. */
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain">
       {/* Blurred backdrop */}
       <div className="absolute inset-0 bg-background/80 backdrop-blur-md" />
 
       {/* Welcome card */}
-      <div className="relative z-10 w-full max-w-md mx-4 animate-in fade-in zoom-in-95 duration-300">
+      <div className="relative z-10 flex min-h-full items-center justify-center py-6">
+        <div className="relative z-10 w-full max-w-md mx-4 animate-in fade-in zoom-in-95 duration-300">
         <div className="bg-card border border-border rounded-2xl shadow-2xl overflow-hidden">
           {/* Header gradient */}
           <div className="bg-gradient-to-br from-amber-500 to-amber-700 px-6 py-8 text-center text-white">
@@ -159,6 +163,7 @@ export function PropertyWelcomeOverlay({ onDismiss }: PropertyWelcomeOverlayProp
               Skip — Use default property
             </Button>
           </div>
+        </div>
         </div>
       </div>
     </div>

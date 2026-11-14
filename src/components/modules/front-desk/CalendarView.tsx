@@ -1586,7 +1586,7 @@ export function CalendarView() {
                               ) : (
                                 <span
                                   className={cn(
-                                    'text-[11px] font-medium leading-none whitespace-nowrap',
+                                    'text-[11px] font-medium leading-none truncate max-w-full',
                                     isHoliday ? 'text-orange-600 dark:text-orange-400' : weekend ? 'text-gray-400 dark:text-gray-500' : 'text-gray-500 dark:text-gray-400',
                                   )}
                                 >
@@ -1790,7 +1790,7 @@ export function CalendarView() {
                                       <span className="truncate font-semibold text-ellipsis">{guestName}</span>
                                     </div>
                                     {pos.width >= dayWidth * 2 && (
-                                      <div className={cn('text-[8px] sm:text-[9px] opacity-70 truncate mt-0 flex items-center gap-0.5', isCompact && 'text-[7px] sm:text-[8px]')}>
+                                      <div className={cn('text-[9px] sm:text-[9px] opacity-70 truncate mt-0 flex items-center gap-0.5', isCompact && 'text-[9px] sm:text-[9px]')}>
                                         <Clock className="size-2.5 shrink-0" />
                                         <span className="truncate">
                                           {formatDate(res.checkIn).replace(/,?\s*\d{4}$/, '')} →{' '}
@@ -1799,7 +1799,7 @@ export function CalendarView() {
                                       </div>
                                     )}
                                     {pos.width >= dayWidth * 3 && res.roomRate > 0 && (
-                                      <div className={cn('opacity-60 truncate hidden sm:block', isCompact ? 'text-[7px] sm:text-[8px]' : 'text-[8px] sm:text-[9px]')}>
+                                      <div className={cn('opacity-60 truncate hidden sm:block', isCompact ? 'text-[9px] sm:text-[9px]' : 'text-[9px] sm:text-[9px]')}>
                                         {nights} night{nights > 1 ? 's' : ''} · {formatCurrency(res.roomRate)}/n
                                       </div>
                                     )}

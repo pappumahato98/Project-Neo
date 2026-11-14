@@ -59,7 +59,7 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { ScrollArea } from '@/components/ui/scroll-area'
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -590,7 +590,9 @@ function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
       <Card className="min-h-0 flex-1 overflow-hidden py-0">
         <CardContent className="p-0">
           <ScrollArea className="h-full max-h-[560px]">
-            <div className="min-w-[1080px] overflow-x-auto">
+            {/* mobile: overflow-x-auto kept as the outermost matrix wrapper; the horizontal ScrollBar below is what un-traps horizontal scroll (stock Radix viewport is overflow-x hidden) */}
+            <div className="overflow-x-auto">
+            <div className="min-w-[720px] sm:min-w-[1080px]">
               <Table className="table-fixed w-full border-collapse text-[11px] [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
                 <TableHeader className="bg-muted/95 backdrop-blur supports-[backdrop-filter]:bg-muted/85">
                   <TableRow className="hover:bg-transparent">
@@ -710,6 +712,8 @@ function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
                 </TableBody>
               </Table>
             </div>
+            </div>
+            <ScrollBar orientation="horizontal" />
           </ScrollArea>
         </CardContent>
       </Card>

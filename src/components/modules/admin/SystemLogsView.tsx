@@ -114,7 +114,7 @@ export function SystemLogsView() {
       </div>
 
       {/* Level Counts */}
-      <div className="grid gap-3 grid-cols-4">
+      <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
         {(['ERROR', 'WARN', 'INFO', 'DEBUG'] as LogLevel[]).map(level => {
           const lc = LEVEL_COLORS[level]
           return (

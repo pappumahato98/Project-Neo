@@ -2254,7 +2254,7 @@ export function TerminalView({
                             <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
                           </span>
                           <span
-                            className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[8px] font-bold uppercase tracking-tight', status.cls)}
+                            className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-tight', status.cls)}
                           >
                             {status.label}
                           </span>
@@ -4724,7 +4724,7 @@ function TableLayoutForm({
             <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
               {zoneName} · {list.length}
             </p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {list.map((t) => {
                 const st = tableStatus(t)
                 const featureList = (t.features ?? '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -4847,7 +4847,7 @@ function MergeTablesForm({
         sits), <span className="font-semibold text-foreground">tap again on others</span> to group them in.
       </p>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         {tables.map((t) => {
           const occ = occupiedByTable.get(t.number)
           const isOccupied = !!occ && occ.length > 0

@@ -764,6 +764,12 @@ function PosOrderTypeNav({ isTerminal, isBanquet }: { isTerminal: boolean; isBan
         // selected alongside the highlighted Banquet tab — that duplicate
         // "clicked" state was confusing (user request, blue-circle fix).
         const active = isTerminal && orderType === p.id
+        // hidden below sm: on a 360px phone the header cannot fit
+        // hamburger + page nav + 3 pills + Banquet + New ticket +
+        // search + bell + avatar (~475px total) — the bell/avatar
+        // were pushed off-screen. Order type stays switchable inside
+        // the terminal's own UI; the header keeps Banquet + New
+        // ticket (the two essential actions).
         return (
           <button
             key={p.id}
@@ -772,7 +778,7 @@ function PosOrderTypeNav({ isTerminal, isBanquet }: { isTerminal: boolean; isBan
             aria-pressed={active}
             title={`New ${p.label} ticket`}
             className={cn(
-              'inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all lg:px-3',
+              'hidden sm:inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold transition-all lg:px-3',
               active
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -783,7 +789,7 @@ function PosOrderTypeNav({ isTerminal, isBanquet }: { isTerminal: boolean; isBan
                 pills icon-only so the header never crowds out the profile
                 avatar (user request: profile icon must stay visible) */}
             <span className="hidden lg:inline">{p.label}</span>
-            <span className="sr-only lg:hidden">{p.label}</span>
+            <span className="sr-only">{p.label}</span>
           </button>
         )
       })}
@@ -842,7 +848,7 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-2.5 sm:px-4 md:px-6">
+      <header className="z-30 flex shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background px-2.5 sm:px-4 md:px-6 h-[calc(3.5rem+max(0px,env(safe-area-inset-top)))] pt-[max(0px,env(safe-area-inset-top))]">
         {/* Mobile sidebar toggle — hamburger menu */}
         <SidebarTrigger className="-ml-1 md:hidden" />
         {/* Page name — the POS module swaps the breadcrumb for its arrow
