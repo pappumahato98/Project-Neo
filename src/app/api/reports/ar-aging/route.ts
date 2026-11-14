@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
     const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async (): Promise<ARAgingReport> => {
       // ── 1. Open folios with balance > 0 ──
       const openFolios = await db.folio.findMany({
-        where: { status: 'open' },
+        where: { status: 'open', propertyId },
         include: {
           guest: { select: { id: true, firstName: true, lastName: true } },
           reservation: {
@@ -164,6 +164,7 @@ export async function GET(request: NextRequest) {
       // ── 2. Unpaid/overdue invoices ──
       const unpaidInvoices = await db.invoice.findMany({
         where: {
+          propertyId,
           status: { in: ['Sent', 'Partially Paid', 'Overdue'] },
           totalAmount: { gt: 0 },
         },

@@ -50,6 +50,25 @@ export async function PATCH(
     const { id } = await params
     const body = await request.json()
 
+    // Tenant scoping + status-transition validation
+    const existing = await db.workOrder.findFirst({ where: { id, propertyId }, select: { status: true } })
+    if (!existing) return cachedError('Work order not found', 404)
+
+    const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+      open: ['assigned', 'in_progress', 'cancelled', 'closed'],
+      assigned: ['in_progress', 'open', 'cancelled', 'closed'],
+      in_progress: ['completed', 'cancelled'],
+      completed: ['closed'],
+      closed: [],
+      cancelled: [],
+    }
+    if (body.status && body.status !== existing.status) {
+      const allowed = ALLOWED_TRANSITIONS[existing.status] ?? []
+      if (!allowed.includes(body.status)) {
+        return cachedError(`Invalid transition: ${existing.status} → ${body.status}`, 409)
+      }
+    }
+
     const data: Record<string, unknown> = {}
     if (body.status) data.status = body.status
     if (body.title) data.title = body.title
@@ -57,7 +76,9 @@ export async function PATCH(
     if (body.priority) data.priority = body.priority
     if (body.category) data.category = body.category
     if (body.assignedTo !== undefined) data.assignedTo = body.assignedTo
-    if (body.completedAt) data.completedAt = new Date(body.completedAt)
+    // Completing stamps the timestamp server-side
+    if (body.status === 'completed') data.completedAt = new Date()
+    else if (body.completedAt) data.completedAt = new Date(body.completedAt)
 
     const workOrder = await withRetry(() =>
       db.workOrder.update({
@@ -93,6 +114,9 @@ export async function DELETE(
 
     try {
     const { id } = await params
+    // Tenant scoping — can only delete work orders of this property
+    const existing = await db.workOrder.findFirst({ where: { id, propertyId }, select: { id: true } })
+    if (!existing) return cachedError('Work order not found', 404)
     await withRetry(() => db.workOrder.delete({ where: { id } }))
     afterMutation('work-orders')
     broadcastEvent('work_order:deleted', { id })

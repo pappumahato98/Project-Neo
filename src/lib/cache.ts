@@ -152,11 +152,11 @@ export function afterMutation(module?: string): void {
     housekeeping: ['housekeeping', 'hk-tasks', 'hk-workflow'],
     inventory: ['inventory', 'stock', 'purchase-orders', 'requisitions'],
     settings: ['settings', 'system-settings'],
-    accounting: ['accounting', 'journal', 'ledger', 'financial-reports', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
+    accounting: ['accounting', 'journal', 'ledger', 'financial-reports', 'profit-centers', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
     events: ['events', 'banquet-orders'],
     revenue: ['revenue', 'rate-plans', 'demand-calendar'],
     channels: ['channels', 'channel-bookings'],
-    hr: ['hr', 'employees', 'attendance', 'payroll', 'schedules', 'leave', 'training', 'performance', 'shift-exchange', 'recruitment', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
+    hr: ['hr', 'employees', 'attendance', 'payroll', 'overtime', 'schedules', 'leave', 'training', 'performance', 'shift-exchange', 'recruitment', 'grievances', 'disciplinary', 'employee-documents', 'departments', 'salary-structures', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
     operations: ['operations', 'night-audit', 'shift-handover', 'cashier'],
     maintenance: ['maintenance', 'work-orders', 'assets'],
   }

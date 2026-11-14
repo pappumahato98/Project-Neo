@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,7 +10,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
-    const item = await db.asset.findUnique({ where: { id } })
+    const propertyId = await resolvePropertyId(request)
+    const item = await db.asset.findFirst({ where: { id, propertyId } })
     if (!item) return cachedError('Asset not found', 404)
     return cachedJson(item, request, { tier: 'long' })
   } catch (error) {
@@ -22,13 +23,20 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
+
+    // Tenant scoping — verify the asset belongs to this property first
+    const existing = await db.asset.findFirst({ where: { id, propertyId }, select: { id: true } })
+    if (!existing) return cachedError('Asset not found', 404)
+
     const body = await request.json()
-    const { id: _id, ...updateData } = body
+    const { id: _id, propertyId: _pid, createdAt: _ca, ...updateData } = body
     const item = await db.asset.update({ where: { id }, data: updateData })
+    afterMutation('maintenance')
     broadcastEvent('asset:updated', item)
     return NextResponse.json(item, { headers: clearCacheHeaders() })
   } catch (error) {
@@ -40,11 +48,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
+
+    // Tenant scoping — can only delete assets of this property
+    const existing = await db.asset.findFirst({ where: { id, propertyId }, select: { id: true } })
+    if (!existing) return cachedError('Asset not found', 404)
+
     await db.asset.delete({ where: { id } })
+    afterMutation('maintenance')
     broadcastEvent('asset:deleted', { id })
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {

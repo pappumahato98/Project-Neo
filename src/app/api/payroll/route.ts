@@ -144,6 +144,7 @@ export async function PATCH(request: NextRequest) {
         netPay: record.netPay,
         month: record.month,
         postedBy: authenticatedName,
+        propertyId,
       }).catch(() => {})
     }
 

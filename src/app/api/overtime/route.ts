@@ -26,6 +26,28 @@ function getOtMultiplier(otType: string): number {
   }
 }
 
+/** Normalize otType: accept 'Regular'/'REGULAR'/'regular' → 'regular' */
+function normalizeOtType(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const t = raw.toLowerCase()
+  return ['regular', 'double', 'holiday'].includes(t) ? t : null
+}
+
+/** Normalize status: accept 'Approved'/'APPROVED'/'approved' → 'approved' */
+function normalizeStatus(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const s = raw.toLowerCase()
+  return ['approved', 'rejected'].includes(s) ? s : null
+}
+
+/** DB stores lowercase; UI expects Capitalized display values */
+const OT_TYPE_DISPLAY: Record<string, string> = {
+  regular: 'Regular', double: 'Double', holiday: 'Holiday',
+}
+const STATUS_DISPLAY: Record<string, string> = {
+  pending: 'Pending', approved: 'Approved', rejected: 'Rejected',
+}
+
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
@@ -38,7 +60,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const month = searchParams.get('month')       // YYYY-MM
     const department = searchParams.get('department')
-    const status = searchParams.get('status')
+    const status = searchParams.get('status')?.toLowerCase() || null // accept any casing
 
     const cacheKey = propertyCacheKey(`overtime:list:${month || ''}:${department || ''}:${status || ''}`, propertyId)
     const data = await getOrSet(cacheKey, async () => {
@@ -50,7 +72,7 @@ export async function GET(request: NextRequest) {
       const entries = await db.overtimeEntry.findMany({
         where,
         orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-        take: 200,
+        take: 500,
       })
 
       // Enrich with employee data (no FK relation in schema — manual lookup)
@@ -66,31 +88,61 @@ export async function GET(request: NextRequest) {
         ? entries.filter((e) => employeeMap.get(e.employeeId)?.department === department)
         : entries
 
-      const enriched = filtered.map((entry) => ({
-        ...entry,
-        employee: employeeMap.get(entry.employeeId) || null,
-      }))
+      // Map to the view contract: Capitalized enums + joined employee fields
+      const enriched = filtered.map((entry) => {
+        const emp = employeeMap.get(entry.employeeId)
+        return {
+          ...entry,
+          otType: OT_TYPE_DISPLAY[entry.otType] ?? entry.otType,
+          status: STATUS_DISPLAY[entry.status] ?? entry.status,
+          employeeName: emp ? `${emp.firstName} ${emp.lastName}` : 'Unknown',
+          department: emp?.department || 'Unassigned',
+          otHours: entry.overtimeHours,
+          otRate: entry.hourlyRate,
+          baseSalary: emp?.salary || 0,
+        }
+      })
 
       // Summary
-      const totalOtHours = enriched.reduce((s, e) => s + e.overtimeHours, 0)
-      const pendingCount = enriched.filter((e) => e.status === 'pending').length
+      const totalOtHours = enriched.reduce((s, e) => s + e.otHours, 0)
+      const pendingCount = enriched.filter((e) => e.status === 'Pending').length
       const approvedOtCost = enriched
-        .filter((e) => e.status === 'approved')
+        .filter((e) => e.status === 'Approved')
         .reduce((s, e) => s + e.otAmount, 0)
+      const totalOtCost = enriched.reduce((s, e) => s + e.otAmount, 0)
 
-      // Budget utilization — total OT cost vs total salary budget
-      const totalSalaryBudget = employees.reduce((s, e) => s + (e.salary || 0), 0)
-      const budgetUtilization = totalSalaryBudget > 0
-        ? (approvedOtCost / totalSalaryBudget) * 100
-        : 0
+      // OT budget = monthly salary base of all employees (OT policy: OT should
+      // stay a small fraction of base payroll). Used for the utilization KPI.
+      const otBudget = employees.reduce((s, e) => s + (e.salary || 0), 0)
+      const budgetUtilization = otBudget > 0 ? (totalOtCost / otBudget) * 100 : 0
+
+      // Department totals (view contract)
+      const deptMap = new Map<string, { totalOtHours: number; totalOtCost: number; entryCount: number }>()
+      for (const e of enriched) {
+        const cur = deptMap.get(e.department) ?? { totalOtHours: 0, totalOtCost: 0, entryCount: 0 }
+        cur.totalOtHours += e.otHours
+        cur.totalOtCost += e.otAmount
+        cur.entryCount += 1
+        deptMap.set(e.department, cur)
+      }
+      const departmentTotals = [...deptMap.entries()]
+        .map(([dept, t]) => ({
+          department: dept,
+          totalOtHours: Math.round(t.totalOtHours * 100) / 100,
+          totalOtCost: Math.round(t.totalOtCost * 100) / 100,
+          entryCount: t.entryCount,
+        }))
+        .sort((a, b) => b.totalOtCost - a.totalOtCost)
 
       return {
         entries: enriched,
+        departmentTotals,
         summary: {
           totalOtHours: Math.round(totalOtHours * 100) / 100,
           pendingCount,
           approvedOtCost: Math.round(approvedOtCost * 100) / 100,
           budgetUtilization: Math.round(budgetUtilization * 100) / 100,
+          otBudget: Math.round(otBudget * 100) / 100,
         },
       }
     }, 120000)
@@ -116,16 +168,12 @@ export async function POST(request: NextRequest) {
   if (dbErr) return dbErr
   try {
     const body = await request.json()
-    const { employeeId, date, startTime, endTime, otType, reason } = body
+    const { employeeId, date, startTime, endTime, reason } = body
+    const otType = normalizeOtType(body.otType)
     const propertyId = await resolvePropertyId(request)
 
     if (!employeeId || !date || !startTime || !endTime || !otType) {
       return cachedError('Missing required fields: employeeId, date, startTime, endTime, otType', 400)
-    }
-
-    // Validate otType
-    if (!['regular', 'double', 'holiday'].includes(otType)) {
-      return cachedError('Invalid otType. Must be regular, double, or holiday', 400)
     }
 
     // Calculate OT hours
@@ -136,17 +184,24 @@ export async function POST(request: NextRequest) {
 
     const otMultiplier = getOtMultiplier(otType)
 
-    // Get hourly rate from employee's salary structure or base salary
-    const salaryStructure = await db.salaryStructure.findUnique({
-      where: { employeeId },
+    // Employee must belong to this property (tenant scoping)
+    const employee = await db.employee.findFirst({
+      where: { id: employeeId, propertyId },
+      select: { id: true, salary: true },
+    })
+    if (!employee) {
+      return cachedError('Employee not found for this property', 404)
+    }
+
+    // Hourly rate from the employee's salary structure, falling back to base salary.
+    // NOTE: SalaryStructure has a compound unique [employeeId, propertyId] —
+    // findUnique({ where: { employeeId } }) is invalid and throws at runtime.
+    const salaryStructure = await db.salaryStructure.findFirst({
+      where: { employeeId, propertyId },
       select: { baseSalary: true },
     })
-    const employee = await db.employee.findUnique({
-      where: { id: employeeId },
-      select: { salary: true },
-    })
 
-    const baseSalary = salaryStructure?.baseSalary || employee?.salary || 0
+    const baseSalary = salaryStructure?.baseSalary || employee.salary || 0
     const hourlyRate = baseSalary > 0 ? baseSalary / 30 / 8 : 0  // daily = salary/30, hourly = daily/8
     const otAmount = hourlyRate * overtimeHours * otMultiplier
 
@@ -190,22 +245,35 @@ export async function PATCH(request: NextRequest) {
   if (dbErr) return dbErr
   try {
     const body = await request.json()
-    const { id, status, approvedBy } = body
+    const { id } = body
+    const status = normalizeStatus(body.status)
+    const propertyId = await resolvePropertyId(request)
 
     if (!id || !status) {
-      return cachedError('Missing required fields: id, status', 400)
+      return cachedError('Missing or invalid fields: id, status (approved|rejected)', 400)
     }
 
-    if (!['approved', 'rejected'].includes(status)) {
-      return cachedError('Invalid status. Must be approved or rejected', 400)
+    // Tenant scoping + existence check before update
+    const existing = await db.overtimeEntry.findFirst({
+      where: { id, propertyId },
+      select: { id: true, status: true },
+    })
+    if (!existing) {
+      return cachedError('Overtime entry not found for this property', 404)
     }
+    if (existing.status !== 'pending') {
+      return cachedError(`Entry already ${existing.status} — only pending entries can be actioned`, 409)
+    }
+
+    // Approver identity comes from the authenticated session, not the client
+    const approver = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
 
     const entry = await withRetry(() =>
       db.overtimeEntry.update({
         where: { id },
         data: {
           status,
-          approvedBy: approvedBy || null,
+          approvedBy: approver,
           approvedAt: new Date(),
         },
       }),

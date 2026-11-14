@@ -292,6 +292,7 @@ export async function DELETE(
         taxAmount: txn.taxAmount,
         voidReason: reason,
         voidedBy,
+        propertyId,
       }).catch(() => {})
 
       return NextResponse.json({ folio: updatedFolio }, { headers: clearCacheHeaders() })

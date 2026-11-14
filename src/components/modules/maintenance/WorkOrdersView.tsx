@@ -24,6 +24,7 @@ interface WorkOrder {
   status: string
   category: string
   assignedTo?: string
+  assignedToName?: string | null
   reportedBy?: string
   completedAt?: string
   createdAt: string
@@ -81,7 +82,8 @@ export function WorkOrdersView() {
     return (
       wo.title.toLowerCase().includes(q) ||
       wo.description.toLowerCase().includes(q) ||
-      (wo.assignedTo?.toLowerCase().includes(q) ?? false)
+      (wo.assignedToName?.toLowerCase().includes(q) ?? false)
+      || (wo.assignedTo?.toLowerCase().includes(q) ?? false)
     )
   })
 
@@ -321,7 +323,7 @@ export function WorkOrdersView() {
                           </Badge>
                         </TableCell>
                         <TableCell className="hidden lg:table-cell text-sm">
-                          {wo.assignedTo ?? '—'}
+                          {wo.assignedToName ?? wo.assignedTo ?? '—'}
                         </TableCell>
                         <TableCell className="hidden md:table-cell text-sm text-muted-foreground">
                           {new Date(wo.createdAt).getTime() ? new Date(wo.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'}

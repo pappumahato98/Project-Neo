@@ -106,11 +106,12 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm', 'manager', 'supervisor'])
   if (auth instanceof NextResponse) return auth
   try {
+    const propertyId = await resolvePropertyId(request)
     const body = await request.json()
-    const { id, status, approvedBy, rejectionReason } = body
+    const { id, status, rejectionReason } = body
 
     if (!id || !status) {
       return cachedError('ID and status are required', 400)
@@ -120,12 +121,20 @@ export async function PATCH(request: NextRequest) {
       return cachedError('Invalid status. Must be Pending, Approved, Rejected, or Cancelled', 400)
     }
 
+    // Tenant scoping — only exchanges of this property
+    const existing = await db.shiftExchange.findFirst({ where: { id, propertyId }, select: { id: true, status: true } })
+    if (!existing) return cachedError('Shift exchange not found', 404)
+    if (existing.status !== 'Pending') {
+      return cachedError(`Exchange already ${existing.status} — only pending requests can be actioned`, 409)
+    }
+
     const updateData: Prisma.ShiftExchangeUpdateInput = {
       status,
     }
 
     if (status === 'Approved') {
-      updateData.approvedBy = approvedBy || null
+      // Server-derived approver identity, never client-supplied
+      updateData.approvedBy = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
       ;(updateData as Record<string, unknown>).approvedAt = new Date()
     }
 

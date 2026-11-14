@@ -159,7 +159,7 @@ export function ProfitCenterView() {
   } = useQuery<ProfitCenterData>({
     queryKey: ['profit-centers', pid, period],
     queryFn: () =>
-      apiFetch<ProfitCenterData>(`/api/accounts?type=profit-centers&period=${period}`),
+      apiFetch<ProfitCenterData>(`/api/profit-centers/analysis?period=${period}`),
     staleTime: 60_000,
   })
 

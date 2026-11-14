@@ -87,6 +87,7 @@ export async function GET(request: NextRequest) {
       // PO model has no payment tracking; treat approved/delivered/partial as outstanding
       const unpaidPOs = await db.purchaseOrder.findMany({
         where: {
+          propertyId,
           status: { in: ['approved', 'ordered', 'partial', 'delivered'] },
           totalAmount: { gt: 0 },
         },
@@ -126,6 +127,7 @@ export async function GET(request: NextRequest) {
       // ── 2. Unpaid/overdue purchase-type invoices ──
       const unpaidInvoices = await db.invoice.findMany({
         where: {
+          propertyId,
           type: 'purchase',
           status: { in: ['Sent', 'Partially Paid', 'Overdue'] },
           totalAmount: { gt: 0 },

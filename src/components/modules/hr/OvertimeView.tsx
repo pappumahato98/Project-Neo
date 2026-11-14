@@ -290,8 +290,8 @@ export function OvertimeView() {
     ])
     const footerRows = summary ? [[
       'TOTAL', '', '', '',
-      summary.totalOtHours, '',
-      summary.approvedOtCost, '',
+      summary.totalOtHours ?? 0, '',
+      summary.approvedOtCost ?? 0, '',
     ]] : undefined
     await exportToExcel(headers, rows, `overtime-${selectedMonth}`, {
       footerRows,
@@ -405,11 +405,11 @@ export function OvertimeView() {
             <div>
               <p className="text-xs text-muted-foreground">Budget Utilization</p>
               <p className="text-lg font-bold">
-                {summary ? `${summary.budgetUtilization.toFixed(1)}%` : '—'}
+                {summary ? `${(summary.budgetUtilization ?? 0).toFixed(1)}%` : '—'}
               </p>
               {summary && (
                 <p className="text-[10px] text-muted-foreground">
-                  of {formatNPR(summary.otBudget)} budget
+                  of {formatNPR(summary.otBudget ?? 0)} budget
                 </p>
               )}
             </div>

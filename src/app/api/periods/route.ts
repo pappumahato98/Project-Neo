@@ -112,9 +112,10 @@ export async function POST(request: NextRequest) {
       return cachedError('endDate must be after startDate', 400)
     }
 
-    // Check for overlapping open periods
+    // Check for overlapping open periods (same property only)
     const overlapping = await db.accountingPeriod.findFirst({
       where: {
+        propertyId,
         status: 'open',
         OR: [
           { startDate: { lte: end }, endDate: { gte: start } },
@@ -182,7 +183,7 @@ export async function PATCH(request: NextRequest) {
       }
 
       // Verify trial balance is balanced
-      const trialBalance = await computeTrialBalance(period.startDate, period.endDate)
+      const trialBalance = await computeTrialBalance(period.startDate, period.endDate, propertyId)
 
       if (!trialBalance.isBalanced) {
         return cachedError(
@@ -272,6 +273,7 @@ export async function PATCH(request: NextRequest) {
 async function computeTrialBalance(
   startDate: Date,
   endDate: Date,
+  propertyId?: string,
 ): Promise<{
   isBalanced: boolean
   totalDebit: number
@@ -290,6 +292,7 @@ async function computeTrialBalance(
   // Get all posted journal lines in the period, grouped by account
   const lines = await db.journalEntryLine.findMany({
     where: {
+      ...(propertyId ? { propertyId } : {}),
       entry: {
         status: 'posted',
         date: { gte: startDate, lte: endDate },

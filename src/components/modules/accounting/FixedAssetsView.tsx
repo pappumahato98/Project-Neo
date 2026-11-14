@@ -292,13 +292,13 @@ export function FixedAssetsView() {
   if (statusFilter) assetParams.set('status', statusFilter)
 
   const { data: assetsData, isLoading: assetsLoading, error: assetsError, refetch: refetchAssets, isFetching: assetsFetching } = useQuery<AssetsData>({
-    queryKey: ['assets', pid, categoryFilter, locationFilter, statusFilter],
-    queryFn: () => apiFetch(`/api/assets?${assetParams.toString()}`),
+    queryKey: ['fixed-assets', pid, categoryFilter, locationFilter, statusFilter],
+    queryFn: () => apiFetch(`/api/fixed-assets?${assetParams.toString()}`),
   })
 
   const { data: disposalsData, isLoading: disposalsLoading, error: disposalsError, refetch: refetchDisposals } = useQuery<DisposalsData>({
     queryKey: ['asset-disposals', pid],
-    queryFn: () => apiFetch('/api/assets/disposals'),
+    queryFn: () => apiFetch('/api/fixed-assets/disposals'),
   })
 
   const { data: accountsData } = useQuery<{ accounts: LedgerAccount[] }>({
@@ -369,10 +369,10 @@ export function FixedAssetsView() {
 
   const createMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/assets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      apiFetch('/api/fixed-assets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset created successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       closeForm()
     },
     onError: (err: Error) => toast.error(err.message),
@@ -380,10 +380,10 @@ export function FixedAssetsView() {
 
   const updateMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
-      apiFetch('/api/assets', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      apiFetch('/api/fixed-assets', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       setEditAsset(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -391,10 +391,10 @@ export function FixedAssetsView() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) =>
-      apiFetch(`/api/assets?id=${id}`, { method: 'DELETE' }),
+      apiFetch(`/api/fixed-assets/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Asset deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       setDeleteAsset(null)
     },
     onError: (err: Error) => toast.error(err.message),
@@ -405,7 +405,7 @@ export function FixedAssetsView() {
       apiFetch('/api/fixed-assets/disposals', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     onSuccess: () => {
       toast.success('Asset disposal recorded successfully')
-      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       queryClient.invalidateQueries({ queryKey: ['asset-disposals', pid] })
       closeDisposalForm()
     },
@@ -421,7 +421,7 @@ export function FixedAssetsView() {
       }),
     onSuccess: (data) => {
       toast.success(`Depreciation posted for ${data.period}: ${data.summary.depreciated} assets depreciated`)
-      queryClient.invalidateQueries({ queryKey: ['assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       queryClient.invalidateQueries({ queryKey: ['depreciation-entries', pid] })
       setDepPreview(data)
     },

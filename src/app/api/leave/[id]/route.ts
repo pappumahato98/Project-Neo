@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -10,7 +10,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
-    const item = await db.leaveRequest.findUnique({ where: { id } })
+    const propertyId = await resolvePropertyId(request)
+    const item = await db.leaveRequest.findFirst({ where: { id, propertyId } })
     if (!item) return cachedError('Leave request not found', 404)
     return cachedJson(item, request, { tier: 'medium' })
   } catch (error) {
@@ -22,13 +23,34 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAuth(request)
+  // Approval/rejection is a managerial action — staff can only read
+  const auth = await requireAuth(request, ['admin', 'gm', 'manager', 'supervisor'])
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
+
+    // Tenant scoping — only leave requests of this property
+    const existing = await db.leaveRequest.findFirst({ where: { id, propertyId }, select: { id: true, status: true } })
+    if (!existing) return cachedError('Leave request not found', 404)
+
     const body = await request.json()
-    const { id: _id, ...updateData } = body
-    const item = await db.leaveRequest.update({ where: { id }, data: updateData })
+    const { id: _id, propertyId: _pid, status, ...rest } = body
+
+    const data: Record<string, unknown> = { ...rest }
+    if (status) {
+      if (!['Pending', 'Approved', 'Rejected', 'Cancelled'].includes(status)) {
+        return cachedError('Invalid status', 400)
+      }
+      if (existing.status !== 'Pending') {
+        return cachedError(`Request already ${existing.status} — only pending requests can be actioned`, 409)
+      }
+      data.status = status
+      // Server-derived approver identity, never client-supplied
+      data.approvedBy = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+    }
+
+    const item = await db.leaveRequest.update({ where: { id }, data })
     afterMutation('hr')
     broadcastEvent('leave:updated', item)
     return NextResponse.json(item, { headers: clearCacheHeaders() })
@@ -41,10 +63,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireAuth(request)
+  const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
+    const propertyId = await resolvePropertyId(request)
+    const existing = await db.leaveRequest.findFirst({ where: { id, propertyId }, select: { id: true } })
+    if (!existing) return cachedError('Leave request not found', 404)
     await db.leaveRequest.delete({ where: { id } })
     afterMutation('hr')
     broadcastEvent('leave:deleted', { id })
