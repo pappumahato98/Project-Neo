@@ -563,6 +563,53 @@ export async function postPayrollRun(params: {
 }
 
 /**
+ * Consolidated monthly depreciation journal (idempotent by DEP-<period>):
+ *   DR 5500 Depreciation Expense / CR 1600 Accumulated Depreciation
+ * (Falls back to account-code lookup; skipped if accounts are missing.)
+ */
+export async function postDepreciationRun(params: {
+  period: string // YYYY-MM
+  totalDepreciation: number
+  assetCount: number
+  postedBy: string
+  propertyId?: string
+}): Promise<{ posted: boolean; entryId?: string; reason?: string }> {
+  const { period, postedBy, propertyId } = params
+  const amount = round2(params.totalDepreciation)
+  if (amount <= 0) return { posted: false, reason: 'zero-amount' }
+
+  const reference = `DEP-${period}`
+  try {
+    const existing = await db.journalEntry.findFirst({
+      where: { sourceModule: 'fixed_assets', reference, ...(propertyId ? { propertyId } : {}) },
+      select: { id: true },
+    })
+    if (existing) return { posted: false, reason: 'already-posted', entryId: existing.id }
+
+    const depAcct = await findAccountByCode('5500', propertyId)
+    const accumAcct = await findAccountByCode('1600', propertyId)
+    if (!depAcct || !accumAcct) return { posted: false, reason: 'missing-accounts' }
+
+    const entry = await createJournalEntry({
+      description: `Depreciation run — ${period} (${params.assetCount} assets)`,
+      reference,
+      sourceModule: 'fixed_assets',
+      createdBy: postedBy,
+      propertyId,
+      lines: [
+        { accountId: depAcct.id, debit: amount, credit: 0, narration: `Depreciation expense (${period})` },
+        { accountId: accumAcct.id, debit: 0, credit: amount, narration: `Accumulated depreciation (${period})` },
+      ],
+    })
+    if (!entry.success) return { posted: false, reason: entry.error ?? 'post-failed' }
+    return { posted: true, entryId: entry.entryId }
+  } catch (error) {
+    console.error('[AutoPost] postDepreciationRun error:', error)
+    return { posted: false, reason: 'error' }
+  }
+}
+
+/**
  * Auto-post night audit revenue summary.
  */
 export async function postNightAuditSummary(params: {

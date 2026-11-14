@@ -54,13 +54,15 @@ if (args.length === 0) {
 // ── Set environment for child process ──────────────────────────────────
 const env = { ...process.env }
 
-// Set memory limit for Node.js (768MB to force very aggressive GC in 4GB sandbox)
+// Set memory limit for Node.js (1536MB — the route tree outgrew 768MB and
+// Turbopack's on-demand compiles were getting OOM-killed mid-flight, which
+// sent the wrapper into EADDRINUSE crash-loops).
 // Lower limit = more frequent GC = lower peak memory usage
 // Trade-off: slower compilation, but server stays alive
 if (!env.NODE_OPTIONS) {
-  env.NODE_OPTIONS = '--max-old-space-size=768'
+  env.NODE_OPTIONS = '--max-old-space-size=1536'
 } else if (!env.NODE_OPTIONS.includes('max-old-space-size')) {
-  env.NODE_OPTIONS = `${env.NODE_OPTIONS} --max-old-space-size=768`
+  env.NODE_OPTIONS = `${env.NODE_OPTIONS} --max-old-space-size=1536`
 }
 
 // ── Auto-restart logic ─────────────────────────────────────────────────

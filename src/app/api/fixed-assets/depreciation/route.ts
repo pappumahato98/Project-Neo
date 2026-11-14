@@ -3,6 +3,7 @@ import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, requireDb, reso
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { postDepreciationRun } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
 // GET: List depreciation entries with filters
@@ -218,6 +219,18 @@ export async function POST(request: NextRequest) {
 
     const totalDepreciation = results.reduce((s, r) => s + r.amount, 0)
 
+    // Post the consolidated depreciation journal to the GL (idempotent by
+    // DEP-<period>) — previously schedules were computed but never journalized,
+    // understating expenses on the P&L.
+    const journal = await postDepreciationRun({
+      period,
+      totalDepreciation,
+      assetCount: results.filter((r) => !r.skipped).length,
+      postedBy: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
+      propertyId,
+    })
+    afterMutation('accounting')
+
     return NextResponse.json(
       {
         period,
@@ -228,6 +241,7 @@ export async function POST(request: NextRequest) {
           skipped: results.filter((r) => r.skipped).length,
           totalDepreciation: Math.round(totalDepreciation * 100) / 100,
         },
+        journal,
       },
       { status: 201, headers: clearCacheHeaders() },
     )
