@@ -51,14 +51,16 @@ export async function GET(request: NextRequest) {
       orderBy: [{ floor: 'asc' }, { number: 'asc' }],
     })
 
-    // Fetch OPEN HK tasks only (scoped to the active property).
-    // Terminal statuses (cleaned/inspected/failed) from days ago must NOT
-    // override the room's live status — the room status itself is the source
-    // of truth once the task lifecycle is finished.
+    // Fetch ACTIVE HK tasks only (scoped to the active property).
+    // 'cleaned' is kept active so the inspection step (cleaned → inspected)
+    // still has a task to act on — the row menu's "Mark Inspected" needs the
+    // hkTaskId. Truly terminal statuses (inspected/failed) from days ago must
+    // NOT override the room's live status — the room status itself is the
+    // source of truth once the task lifecycle is finished.
     const allTasks = await db.hkTask.findMany({
       where: {
         propertyId,
-        status: { in: ['pending', 'assigned', 'in_progress'] },
+        status: { in: ['pending', 'assigned', 'in_progress', 'cleaned'] },
       },
       include: {
         room: { select: { id: true } },

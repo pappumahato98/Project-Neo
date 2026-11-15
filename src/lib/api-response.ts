@@ -7,11 +7,25 @@ import { hasDatabaseConfigured } from '@/lib/env'
 
 type CacheTier = 'short' | 'medium' | 'long' | 'static'
 
+/**
+ * HTTP cache policy for authenticated ERP data.
+ *
+ * IMPORTANT: responses are always `private, max-age=0, must-revalidate`.
+ * An earlier version used `public, max-age=15..300` which let the BROWSER
+ * serve stale list data for up to 30s after a mutation — the UI looked
+ * "stuck" (status pills not updating) even though the POST had succeeded
+ * and React Query had refetched. Server-side caching (getOrSet) plus the
+ * ETag/304 handshake below still keep revalidation cheap: the browser
+ * revalidates on every fetch, the server answers 304 when the (purged-on-
+ * mutation) memory cache still yields a byte-identical payload.
+ */
+const REVALIDATE_POLICY = 'private, max-age=0, must-revalidate'
+
 const CACHE_TIERS: Record<CacheTier, { maxAge: number; swr: number; description: string }> = {
-  short:  { maxAge: 15,  swr: 60,  description: '15s fresh, 60s stale-while-revalidate' },
-  medium: { maxAge: 30,  swr: 120, description: '30s fresh, 120s stale-while-revalidate' },
-  long:   { maxAge: 60,  swr: 300, description: '60s fresh, 5min stale-while-revalidate' },
-  static: { maxAge: 300, swr: 600, description: '5min fresh, 10min stale-while-revalidate' },
+  short:  { maxAge: 0, swr: 0, description: 'always revalidate (ETag 304)' },
+  medium: { maxAge: 0, swr: 0, description: 'always revalidate (ETag 304)' },
+  long:   { maxAge: 0, swr: 0, description: 'always revalidate (ETag 304)' },
+  static: { maxAge: 0, swr: 0, description: 'always revalidate (ETag 304)' },
 }
 
 function fastHash(str: string): string {
@@ -46,7 +60,7 @@ export function cachedJson(
         ETag: etag,
         'Cache-Control': noCache
           ? 'no-store, no-cache, must-revalidate'
-          : `public, max-age=${CACHE_TIERS[tier].maxAge}, stale-while-revalidate=${CACHE_TIERS[tier].swr}`,
+          : REVALIDATE_POLICY,
       },
     })
   }
@@ -61,9 +75,11 @@ export function cachedJson(
   }
 
   if (!noCache) {
-    const t = CACHE_TIERS[tier]
-    headers['Cache-Control'] = `public, max-age=${t.maxAge}, stale-while-revalidate=${t.swr}`
-    headers['CDN-Cache-Control'] = `public, max-age=${t.maxAge}, stale-while-revalidate=${t.swr}`
+    // Revalidation-only policy — see REVALIDATE_POLICY note above. The tier
+    // is kept for API-compatibility (call sites pass it) but no longer grants
+    // the browser a freshness window that would hide just-mutated data.
+    headers['Cache-Control'] = REVALIDATE_POLICY
+    headers['CDN-Cache-Control'] = REVALIDATE_POLICY
     headers['Vary'] = vary.join(', ')
   } else {
     headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'

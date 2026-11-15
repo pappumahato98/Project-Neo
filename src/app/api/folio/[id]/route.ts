@@ -3,6 +3,7 @@ import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postRoomRevenue, postFolioCharge, postFolioSettlement, postVoidReversal, postVoidPaymentReversal } from '@/lib/accounting/auto-post'
+import { recalcReservationTotals } from '@/lib/room-rate-auto-post'
 import { cachedError, cachedJson, clearCacheHeaders } from '@/lib/api-response'
 
 // GET: Fetch a single folio with full transaction & payment history
@@ -153,6 +154,11 @@ export async function POST(
           where: { id },
           data: { balance: Math.max(0, newBalance) },
         })
+
+        // Keep reservation totals (paidAmount / paymentStatus) in sync with folio payments
+        if (folio.reservationId) {
+          await recalcReservationTotals(folio.reservationId).catch(() => {})
+        }
 
         afterMutation('folio')
 

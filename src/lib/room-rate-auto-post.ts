@@ -54,7 +54,9 @@ async function recalcFolioBalance(folioId: string) {
 }
 
 // ─── Recalculate reservation totals ───────────────────────
-async function recalcReservationTotals(reservationId: string) {
+// Exported so other write-paths (e.g. folio payments) can keep
+// reservation.totalAmount / paidAmount / paymentStatus in sync.
+export async function recalcReservationTotals(reservationId: string) {
   const folios = await db.folio.findMany({
     where: { reservationId },
     include: {
@@ -98,6 +100,8 @@ export interface AutoPostRoomRatesParams {
   upToDate?: Date | string
   /** Guest name for accounting journal entries */
   guestName?: string
+  /** Property scope for chart-of-accounts lookup (enables self-healing seeding) */
+  propertyId?: string
 }
 
 export interface AutoPostResult {
@@ -127,7 +131,17 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     postedBy = 'System',
     upToDate,
     guestName,
+    propertyId,
   } = params
+
+  // Resolve propertyId for accounting lookups — fall back to the folio's own
+  // property when the caller didn't pass one. Without this, chart-of-accounts
+  // self-healing is skipped and room-revenue journal entries are silently lost.
+  let propertyIdForGl = propertyId
+  if (!propertyIdForGl) {
+    const folioProp = await db.folio.findUnique({ where: { id: folioId }, select: { propertyId: true } })
+    propertyIdForGl = folioProp?.propertyId ?? undefined
+  }
 
   // 1. Read tax, service charge, tourism tax from system settings
   const s = await getSettingsMap()
@@ -298,6 +312,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     taxAmount: totalNewTax,
     description: `Room charges for ${newDates.length} night(s) — ${roomNumber}`,
     postedBy,
+    propertyId: propertyIdForGl,
   }).catch((err) => console.error('[auto-post] Room revenue posting failed:', err))
 
   // 9. Invalidate caches

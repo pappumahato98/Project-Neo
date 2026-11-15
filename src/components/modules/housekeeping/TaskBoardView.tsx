@@ -294,11 +294,16 @@ function InlineRowActions({
   isForceMutated: boolean
 }) {
   const s = row.hkDisplayStatus
-  const canProgress = s === 'pending' || s === 'assigned'
+  // Taskless dirty rooms can start cleaning directly — the handler falls back
+  // to a room-status PATCH that auto-creates the HK task server-side.
+  const canProgress = s === 'pending' || s === 'assigned' || (s === 'dirty' && !row.hasTask)
   const canMarkCleaned = s === 'cleaning' || s === 'in_progress'
-  const canInspect = s === 'cleaned'
+  // NOTE: the rooms API exposes the cleaned state as 'clean' (mapped from
+  // room.status='vacant_clean'), while raw task status is 'cleaned'. Accept
+  // both so inspection is reachable from the table row menu.
+  const canInspect = s === 'clean' || s === 'cleaned'
   const canReset = s === 'failed'
-  const canFail = s === 'cleaning' || s === 'in_progress' || s === 'cleaned'
+  const canFail = s === 'cleaning' || s === 'in_progress' || s === 'cleaned' || s === 'clean'
 
   return (
     <div className="flex items-center gap-0.5">
@@ -910,6 +915,28 @@ export function TaskBoardView() {
     },
   })
 
+  // ── Taskless-room fallback: PATCH room status directly ──
+  // Used by "Start Cleaning" on dirty rooms that have no open HK task. The
+  // rooms API auto-creates an in_progress task on the cleaning transition,
+  // so the room immediately becomes actionable on the board.
+  const roomStatusFallback = useMutation({
+    mutationFn: async ({ roomId, status }: { roomId: string; status: string }) => {
+      return apiFetch(`/api/rooms/${roomId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Room sent for cleaning — task created')
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-tasks', pid] })
+      queryClient.invalidateQueries({ queryKey: ['housekeeping-rooms', pid] })
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || 'Failed to update room status')
+    },
+  })
+
   // ── Execute a room status action (direct mutation call) ──
   const executeRoomAction = useCallback((roomId: string, taskId: string | null, newStatus: string, force = false) => {
     // Rush is just a priority change, no occupied check needed
@@ -920,14 +947,24 @@ export function TaskBoardView() {
       return
     }
 
-    if (!taskId) { toast.info('No active task for this room'); return }
+    // Taskless room (e.g. dirty room with no open task): flip the room status
+    // via the rooms API — the PATCH auto-creates an HK task on the cleaning
+    // transition, so the room becomes actionable in one step.
+    if (!taskId) {
+      if (newStatus === 'in_progress') {
+        roomStatusFallback.mutate({ roomId, status: 'cleaning' })
+      } else {
+        toast.info('No active task for this room')
+      }
+      return
+    }
 
     if (force) {
       forceMutation.mutate({ taskId, status: newStatus, reason: `Forced ${newStatus} on occupied room` })
     } else {
       rowStatusMutation.mutate({ taskId, status: newStatus })
     }
-  }, [rowStatusMutation, forceMutation, tableRows])
+  }, [rowStatusMutation, forceMutation, roomStatusFallback, tableRows])
 
   // ── Guarded status change (checks occupied before executing) ──
   const guardedStatusChange = useCallback((

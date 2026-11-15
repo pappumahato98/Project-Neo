@@ -156,6 +156,35 @@ export async function PATCH(
       }
     }
 
+    // ── Auto-create HK task when room is sent for cleaning without one ──
+    // "Send for Cleaning" (vacant_dirty → cleaning) used to only flip the room
+    // status; if no open task existed (e.g. seeded dirty rooms), the HK board
+    // then showed the room as cleaning with every menu action disabled. Create
+    // an in_progress task so attendants can act on it immediately.
+    if (updateData.status === 'cleaning' && room.status !== 'cleaning') {
+      try {
+        const openTask = await db.hkTask.findFirst({
+          where: { roomId: id, status: { in: ['pending', 'assigned', 'in_progress'] } },
+          select: { id: true },
+        })
+        if (!openTask) {
+          await db.hkTask.create({
+            data: {
+              roomId: id,
+              taskType: 'deep_clean',
+              status: 'in_progress',
+              priority: 'normal',
+              scheduledTime: new Date(),
+              notes: `Auto-created: Room ${room.number} sent for cleaning`,
+              propertyId,
+            },
+          })
+        }
+      } catch (hkErr) {
+        console.error('Failed to auto-create HK task on send-for-cleaning:', hkErr)
+      }
+    }
+
     // ── Log the status change to activity log ──
     if (updateData.status !== undefined && updateData.status !== room.status) {
       try {

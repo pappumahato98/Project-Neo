@@ -582,7 +582,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
       children,
       roomRate,
       advanceAmount: collectAdvance && advanceNum > 0 ? advanceNum : undefined,
-      advanceMethod: collectAdvance && advanceNum > 0 ? (advanceMethod || 'cash') : undefined,
+      advancePaymentMethod: collectAdvance && advanceNum > 0 ? (advanceMethod || 'cash') : undefined,
       advanceReference: collectAdvance && advanceNum > 0 ? advanceReference : undefined,
       documents: collectDocuments && documents.length > 0
         ? documents.map(d => ({

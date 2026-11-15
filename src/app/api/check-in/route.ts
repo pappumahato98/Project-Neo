@@ -476,6 +476,7 @@ export async function POST(request: NextRequest) {
           checkOut: checkOutDate,
           postedBy: checkedInBy || 'System',
           guestName,
+          propertyId,
         })
       } catch (autoPostErr) {
         // Log but don't fail the check-in if auto-post fails

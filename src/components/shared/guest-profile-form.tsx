@@ -144,11 +144,14 @@ export function GuestProfileFormDialog({
   const phoneValid = values.phone === '' || isValidPhone(values.phone)
   const telValid = values.telephone === '' || isValidPhone(values.telephone)
   const emailValid = values.email === '' || isValidEmail(values.email)
+  // Company name is only mandatory for company-like categories (Company, Bank, Agency…)
+  const COMPANY_LIKE = ['company', 'bank', 'agency', 'travel agent', 'corporate']
+  const isCompanyLike = COMPANY_LIKE.includes(values.category.trim().toLowerCase())
   const mandatoryOk =
     values.title !== ''
     && values.category !== ''
     && values.firstName.trim() !== ''
-    && values.companyName.trim() !== ''
+    && (!isCompanyLike || values.companyName.trim() !== '')
     && values.vatPanNumber.trim() !== ''
     && values.address.trim() !== ''
     && values.phone.trim() !== ''
@@ -334,24 +337,26 @@ export function GuestProfileFormDialog({
             )}
           </div>
 
-          {/* Company Name — mandatory */}
+          {/* Company Name — mandatory only for company-like categories */}
           <div className="space-y-1.5">
-            <Label htmlFor="gp-company" className="text-[11px] text-muted-foreground">Company Name <span className="text-rose-500">*</span></Label>
+            <Label htmlFor="gp-company" className="text-[11px] text-muted-foreground">
+              Company Name {isCompanyLike ? <span className="text-rose-500">*</span> : <span className="text-muted-foreground/70">(optional)</span>}
+            </Label>
             <div className="relative">
               <Input
                 id="gp-company"
                 value={values.companyName}
                 onChange={(e) => set('companyName', e.target.value)}
                 onBlur={() => touch('companyName')}
-                placeholder="Company / organisation (or “Individual”)"
-                className={cn('pr-7', mark(!!values.companyName.trim() || !err('companyName')))}
+                placeholder={isCompanyLike ? 'Company / organisation' : 'Company / organisation (optional)'}
+                className={cn('pr-7', mark(!!values.companyName.trim() || !err('companyName') || !isCompanyLike))}
               />
               {values.companyName.trim() && (
                 <ShieldCheck className="absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-emerald-600" aria-label="Provided" />
               )}
             </div>
-            {err('companyName') && !values.companyName.trim() && (
-              <p className="text-[11px] font-medium text-rose-600">Company name is required</p>
+            {isCompanyLike && err('companyName') && !values.companyName.trim() && (
+              <p className="text-[11px] font-medium text-rose-600">Company name is required for this category</p>
             )}
           </div>
 

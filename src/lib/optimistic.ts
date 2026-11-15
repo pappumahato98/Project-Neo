@@ -103,11 +103,15 @@ export function optimisticOptions<TData = unknown, TVariables = unknown>(
     },
 
     onSettled: () => {
-      // 5. Sync with server after mutation completes (success or error)
-      const refetchKey = refetchOnSettle ?? queryKeys[0]
-      if (refetchKey) {
+      // 5. Sync with server after mutation completes (success or error).
+      // Invalidate ALL registered query keys, not just the first — e.g. the
+      // housekeeping row-status mutation touches both ['housekeeping-tasks']
+      // (kanban) and ['housekeeping-rooms'] (table rows); skipping the second
+      // left the table showing stale status pills until a manual reload.
+      const refetchKeys = refetchOnSettle ? [refetchOnSettle] : queryKeys
+      for (const key of refetchKeys) {
         queryClient.invalidateQueries({
-          queryKey: refetchKey,
+          queryKey: key,
           refetchType: 'active',
         })
       }
