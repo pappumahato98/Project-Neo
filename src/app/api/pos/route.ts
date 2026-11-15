@@ -314,7 +314,7 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
           data: {
             inventoryItemId: ing.inventoryItemId,
             type: 'sale',
-            quantity: -Math.round(ing.quantity * item.quantity),
+            quantity: -round2(ing.quantity * item.quantity),
             reference: `POS-${orderId.slice(0, 8)}`,
             notes: `${item.menuItem.name} × ${item.quantity}`,
           },
@@ -346,7 +346,7 @@ async function restoreInventoryForOrder(orderId: string): Promise<void> {
           data: {
             inventoryItemId: ing.inventoryItemId,
             type: 'return',
-            quantity: Math.round(ing.quantity * item.quantity),
+            quantity: round2(ing.quantity * item.quantity),
             reference: `POS-RF-${orderId.slice(0, 8)}`,
             notes: `Refund — ${item.menuItem.name} × ${item.quantity} restored`,
           },

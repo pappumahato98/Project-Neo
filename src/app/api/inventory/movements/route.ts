@@ -88,14 +88,14 @@ export async function POST(request: NextRequest) {
         propertyId,
         inventoryItemId,
         type,
-        quantity: parseInt(String(quantity), 10),
+        quantity: Number(quantity),
         reference: reference || null,
         notes: notes || null,
       },
     })
 
     // Update inventory stock
-    const qty = parseInt(String(quantity), 10)
+    const qty = Number(quantity)
     await db.inventoryItem.update({
       where: { id: inventoryItemId },
       data: {

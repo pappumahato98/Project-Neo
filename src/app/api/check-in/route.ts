@@ -165,6 +165,11 @@ export async function POST(request: NextRequest) {
     let checkInDate: Date
     let checkOutDate: Date
     let oldRoomId: string | null = null
+    // Server-side guard: a zero/absent rate must never wipe a contracted
+    // reservation rate. If the client sends 0 but the reservation was
+    // booked with a positive rate, keep the contracted one (protects folio
+    // auto-posting and the GL sync from clients that omit the rate).
+    let effectiveRoomRate = roomRate
 
     if (source === 'reservation') {
       // ── RESERVATION CHECK-IN ──────────────────────────────
@@ -291,12 +296,15 @@ export async function POST(request: NextRequest) {
       if (source === 'reservation') {
         const existingRes = await db.reservation.findUnique({
           where: { id: reservationIdToUse },
-          select: { totalAmount: true, checkIn: true, checkOut: true, paidAmount: true },
+          select: { totalAmount: true, checkIn: true, checkOut: true, paidAmount: true, roomRate: true },
         })
 
         if (existingRes) {
+          if (!(roomRate > 0) && existingRes.roomRate > 0) {
+            effectiveRoomRate = existingRes.roomRate
+          }
           const nights = calcNights(new Date(existingRes.checkIn), new Date(existingRes.checkOut))
-          const subtotal = roomRate * nights
+          const subtotal = effectiveRoomRate * nights
           const totalAmount = subtotal * (1 + taxRate / 100)
 
           // Determine payment status
@@ -314,7 +322,7 @@ export async function POST(request: NextRequest) {
               roomId,
               roomTypeId,
               ratePlanId: ratePlanId || undefined,
-              roomRate,
+              roomRate: effectiveRoomRate,
               totalAmount,
               adults: adults || undefined,
               children: children || undefined,
@@ -456,7 +464,7 @@ export async function POST(request: NextRequest) {
     if (
       reservation &&
       guestIdToUse &&
-      roomRate > 0 &&
+      effectiveRoomRate > 0 &&
       reservation.folios &&
       reservation.folios.length > 0
     ) {
@@ -471,7 +479,7 @@ export async function POST(request: NextRequest) {
           folioId: folio.id,
           roomId,
           roomNumber: room.number,
-          roomRate,
+          roomRate: effectiveRoomRate,
           checkIn: checkInDate,
           checkOut: checkOutDate,
           postedBy: checkedInBy || 'System',

@@ -168,6 +168,7 @@ export async function POST(request: NextRequest) {
 
         // Create postings
         let posted = 0
+        const createdTxnRefs: string[] = []
         for (const postingDate of pendingDates) {
           const taxAmount = roomRate * (taxRate / 100)
           const serviceCharge = roomRate * (serviceChargeRate / 100)
@@ -203,6 +204,7 @@ export async function POST(request: NextRequest) {
               postedBy: poster,
             },
           })
+          createdTxnRefs.push(posting.id)
 
           if (serviceCharge > 0) {
             await db.folioTransaction.create({
@@ -218,6 +220,7 @@ export async function POST(request: NextRequest) {
                 postedBy: poster,
               },
             })
+            createdTxnRefs.push(`${posting.id}-sc`)
           }
 
           posted++
@@ -226,8 +229,12 @@ export async function POST(request: NextRequest) {
         await recalcFolioBalance(folioId)
         await recalcReservationTotals(reservationId)
 
-        // Auto-post room revenue to accounting journal (fire-and-forget)
-        const totalNewAmount = posted * roomRate
+        // Auto-post room revenue to accounting journal (fire-and-forget).
+        // The journal covers the FULL nightly charge (room rate + service
+        // charge + tourism fee + VAT on the room rate) so the AR debit
+        // matches what landed on the folio.
+        const perNightNet = Math.round((roomRate + (serviceChargeRate / 100) * roomRate) * 100) / 100
+        const totalNewAmount = posted * perNightNet
         const totalNewTax = posted * roomRate * (taxRate / 100)
         const guestName = reservation.guest
           ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim()
@@ -241,6 +248,15 @@ export async function POST(request: NextRequest) {
           description: `Room charges for ${posted} night(s) — ${roomNumber}`,
           postedBy: poster,
           propertyId,
+        }).then(async (result) => {
+          // Link this reservation's just-created folio transactions to the
+          // journal entry so the sync-sales backfill never re-posts them.
+          if (result.entryId) {
+            await db.folioTransaction.updateMany({
+              where: { folioId, reference: { in: createdTxnRefs } },
+              data: { journalEntryId: result.entryId },
+            }).catch(() => {})
+          }
         }).catch((err) => console.error('[bulk-post] Room revenue posting failed:', err))
 
         results.push({

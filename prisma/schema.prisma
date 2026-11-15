@@ -1156,7 +1156,7 @@ model StockMovement {
   property        Property      @relation(fields: [propertyId], references: [id])
   inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
   type            String // sale, purchase, adjustment, return, void
-  quantity        Int // positive = in, negative = out
+  quantity        Float // positive = in, negative = out — decimal-capable (kg / litre recipes)
   reference       String? // order ID, PO ID, etc.
   notes           String?
   createdAt       DateTime      @default(now())

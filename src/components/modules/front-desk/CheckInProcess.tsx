@@ -441,10 +441,24 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
         setSelectedRatePlanId(rt.ratePlans[0].id)
         setRoomRate(rt.ratePlans[0].baseRate)
       } else {
-        setRoomRate(0)
+        // No rate plans for this room type — NEVER zero the rate: keep the
+        // reservation's contracted rate when set, else fall back to the
+        // room-type default (mirrors NewReservationPage.handleRoomSelect).
+        // Zeroing here silently wipes the booked rate, skips folio
+        // auto-posting and breaks the GL sync.
+        const contracted = Number(sessionReservation?.roomRate) || 0
+        if (contracted > 0) {
+          setRoomRate(contracted)
+        } else {
+          const DEFAULT_RATES: Record<string, number> = {
+            STD: 3000, DLX: 5000, SUP: 7000, STE: 10000, DST: 15000, PST: 25000,
+          }
+          const code = (rt as { code?: string } | undefined)?.code ?? (room.type as { code?: string }).code
+          setRoomRate(DEFAULT_RATES[code ?? ''] ?? 5000)
+        }
       }
     }
-  }, [roomsData])
+  }, [roomsData, sessionReservation])
 
   const handleRatePlanChange = useCallback((rpId: string) => {
     setSelectedRatePlanId(rpId)
@@ -477,6 +491,10 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
   const handleCompleteCheckIn = useCallback(() => {
     if (!selectedRoomId) {
       toast.error('Please select a room')
+      return
+    }
+    if (roomRate <= 0) {
+      toast.error('Room rate must be greater than zero — enter the nightly rate before completing check-in')
       return
     }
     if (!confirmChecked) {
@@ -549,9 +567,13 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
         toast.error('Please select a room')
         return
       }
+      if (roomRate <= 0) {
+        toast.error('Please enter a valid room rate per night')
+        return
+      }
     }
     setCurrentStep(prev => Math.min(prev + 1, 3))
-  }, [currentStep, isDirectWalkIn, guestFirstName, guestLastName, selectedRoomId])
+  }, [currentStep, isDirectWalkIn, guestFirstName, guestLastName, selectedRoomId, roomRate])
 
   const handleBack = useCallback(() => {
     if (currentStep === 1) {

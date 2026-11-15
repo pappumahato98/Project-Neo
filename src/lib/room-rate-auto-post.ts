@@ -300,7 +300,11 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
   await recalcReservationTotals(reservationId)
 
   // 8. Fire-and-forget accounting journal entries
-  const totalNewAmount = newDates.length * roomRate
+  // The journal must cover the FULL nightly charge (room rate + service
+  // charge + tourism fee + VAT on the room rate) so the AR debit matches
+  // what landed on the folio — folio balance and GL stay in sync.
+  const perNightNet = Math.round((roomRate + (serviceChargeRate / 100) * roomRate + tourismTaxPerNight) * 100) / 100
+  const totalNewAmount = newDates.length * perNightNet
   const totalNewTax = newDates.length * roomRate * (taxRate / 100)
   const effectiveGuestName = guestName || `Reservation ${reservationId.slice(0, 8)}`
 
@@ -313,6 +317,17 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     description: `Room charges for ${newDates.length} night(s) — ${roomNumber}`,
     postedBy,
     propertyId: propertyIdForGl,
+  }).then(async (posted) => {
+    // Link every folio transaction created above to the journal entry so
+    // the sync-sales backfill (which re-posts txns with journalEntryId =
+    // null) never duplicates them.
+    if (posted.entryId && transactionsData.length > 0) {
+      const refs = transactionsData.map((t) => t.reference)
+      await db.folioTransaction.updateMany({
+        where: { folioId, reference: { in: refs } },
+        data: { journalEntryId: posted.entryId },
+      }).catch(() => {})
+    }
   }).catch((err) => console.error('[auto-post] Room revenue posting failed:', err))
 
   // 9. Invalidate caches
