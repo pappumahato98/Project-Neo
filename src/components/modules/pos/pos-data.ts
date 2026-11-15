@@ -1069,6 +1069,8 @@ export function usePosAction(pid: string | undefined) {
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'terminal'] })
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen'] })
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'orders'] })
+        // ticket state (open tables) feeds the Operations audit checklists
+        void queryClient.invalidateQueries({ queryKey: ['operations', pid] })
         return
       }
       void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
@@ -1076,6 +1078,9 @@ export function usePosAction(pid: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: ['folios'] })
       void queryClient.invalidateQueries({ queryKey: ['front-desk-dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['guest-ledger'] })
+      // settled revenue / outlet payments feed the Operations dashboard
+      // (night audit, day close, cashier summary, shift handover)
+      void queryClient.invalidateQueries({ queryKey: ['operations', pid] })
     },
   })
 }

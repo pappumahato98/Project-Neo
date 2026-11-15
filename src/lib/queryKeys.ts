@@ -92,6 +92,8 @@ export function invalidateAfterCheckIn(qc: QueryClient, pid: string) {
     qk.roomsCalendar(pid), qk.roomsVacant(pid), qk.vacantRooms(pid),
     qk.reservations(pid), qk.arrivals(pid), qk.inHouse(pid), qk.departures(pid),
     qk.dashboard(pid), qk.frontDeskDashboard(pid), qk.folios(pid), qk.guests(pid),
+    // Operations: arrivals/in-house/occupancy/handover all shift on check-in
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.roomsBoard(pid), qk.inHouse(pid), qk.frontDeskDashboard(pid)])
 }
@@ -103,6 +105,8 @@ export function invalidateAfterCheckout(qc: QueryClient, pid: string) {
     qk.roomsCalendar(pid), qk.roomsVacant(pid), qk.vacantRooms(pid),
     qk.reservations(pid), qk.inHouse(pid), qk.departures(pid), qk.arrivals(pid),
     qk.dashboard(pid), qk.frontDeskDashboard(pid), qk.folios(pid), qk.guests(pid),
+    // Operations: departures/occupancy/day-close KPIs all shift on check-out
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.roomsBoard(pid), qk.departures(pid), qk.frontDeskDashboard(pid)])
 }
@@ -114,6 +118,8 @@ export function invalidateAfterReservationChange(qc: QueryClient, pid: string) {
     qk.roomsCalendar(pid), qk.roomsForRes(pid), qk.roomsVacant(pid), qk.vacantRooms(pid),
     qk.reservations(pid), qk.arrivals(pid), qk.departures(pid), qk.inHouse(pid),
     qk.dashboard(pid), qk.frontDeskDashboard(pid), qk.guests(pid),
+    // Operations: arrivals/walk-ins/cancellations feed day-close KPIs
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.reservations(pid), qk.arrivals(pid), qk.dashboard(pid)])
 }
@@ -123,6 +129,8 @@ export function invalidateAfterFolioChange(qc: QueryClient, pid: string, guestId
   softInvalidate(qc, [
     qk.folios(pid), qk.inHouse(pid), qk.departures(pid),
     qk.dashboard(pid), qk.frontDeskDashboard(pid),
+    // Operations: cashier summary / day-close revenue & payments
+    qk.operations(pid),
   ])
   if (guestId) {
     qc.invalidateQueries({ queryKey: [...qk.guestLedger(pid, guestId)], refetchType: 'active' })
@@ -138,6 +146,8 @@ export function invalidateAfterRoomTransfer(qc: QueryClient, pid: string) {
     qk.roomsCalendar(pid), qk.roomsVacant(pid), qk.vacantRooms(pid),
     qk.reservations(pid), qk.inHouse(pid), qk.dashboard(pid), qk.frontDeskDashboard(pid),
     qk.roomMoves(pid),
+    // Operations: in-house list / handover snapshot
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.roomsBoard(pid), qk.inHouse(pid), qk.frontDeskDashboard(pid)])
 }
@@ -161,6 +171,8 @@ export function invalidateAfterRoomStatusChange(qc: QueryClient, pid: string) {
     qk.rooms(pid), qk.roomsBoard(pid), qk.roomsTypes(pid), qk.roomsAll(pid),
     qk.roomsCalendar(pid), qk.roomsVacant(pid), qk.vacantRooms(pid),
     qk.frontDeskDashboard(pid), qk.dashboard(pid), qk.housekeeping(pid),
+    // Operations: occupancy + handover HK completion
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.roomsBoard(pid), qk.housekeeping(pid), qk.frontDeskDashboard(pid)])
 }
@@ -170,6 +182,8 @@ export function invalidateAfterFolioCharge(qc: QueryClient, pid: string) {
   softInvalidate(qc, [
     qk.folios(pid), qk.inHouse(pid), qk.departures(pid),
     qk.dashboard(pid), qk.frontDeskDashboard(pid),
+    // Operations: night-audit F&B revenue + cashier summary sync from POS
+    qk.operations(pid),
   ])
   activeRefetch(qc, [qk.folios(pid), qk.frontDeskDashboard(pid)])
 }

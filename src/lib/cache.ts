@@ -141,15 +141,21 @@ export function afterMutation(module?: string): void {
   }
 
   // Module-specific cache keys
+  //
+  // The Operations dashboard (night audit / day close / cashier / handover)
+  // aggregates data from rooms, reservations, folios, housekeeping AND POS.
+  // Any mutation in those scopes must ALSO drop the 'operations' cache keys,
+  // otherwise the Operations module serves stale data for up to 2 minutes
+  // (its server cache TTL) after every front-desk / POS action.
   const moduleKeys: Record<string, string[]> = {
-    rooms: ['rooms', 'room-status', 'room-types'],
-    reservations: ['reservations', 'arrivals', 'departures', 'in-house'],
+    rooms: ['rooms', 'room-status', 'room-types', 'operations'],
+    reservations: ['reservations', 'arrivals', 'departures', 'in-house', 'operations'],
     guests: ['guests', 'guest-directory'],
-    folio: ['folio', 'folio-transactions', 'guest-ledger', 'room-rate-posting'],
-    'check-in': ['rooms', 'reservations', 'in-house', 'arrivals'],
+    folio: ['folio', 'folio-transactions', 'guest-ledger', 'room-rate-posting', 'operations'],
+    'check-in': ['rooms', 'reservations', 'in-house', 'arrivals', 'operations'],
     employees: ['employees'],
     'work-orders': ['work-orders', 'maintenance'],
-    housekeeping: ['housekeeping', 'hk-tasks', 'hk-workflow'],
+    housekeeping: ['housekeeping', 'hk-tasks', 'hk-workflow', 'operations'],
     inventory: ['inventory', 'stock', 'purchase-orders', 'requisitions'],
     settings: ['settings', 'system-settings'],
     accounting: ['accounting', 'journal', 'ledger', 'financial-reports', 'profit-centers', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
@@ -157,6 +163,9 @@ export function afterMutation(module?: string): void {
     revenue: ['revenue', 'rate-plans', 'demand-calendar'],
     channels: ['channels', 'channel-bookings'],
     hr: ['hr', 'employees', 'attendance', 'payroll', 'overtime', 'schedules', 'leave', 'training', 'performance', 'shift-exchange', 'recruitment', 'grievances', 'disciplinary', 'employee-documents', 'departments', 'salary-structures', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
+    // POS mutations change open tables / settled revenue / outlet payments —
+    // all shown on the Operations dashboard.
+    pos: ['pos', 'operations'],
     operations: ['operations', 'night-audit', 'shift-handover', 'cashier'],
     maintenance: ['maintenance', 'work-orders', 'assets'],
   }

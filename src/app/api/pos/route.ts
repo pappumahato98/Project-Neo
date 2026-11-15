@@ -957,6 +957,8 @@ async function handlePosPost(request: NextRequest) {
         `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
         postedBy,
       )
+      // open-order count changed — refresh the Operations dashboard
+      afterMutation('operations')
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
     }
 
@@ -1179,6 +1181,7 @@ async function handlePosPost(request: NextRequest) {
       const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
       if (!order) return bad('Order not found', 404)
       await db.posOrder.update({ where: { id: orderId }, data: { status } })
+      afterMutation('operations') // open-order state feeds the audit checklists
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
@@ -1385,6 +1388,9 @@ async function handlePosPost(request: NextRequest) {
         `Bill ${billNo} settled via ${payments.map((p) => p.method).join('+')}`,
         postedBy,
       )
+      // settled revenue + payments feed the Operations dashboard (night
+      // audit / day close / cashier summary) — drop its server cache
+      afterMutation('operations')
 
       // ── Accounting: one journal per order, DR lines per method ──
       // (propertyId passed so account lookups stay property-scoped and can
@@ -1454,6 +1460,7 @@ async function handlePosPost(request: NextRequest) {
       await db.orderItem.updateMany({ where: { orderId }, data: { status: 'voided' } })
       await releaseTable(propertyId, order.outletId, order.tableNumber)
       await logActivity(propertyId, orderId, 'order_voided', reason, postedBy)
+      afterMutation('operations') // open-order count + revenue changed
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
@@ -1524,6 +1531,7 @@ async function handlePosPost(request: NextRequest) {
       await restoreInventoryForOrder(order.id)
 
       await logActivity(propertyId, orderId, 'order_refunded', reason, postedBy)
+      afterMutation('operations') // settled revenue reversed
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
 
@@ -1939,6 +1947,7 @@ async function handlePosPost(request: NextRequest) {
         `Merged ${sources.length} bill${sources.length > 1 ? 's' : ''} into ${billLabel}`,
         postedBy,
       )
+      afterMutation('operations') // open-order count changed
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
 
@@ -2011,6 +2020,7 @@ async function handlePosPost(request: NextRequest) {
         postedBy,
       )
       await logActivity(propertyId, newOrder.id, 'order_split', `Split from bill ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      afterMutation('operations') // new open ticket
       return NextResponse.json(
         { order: child ? serializeOrder(child) : null, source: parent ? serializeOrder(parent) : null },
         { headers: NO_STORE },
@@ -2114,6 +2124,7 @@ async function handlePosPost(request: NextRequest) {
         `CANCEL KOT #${kotRound.kotSeq} — whole ticket (${cancelledItems.length} item${cancelledItems.length === 1 ? '' : 's'}) — ${reason}`,
         postedBy,
       )
+      afterMutation('operations') // open-order count changed
       return NextResponse.json(
         {
           ok: true,
@@ -2208,6 +2219,7 @@ async function handlePosPost(request: NextRequest) {
         })
       }
       await logActivity(propertyId, orderId, 'unsettled', reason, postedBy)
+      afterMutation('operations') // order reopened — audit checklists change
       const updated = await loadOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
@@ -2259,6 +2271,7 @@ async function handlePosPost(request: NextRequest) {
       await decrementInventoryForOrder(orderId)
       await releaseTable(propertyId, order.outletId, order.tableNumber)
       await logActivity(propertyId, orderId, 'comp_applied', `Comped by ${approvedBy} — ${reason}`, postedBy)
+      afterMutation('operations') // ticket closed — audit checklists change
       const updated = await loadOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
@@ -2518,6 +2531,7 @@ async function handlePosPost(request: NextRequest) {
         `${reservation.guestName} seated${order.tableNumber != null ? ` at T${order.tableNumber}` : ''}`,
         postedBy,
       )
+      afterMutation('operations') // new open ticket
       const created = await loadOrder(order.id)
       return NextResponse.json({ order: created ? serializeOrder(created) : null }, { headers: NO_STORE })
     }
@@ -2590,6 +2604,7 @@ async function handlePosPost(request: NextRequest) {
         `KOT #${kotRound.kotSeq} · banquet sheet — ${event.name}${existing ? ' (updated)' : ''}`,
         postedBy,
       )
+      afterMutation('operations') // open banquet ticket feeds the audit checklists
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }
 

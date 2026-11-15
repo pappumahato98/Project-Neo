@@ -94,12 +94,14 @@ export function DayCloseView() {
     },
   })
 
-  // Derive checklist from API data with local overrides
+  // Derive checklist from API data with local overrides — the server
+  // pre-checks items it can verify live (all POS orders closed, arrivals
+  // processed…); local toggles still win once the user interacts
   const checklist = useMemo(() => {
     if (!data) return []
     return data.checklist.map((item, idx) => ({
       ...item,
-      checked: checklistOverrides[idx] ?? false,
+      checked: checklistOverrides[idx] ?? item.checked,
     }))
   }, [data, checklistOverrides])
 

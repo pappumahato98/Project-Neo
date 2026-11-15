@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -323,6 +324,10 @@ export function CashierView() {
     totalPayments: number
     expectedClosing: number
   } | null>(null)
+  const [openDialogOpen, setOpenDialogOpen] = useState(false)
+  const [openShiftType, setOpenShiftType] = useState<'morning' | 'evening' | 'night'>('morning')
+  const [openFloat, setOpenFloat] = useState('')
+  const [closeFloatInput, setCloseFloatInput] = useState('')
 
   const { data, isLoading, isError, refetch } = useQuery<CashierData>({
     queryKey: ['operations', pid, 'cashier'],
@@ -348,7 +353,13 @@ export function CashierView() {
       return apiFetch('/api/operations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'close-shift' }),
+        body: JSON.stringify({
+          action: 'close-shift',
+          data: {
+            shiftId: data?.activeShift?.id,
+            closingFloat: closeFloatInput.trim() === '' ? undefined : Number(closeFloatInput),
+          },
+        }),
       })
     },
     onSuccess: () => {
@@ -367,6 +378,31 @@ export function CashierView() {
     },
     onError: () => {
       toast.error('Failed to close shift')
+    },
+  })
+
+  const openShiftMutation = useMutation({
+    mutationFn: async () => {
+      return apiFetch('/api/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'open-shift',
+          data: {
+            shiftType: openShiftType,
+            openingFloat: Number(openFloat) || 0,
+          },
+        }),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Cashier shift opened')
+      setOpenDialogOpen(false)
+      setOpenFloat('')
+      invalidate.afterAudit(queryClient, pid)
+    },
+    onError: () => {
+      toast.error('Failed to open shift')
     },
   })
 
@@ -504,8 +540,14 @@ export function CashierView() {
             <EmptyState
               icon={Banknote}
               title="No active cashier shift"
-              description="Start a shift from the POS terminal — active shift totals, floats and reports will appear here."
+              description="Open a shift to track the cashier session — live totals from front desk payments and POS outlet sales will appear here."
               size="sm"
+              action={
+                <Button size="sm" className="h-8" onClick={() => setOpenDialogOpen(true)}>
+                  <Banknote className="mr-1.5 h-3.5 w-3.5" />
+                  Open Shift
+                </Button>
+              }
             />
           </CardContent>
         </Card>
@@ -710,7 +752,76 @@ export function CashierView() {
         </CardContent>
       </Card>
 
-      {/* ── Close Shift Dialog ────────────────────────────────── */}
+      {/* ── Open Shift Dialog ───────────────────────────── */}
+      <Dialog open={openDialogOpen} onOpenChange={setOpenDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-1.5 text-sm">
+              <Banknote className="h-4 w-4 text-amber-600" />
+              Open Cashier Shift
+            </DialogTitle>
+            <DialogDescription>
+              Start a new cashier session — payments taken at the front desk and POS outlets are tracked live against it.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium">Shift type</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['morning', 'evening', 'night'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setOpenShiftType(t)}
+                    className={cn(
+                      'rounded-md border px-2 py-1.5 text-xs font-medium transition-colors',
+                      openShiftType === t
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-input bg-background hover:bg-muted',
+                    )}
+                  >
+                    {shiftTypeLabel(t)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium">Opening float (NPR)</p>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder="e.g. 5000"
+                value={openFloat}
+                onChange={(e) => setOpenFloat(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Cash counted into the drawer at the start of the shift
+              </p>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setOpenDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => openShiftMutation.mutate()}
+              disabled={openShiftMutation.isPending}
+            >
+              {openShiftMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Opening...
+                </>
+              ) : (
+                'Open Shift'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Close Shift Dialog ───────────────────────────── */}
       <Dialog open={closeDialogOpen} onOpenChange={setCloseDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -736,6 +847,20 @@ export function CashierView() {
             <div className="flex justify-between font-semibold">
               <span>Expected Closing Float</span>
               <span className="font-mono">{formatNPR(expectedClosing)}</span>
+            </div>
+            <div className="space-y-1.5 pt-1">
+              <p className="font-medium">Counted closing float (NPR)</p>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder={`e.g. ${expectedClosing.toFixed(2)}`}
+                value={closeFloatInput}
+                onChange={(e) => setCloseFloatInput(e.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Cash counted in the drawer at handover — variance is computed against the expected closing float
+              </p>
             </div>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">

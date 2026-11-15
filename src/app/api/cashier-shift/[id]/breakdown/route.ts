@@ -41,9 +41,12 @@ export async function GET(
     const startDate = shift.startDate
     const endDate = shift.endDate ?? new Date()
 
-    // Fetch all payments in this shift's time window
+    // Fetch all payments in this shift's time window (property-scoped —
+    // the missing propertyId filter previously leaked payments across
+    // tenants into this breakdown)
     const payments = await db.folioPayment.findMany({
       where: {
+        propertyId,
         createdAt: { gte: startDate, lte: endDate },
         status: 'completed',
       },
@@ -55,9 +58,27 @@ export async function GET(
       },
     })
 
+    // POS outlet payments in the same window (cash / card / wallet /
+    // credit — room_charge excluded: it is a folio charge, not a payment)
+    const posPayments = await db.posPayment.findMany({
+      where: {
+        propertyId,
+        createdAt: { gte: startDate, lte: endDate },
+        status: 'completed',
+        method: { not: 'room_charge' },
+      },
+      select: {
+        method: true,
+        amount: true,
+        cardType: true,
+        provider: true,
+      },
+    })
+
     // Fetch all transactions in this shift's time window
     const transactions = await db.folioTransaction.findMany({
       where: {
+        propertyId,
         createdAt: { gte: startDate, lte: endDate },
       },
       select: {
@@ -71,19 +92,45 @@ export async function GET(
 
     // ── Build payment breakdown ──────────────────────────────
 
+    // Unified payment rows: front-desk folio payments + POS outlet payments
+    // (cash / card / wallet / credit) mapped onto the same method buckets
+    // the breakdown UI renders, so POS money shows in the cashier shift.
+    interface UnifiedPayment {
+      method: string
+      amount: number
+      label: string
+    }
+    const allPayments: UnifiedPayment[] = [
+      ...payments.map((p) => ({
+        method: p.paymentMethod,
+        amount: p.amount,
+        label: p.paymentMethod === 'card'
+          ? (CARD_TYPE_LABELS[p.cardType || ''] || p.cardType || '')
+          : (p.reference || ''),
+      })),
+      ...posPayments.map((p) => ({
+        method:
+          p.method === 'wallet_bank' ? 'bank_transfer'
+          : p.method === 'credit' ? 'city_ledger'
+          : p.method,
+        amount: p.amount,
+        label: p.provider || (p.method === 'card' ? (CARD_TYPE_LABELS[p.cardType || ''] || p.cardType || '') : ''),
+      })),
+    ]
+
     // Cash
-    const cashPayments = payments.filter((p) => p.paymentMethod === 'cash')
+    const cashPayments = allPayments.filter((p) => p.method === 'cash')
     const cashTotal = cashPayments.reduce((s, p) => s + p.amount, 0)
 
     // Cheque
-    const chequePayments = payments.filter((p) => p.paymentMethod === 'cheque')
+    const chequePayments = allPayments.filter((p) => p.method === 'cheque')
     const chequeTotal = chequePayments.reduce((s, p) => s + p.amount, 0)
 
     // Bank Transfer - group by reference (bank name)
-    const bankPayments = payments.filter((p) => p.paymentMethod === 'bank_transfer')
+    const bankPayments = allPayments.filter((p) => p.method === 'bank_transfer')
     const bankMap = new Map<string, { count: number; amount: number }>()
     for (const p of bankPayments) {
-      const bankName = p.reference || 'Other Bank'
+      const bankName = p.label || 'Other Bank'
       const existing = bankMap.get(bankName) ?? { count: 0, amount: 0 }
       existing.count += 1
       existing.amount += p.amount
@@ -92,12 +139,12 @@ export async function GET(
     const bankTotal = bankPayments.reduce((s, p) => s + p.amount, 0)
 
     // Wallet - group by reference (wallet name)
-    const walletPayments = payments.filter((p) =>
-      ['voucher', 'gift_card'].includes(p.paymentMethod)
+    const walletPayments = allPayments.filter((p) =>
+      ['voucher', 'gift_card'].includes(p.method)
     )
     const walletMap = new Map<string, { count: number; amount: number }>()
     for (const p of walletPayments) {
-      const walletName = p.reference || METHOD_LABELS[p.paymentMethod] || p.paymentMethod
+      const walletName = p.label || METHOD_LABELS[p.method] || p.method
       const existing = walletMap.get(walletName) ?? { count: 0, amount: 0 }
       existing.count += 1
       existing.amount += p.amount
@@ -106,10 +153,10 @@ export async function GET(
     const walletTotal = walletPayments.reduce((s, p) => s + p.amount, 0)
 
     // Card Pay - group by cardType (bank/network)
-    const cardPayments = payments.filter((p) => p.paymentMethod === 'card')
+    const cardPayments = allPayments.filter((p) => p.method === 'card')
     const cardMap = new Map<string, { count: number; amount: number }>()
     for (const p of cardPayments) {
-      const cardName = CARD_TYPE_LABELS[p.cardType || ''] || p.cardType || 'Other Card'
+      const cardName = p.label || 'Other Card'
       const existing = cardMap.get(cardName) ?? { count: 0, amount: 0 }
       existing.count += 1
       existing.amount += p.amount
@@ -119,10 +166,10 @@ export async function GET(
 
     // Others (city_ledger, foreign_currency)
     const otherMethods = new Set(['cash', 'card', 'bank_transfer', 'cheque', 'voucher', 'gift_card'])
-    const otherPayments = payments.filter((p) => !otherMethods.has(p.paymentMethod))
+    const otherPayments = allPayments.filter((p) => !otherMethods.has(p.method))
     const otherMap = new Map<string, { count: number; amount: number }>()
     for (const p of otherPayments) {
-      const label = METHOD_LABELS[p.paymentMethod] || p.paymentMethod
+      const label = METHOD_LABELS[p.method] || p.method
       const existing = otherMap.get(label) ?? { count: 0, amount: 0 }
       existing.count += 1
       existing.amount += p.amount
@@ -185,9 +232,9 @@ export async function GET(
         amount: data.amount,
         total: data.total,
       })),
-      grandTotal: payments.reduce((s, p) => s + p.amount, 0),
+      grandTotal: allPayments.reduce((s, p) => s + p.amount, 0),
       totalTxnCount: transactions.length,
-      totalPayCount: payments.length,
+      totalPayCount: allPayments.length,
     }
 
     return cachedJson({ breakdown }, request, { tier: 'short' })

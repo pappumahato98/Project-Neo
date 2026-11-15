@@ -63,6 +63,8 @@ export async function GET(req: NextRequest) {
       todayArrivalsCheckedIn,
       todayDeparturesDone,
       foliosAboveCredit,
+      posPaymentsToday,
+      posDirectOrders,
     ] = await withPoolRetry(() => Promise.all([
       // Night audits (last 30)
       db.nightAudit.findMany({
@@ -259,11 +261,45 @@ export async function GET(req: NextRequest) {
           room: { select: { number: true } },
         },
       }),
+
+      // POS payments taken at the outlets today (cash / card / wallet /
+      // credit). room_charge is a folio CHARGE, not a payment — excluded so
+      // the cashier summary never double-counts it against folio revenue.
+      db.posPayment.findMany({
+        where: {
+          propertyId,
+          createdAt: { gte: nepalToday, lt: nepalTomorrow },
+          status: 'completed',
+          method: { not: 'room_charge' },
+        },
+        select: { method: true, amount: true },
+      }),
+
+      // POS direct sales settled today (paid at the outlet — never creates
+      // folioTransactions). Without this, outlet revenue is invisible to the
+      // Operations dashboard (day close KPIs + night audit revenue).
+      db.posOrder.findMany({
+        where: {
+          propertyId,
+          status: 'closed',
+          // room_charge orders already created folioTransactions (counted in
+          // todayTransactions) — exclude to avoid double counting;
+          // complimentary orders are gifts, not revenue.
+          paymentStatus: { notIn: ['room_charge', 'complimentary'] },
+          settledAt: { gte: nepalToday, lt: nepalTomorrow },
+        },
+        select: { totalAmount: true },
+      }),
     ]))
 
     // ─── Derive values ────────────────────────────────────────────
 
     const latestAudit = nightAudits[0] ?? null
+    // Audit status is only meaningful for TODAY's business date — otherwise
+    // a completed audit from a previous day would permanently lock the
+    // Run Night Audit button ('completed' forever) instead of resetting
+    // to 'pending' for the new business day.
+    const latestAuditToday = latestAudit && latestAudit.businessDate >= nepalToday ? latestAudit : null
 
     const openShifts = cashierShifts.filter((s) => s.status === 'open')
     const closedShifts = cashierShifts.filter((s) => s.status === 'closed')
@@ -282,40 +318,51 @@ export async function GET(req: NextRequest) {
     // RevPAR = ADR × occupancy rate (as decimal)
     const revpar = Math.round(adr * (occupancyPercent / 100))
 
+    // Pending arrivals / departures (front-desk sync state) — used by the
+    // night-audit + day-close checklists and the shift handover snapshot
+    const todayArrivalsPending = Math.max(0, todayArrivals - todayArrivalsCheckedIn)
+    const todayDeparturesPending = Math.max(0, todayDepartures - todayDeparturesDone)
+
     // ─── Night Audit Data ────────────────────────────────────────
-    // Use latest audit's revenue data if available, otherwise compute from in-house reservations
-    const nightAuditRevenue = latestAudit
-      ? {
-          roomRevenue: latestAudit.roomRevenue,
-          fAndBRevenue: latestAudit.fAndBRevenue,
-          otherRevenue: latestAudit.otherRevenue,
-          totalRevenue: latestAudit.totalRevenue,
-          totalTax: latestAudit.totalTax,
-          netRevenue: latestAudit.totalRevenue - latestAudit.totalTax,
-        }
-      : {
-          roomRevenue: totalRoomRevenueInHouse,
-          fAndBRevenue: 0,
-          otherRevenue: 0,
-          totalRevenue: totalRoomRevenueInHouse,
-          totalTax: 0,
-          netRevenue: totalRoomRevenueInHouse,
-        }
+    // Revenue is ALWAYS computed live from today's front-desk folio
+    // transactions + in-house room rates + POS direct sales, so the
+    // pre-audit view reflects every charge posted during the day.
+    // (Previously a stale snapshot from the last audit — possibly days
+    // old — masked all front-desk / POS activity.)
+    const posDirectRevenue = posDirectOrders.reduce((sum, o) => sum + o.totalAmount, 0)
+    const fbRevenueToday = todayTransactions
+      .filter((t) => t.transactionType === 'f_and_b')
+      .reduce((sum, t) => sum + t.amount, 0)
+    const otherRevenueToday = todayTransactions
+      .filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b')
+      .reduce((sum, t) => sum + t.amount, 0) + posDirectRevenue
+    const totalRevenueTodayLive = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0) + posDirectRevenue
+    const totalTaxToday = todayTransactions.reduce((sum, t) => sum + t.taxAmount, 0)
+
+    const nightAuditRevenue = {
+      roomRevenue: totalRoomRevenueInHouse,
+      fAndBRevenue: fbRevenueToday,
+      otherRevenue: otherRevenueToday,
+      totalRevenue: totalRevenueTodayLive,
+      totalTax: totalTaxToday,
+      netRevenue: totalRevenueTodayLive - totalTaxToday,
+    }
 
     const nightAuditData = {
-      status: latestAudit?.status ?? 'pending',
+      // Status is per-business-date: yesterday's audit must not lock today's
+      status: latestAuditToday?.status ?? 'pending',
       checklist: [
-        { id: 'arrivals', label: 'All arrivals checked in or acknowledged', checked: false },
-        { id: 'departures', label: 'All departures checked out or acknowledged', checked: false },
+        { id: 'arrivals', label: 'All arrivals checked in or acknowledged', checked: todayArrivalsPending === 0 },
+        { id: 'departures', label: 'All departures checked out or acknowledged', checked: todayDeparturesPending === 0 },
         { id: 'pos_tables', label: 'No open POS tables', checked: openPosOrders.length === 0 },
         { id: 'unposted_charges', label: 'No unposted charges', checked: false },
-        { id: 'cashier_recon', label: 'Cashier reconciliation complete', checked: false },
+        { id: 'cashier_recon', label: 'Cashier reconciliation complete', checked: openShifts.length === 0 },
       ],
       revenue: nightAuditRevenue,
       occupancy: {
-        percent: latestAudit?.occupancy ?? occupancyPercent,
-        adr: latestAudit?.adr ?? adr,
-        revpar: latestAudit?.revpar ?? revpar,
+        percent: occupancyPercent,
+        adr,
+        revpar,
         totalRooms,
         occupiedRooms,
         availableRooms: Math.max(0, availableRooms),
@@ -339,24 +386,29 @@ export async function GET(req: NextRequest) {
       ? Math.round(todayActiveReservations.reduce((sum, r) => sum + r.roomRate, 0) / todayActiveReservations.length)
       : 0
 
-    // Total revenue = sum of today's folio transactions
-    const totalRevenueToday = todayTransactions.reduce((sum, t) => sum + t.totalAmount, 0)
+    // Total revenue = today's folio transactions + POS direct outlet sales
+    // (reuses the live night-audit computation so both views always agree)
+    const totalRevenueToday = totalRevenueTodayLive
 
-    // Total payments today
-    const totalPaymentsToday = todayPayments.reduce((sum, p) => sum + p.amount, 0)
+    // Total payments today = front-desk folio payments + POS outlet payments
+    const posPaymentsTotalToday = posPaymentsToday.reduce((sum, p) => sum + p.amount, 0)
+    const totalPaymentsToday = todayPayments.reduce((sum, p) => sum + p.amount, 0) + posPaymentsTotalToday
 
     // Pending folio balance (open folios)
     const pendingFolioBalance = openFolios
       .reduce((sum, f) => sum + f.balance, 0)
 
-    // Revenue breakdown by transaction type
+    // Revenue breakdown by transaction type (+ POS direct outlet sales)
     const breakdownMap = new Map<string, number>()
     for (const t of todayTransactions) {
       breakdownMap.set(t.transactionType, (breakdownMap.get(t.transactionType) ?? 0) + t.amount)
     }
+    if (posDirectRevenue > 0) breakdownMap.set('pos_direct', posDirectRevenue)
     const revenueBreakdown = Array.from(breakdownMap.entries())
       .map(([type, amount]) => ({
-        department: TRANSACTION_TYPE_LABELS[type] ?? type,
+        department: type === 'pos_direct'
+          ? 'POS Outlets (Direct Sales)'
+          : (TRANSACTION_TYPE_LABELS[type] ?? type),
         amount,
         percentage: totalRevenueToday > 0 ? Math.round((amount / totalRevenueToday) * 1000) / 10 : 0,
       }))
@@ -366,12 +418,12 @@ export async function GET(req: NextRequest) {
       businessDate: todayStr,
       dayOfWeek,
       checklist: [
-        { id: 'dc_arrivals', label: 'All arrivals processed', checked: false },
-        { id: 'dc_departures', label: 'All departures processed', checked: false },
+        { id: 'dc_arrivals', label: 'All arrivals processed', checked: todayArrivalsPending === 0 },
+        { id: 'dc_departures', label: 'All departures processed', checked: todayDeparturesPending === 0 },
         { id: 'dc_charges', label: 'All charges posted to folios', checked: false },
         { id: 'dc_payments', label: 'All payments applied', checked: false },
-        { id: 'dc_hk', label: 'Housekeeping tasks reviewed', checked: false },
-        { id: 'dc_pos', label: 'All POS orders closed', checked: false },
+        { id: 'dc_hk', label: 'Housekeeping tasks reviewed', checked: todayHkTasks.every((t) => t.status !== 'pending') },
+        { id: 'dc_pos', label: 'All POS orders closed', checked: openPosOrders.length === 0 },
       ],
       kpis: {
         roomsSold: occupiedRooms,
@@ -391,32 +443,82 @@ export async function GET(req: NextRequest) {
     // ─── Cashier Shift Data ──────────────────────────────────────
 
     // Active shift: real data or null (no fake fallback)
-    const activeShift = openShifts[0] ?? null
+    const activeShiftRow = openShifts[0] ?? null
 
-    const shiftHistory = cashierShifts.map((s) => ({
-      id: s.id,
-      sessionNo: s.sessionNo,
-      cashierName: s.cashierName,
-      cashierId: s.cashierId,
-      shiftType: s.shiftType,
-      startDate: s.startDate,
-      endDate: s.endDate,
-      openingFloat: s.openingFloat,
-      closingFloat: s.closingFloat,
-      totalPayments: s.totalPayments,
-      totalRefunds: s.totalRefunds,
-      variance: s.variance ?? (s.closingFloat ? (s.openingFloat + s.totalPayments - s.totalRefunds - s.closingFloat) : 0),
-      transactionCount: s.transactionCount ?? 0,
-      status: s.status,
-    }))
+    // While a shift is OPEN its totalPayments field is a stale snapshot
+    // (only written at close time). Compute LIVE totals from every payment
+    // taken since the shift started — front-desk folio payments AND POS
+    // outlet payments — so the cashier card and handover balance are
+    // correct in real time.
+    let liveShiftPayments = 0
+    let liveShiftTxnCount = 0
+    if (activeShiftRow) {
+      const [shiftFolioPayments, shiftPosPayments] = await Promise.all([
+        db.folioPayment.findMany({
+          where: {
+            propertyId,
+            status: 'completed',
+            createdAt: { gte: activeShiftRow.startDate },
+          },
+          select: { amount: true },
+        }),
+        db.posPayment.findMany({
+          where: {
+            propertyId,
+            status: 'completed',
+            method: { not: 'room_charge' },
+            createdAt: { gte: activeShiftRow.startDate },
+          },
+          select: { amount: true },
+        }),
+      ])
+      liveShiftPayments =
+        shiftFolioPayments.reduce((sum, p) => sum + p.amount, 0) +
+        shiftPosPayments.reduce((sum, p) => sum + p.amount, 0)
+      liveShiftTxnCount = shiftFolioPayments.length + shiftPosPayments.length
+    }
 
-    // Cashier summary aggregated by payment method
+    const activeShift = activeShiftRow
+      ? {
+          ...activeShiftRow,
+          totalPayments: liveShiftPayments,
+          transactionCount: liveShiftTxnCount,
+        }
+      : null
+
+    const shiftHistory = cashierShifts.map((s) => {
+      const isOpenActive = activeShiftRow && s.id === activeShiftRow.id && s.status === 'open'
+      return {
+        id: s.id,
+        sessionNo: s.sessionNo,
+        cashierName: s.cashierName,
+        cashierId: s.cashierId,
+        shiftType: s.shiftType,
+        startDate: s.startDate,
+        endDate: s.endDate,
+        openingFloat: s.openingFloat,
+        closingFloat: s.closingFloat,
+        totalPayments: isOpenActive ? liveShiftPayments : s.totalPayments,
+        totalRefunds: s.totalRefunds,
+        variance: s.variance ?? (s.closingFloat ? (s.openingFloat + s.totalPayments - s.totalRefunds - s.closingFloat) : 0),
+        transactionCount: isOpenActive ? liveShiftTxnCount : (s.transactionCount ?? 0),
+        status: s.status,
+      }
+    })
+
+    // Cashier summary aggregated by payment method — front-desk folio
+    // payments PLUS POS outlet payments (cash / card / wallet / credit)
     const paymentMap = new Map<string, { count: number; amount: number }>()
-    for (const p of todayPayments) {
-      const existing = paymentMap.get(p.paymentMethod) ?? { count: 0, amount: 0 }
+    const addPayment = (method: string, amount: number) => {
+      const existing = paymentMap.get(method) ?? { count: 0, amount: 0 }
       existing.count += 1
-      existing.amount += p.amount
-      paymentMap.set(p.paymentMethod, existing)
+      existing.amount += amount
+      paymentMap.set(method, existing)
+    }
+    for (const p of todayPayments) addPayment(p.paymentMethod, p.amount)
+    for (const p of posPaymentsToday) {
+      // POS wallet/bank payments belong with bank transfers in the summary
+      addPayment(p.method === 'wallet_bank' ? 'bank_transfer' : p.method, p.amount)
     }
 
     const cashierSummary = {
@@ -443,17 +545,14 @@ export async function GET(req: NextRequest) {
     // In-house guests
     const inHouseCount = inHouseReservations.length
 
-    const todayArrivalsPending = todayArrivals - todayArrivalsCheckedIn
-    const todayDeparturesPending = todayDepartures - todayDeparturesDone
-
     // HK task completion rate
     const hkCompleted = todayHkTasks.filter((t) => t.status === 'cleaned' || t.status === 'inspected').length
     const hkTotal = todayHkTasks.length
     const hkTaskCompletion = hkTotal > 0 ? Math.round((hkCompleted / hkTotal) * 100) : 0
 
-    // Cashier balance (from active shift)
+    // Cashier balance (live: opening float + all payments since shift start)
     const cashierBalance = activeShift
-      ? activeShift.openingFloat + activeShift.totalPayments - activeShift.totalRefunds
+      ? activeShift.openingFloat + liveShiftPayments - activeShift.totalRefunds
       : 0
 
     // VIP in-house guests
@@ -591,14 +690,33 @@ export async function POST(request: NextRequest) {
       const calculatedAdr = occupiedRooms > 0 ? Math.round(roomRevenue / occupiedRooms) : 0
       const calculatedRevpar = Math.round(calculatedAdr * (occupancyPct / 100))
 
+      // Attribution: caller-provided name, else the authenticated user
+      const auditUser = String(data?.startedBy ?? '').trim()
+        || `${auth.user.firstName} ${auth.user.lastName}`.trim()
+        || 'System'
+
+      // The audit work below (auto-posting room charges) runs synchronously
+      // inside this request — complete any stale 'in_progress' audits first
+      // so they don't pile up as "In Progress" forever in the audit history.
+      await db.nightAudit.updateMany({
+        where: { propertyId, status: 'in_progress' },
+        data: {
+          status: 'completed',
+          completedAt: new Date(),
+          completedBy: auditUser,
+        },
+      })
+
       // Use caller-provided values if present, otherwise use computed
       const audit = await db.nightAudit.create({
       data: {
         propertyId,
           businessDate: new Date(),
-          status: 'in_progress',
-          startedBy: data?.startedBy ?? 'System',
+          status: 'completed',
+          startedBy: auditUser,
+          completedBy: auditUser,
           startedAt: new Date(),
+          completedAt: new Date(),
           roomRevenue: data?.roomRevenue ?? roomRevenue,
           fAndBRevenue: data?.fAndBRevenue ?? fbRevenue,
           otherRevenue: data?.otherRevenue ?? otherRevenue,
@@ -886,7 +1004,16 @@ export async function POST(request: NextRequest) {
       const calculatedAdr = occupiedRooms > 0 ? Math.round(roomRevenue / occupiedRooms) : 0
       const calculatedRevpar = Math.round(calculatedAdr * (occupancyPct / 100))
 
-      // 3. Create the night audit record
+      // 3. Create the night audit record — and complete any stale
+      // 'in_progress' audits so the history never shows stuck rows
+      await db.nightAudit.updateMany({
+        where: { propertyId, status: 'in_progress' },
+        data: {
+          status: 'completed',
+          completedAt: new Date(),
+          completedBy: postedBy,
+        },
+      })
       const audit = await db.nightAudit.create({
       data: {
         propertyId,
@@ -946,6 +1073,50 @@ export async function POST(request: NextRequest) {
       }, { headers: clearCacheHeaders() })
     }
 
+    if (action === 'open-shift') {
+      // ── Open shift: start a new cashier session ──
+      const existingOpen = await db.cashierShift.findFirst({
+        where: { propertyId, status: 'open' },
+      })
+      if (existingOpen) {
+        return cachedError('A cashier shift is already open', 400)
+      }
+
+      const shiftType = ['morning', 'evening', 'night'].includes(String(data?.shiftType ?? ''))
+        ? String(data!.shiftType)
+        : 'morning'
+      const openingFloat = Math.max(0, Math.round(Number(data?.openingFloat ?? 0) * 100) / 100)
+      const cashierName = String(data?.cashierName ?? '').trim()
+        || `${auth.user.firstName} ${auth.user.lastName}`.trim()
+        || 'Cashier'
+
+      const last = await db.cashierShift.findFirst({
+        where: { propertyId },
+        orderBy: { sessionNo: 'desc' },
+        select: { sessionNo: true },
+      })
+
+      const shift = await db.cashierShift.create({
+        data: {
+          propertyId,
+          sessionNo: (last?.sessionNo ?? 0) + 1,
+          cashierName,
+          shiftType,
+          startDate: new Date(),
+          openingFloat,
+          status: 'open',
+        },
+      })
+
+      afterMutation('operations')
+
+      return NextResponse.json({
+        success: true,
+        message: 'Shift opened successfully',
+        shift,
+      }, { headers: clearCacheHeaders() })
+    }
+
     if (action === 'close-shift') {
       // ── Close shift: record the shift close timestamp ──
       const shiftId = data?.shiftId as string | undefined
@@ -958,20 +1129,39 @@ export async function POST(request: NextRequest) {
         if (!shift) {
           return cachedError('Shift not found', 404)
         }
+        if (shift.propertyId !== propertyId) {
+          return cachedError('Shift not found', 404)
+        }
         if (shift.status === 'closed') {
           return cachedError('Shift is already closed', 400)
         }
 
-        // Calculate totals from today's payments for this shift
-        const shiftPayments = await db.folioPayment.findMany({
-          where: {
-            createdAt: { gte: shift.startDate, lt: new Date() },
-            status: 'completed',
-          },
-          select: { amount: true, paymentMethod: true },
-        })
+        // Calculate totals from this shift's payments: front-desk folio
+        // payments PLUS POS outlet payments (property-scoped — previously
+        // the missing propertyId filter leaked payments across tenants)
+        const [shiftFolioPayments, shiftPosPayments] = await Promise.all([
+          db.folioPayment.findMany({
+            where: {
+              propertyId,
+              createdAt: { gte: shift.startDate, lt: new Date() },
+              status: 'completed',
+            },
+            select: { amount: true },
+          }),
+          db.posPayment.findMany({
+            where: {
+              propertyId,
+              status: 'completed',
+              method: { not: 'room_charge' },
+              createdAt: { gte: shift.startDate, lt: new Date() },
+            },
+            select: { amount: true },
+          }),
+        ])
 
-        const totalPayments = shiftPayments.reduce((sum, p) => sum + p.amount, 0)
+        const totalPayments =
+          shiftFolioPayments.reduce((sum, p) => sum + p.amount, 0) +
+          shiftPosPayments.reduce((sum, p) => sum + p.amount, 0)
         const variance = closingFloat != null
           ? shift.openingFloat + totalPayments - 0 - (closingFloat ?? 0)
           : null
@@ -985,7 +1175,7 @@ export async function POST(request: NextRequest) {
             totalPayments,
             totalRefunds: 0,
             variance,
-            transactionCount: shiftPayments.length,
+            transactionCount: shiftFolioPayments.length + shiftPosPayments.length,
           },
         })
       } else {
@@ -996,15 +1186,29 @@ export async function POST(request: NextRequest) {
         })
 
         if (openShift) {
-          const shiftPayments = await db.folioPayment.findMany({
-            where: {
-              createdAt: { gte: openShift.startDate, lt: new Date() },
-              status: 'completed',
-            },
-            select: { amount: true },
-          })
+          const [shiftFolioPayments, shiftPosPayments] = await Promise.all([
+            db.folioPayment.findMany({
+              where: {
+                propertyId,
+                createdAt: { gte: openShift.startDate, lt: new Date() },
+                status: 'completed',
+              },
+              select: { amount: true },
+            }),
+            db.posPayment.findMany({
+              where: {
+                propertyId,
+                status: 'completed',
+                method: { not: 'room_charge' },
+                createdAt: { gte: openShift.startDate, lt: new Date() },
+              },
+              select: { amount: true },
+            }),
+          ])
 
-          const totalPayments = shiftPayments.reduce((sum, p) => sum + p.amount, 0)
+          const totalPayments =
+            shiftFolioPayments.reduce((sum, p) => sum + p.amount, 0) +
+            shiftPosPayments.reduce((sum, p) => sum + p.amount, 0)
           const variance = closingFloat != null
             ? openShift.openingFloat + totalPayments - 0 - (closingFloat ?? 0)
             : null
@@ -1018,7 +1222,7 @@ export async function POST(request: NextRequest) {
               totalPayments,
               totalRefunds: 0,
               variance,
-              transactionCount: shiftPayments.length,
+              transactionCount: shiftFolioPayments.length + shiftPosPayments.length,
             },
           })
         }
