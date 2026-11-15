@@ -96,6 +96,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'day-close', label: 'Day Close' },
       { id: 'cashier', label: 'Cashier Shifts' },
       { id: 'shift-handover', label: 'Shift Handover' },
+      { id: 'user-activity', label: 'User Activity' },
     ],
   },
   {

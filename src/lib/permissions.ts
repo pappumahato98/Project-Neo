@@ -244,6 +244,7 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     'day-close': 'Reservations',
     cashier: 'Reservations',
     'shift-handover': 'Reservations',
+    'user-activity': 'Reservations',
   },
   pos: {
     _self: 'Restaurant',

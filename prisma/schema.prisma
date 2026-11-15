@@ -300,6 +300,10 @@ model RatePlan {
   taxInclusive Boolean  @default(false)
   active       Boolean  @default(true)
   channel      String? // direct, ota, corporate, group
+  // User-wise attribution — which logged-in user created this rate plan
+  // (Revenue module sync tracking). Nullable: legacy rows / system seeds.
+  createdById   String?
+  createdByName String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -310,6 +314,7 @@ model RatePlan {
 
   @@index([propertyId])
   @@index([roomTypeId])
+  @@index([createdById])
 }
 
 model DailyRate {
@@ -319,12 +324,17 @@ model DailyRate {
   rate       Float
   available  Int      @default(0)
 
+  // User-wise attribution — which logged-in user set this daily rate
+  createdById   String?
+  createdByName String?
+
   propertyId String   @default("prop-001")
   property   Property @relation(fields: [propertyId], references: [id])
   ratePlan   RatePlan @relation(fields: [ratePlanId], references: [id])
 
   @@unique([ratePlanId, date])
   @@index([propertyId, date])
+  @@index([createdById])
 }
 
 // ─── GUEST / CRM ──────────────────────────────────────────────

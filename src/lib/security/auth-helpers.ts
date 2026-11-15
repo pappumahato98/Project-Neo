@@ -5,6 +5,7 @@ import { logSecurityEvent } from './audit'
 import { rateLimit, RATE_LIMITS } from './rate-limiter'
 import { getStore, getStoreSync, authCacheKey, PUBSUB_CHANNELS, type StoreEvent, type SessionInvalidateEvent } from '@/lib/redis'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
+import { trackUserMutation } from './mutation-tracker'
 
 export type AuthUser = {
   userId: string
@@ -284,6 +285,15 @@ export async function requireAuth(req: NextRequest, requiredRoles?: string[]): P
     const roleCheck = await requireRole(...requiredRoles)(req, sessionOrError)
     if (roleCheck) return roleCheck
   }
+
+  // ── User-wise work tracking (no cashier shift required) ──
+  // Every authenticated WRITE by every user in every module is recorded
+  // in the ActivityLog (fire-and-forget, deduped). Powers the Operations
+  // module's per-user work records and cross-module sync visibility.
+  if (isWrite) {
+    trackUserMutation(req, sessionOrError)
+  }
+
   return { user: sessionOrError }
 }
 

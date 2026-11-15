@@ -90,6 +90,12 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    // Tenant stamp from the VALIDATED x-property-id header (requireAuth
+    // enforces tenant isolation on it) — never from the client body.
+    // Lets module-usage entries (e.g. "user opened the Revenue module")
+    // appear in property-scoped views like Operations → User Activity.
+    const propertyId = req.headers.get('x-property-id') || null
+
     const log = await db.activityLog.create({
       data: {
         userId: auth.user.userId || 'system', // Session-derived, not from body; fallback prevents Prisma validation error
@@ -98,6 +104,7 @@ export async function POST(req: NextRequest) {
         module: module ?? 'General',
         details: details ?? null,
         ipAddress: ipAddress ?? null,
+        ...(propertyId ? { propertyId } : {}),
       },
     })
 

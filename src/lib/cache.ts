@@ -160,7 +160,12 @@ export function afterMutation(module?: string): void {
     settings: ['settings', 'system-settings'],
     accounting: ['accounting', 'journal', 'ledger', 'financial-reports', 'profit-centers', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
     events: ['events', 'banquet-orders'],
-    revenue: ['revenue', 'rate-plans', 'demand-calendar'],
+    // Revenue changes fan out to every module that consumes pricing /
+    // rate-plan / demand data: Front Desk (reservation rates + dashboard),
+    // Operations (night audit / day close revenue views) and POS (outlet
+    // pricing context). Without this, those modules serve stale caches for
+    // up to 5 minutes after a rate plan / daily rate change.
+    revenue: ['revenue', 'rate-plans', 'demand-calendar', 'operations', 'front-desk', 'reservations', 'pos'],
     channels: ['channels', 'channel-bookings'],
     hr: ['hr', 'employees', 'attendance', 'payroll', 'overtime', 'schedules', 'leave', 'training', 'performance', 'shift-exchange', 'recruitment', 'grievances', 'disciplinary', 'employee-documents', 'departments', 'salary-structures', 'budget', 'invoices', 'trial-balance', 'cash-flow'],
     // POS mutations change open tables / settled revenue / outlet payments —

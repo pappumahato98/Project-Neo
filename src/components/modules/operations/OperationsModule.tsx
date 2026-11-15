@@ -3,17 +3,19 @@
 import { useEffect, useRef } from 'react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { MoonStar, CalendarClock, Banknote, ArrowRightLeft } from 'lucide-react'
+import { MoonStar, CalendarClock, Banknote, ArrowRightLeft, Activity } from 'lucide-react'
 import { NightAuditView } from './NightAuditView'
 import { DayCloseView } from './DayCloseView'
 import { CashierView } from './CashierView'
 import { ShiftHandoverView } from './ShiftHandoverView'
+import { UserActivityView } from './UserActivityView'
 
 const subTabs = [
   { id: 'night-audit', label: 'Night Audit', icon: MoonStar },
   { id: 'day-close', label: 'Day Close', icon: CalendarClock },
   { id: 'cashier', label: 'Cashier Shifts', icon: Banknote },
   { id: 'shift-handover', label: 'Shift Handover', icon: ArrowRightLeft },
+  { id: 'user-activity', label: 'User Activity', icon: Activity },
 ] as const
 
 const SUB_MODULE_MAP: Record<string, React.ComponentType> = {
@@ -21,6 +23,7 @@ const SUB_MODULE_MAP: Record<string, React.ComponentType> = {
   'day-close': DayCloseView,
   'cashier': CashierView,
   'shift-handover': ShiftHandoverView,
+  'user-activity': UserActivityView,
 }
 
 export default function OperationsModule() {

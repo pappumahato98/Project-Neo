@@ -11,6 +11,8 @@ import { NetworkStatusManager } from '@/components/shared/network-status-manager
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
+import { useModuleSyncRealtime } from '@/hooks/use-module-sync-realtime'
+import { ModuleUsageTracker } from '@/components/shared/module-usage-tracker'
 import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
 import { getPosPrefs } from '@/lib/pos-prefs'
 import {
@@ -243,6 +245,11 @@ export function AppShell() {
   // Auto-logout timer — tracks idle time and auto-logouts based on settings
   useAutoLogout()
 
+  // Cross-module realtime sync — pushes Revenue changes (and user-wise
+  // activity records) into every open module view instantly via the
+  // socket.io mini-service. Degrades to polling when unreachable.
+  useModuleSyncRealtime()
+
   // Show welcome overlay for admin/gm/manager users on first dashboard load
   const isAdminUser = user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'
   const [showWelcomeOverlay, setShowWelcomeOverlay] = useState(() => {
@@ -269,6 +276,9 @@ export function AppShell() {
       <AppSidebar />
       {/* collapses the sidebar when the POS module opens (user pref) */}
       <PosSidebarAutoCollapse />
+      {/* records which signed-in user opens which module (user-wise usage
+          tracking — no cashier shift required; renders nothing) */}
+      <ModuleUsageTracker />
       {/* min-w-0: prevents the flex automatic minimum (min-content) from
           forcing main wider than the viewport when module content has a
           large intrinsic width — which previously caused horizontal overflow

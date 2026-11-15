@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { afterMutation, getOrSet, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { broadcast } from '@/lib/realtime-broadcast'
+import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
+import { logActivityAsync } from '@/lib/security/activity-log'
 import { getHotelNow } from '@/lib/timezone'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 
@@ -106,6 +108,8 @@ export async function GET(req: NextRequest) {
         baseRate: rp.baseRate,
         channel: rp.channel || 'Direct',
         active: rp.active,
+        // User-wise attribution — who created this rate plan
+        createdBy: rp.createdByName || null,
       }))
 
       // Build pricing rules from active daily rates
@@ -117,6 +121,7 @@ export async function GET(req: NextRequest) {
         appliesTo: dr.ratePlan.name,
         dates: dr.date.toISOString().split('T')[0],
         active: true,
+        createdBy: dr.createdByName || null,
       }))
       const highDays = demandCalendar.filter((d) => d.demandLevel === 'high').length
       const mediumDays = demandCalendar.filter((d) => d.demandLevel === 'medium').length
@@ -148,6 +153,41 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { action, ...data } = body
 
+    // ── User-wise attribution (who used the Revenue module) ──
+    const userId = auth.user.userId
+    const userName = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+    const userIp = getClientIp(request)
+
+    // ── Async cross-module sync (Revenue → Operations / POS / Front Desk) ──
+    // 1. Server cache fan-out: afterMutation('revenue') drops the revenue,
+    //    operations, front-desk, reservations AND pos cache scopes (see
+    //    cache.ts) so every module serves fresh data on its next read.
+    // 2. Realtime push: `revenue:changed` reaches every connected browser
+    //    through the socket.io mini-service; each open module view
+    //    invalidates its React Query caches and refetches instantly.
+    // 3. User-wise record: an ActivityLog entry marks WHO made the change —
+    //    visible in Operations → User Activity without any cashier shift.
+    const syncRevenueChange = (change: string, entity: string) => {
+      afterMutation('revenue')
+      broadcastEvent(`revenue_${change}`, { propertyId })
+      void broadcast('revenue:changed', {
+        propertyId,
+        action: change,
+        entity,
+        userId,
+        userName,
+      })
+      logActivityAsync({
+        userId,
+        userName,
+        action: change,
+        module: 'Revenue',
+        details: `${entity} — by ${userName} (synced to Operations, POS & Front Desk)`,
+        ipAddress: userIp,
+        propertyId,
+      })
+    }
+
     if (action === 'create_rate_plan') {
       const ratePlan = await withRetry(() =>
         db.ratePlan.create({
@@ -159,28 +199,44 @@ export async function POST(request: NextRequest) {
             baseRate: data.baseRate || 0,
             channel: data.channel || 'direct',
             active: data.active !== false,
+            createdById: userId,
+            createdByName: userName,
           },
         }),
       )
-      afterMutation('revenue')
-      broadcastEvent('rate_plan:created', ratePlan)
+      syncRevenueChange('rate_plan_created', `Rate plan "${ratePlan.name}"`)
       return NextResponse.json({ ratePlan }, { status: 201, headers: clearCacheHeaders() })
     }
 
     if (action === 'create_daily_rate') {
+      // Upsert on (ratePlanId, date): setting a rate for a date that
+      // already has one updates it instead of failing the unique index.
       const dailyRate = await withRetry(() =>
-        db.dailyRate.create({
-          data: {
+        db.dailyRate.upsert({
+          where: {
+            ratePlanId_date: {
+              ratePlanId: data.ratePlanId,
+              date: new Date(data.date),
+            },
+          },
+          create: {
             propertyId,
             ratePlanId: data.ratePlanId,
             date: new Date(data.date),
             rate: data.rate,
             available: data.available || 0,
+            createdById: userId,
+            createdByName: userName,
+          },
+          update: {
+            rate: data.rate,
+            available: data.available || 0,
+            createdById: userId,
+            createdByName: userName,
           },
         }),
       )
-      afterMutation('revenue')
-      broadcastEvent('daily_rate:created', dailyRate)
+      syncRevenueChange('daily_rate_created', `Daily rate ${dailyRate.rate} for ${dailyRate.date.toISOString().split('T')[0]}`)
       return NextResponse.json({ dailyRate }, { status: 201, headers: clearCacheHeaders() })
     }
 
