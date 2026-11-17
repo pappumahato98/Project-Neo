@@ -78,7 +78,7 @@ function round2(n: number): number {
 }
 
 export function PaymentSheet({
-  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName, onNewSale, onGenerateBill,
+  open, onOpenChange, order, inHouseGuests, presetGuest, busy, onSettle, onViewPayments, cashierName, onNewSale, onGenerateBill, generateBill,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -93,6 +93,10 @@ export function PaymentSheet({
   onNewSale?: () => void
   /** Billing — open the printable customer bill for this ticket (pre-settlement review) */
   onGenerateBill?: (order: PosOrder) => void
+  /** “Generate Bill” flow (user request): the popup opens as the FINAL bill
+   *  settlement — there is no going backward (no X / outside-click / Cancel);
+   *  the only way out is settling the bill (or finishing after settle). */
+  generateBill?: boolean
 }) {
   const [step, setStep] = React.useState<'pay' | 'done'>('pay')
   const [method, setMethod] = React.useState<PaymentMethod>('cash')
@@ -266,13 +270,29 @@ export function PaymentSheet({
   const methodMeta = PAYMENT_METHODS.find((m) => m.id === method)
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!busy) onOpenChange(v) }}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-3xl">
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (!v && generateBill && step === 'pay') {
+          // Generate Bill locks the settlement (user request): the final-bill
+          // popup cannot be dismissed backward — settle the bill to proceed
+          toast.info('Generate Bill — settle the bill here to finish the ticket', { duration: 3500 })
+          return
+        }
+        if (!busy) onOpenChange(v)
+      }}
+    >
+      <DialogContent
+        className="gap-0 overflow-hidden p-0 sm:max-w-3xl"
+        showCloseButton={!generateBill}
+        onPointerDownOutside={(e) => { if (generateBill) e.preventDefault() }}
+        onInteractOutside={(e) => { if (generateBill) e.preventDefault() }}
+      >
         {step === 'pay' ? (
           <>
             <DialogHeader className="border-b border-border px-5 py-4">
               <DialogTitle className="flex items-center gap-2 text-base">
-                Take payment
+                {generateBill ? 'Generate Bill — Settlement' : 'Take payment'}
                 <Badge variant="secondary" className="font-normal">
                   {ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}
                   {order.tableNumber ? ` · T${order.tableNumber}` : ''}
@@ -280,8 +300,11 @@ export function PaymentSheet({
                 </Badge>
               </DialogTitle>
               <DialogDescription>
-                {items.length} item(s) · {order.outletName ?? 'Outlet'}
-                {paid > 0 ? ` — ${fmt(paid)} already recorded` : ''}
+                {generateBill
+                  ? 'Final customer bill — settle the bill on this page to close the ticket.'
+                  : <>{items.length} item(s) · {order.outletName ?? 'Outlet'}
+                    {paid > 0 ? ` — ${fmt(paid)} already recorded` : ''}</>
+                }
               </DialogDescription>
             </DialogHeader>
 
@@ -578,16 +601,18 @@ export function PaymentSheet({
 
                 {/* footer actions */}
                 <div className="flex items-center gap-2 border-t border-border bg-card p-4">
-                  <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
+                  {/* Generate Bill mode has NO backward Cancel (user request) —
+                      the bill settles on this page */}
+                  {!generateBill && <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>}
                   {onGenerateBill && (
                     <Button
                       variant="outline"
                       className="gap-1.5"
                       disabled={busy}
                       onClick={() => onGenerateBill(order)}
-                      title="Generate the customer bill — printable preview"
+                      title="Preview the customer bill — printable final invoice"
                     >
-                      <ReceiptText className="size-4" /> Bill
+                      <ReceiptText className="size-4" /> Preview Bill
                     </Button>
                   )}
                   <div className="flex-1" />
@@ -700,6 +725,11 @@ function ReceiptBody({
           {order.tableNumber ? ` · Table ${order.tableNumber}` : ''}
           {order.guestName ? ` · ${order.guestName}` : ''}
         </p>
+        {/* customer VAT/PAN — was missing from the settlement receipt
+            (user report: fix the missing Vat/Pan no. in bills) */}
+        {order.customerPanVat ? (
+          <p className="text-[10px] text-gray-500">PAN/VAT: {order.customerPanVat}</p>
+        ) : null}
       </div>
       <div className="my-2 border-t border-dashed border-gray-300" />
       {items.map((i) => (
@@ -761,6 +791,8 @@ function printReceipt(order: PosOrder, payments: DraftPayment[], cashier?: strin
   lines.push(`<div class="c sm b">Bill ${esc(billNo ?? '#' + order.id.slice(-8).toUpperCase())}</div>`)
   lines.push(`<div class="c sm">${new Date().toLocaleString()}</div>`)
   lines.push(`<div class="c sm">${esc(ORDER_TYPE_LABEL[order.orderType] ?? order.orderType)}${order.tableNumber ? ` · Table ${order.tableNumber}` : ''}${order.guestName ? ` · ${esc(order.guestName)}` : ''}</div>`)
+  // customer VAT/PAN on the printed settlement receipt (user report)
+  if (order.customerPanVat) lines.push(`<div class="c sm">PAN/VAT: ${esc(order.customerPanVat)}</div>`)
   lines.push(rule)
   for (const i of items) lines.push(row(`${i.quantity}x ${i.name}`, i.totalPrice.toFixed(2)))
   lines.push(rule)

@@ -202,6 +202,26 @@
   animation: state-ping-soft 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+/* ─── POS chip marquee — long customer names slide left-to-right ───
+   Applied to overflowing chips (customer name / company) in the POS
+   Order Details summary: the text slides left, holds, then slides back
+   so the whole name is readable without wrapping the chip row. The
+   shift distance is set per-instance through --marquee-shift. */
+@keyframes pos-marquee-x {
+  0%, 10% { transform: translateX(0); }
+  44%, 56% { transform: translateX(var(--marquee-shift, 0px)); }
+  90%, 100% { transform: translateX(0); }
+}
+.pos-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: pos-marquee-x 9s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pos-marquee { animation: none; }
+}
+
 /* ─── Custom Scrollbar ─── */
 /* Scoped to precise pointers only — on touch devices overlay scrollbars
    must stay native (a permanent 6px lane steals space and fights the

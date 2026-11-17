@@ -13,31 +13,37 @@
  *   │ Table tab:         │        └──────────────────────┘        │  · cart lines (new)      │
  *   │  · table + Pax     │                                        │ ▾ Subtotal·Disc·VAT     │
  *   │    + Waiter picker │                                        │ Total Amount             │
- *   │  · reserved → name │                                        │ [Generate Bill]          │
+ *   │  · reserved → name │                                        │ [Preview][Generate Bill] │
  *   │  · ⋮ Table Layout  │                                        │ [Send] [Confirm Payment] │
  *   │    Grouping · Split│                                        └─────────────────────────┘
- *   │    Transfer · Resv │
- *   │  · table cards w/  │      The order-type pills + New ticket live in the app
- *   │    Open/Occupied/  │      header after the page navigator (usePosTerminalStore
- *   │    Served/Reserved │      is the bridge). Double-click a table — or click the
- *   │  · 2nd click on a  │      active table again — to see ALL its open bills.
- *   │    table → all its │      Mobile stacks the columns Table-first with a
- *   │    orders          │      compact order bar pinned to the module bottom.
- *   │ Customer Info tab: │
- *   │  · Name · Phone    │
+ *   │    Transfer · Resv │      The order-type pills + New ticket live in the app
+ *   │  · table cards w/  │      header after the page navigator (usePosTerminalStore
+ *   │    Open/Occupied/  │      is the bridge). DOUBLE-CLICK the Table tab for the
+ *   │    Served/Reserved │      type switcher + the one-line RUNNING tables row;
+ *   │  · 2nd click on a  │      double-click a table — or click the active table
+ *   │    table → all its │      again — to see ALL its open bills. Mobile stacks
+ *   │    orders          │      the columns Table-first with a compact order bar
+ *   │ Customer Info tab: │      pinned to the module bottom.
+ *   │  · Table · Waiter  │
+ *   │  · Name (CRM auto- │      “Preview Bill” opens the printable bill; “Generate
+ *   │    complete 3+ ch) │      Bill” opens the LOCKED final-bill settlement (no
+ *   │  · Vat/Pan · Phone │      going backward — the bill settles on that page).
  *   │  · Address         │
  *   │  · Pan/Vat No.     │
  *   │  · Company search  │
  *   │    (name / PAN + ＋)│
+ *   │  · Link profile ＋  │
+ *   │    (after Company) │
  *   └────────────────────┘
  *
  * Table actions (☰, was the lone Merge button): Table Grouping (merge),
  * Table Splitting, Table Transfer (another table OR Room Service with the
  * table cleared) and Table Reservation. Order/item cancellation requires a
  * reason and only applies to PUNCHED (sent) tickets — unsent cart lines are
- * removed locally. "Generate Bill" prints the customer bill for the punched
- * ticket. The floor plan reconciles with the Orders audit view: every
- * occupied/booked table number appears even without a PosTable row.
+ * removed locally. "Preview Bill" prints the customer bill for the punched
+ * ticket; "Generate Bill" opens the locked final-bill settlement. The floor
+ * plan reconciles with the Orders audit view: every occupied/booked table
+ * number appears even without a PosTable row.
  */
 
 import * as React from 'react'
@@ -89,7 +95,7 @@ import {
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
-  AddWaiterDialog, AddDeliveryPersonDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
+  AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
   MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus,
 } from './TicketDialogs'
@@ -377,6 +383,9 @@ export function TerminalView({
   // snapshot of the order being settled — survives resetTicket() so the
   // PaymentSheet can show its success receipt after the terminal resets
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
+  // "Generate Bill" mode (user request): the PaymentSheet opens as the FINAL
+  // bill settlement — locked, no going backward; the bill settles on that page
+  const [payGenerateBill, setPayGenerateBill] = React.useState(false)
   const [menuMgrOpen, setMenuMgrOpen] = React.useState(false)
   // pre-order guest details captured in Customer Information
   const [preGuestDetails, setPreGuestDetails] = React.useState<GuestDetailsValues | null>(null)
@@ -404,10 +413,16 @@ export function TerminalView({
   const [deliveryPersonId, setDeliveryPersonId] = React.useState<string>('')
   // Open Order — manual (ad-hoc) item creation popup with direct punch
   const [manualDlg, setManualDlg] = React.useState(false)
-  // Customer Info tab double-click → quick order-type switcher (room
-  // service / take-away) — user request: double-clicking the tab flips the
-  // ticket type immediately without walking up to the header pills
+  // Customer Info tab double-click → quick order-type switcher (dine-in /
+  // room service / take-away) — user request: double-clicking the tab flips
+  // the ticket type immediately without walking up to the header pills;
+  // after the switch the terminal AUTO-REDIRECTS to the Table tab (the
+  // new type's home panel)
   const [custTypeMenu, setCustTypeMenu] = React.useState(false)
+  // Table tab double-click → order-type switcher + a one-line row of every
+  // RUNNING table/ticket at this outlet (user request: removed the old
+  // double-click → all-orders dialog; the ⋯ menu keeps "All Orders")
+  const [tableTypeMenu, setTableTypeMenu] = React.useState(false)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -651,31 +666,35 @@ export function TerminalView({
   const newTicketSignal = usePosTerminalStore((s) => s.newTicketSignal)
 
   const lastTypeSignal = React.useRef(typeChangeSignal)
-  // set while a type switch was fired from the Customer Info tab's
-  // double-click switcher — the change should KEEP the Customer Info tab
-  // active (the cashier is about to fill that type's fields), unlike the
-  // header pills which land on the Table tab
-  const keepCustomerTabRef = React.useRef(false)
   React.useEffect(() => {
     if (typeChangeSignal === lastTypeSignal.current) return
     lastTypeSignal.current = typeChangeSignal
     resetTicket()
-    // every type switch lands on the Table tab (user request — the floor
-    // plan is the home panel for dine-in, take-away and room service alike)
-    // EXCEPT switches fired from the Customer Info tab's own switcher
-    setLeftTab(keepCustomerTabRef.current ? 'customer' : 'table')
-    keepCustomerTabRef.current = false
+    // EVERY type switch lands on the Table tab (user request — the floor
+    // plan is the home panel for dine-in, take-away and room service
+    // alike; a switch fired from the Customer Info tab's own switcher
+    // auto-redirects here too)
+    setLeftTab('table')
     toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
   }, [typeChangeSignal])
 
   /** Customer Info tab double-click switcher — flip the order type on the
-   *  spot (room service / take-away). Same-type picks just close the menu;
-   *  the tab STAYS on Customer Info so the type's mandatory fields are
-   *  right there (keepCustomerTabRef blocks the Table-tab jump). */
-  function switchTypeFromCustomerTab(t: 'room_service' | 'take_away') {
+   *  spot (dine-in / room service / take-away). Same-type picks just close
+   *  the menu; the terminal AUTO-REDIRECTS to the Table tab (user request)
+   *  so the new type's floor panel opens right away. */
+  function switchTypeFromCustomerTab(t: 'dine_in' | 'room_service' | 'take_away') {
     setCustTypeMenu(false)
     if (orderType === t) return
-    keepCustomerTabRef.current = true
+    usePosTerminalStore.getState().requestOrderType(t)
+  }
+
+  /** Table tab double-click switcher — flip the order type; the terminal
+   *  resets for the new type and stays on the Table tab (its home panel).
+   *  The panel also carries the one-line RUNNING tables row (user
+   *  request). */
+  function switchTypeFromTableTab(t: 'dine_in' | 'room_service' | 'take_away') {
+    setTableTypeMenu(false)
+    if (orderType === t) return
     usePosTerminalStore.getState().requestOrderType(t)
   }
 
@@ -1458,6 +1477,26 @@ export function TerminalView({
     setBillPrint({ open: true, mode, orderId: order.id, snapshot: order })
   }
 
+  /** "Generate Bill" — the FINAL customer bill / invoice flow (user
+   *  request): the popup opens straight into the LOCKED settlement page —
+   *  there is no reversing backward; the only way through is settling the
+   *  bill on that page. Unsent changes still gate the flow (the settlement
+   *  always bills the synced ticket). Reachable from the button below the
+   *  subtotal and from the Order Details ⋯ menu. */
+  function generateBillSettlement(order: PosOrder) {
+    if (pendingOrderChanges || pendingCustomerChanges) {
+      toast.error('Update the ticket first — there are unsent changes', { duration: 4000 })
+      return
+    }
+    if ((order.kotSeq ?? 0) === 0) {
+      toast.error('Punch the order to the kitchen first — then generate the bill', { duration: 4000 })
+      return
+    }
+    setPayOrder(order)
+    setPayGenerateBill(true)
+    setPayOpen(true)
+  }
+
   /** Print / reprint from inside the BillPrintDialog → logs print_bill / print_kot.
    *  Cancellation tickets log as print_kot — they ARE kitchen tickets. */
   function handlePrinted() {
@@ -1641,20 +1680,28 @@ export function TerminalView({
     setDeliveryPersonId(id)
   }
 
-  /** '+' beside the Delivery Person box — quick-adds a rider to the
-   *  property roster (no login needed, any cashier can) and selects them
-   *  on the current ticket (committed with the next punch / update). */
-  function handleAddDeliveryPerson(payload: { name: string; phone?: string }) {
+  /** Delivery person linked to a CRM Guest/Company Profile (user request):
+   *  the rider is raised on the property roster from the profile's name +
+   *  phone (add_delivery_person) and assigned to this take-away ticket
+   *  straight away — the CRM link keeps the rider's identity in the
+   *  profile database. */
+  function handleDeliveryProfile(p: GuestProfileInput) {
+    const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim() || (p.companyName ?? '').trim()
+    if (!name) {
+      toast.error('The profile carries no name — add one first')
+      return
+    }
     action.mutate(
-      { action: 'add_delivery_person', name: payload.name, phone: payload.phone || undefined },
+      { action: 'add_delivery_person', name, phone: p.phone || undefined },
       {
         onSuccess: (res) => {
           setAddDeliveryDlg(false)
           const rider = res.deliveryPerson
           if (rider) {
             setDeliveryPersonId(rider.id)
-            toast.success(`Delivery person added — ${rider.name}`)
+            toast.success(`Delivery person linked — ${rider.name}`)
           } else {
+            setDeliveryPersonId('')
             toast.success('Delivery person added')
           }
         },
@@ -1930,8 +1977,8 @@ export function TerminalView({
                 <TabsTrigger
                   value="table"
                   className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
-                  title="Double-click to see all orders (floor overview)"
-                  onDoubleClick={() => setAllOrdersOpen(true)}
+                  title="Double-click to switch Dine-in / Room Service / Take-away"
+                  onDoubleClick={() => setTableTypeMenu(true)}
                 >
                   <Armchair className="size-4" />
                   Table
@@ -2316,100 +2363,100 @@ export function TerminalView({
               </div>
             </TabsContent>
 
-            {/* ── CUSTOMER INFO TAB — persisted to the real-time DB ── */}
+            {/* ── CUSTOMER INFO TAB — persisted to the real-time DB ──
+                Field order (user request): Table · Waiter · Customer Name ·
+                Vat/Pan No · Phone no · Address · (type-specific) · Company —
+                the Customer Name box searches the CRM Profile database
+                inline (3+ characters or 6+ digits) with no dropdown arrow or
+                "+" inside the input; the "Link profile" + "+" buttons moved
+                to the bottom, after Company, on the right side. */}
             <TabsContent value="customer" className="mt-0 flex min-h-0 flex-col overflow-hidden">
               <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-y-auto p-3">
-                {/* take-away: the rider delivering this order (mandatory
-                    before the order can be punched — user request) */}
-                {orderType === 'take_away' && (
+                {/* Table — dine-in tickets (the same floor picker as the
+                    Table tab; occupied tables open their ticket) */}
+                {orderType === 'dine_in' && (
                   <div className="space-y-1.5">
                     <Label className="text-[11px] font-medium text-muted-foreground">
-                      Delivery Person <span className="text-rose-500">*</span>
+                      Table <span className="text-rose-500">*</span>
                     </Label>
-                    <div className="flex items-center gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
-                          <SelectTrigger
-                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                            aria-label="Delivery person for this take-away"
-                          >
-                            <SelectValue placeholder="Assign delivery person" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {deliveryPersons.map((d) => (
-                              <SelectItem key={d.id} value={d.id} className="text-[13px]">
-                                <span className="inline-flex items-center gap-2">
-                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
-                                  <span className="font-semibold">{d.name}</span>
-                                  {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                    <Select
+                      value={activeTable != null ? String(activeTable) : ''}
+                      onValueChange={(v) => selectTable(Number(v))}
+                    >
+                      <SelectTrigger
+                        className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                        aria-label="Table for this dine-in ticket"
+                      >
+                        <SelectValue placeholder="Select table" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {liveTables.map((t) => {
+                          const occ = occupiedByTable.get(t.number)
+                          return (
+                            <SelectItem key={t.id} value={String(t.number)} className="text-[13px]">
+                              <span className="inline-flex items-center gap-2">
+                                <Armchair className="size-3.5 shrink-0 text-blue-600" />
+                                <span className="font-semibold">T{t.number}</span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  {occ && occ.length > 0
+                                    ? `Occupied · ${fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}`
+                                    : todayBookedByTable.has(t.number) ? 'Reserved' : 'Available'}
                                 </span>
-                              </SelectItem>
-                            ))}
-                            {deliveryPersons.length === 0 && (
-                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                                No delivery persons yet — use + to add one
-                              </p>
-                            )}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {/* quick-add a rider to the roster — no login needed */}
-                      <button
-                        type="button"
-                        onClick={() => setAddDeliveryDlg(true)}
-                        aria-label="Add a new delivery person"
-                        title="Add a new delivery person"
-                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                      >
-                        <Plus className="size-4" />
-                      </button>
-                    </div>
+                              </span>
+                            </SelectItem>
+                          )
+                        })}
+                        {liveTables.length === 0 && (
+                          <p className="px-2 py-3 text-center text-xs text-muted-foreground">No tables yet</p>
+                        )}
+                      </SelectContent>
+                    </Select>
                   </div>
                 )}
 
-                {/* room-service: the waiter assigned to this order —
-                    mandatory before punching (user request) */}
-                {orderType === 'room_service' && (
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] font-medium text-muted-foreground">
-                      Assigned Waiter <span className="text-rose-500">*</span>
-                    </Label>
-                    <div className="flex items-center gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <Select value={assignedWaiter || undefined} onValueChange={pickWaiter}>
-                          <SelectTrigger
-                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                            aria-label="Waiter assigned to this room-service order"
-                          >
-                            <SelectValue placeholder="Assign waiter" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {waiters.map((w) => (
-                              <SelectItem key={w} value={w} className="text-[13px]">{w}</SelectItem>
-                            ))}
-                            {assignedWaiter && !waiters.includes(assignedWaiter) && (
-                              <SelectItem key={assignedWaiter} value={assignedWaiter} className="text-[13px]">
-                                {assignedWaiter}
-                              </SelectItem>
-                            )}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {/* quick-add a new waiter to the roster (staff account) */}
-                      <button
-                        type="button"
-                        onClick={() => setAddWaiterDlg(true)}
-                        aria-label="Add a new waiter"
-                        title="Add a new waiter"
-                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                      >
-                        <Plus className="size-4" />
-                      </button>
+                {/* Waiter — every order type (dine-in & room-service carry the
+                    mandatory *; the pick travels with the next punch) */}
+                <div className="space-y-1.5">
+                  <Label className="text-[11px] font-medium text-muted-foreground">
+                    {orderType === 'room_service' ? 'Assigned Waiter' : 'Waiter'}
+                    {orderType !== 'take_away' && <span className="text-rose-500"> *</span>}
+                  </Label>
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <Select value={assignedWaiter || undefined} onValueChange={pickWaiter}>
+                        <SelectTrigger
+                          className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                          aria-label="Waiter assigned to this order"
+                        >
+                          <SelectValue placeholder="Assign waiter" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {waiters.map((w) => (
+                            <SelectItem key={w} value={w} className="text-[13px]">{w}</SelectItem>
+                          ))}
+                          {assignedWaiter && !waiters.includes(assignedWaiter) && (
+                            <SelectItem key={assignedWaiter} value={assignedWaiter} className="text-[13px]">
+                              {assignedWaiter}
+                            </SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
                     </div>
+                    {/* quick-add a new waiter to the roster (staff account) */}
+                    <button
+                      type="button"
+                      onClick={() => setAddWaiterDlg(true)}
+                      aria-label="Add a new waiter"
+                      title="Add a new waiter"
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                    >
+                      <Plus className="size-4" />
+                    </button>
                   </div>
-                )}
+                </div>
 
-                {/* room-service: the in-house guest this ticket charges to */}
+                {/* room-service: the in-house guest this ticket charges to
+                    (sits in the "table" slot for room service) */}
                 {orderType === 'room_service' && (
                   <div className="space-y-1.5">
                     <Label className="text-[11px] font-medium text-muted-foreground">
@@ -2443,37 +2490,68 @@ export function TerminalView({
                   </div>
                 )}
 
-                {/* Customer Name — mandatory for take-away; linked to the
-                    CRM Guest/Company Profile database (user request): pick an
-                    existing profile to auto-fill the contact fields, or "+"
-                    to create one through the shared popup form */}
+                {/* Customer Name — inline CRM Profile database search (user
+                    request): typing 3+ characters (or 6+ digits) surfaces the
+                    matching Guest/Company Profiles right under the box — no
+                    dropdown arrow, no "+" inside the input. Picking a profile
+                    auto-fills the contact fields; nothing matches → create
+                    through the SAME shared popup form. */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">
-                      Customer Name
-                      {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
-                    </Label>
-                    <ProfileLinkButtons onPick={applyCrmProfile} />
-                  </div>
+                  <Label htmlFor="pos-customer-name" className="text-[11px] font-medium text-muted-foreground">
+                    Customer Name
+                    {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
+                  </Label>
+                  {(() => {
+                    const nameField = custFieldProps('name',
+                      activeOrder ? activeOrder.guestName ?? '' : preGuestDetails?.guestName ?? '',
+                      (v) => updatePreGuest({ guestName: v }))
+                    return (
+                      <CrmNameAutocomplete
+                        inputId="pos-customer-name"
+                        value={nameField.value}
+                        onChange={nameField.onChange}
+                        onPick={applyCrmProfile}
+                      />
+                    )
+                  })()}
+                </div>
+
+                {/* Pan/Vat No. — numeric, 6+ digits (moved ABOVE Phone —
+                    user request: Name · Vat/Pan · Phone order) */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="pos-customer-panvat" className="text-[11px] font-medium text-muted-foreground">Vat/Pan No.</Label>
                   <div className="relative">
-                    <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                    <FileText className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
                     <Input
-                      id="pos-customer-name"
-                      placeholder="Anna Jones"
+                      id="pos-customer-panvat"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="6–12 digits"
                       autoComplete="off"
                       className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                      {...custFieldProps('name',
-                        activeOrder ? activeOrder.guestName ?? '' : preGuestDetails?.guestName ?? '',
-                        (v) => updatePreGuest({ guestName: v }))}
+                      {...custFieldProps('panVat',
+                        activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
+                        (v) => setCustomerPanVat(v),
+                        sanitizePanVat)}
                     />
                   </div>
+                  {(() => {
+                    const shown = activeOrder
+                      ? custBuffer.panVat ?? activeOrder.customerPanVat ?? ''
+                      : customerPanVat
+                    return shown && !isValidPanVat(shown) ? (
+                      <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                        PAN/VAT No. must be at least 6 digits.
+                      </p>
+                    ) : null
+                  })()}
                 </div>
 
                 {/* Phone — 9–10 digits, or "+" for international (no limit);
                     mandatory for take-away */}
                 <div className="space-y-1.5">
                   <Label htmlFor="pos-customer-phone" className="text-[11px] font-medium text-muted-foreground">
-                    Phone
+                    Phone no.
                     {orderType === 'take_away' && <span className="text-rose-500"> *</span>}
                   </Label>
                   <div className="relative">
@@ -2523,35 +2601,55 @@ export function TerminalView({
                   </div>
                 </div>
 
-                {/* Pan/Vat No. — numeric, 6+ digits */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-panvat" className="text-[11px] font-medium text-muted-foreground">Pan/Vat No.</Label>
-                  <div className="relative">
-                    <FileText className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                    <Input
-                      id="pos-customer-panvat"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="6–12 digits"
-                      autoComplete="off"
-                      className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                      {...custFieldProps('panVat',
-                        activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
-                        (v) => setCustomerPanVat(v),
-                        sanitizePanVat)}
-                    />
+                {/* take-away: the rider delivering this order (mandatory
+                    before the order can be punched — user request). The "+"
+                    opens the CRM-linked picker: find a profile by 3+
+                    characters, or create one through the shared form. */}
+                {orderType === 'take_away' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Delivery Person <span className="text-rose-500">*</span>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
+                          <SelectTrigger
+                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                            aria-label="Delivery person for this take-away"
+                          >
+                            <SelectValue placeholder="Assign delivery person" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {deliveryPersons.map((d) => (
+                              <SelectItem key={d.id} value={d.id} className="text-[13px]">
+                                <span className="inline-flex items-center gap-2">
+                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
+                                  <span className="font-semibold">{d.name}</span>
+                                  {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                                </span>
+                              </SelectItem>
+                            ))}
+                            {deliveryPersons.length === 0 && (
+                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                                No delivery persons yet — use + to add one
+                              </p>
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {/* CRM-linked rider picker — search profiles / create */}
+                      <button
+                        type="button"
+                        onClick={() => setAddDeliveryDlg(true)}
+                        aria-label="Add a new delivery person"
+                        title="Add a delivery person — linked to the CRM Profile database"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
                   </div>
-                  {(() => {
-                    const shown = activeOrder
-                      ? custBuffer.panVat ?? activeOrder.customerPanVat ?? ''
-                      : customerPanVat
-                    return shown && !isValidPanVat(shown) ? (
-                      <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                        PAN/VAT No. must be at least 6 digits.
-                      </p>
-                    ) : null
-                  })()}
-                </div>
+                )}
 
                 {/* Company — search by name or PAN/VAT, quick-create via popup / "+" */}
                 <div className="space-y-1.5">
@@ -2576,6 +2674,13 @@ export function TerminalView({
                     </p>
                   )}
                 </div>
+
+                {/* "Link profile" + "+" — RELOCATED here from the Customer
+                    Name row (user request): sits at the bottom, after the
+                    Company field, on the right side. */}
+                <div className="flex items-center justify-end gap-1 border-t border-border pt-2">
+                  <ProfileLinkButtons onPick={applyCrmProfile} />
+                </div>
               </div>
 
               {/* Update Details — appears while the tab carries unsaved edits
@@ -2596,8 +2701,10 @@ export function TerminalView({
             </TabsContent>
 
               {/* ── Customer Info tab double-click → order-type switcher ──
-                  Room Service / Take-away flip the ticket type immediately;
-                  the current type is highlighted. Click-away closes. */}
+                  Dine-in / Room Service / Take-away flip the ticket type
+                  immediately; the current type is highlighted. After a
+                  switch the terminal AUTO-REDIRECTS to the Table tab (user
+                  request). Click-away closes. */}
               {custTypeMenu && (
                 <>
                   <button
@@ -2615,6 +2722,7 @@ export function TerminalView({
                       Switch type
                     </p>
                     {([
+                      { id: 'dine_in' as const, label: 'Dine-in', icon: UtensilsCrossed, cls: 'text-blue-600 dark:text-blue-400' },
                       { id: 'room_service' as const, label: 'Room Service', icon: BedDouble, cls: 'text-violet-600 dark:text-violet-400' },
                       { id: 'take_away' as const, label: 'Take-away', icon: ShoppingBag, cls: 'text-amber-600 dark:text-amber-400' },
                     ]).map((opt) => {
@@ -2638,6 +2746,106 @@ export function TerminalView({
                         </button>
                       )
                     })}
+                  </div>
+                </>
+              )}
+
+              {/* ── Table tab double-click → order-type switcher + RUNNING
+                  tables in ONE row line (user request): flip Dine-in /
+                  Room Service / Take-away, and a single horizontal line of
+                  every running table/ticket at this outlet — click a chip to
+                  open that ticket. Click-away closes. */}
+              {tableTypeMenu && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Close the order-type switcher"
+                    className="fixed inset-0 z-40 cursor-default"
+                    onClick={() => setTableTypeMenu(false)}
+                  />
+                  <div
+                    role="menu"
+                    aria-label="Switch order type and running tables"
+                    className="absolute left-2 right-2 top-2 z-50 overflow-hidden rounded-xl border border-border bg-card shadow-lg"
+                  >
+                    <p className="border-b border-border bg-muted/50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Switch type
+                    </p>
+                    <div className="grid grid-cols-3">
+                      {([
+                        { id: 'dine_in' as const, label: 'Dine-in', icon: UtensilsCrossed, cls: 'text-blue-600 dark:text-blue-400' },
+                        { id: 'room_service' as const, label: 'Room Service', icon: BedDouble, cls: 'text-violet-600 dark:text-violet-400' },
+                        { id: 'take_away' as const, label: 'Take-away', icon: ShoppingBag, cls: 'text-amber-600 dark:text-amber-400' },
+                      ]).map((opt) => {
+                        const Icon = opt.icon
+                        const active = orderType === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={active}
+                            onClick={() => switchTypeFromTableTab(opt.id)}
+                            className={cn(
+                              'flex flex-col items-center gap-1 px-2 py-2.5 text-[11px] font-semibold transition-colors hover:bg-muted/60',
+                              active ? 'text-foreground' : 'text-muted-foreground',
+                            )}
+                          >
+                            <Icon className={cn('size-4.5 shrink-0', opt.cls)} />
+                            <span>{opt.label}</span>
+                            {active && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {/* RUNNING tables — ONE row line (user request): every
+                        open ticket at this outlet as a compact chip; the row
+                        scrolls horizontally and never wraps. */}
+                    <div className="border-t border-border">
+                      <p className="px-3 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Running ({outletOrders.length})
+                      </p>
+                      <div
+                        className="flex items-center gap-1.5 overflow-x-auto px-3 pb-2 pt-0.5 [scrollbar-width:thin]"
+                        aria-label="Running tables and tickets"
+                      >
+                        {outletOrders.length === 0 ? (
+                          <p className="py-1 text-[11px] text-muted-foreground">No running tables</p>
+                        ) : (
+                          outletOrders.map((o) => {
+                            const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
+                            const TypeIcon = meta.icon
+                            const room = o.reservationId
+                              ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+                              : undefined
+                            const label =
+                              o.orderType === 'dine_in' && o.tableNumber != null ? `T${o.tableNumber}`
+                              : o.orderType === 'room_service' ? (room ? `Room ${room}` : 'Room')
+                              : (o.billNo ?? (o.guestName ? o.guestName.split(/\s+/)[0] : 'TA'))
+                            return (
+                              <button
+                                key={o.id}
+                                type="button"
+                                onClick={() => { loadTicket(o); setTableTypeMenu(false) }}
+                                title={`${ticketTitle(o)} · ${fmt(o.totalAmount)} · ${elapsedMinutes(o.createdAt)}m`}
+                                className={cn(
+                                  'flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors hover:bg-muted/70',
+                                  o.orderType === 'dine_in'
+                                    ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300'
+                                    : o.orderType === 'room_service'
+                                      ? 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300'
+                                      : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
+                                )}
+                              >
+                                <TypeIcon className="size-3 shrink-0" />
+                                <span className="max-w-[110px] truncate">{label}</span>
+                                <span className="tabular-nums opacity-80">{fmt(o.totalAmount)}</span>
+                              </button>
+                            )
+                          })
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
@@ -3019,7 +3227,13 @@ export function TerminalView({
                   <ChefHat className="size-4" /> Print KOT
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => activeOrder && openBillPrint(activeOrder, 'bill')} disabled={!activeOrder}>
-                  <ReceiptText className="size-4" /> Generate bill
+                  <ReceiptText className="size-4" /> Preview Bill
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => activeOrder && generateBillSettlement(activeOrder)}
+                  disabled={!activeOrder || !alreadyPunched || pendingOrderChanges || pendingCustomerChanges}
+                >
+                  <FileText className="size-4" /> Generate Bill
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -3028,7 +3242,10 @@ export function TerminalView({
           {/* scrollable body — customer summary + order items (compact
               spacing — user request: reduce the gaps in this column) */}
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-auto px-4 py-2.5">
-            {/* ── customer summary — one-glance context of the left column ── */}
+            {/* ── customer summary — one-glance context of the left column.
+                Long names (with VAT/PAN + phone chips beside) SLIDE
+                left-to-right inside their chip instead of hard-truncating
+                (user request) — see MarqueeText. ── */}
             {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat || (activeOrder?.serverName ?? waiterName)) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {orderType === 'dine_in' && activeTable != null && (
@@ -3037,27 +3254,33 @@ export function TerminalView({
                   </span>
                 )}
                 {activeGuestName && (
-                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeGuestName}>
                     <UserRound className="size-3 shrink-0 text-blue-600" />
-                    <span className="truncate">{activeGuestName}</span>
+                    <MarqueeText text={activeGuestName} />
                   </span>
                 )}
                 {(activeOrder?.serverName ?? waiterName) && (
-                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Waiter">
+                  <span className="inline-flex max-w-[150px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Waiter">
                     <ConciergeBell className="size-3 shrink-0 text-emerald-600" />
-                    <span className="truncate">{activeOrder?.serverName ?? waiterName}</span>
+                    <MarqueeText text={activeOrder?.serverName ?? waiterName} />
+                  </span>
+                )}
+                {(activeOrder?.guestPhone ?? (activeOrder ? '' : preGuestDetails?.guestPhone ?? '')) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Phone">
+                    <Phone className="size-3 shrink-0 text-blue-600" />
+                    {activeOrder?.guestPhone ?? preGuestDetails?.guestPhone}
                   </span>
                 )}
                 {orderType === 'take_away' && deliveryPersonName && (
-                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Delivery person">
+                  <span className="inline-flex max-w-[150px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Delivery person">
                     <Bike className="size-3 shrink-0 text-amber-600" />
-                    <span className="truncate">{deliveryPersonName}</span>
+                    <MarqueeText text={deliveryPersonName} />
                   </span>
                 )}
                 {activeCompany && (
-                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeCompany.name}>
+                  <span className="inline-flex max-w-[150px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeCompany.name}>
                     <Building2 className="size-3 shrink-0 text-blue-600" />
-                    <span className="truncate">{activeCompany.name}</span>
+                    <MarqueeText text={activeCompany.name} />
                   </span>
                 )}
                 {(activeOrder?.customerPanVat ?? (activeOrder ? '' : customerPanVat)) && (
@@ -3259,13 +3482,14 @@ export function TerminalView({
                     </div>
                   )}
                   {/* Discount — Amount (Rs) & % boxes in ONE row (user
-                      request). The red-circle ✕ before the label clears a
-                      staged or saved discount; there is NO Apply button —
-                      the amount lands on the ticket with Punch Order /
-                      Update Order. Editing either box derives the other
-                      from the live subtotal. */}
-                  <div className="flex items-center justify-between py-px">
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
+                      request, device-responsive: the row wraps gracefully
+                      on narrow screens). The red-circle ✕ before the label
+                      clears a staged or saved discount; there is NO Apply
+                      button — the amount lands on the ticket with Punch
+                      Order / Update Order. Editing either box derives the
+                      other from the live subtotal. */}
+                  <div className="flex items-center justify-between gap-2 py-px">
+                    <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
                       <button
                         type="button"
                         onClick={clearDiscount}
@@ -3276,14 +3500,14 @@ export function TerminalView({
                       >
                         <X className="size-3" strokeWidth={2.5} />
                       </button>
-                      Discount
+                      <span className="truncate">Discount</span>
                     </span>
-                    <span className={cn('font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
+                    <span className={cn('shrink-0 font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
                       {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 pb-0.5 pl-6">
-                    <span className="flex items-center gap-1" title="Discount by amount (Rs)">
+                  <div className="flex flex-wrap items-center gap-1.5 pb-0.5 pl-6">
+                    <span className="flex min-w-0 items-center gap-1" title="Discount by amount (Rs)">
                       <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
                       <input
                         type="number"
@@ -3292,10 +3516,10 @@ export function TerminalView({
                         onChange={(e) => changeDiscountAmt(Math.max(0, Number(e.target.value) || 0))}
                         placeholder="0"
                         aria-label="Discount amount"
-                        className="w-16 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                        className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
                       />
                     </span>
-                    <span className="flex items-center gap-1" title="Discount by percent">
+                    <span className="flex min-w-0 items-center gap-1" title="Discount by percent">
                       <input
                         type="number"
                         min={0}
@@ -3304,7 +3528,7 @@ export function TerminalView({
                         onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
                         placeholder="0"
                         aria-label="Discount percent"
-                        className="w-11 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                        className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
                       />
                       <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
                     </span>
@@ -3330,10 +3554,15 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* billing — Generate Bill appears ONLY once every change is
-                synced (order + customer details) and the ticket is punched;
-                pending edits surface the Update buttons instead (user
-                request). The ⋯ ticket menu sits right beside it. */}
+            {/* billing — the ticket's two bill paths (user request):
+                · Preview Bill — opens the printable bill preview (reprintable
+                  receipt); the cashier can still walk away.
+                · Generate Bill — the FINAL customer bill / invoice: proceeds
+                  straight into the LOCKED settlement popup — no reversing
+                  backward, the bill settles on that page.
+                Both appear ONLY once every change is synced (order + customer
+                details) and the ticket is punched; pending edits surface the
+                Update buttons instead. The ⋯ ticket menu sits right beside. */}
             {activeOrder && alreadyPunched && !pendingOrderChanges && !pendingCustomerChanges && (
               <div className="flex items-center gap-2">
                 <Button
@@ -3343,6 +3572,15 @@ export function TerminalView({
                   onClick={() => openBillPrint(activeOrder, 'bill')}
                 >
                   <ReceiptText className="size-4 shrink-0" />
+                  Preview Bill
+                </Button>
+                <Button
+                  className="h-9 min-w-0 flex-1 gap-1.5 rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                  disabled={busy || itemCount === 0}
+                  onClick={() => generateBillSettlement(activeOrder)}
+                  title="Final bill — opens the locked settlement page; the bill settles there"
+                >
+                  <FileText className="size-4 shrink-0" />
                   Generate Bill
                 </Button>
                 <DropdownMenu>
@@ -3379,7 +3617,10 @@ export function TerminalView({
                       <ChefHat className="size-4" /> Print KOT
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => openBillPrint(activeOrder, 'bill')}>
-                      <ReceiptText className="size-4" /> Print bill
+                      <ReceiptText className="size-4" /> Preview Bill
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => generateBillSettlement(activeOrder)}>
+                      <FileText className="size-4" /> Generate Bill
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -3448,14 +3689,15 @@ export function TerminalView({
       {/* ── dialogs ── */}
       <PaymentSheet
         open={payOpen}
-        onOpenChange={(v) => { setPayOpen(v); if (!v) setPayOrder(null) }}
+        onOpenChange={(v) => { setPayOpen(v); if (!v) { setPayOrder(null); setPayGenerateBill(false) } }}
         order={payOrder}
         inHouseGuests={inHouseGuests}
         presetGuest={guest}
         busy={busy}
         cashierName={serverName}
-        onViewPayments={() => { setPayOpen(false); navigateTo('pos', 'payments') }}
-        onGenerateBill={(o) => { setPayOpen(false); openBillPrint(o, 'bill') }}
+        generateBill={payGenerateBill}
+        onViewPayments={() => { setPayOpen(false); setPayGenerateBill(false); navigateTo('pos', 'payments') }}
+        onGenerateBill={(o) => { if (!payGenerateBill) setPayOpen(false); openBillPrint(o, 'bill') }}
         onSettle={(payload, onSuccess) =>
           action.mutate(payload, {
             onSuccess: (res) => { onSuccess(res); resetTicket() },
@@ -3523,12 +3765,20 @@ export function TerminalView({
         onAdd={handleAddWaiter}
       />
 
-      {/* quick-add delivery person — '+' beside the Delivery Person box */}
-      <AddDeliveryPersonDialog
+      {/* quick-add delivery person — CRM-linked picker: find a Guest/
+          Company Profile by 3+ characters (or pick a rider from the
+          roster); nothing found → create through the SAME shared profile
+          form, then the rider is raised and assigned (user request) */}
+      <DeliveryPersonLinkDialog
         open={addDeliveryDlg}
         onOpenChange={setAddDeliveryDlg}
+        deliveryPersons={deliveryPersons}
         busy={busy}
-        onAdd={handleAddDeliveryPerson}
+        onPickProfile={handleDeliveryProfile}
+        onPickRoster={(d) => {
+          setDeliveryPersonId(d.id)
+          toast.success(`Delivery person assigned — ${d.name}`)
+        }}
       />
 
       {/* Open Order — manual (ad-hoc) item popup; "Add Order" drops the rows
@@ -4915,6 +5165,362 @@ function MergeTablesForm({
  * to it opens the same popup empty.
  */
 // ─── CRM profile link (Customer Info tab) ─────────────────────────
+
+// ─── Marquee chip text (user request) ─────────────────────────────
+// A long customer name (with VAT/PAN + phone chips beside it) slides
+// left-to-right inside its chip so the whole text is readable without
+// wrapping the summary row. Static while it fits; animates only when
+// the text actually overflows its box (ResizeObserver keeps the shift
+// distance in sync with the real overflow).
+function MarqueeText({ text, className }: { text: string; className?: string }) {
+  const outerRef = React.useRef<HTMLSpanElement>(null)
+  const [shift, setShift] = React.useState(0)
+  React.useEffect(() => {
+    const el = outerRef.current
+    if (!el) return
+    const measure = () => {
+      const inner = el.firstElementChild
+      if (!inner) return
+      const overflow = inner.scrollWidth - el.clientWidth
+      setShift(overflow > 2 ? overflow + 6 : 0)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [text])
+  return (
+    <span ref={outerRef} className={cn('relative block min-w-0 max-w-full overflow-hidden', className)}>
+      <span
+        className={cn('block whitespace-nowrap', shift > 0 && 'pos-marquee')}
+        style={shift > 0 ? ({ '--marquee-shift': `${-shift}px` } as React.CSSProperties) : undefined}
+      >
+        {text}
+      </span>
+    </span>
+  )
+}
+
+// ─── Customer Name — inline CRM Profile autocomplete (user request) ──
+// Typing 3+ CHARACTERS of text (or 6+ DIGITS — a phone/VAT lookup) surfaces
+// the matching Guest/Company Profiles from the CRM database in a plain list
+// under the input: no dropdown arrow, no "+" inside the input box. Picking a
+// profile auto-fills the ticket's contact fields; when nothing matches, a
+// create row opens the SAME shared profile popup form the CRM uses.
+function CrmNameAutocomplete({
+  inputId,
+  value,
+  onChange,
+  onPick,
+}: {
+  inputId: string
+  value: string
+  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void
+  onPick: (g: GuestProfileInput) => void
+}) {
+  const [focused, setFocused] = React.useState(false)
+  const [debounced, setDebounced] = React.useState('')
+  const [createOpen, setCreateOpen] = React.useState(false)
+  // the picked/escaped value — the panel stays hidden until the text moves on
+  const [hiddenFor, setHiddenFor] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), 350)
+    return () => clearTimeout(t)
+  }, [value])
+
+  const q = debounced.trim()
+  const allDigits = /^\d+$/.test(q)
+  // CRM lookup threshold (user request): three characters of text, or a
+  // six-plus-digit number input
+  const enough = allDigits ? q.length >= 6 : q.length >= 3
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['crm-guests', 'inline', debounced],
+    queryFn: () => apiFetch<{ guests: GuestProfileInput[] }>(`/api/guests?search=${encodeURIComponent(debounced)}`),
+    enabled: enough,
+  })
+  const guests = data?.guests ?? []
+  const show = focused && enough && hiddenFor !== value
+
+  return (
+    <div className="relative">
+      <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Input
+        id={inputId}
+        placeholder="Anna Jones"
+        autoComplete="off"
+        aria-autocomplete="list"
+        className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+        value={value}
+        onChange={onChange}
+        onFocus={() => { setFocused(true); setHiddenFor(null) }}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(e) => { if (e.key === 'Escape') setHiddenFor(value) }}
+      />
+      {show && (
+        <div
+          role="listbox"
+          aria-label="CRM Guest/Company Profile matches"
+          className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-border bg-card shadow-lg"
+        >
+          {isFetching ? (
+            <p className="flex items-center justify-center gap-1.5 px-3 py-3 text-[11px] text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> Searching CRM profiles…
+            </p>
+          ) : guests.length === 0 ? (
+            <div className="px-2.5 py-2">
+              <p className="text-[11px] text-muted-foreground">No profile matches “{q}”.</p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-1.5 h-7 w-full gap-1 rounded-lg text-[11px] font-semibold"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus className="size-3" /> Create “{q}”
+              </Button>
+            </div>
+          ) : (
+            <ul className="max-h-56 overflow-y-auto overscroll-y-auto p-1">
+              {guests.slice(0, 8).map((g) => {
+                const fullName = `${g.firstName ?? ''} ${g.lastName ?? ''}`.trim()
+                return (
+                  <li key={g.id}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        onPick(g)
+                        setHiddenFor(fullName)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted/60"
+                    >
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
+                        {(g.firstName ?? '?')[0]}{(g.lastName ?? '?')[0]}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12px] font-semibold text-foreground">
+                          {g.title ? <span className="text-muted-foreground">{g.title} </span> : null}
+                          {fullName}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {[g.category, g.companyName, g.phone, g.vatPanNumber].filter(Boolean).slice(0, 3).join(' · ') || 'No contact'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+      {/* nothing matched → create through the SAME shared profile form */}
+      <GuestProfileFormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        presetName={q || undefined}
+        onSaved={(p) => {
+          onPick(p)
+          setHiddenFor(`${p.firstName ?? ''} ${p.lastName ?? ''}`.trim())
+        }}
+      />
+    </div>
+  )
+}
+
+// ─── Delivery person — CRM-linked picker (user request) ────────────
+// Creating a delivery person uses the SAME shared Guest/Company Profile
+// form, linked to the CRM Profile database: find a profile by typing three
+// or more characters; when nothing is found, the create row opens the
+// shared form. Saving a profile hands it back so the terminal can raise the
+// rider on the property roster and assign them to the ticket.
+function DeliveryPersonLinkDialog({
+  open,
+  onOpenChange,
+  deliveryPersons,
+  busy,
+  onPickProfile,
+  onPickRoster,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  deliveryPersons: PosDeliveryPerson[]
+  busy: boolean
+  /** a CRM profile (picked or just created) → raise the rider from it */
+  onPickProfile: (p: GuestProfileInput) => void
+  /** an existing rider on the property roster */
+  onPickRoster: (d: PosDeliveryPerson) => void
+}) {
+  const [q, setQ] = React.useState('')
+  const [debounced, setDebounced] = React.useState('')
+  const [createOpen, setCreateOpen] = React.useState(false)
+
+  // reset the search when the dialog opens/closes — React's "adjust state
+  // during rendering" pattern (no effect needed)
+  const [wasOpen, setWasOpen] = React.useState(open)
+  if (wasOpen !== open) {
+    setWasOpen(open)
+    if (open) { setQ(''); setDebounced('') }
+    setCreateOpen(false)
+  }
+
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebounced(q), 300)
+    return () => clearTimeout(t)
+  }, [q])
+
+  const query = q.trim()
+  const queryLower = query.toLowerCase()
+  // find-through-typed-three-characters threshold (user request)
+  const enough = query.length >= 3
+
+  const { data, isFetching } = useQuery({
+    queryKey: ['crm-guests', 'delivery', debounced],
+    queryFn: () => apiFetch<{ guests: GuestProfileInput[] }>(`/api/guests?search=${encodeURIComponent(debounced)}`),
+    enabled: open && enough,
+  })
+  const profiles = data?.guests ?? []
+  const rosterMatches = query
+    ? deliveryPersons.filter(
+        (d) => d.name.toLowerCase().includes(queryLower) || (d.phone ?? '').includes(query),
+      )
+    : deliveryPersons
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Bike className="size-4 text-amber-600" /> Delivery person
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Linked to the CRM Guest/Company Profile database — type three or more characters to find a
+              profile; if nothing is found, create one through the same shared form. The rider joins the
+              property roster and is assigned to this ticket straight away.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search profile by name, company, phone…"
+                className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+                autoFocus
+              />
+            </div>
+
+            <div className="max-h-72 space-y-3 overflow-y-auto overscroll-y-auto">
+              {/* property roster */}
+              <div>
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Delivery roster ({rosterMatches.length})
+                </p>
+                {rosterMatches.length === 0 ? (
+                  <p className="px-0.5 text-[11px] text-muted-foreground">
+                    {query ? 'No rider on the roster matches.' : 'No riders yet — pick or create a profile below.'}
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {rosterMatches.slice(0, 6).map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { onPickRoster(d); onOpenChange(false) }}
+                        className="flex w-full items-center gap-2 rounded-lg border border-border px-2 py-1.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-50/50 disabled:opacity-50 dark:hover:border-amber-800 dark:hover:bg-amber-950/20"
+                      >
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                          <Bike className="size-3.5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[12px] font-semibold text-foreground">{d.name}</span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {d.phone || 'On the delivery roster'}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* CRM profiles — the 3+ character search */}
+              <div>
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  CRM profiles
+                </p>
+                {!enough ? (
+                  <p className="px-0.5 text-[11px] text-muted-foreground">Type three or more characters to search the profile database.</p>
+                ) : isFetching ? (
+                  <p className="flex items-center gap-1.5 px-0.5 py-1.5 text-[11px] text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" /> Searching CRM profiles…
+                  </p>
+                ) : profiles.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border p-2.5">
+                    <p className="text-[11px] text-muted-foreground">No profile found for “{query}”.</p>
+                    <Button
+                      size="sm"
+                      className="mt-1.5 h-7 w-full gap-1 rounded-lg bg-amber-600 text-[11px] font-semibold text-white hover:bg-amber-700"
+                      onClick={() => setCreateOpen(true)}
+                    >
+                      <Plus className="size-3" /> Create “{query}” profile
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {profiles.slice(0, 8).map((p) => {
+                      const fullName = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => { onPickProfile(p); onOpenChange(false) }}
+                          className="flex w-full items-center gap-2 rounded-lg border border-border px-2 py-1.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-50/50 disabled:opacity-50 dark:hover:border-amber-800 dark:hover:bg-amber-950/20"
+                        >
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
+                            {(p.firstName ?? '?')[0]}{(p.lastName ?? '?')[0]}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-semibold text-foreground">
+                              {p.title ? <span className="text-muted-foreground">{p.title} </span> : null}
+                              {fullName}
+                            </span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {[p.category, p.companyName, p.phone].filter(Boolean).slice(0, 3).join(' · ') || 'No contact'}
+                            </span>
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* the SAME shared Guest/Company Profile form the CRM uses (user
+          request) — creating a rider starts from a linked profile */}
+      <GuestProfileFormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        presetName={query || undefined}
+        presetCategory="Individual"
+        onSaved={(p) => { onPickProfile(p); onOpenChange(false) }}
+      />
+    </>
+  )
+}
 
 /**
  * "Link profile" + "+" buttons beside Customer Name (user request): pick a

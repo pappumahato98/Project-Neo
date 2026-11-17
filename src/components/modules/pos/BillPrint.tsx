@@ -155,6 +155,11 @@ export function BillPrintDialog({
       L.push(row('Table:', String(order.tableNumber ?? '—')))
       if (order.guestName) L.push(row('Guest:', `${order.guestName}${order.guestCount > 1 ? ` (Pax ${order.guestCount})` : ''}`))
       if (order.guestPhone) L.push(row('Phone:', order.guestPhone))
+      // customer VAT/PAN on the bill (user report: missing from bills) —
+      // falls back to the bill-to company's PAN when the ticket itself
+      // carries none
+      const billPanVat = order.customerPanVat || null
+      if (billPanVat) L.push(row('PAN/VAT:', billPanVat))
       L.push(row('Server:', order.serverName ?? '—'))
       if (order.orderType === 'take_away' && order.deliveryPersonName) {
         L.push(row('Delivery:', order.deliveryPersonName))
@@ -312,6 +317,8 @@ export function BillPrintDialog({
                   <span className="text-right">Table: {order.tableNumber ?? '—'}</span>
                   <span className="col-span-2 truncate">Guest: {order.guestName ?? 'Walk-in'}{order.guestCount > 1 ? ` (Pax ${order.guestCount})` : ''}</span>
                   {order.guestPhone ? <span className="col-span-2">Phone: {order.guestPhone}</span> : null}
+                  {/* customer VAT/PAN — was missing from bills (user report) */}
+                  {order.customerPanVat ? <span className="col-span-2">PAN/VAT: {order.customerPanVat}</span> : null}
                   <span className="col-span-2 truncate">Server: {order.serverName ?? '—'}</span>
                   {order.orderType === 'take_away' && order.deliveryPersonName ? (
                     <span className="col-span-2 truncate">Delivery: {order.deliveryPersonName}</span>
