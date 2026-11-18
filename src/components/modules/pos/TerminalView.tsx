@@ -19,17 +19,22 @@
  *   │    Transfer · Resv │      The order-type pills + New ticket live in the app
  *   │  · table cards w/  │      header after the page navigator (usePosTerminalStore
  *   │    Open/Occupied/  │      is the bridge). DOUBLE-CLICK the Table tab for the
- *   │    Served/Reserved │      type switcher + the one-line RUNNING tables row;
- *   │  · 2nd click on a  │      double-click a table — or click the active table
- *   │    table → all its │      again — to see ALL its open bills. Mobile stacks
- *   │    orders          │      the columns Table-first with a compact order bar
- *   │ Customer Info tab: │      pinned to the module bottom.
- *   │  · Table · Waiter  │
- *   │  · Name (CRM auto- │      “Preview Bill” opens the printable bill; “Generate
- *   │    complete 3+ ch) │      Bill” opens the LOCKED final-bill settlement (no
- *   │  · Vat/Pan · Phone │      going backward — the bill settles on that page).
+ *   │    Served/Reserved │      type switcher + the one-line RUNNING row, scoped
+ *   │    (dine-in mode)  │      to the ACTIVE type — RS/TA carry rich ticket
+ *   │  · RS/TA modes:    │      cards (Room/TA count + customer, below items ·
+ *   │    running-ticket  │      total · running time; take-away adds the rider,
+ *   │    cards, one row  │      sliding when hidden); those modes' Table tab
+ *   │                    │      shows ONLY the type's occupied tickets (empty →
+ *   │  · 2nd click on a  │      nothing). Dine-in: double-click a table to see
+ *   │    table → all its │      ALL its open bills. Mobile stacks the columns
+ *   │    orders          │      Table-first with a compact order bar at the
+ *   │                    │      module bottom.
+ *   │ Customer Info tab: │      “Preview Bill” opens the printable bill; “Generate
+ *   │  · Table · Waiter  │      Bill” opens the LOCKED final-bill settlement (no
+ *   │  · Name (CRM auto- │      going backward — the bill settles on that page).
+ *   │    complete 3+ ch) │
+ *   │  · Vat/Pan · Phone │
  *   │  · Address         │
- *   │  · Pan/Vat No.     │
  *   │  · Company search  │
  *   │    (name / PAN + ＋)│
  *   │  · Link profile ＋  │
@@ -545,6 +550,20 @@ export function TerminalView({
     }
     return { occupiedByTable: occupied, roomServiceByReservation: byReservation }
   }, [outletOrders])
+
+  // Running tickets of the ACTIVE order type (user request): when the
+  // terminal is flipped to Room Service or Take-away, the Table tab (and
+  // the double-click switcher's RUNNING row) lists ONLY that type's
+  // occupied tickets — dine-in keeps its floor plan. Oldest first so the
+  // take-away count numbers (TA 1, TA 2, …) run chronologically.
+  const runningTypeOrders = React.useMemo(
+    () =>
+      outletOrders
+        .filter((o) => o.orderType === orderType)
+        .slice()
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    [outletOrders, orderType],
+  )
 
   const startOfTodayMs = React.useMemo(() => {
     const d = new Date()
@@ -1913,6 +1932,27 @@ export function TerminalView({
       })
     : []
 
+  // Room-service / take-away modes — the Table tab's running row is the
+  // whole panel, so the quick-find search filters THOSE tickets directly
+  // (room no., guest name, bill no., rider — user request). Dine-in keeps
+  // the floor plan + cross-type ticket box above it.
+  const searchedTypeOrders =
+    orderType === 'dine_in'
+      ? []
+      : tableQuery
+        ? runningTypeOrders.filter((o) => {
+            const room = o.reservationId
+              ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+              : undefined
+            return (
+              (o.billNo ?? '').toLowerCase().includes(tableQuery) ||
+              (o.guestName ?? '').toLowerCase().includes(tableQuery) ||
+              (room ?? '').toLowerCase().includes(tableQuery) ||
+              (o.deliveryPersonName ?? '').toLowerCase().includes(tableQuery)
+            )
+          })
+        : runningTypeOrders
+
   /** Status chip language for the table cards. */
   function tableStatusMeta(t: PosTable): { label: string; cls: string } {
     const occ = occupiedByTable.get(t.number)
@@ -2215,6 +2255,44 @@ export function TerminalView({
 
                 {/* table cards */}
                 <div className="p-3">
+                  {orderType !== 'dine_in' ? (
+                    /* Room-service / take-away — the Table tab carries ONLY
+                       that type's OCCUPIED tickets (user request): one
+                       scrollable row of running-ticket cards (room no. +
+                       customer name, below items · total · running time;
+                       take-away adds the delivery person — sliding when the
+                       card is too narrow). No running tickets → nothing
+                       renders at all. The quick-find search filters the row
+                       (room no., guest, rider, bill no.). */
+                    <>
+                      {searchedTypeOrders.length > 0 && (
+                        <div
+                          aria-label={`Running ${orderType === 'room_service' ? 'room-service' : 'take-away'} tickets`}
+                          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
+                        >
+                          {searchedTypeOrders.map((o, i) => (
+                            <RunningTicketCard
+                              key={o.id}
+                              order={o}
+                              index={i + 1}
+                              roomNumber={
+                                o.reservationId
+                                  ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+                                  : undefined
+                              }
+                              onPick={() => loadTicket(o)}
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {tableQuery && searchedTypeOrders.length === 0 && (
+                        <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                          Nothing matches “{tableSearch.trim()}” — try a room no., guest, rider or bill no.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                  <>
                   {/* search matches — open take-away / room-service tickets */}
                   {tableQuery && searchedTickets.length > 0 && (
                     <div className="mb-3 rounded-xl border border-border bg-card p-2">
@@ -2358,6 +2436,8 @@ export function TerminalView({
                         ))}
                       </ul>
                     </div>
+                  )}
+                  </>
                   )}
                 </div>
               </div>
@@ -2798,44 +2878,43 @@ export function TerminalView({
                         )
                       })}
                     </div>
-                    {/* RUNNING tables — ONE row line (user request): every
-                        open ticket at this outlet as a compact chip; the row
-                        scrolls horizontally and never wraps. */}
+                    {/* RUNNING row — ONE line, scoped to the ACTIVE order
+                        type (user request): dine-in lists its running
+                        tables as compact chips; room-service / take-away
+                        list that type's occupied tickets as rich cards
+                        (room/TA count + customer name, below items ·
+                        total · running time; take-away adds the delivery
+                        person, sliding when hidden). Click a card to open
+                        that ticket. */}
                     <div className="border-t border-border">
                       <p className="px-3 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        Running ({outletOrders.length})
+                        Running {orderType === 'dine_in' ? 'tables' : orderType === 'room_service' ? 'room service' : 'take-away'} ({runningTypeOrders.length})
                       </p>
                       <div
-                        className="flex items-center gap-1.5 overflow-x-auto px-3 pb-2 pt-0.5 [scrollbar-width:thin]"
+                        className={cn(
+                          'gap-1.5 overflow-x-auto px-3 pb-2 pt-0.5 [scrollbar-width:thin]',
+                          orderType === 'dine_in' ? 'flex items-center' : 'flex',
+                        )}
                         aria-label="Running tables and tickets"
                       >
-                        {outletOrders.length === 0 ? (
-                          <p className="py-1 text-[11px] text-muted-foreground">No running tables</p>
-                        ) : (
-                          outletOrders.map((o) => {
+                        {runningTypeOrders.length === 0 ? (
+                          <p className="py-1 text-[11px] text-muted-foreground">
+                            No running {orderType === 'dine_in' ? 'tables' : orderType === 'room_service' ? 'room-service tickets' : 'take-away tickets'}
+                          </p>
+                        ) : orderType === 'dine_in' ? (
+                          runningTypeOrders.map((o) => {
                             const meta = TYPE_META[o.orderType] ?? TYPE_META.dine_in
                             const TypeIcon = meta.icon
-                            const room = o.reservationId
-                              ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
-                              : undefined
                             const label =
-                              o.orderType === 'dine_in' && o.tableNumber != null ? `T${o.tableNumber}`
-                              : o.orderType === 'room_service' ? (room ? `Room ${room}` : 'Room')
-                              : (o.billNo ?? (o.guestName ? o.guestName.split(/\s+/)[0] : 'TA'))
+                              o.tableNumber != null ? `T${o.tableNumber}`
+                              : (o.billNo ?? (o.guestName ? o.guestName.split(/\s+/)[0] : 'Table'))
                             return (
                               <button
                                 key={o.id}
                                 type="button"
                                 onClick={() => { loadTicket(o); setTableTypeMenu(false) }}
                                 title={`${ticketTitle(o)} · ${fmt(o.totalAmount)} · ${elapsedMinutes(o.createdAt)}m`}
-                                className={cn(
-                                  'flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors hover:bg-muted/70',
-                                  o.orderType === 'dine_in'
-                                    ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300'
-                                    : o.orderType === 'room_service'
-                                      ? 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300'
-                                      : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300',
-                                )}
+                                className="flex shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 transition-colors hover:bg-muted/70 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300"
                               >
                                 <TypeIcon className="size-3 shrink-0" />
                                 <span className="max-w-[110px] truncate">{label}</span>
@@ -2843,6 +2922,21 @@ export function TerminalView({
                               </button>
                             )
                           })
+                        ) : (
+                          runningTypeOrders.map((o, i) => (
+                            <RunningTicketCard
+                              key={o.id}
+                              order={o}
+                              index={i + 1}
+                              className="w-[150px]"
+                              roomNumber={
+                                o.reservationId
+                                  ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
+                                  : undefined
+                              }
+                              onPick={() => { loadTicket(o); setTableTypeMenu(false) }}
+                            />
+                          ))
                         )}
                       </div>
                     </div>
@@ -5198,6 +5292,91 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
         {text}
       </span>
     </span>
+  )
+}
+
+// ─── Running-ticket card — Room Service / Take-away (user request) ──
+// The Table tab and the double-click switcher's RUNNING row list ONLY the
+// occupied tickets of the ACTIVE order type. Card layout:
+//   · room service  → Room no. + customer name, below: no. of items,
+//                     total amount, running time
+//   · take-away     → TA count no. + customer name, below: items, total,
+//                     running time + delivery person — the rider name
+//                     SLIDES (marquee) when the card is too narrow to
+//                     show it in full.
+// Clicking the card loads that ticket into the terminal.
+function RunningTicketCard({
+  order,
+  index,
+  roomNumber,
+  onPick,
+  className,
+}: {
+  order: PosOrder
+  /** 1-based running count — the take-away "TA n" label */
+  index: number
+  /** room-service: the in-house guest's room number */
+  roomNumber?: string
+  onPick: () => void
+  className?: string
+}) {
+  const rs = order.orderType === 'room_service'
+  const Icon = rs ? BedDouble : ShoppingBag
+  const qty = (order.items ?? [])
+    .filter((i) => i.status !== 'voided')
+    .reduce((s, i) => s + i.quantity, 0)
+  const who = order.guestName?.trim() || (rs ? 'In-house guest' : 'Walk-in')
+  const minutes = elapsedMinutes(order.createdAt)
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      title={`${rs ? `Room ${roomNumber ?? '—'}` : `Take-away ${index}`} · ${who} · ${qty} item${qty === 1 ? '' : 's'} · ${fmt(order.totalAmount)} · running ${minutes}m${!rs && order.deliveryPersonName ? ` · rider ${order.deliveryPersonName}` : ''}`}
+      className={cn(
+        'flex w-[158px] shrink-0 flex-col gap-1 rounded-xl border p-2 text-left transition-all hover:shadow-md',
+        rs
+          ? 'border-violet-200 bg-violet-50/60 hover:border-violet-400 dark:border-violet-900 dark:bg-violet-950/30'
+          : 'border-amber-200 bg-amber-50/60 hover:border-amber-400 dark:border-amber-900 dark:bg-amber-950/30',
+        className,
+      )}
+    >
+      {/* identifier — Room no. (room service) / TA count (take-away) */}
+      <span className="flex items-center gap-1.5">
+        <span
+          className={cn(
+            'flex size-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br text-white',
+            rs ? 'from-violet-500 to-purple-500' : 'from-amber-500 to-orange-500',
+          )}
+        >
+          <Icon className="size-3.5" />
+        </span>
+        <span className={cn('truncate text-[12px] font-bold', rs ? 'text-violet-700 dark:text-violet-300' : 'text-amber-700 dark:text-amber-300')}>
+          {rs ? (roomNumber ? `Room ${roomNumber}` : 'Room —') : `TA ${index}`}
+        </span>
+      </span>
+      {/* customer name */}
+      <span className="truncate text-[11px] font-semibold text-foreground" title={who}>
+        {who}
+      </span>
+      {/* below — items · total · running time */}
+      <span className="flex items-center gap-1 text-[10px] font-medium tabular-nums text-muted-foreground">
+        <Timer className="size-3 shrink-0" />
+        <span className="truncate">
+          {qty} item{qty === 1 ? '' : 's'} · {fmt(order.totalAmount)} · {minutes}m
+        </span>
+      </span>
+      {/* take-away only — the delivery person; the name slides when the
+          card is too narrow (MarqueeText measures the real overflow) */}
+      {!rs && (
+        <span className="flex items-center gap-1 border-t border-border/70 pt-1 dark:border-border">
+          <Bike className="size-3 shrink-0 text-amber-600 dark:text-amber-400" />
+          <MarqueeText
+            text={order.deliveryPersonName?.trim() || 'No rider assigned'}
+            className="min-w-0 flex-1 text-[10px] font-semibold text-foreground/80"
+          />
+        </span>
+      )}
+    </button>
   )
 }
 
