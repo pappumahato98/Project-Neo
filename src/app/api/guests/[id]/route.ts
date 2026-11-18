@@ -71,12 +71,10 @@ export async function PATCH(
       return cachedError('No valid fields to update', 400)
     }
 
-    // Validate name not empty
+    // Validate name not empty — single-word names may carry an empty
+    // lastName (never duplicated); only firstName is mandatory.
     if (data.firstName !== undefined && (!data.firstName || String(data.firstName).trim() === '')) {
       return cachedError('First name is required', 400)
-    }
-    if (data.lastName !== undefined && (!data.lastName || String(data.lastName).trim() === '')) {
-      return cachedError('Last name is required', 400)
     }
 
     // Validate guest exists and belongs to property

@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client'
 import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { normalizePhone } from '@/lib/validation'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     // cold wake where the DB wasn't reachable yet), the first query fails
     // with 42703 "column does not exist" — heal the Guest columns on
     // demand and retry once instead of 500-ing until the next restart.
-    const result = await healAndRetry(() => getOrSet(cacheKey, async () => {
+    let result = await healAndRetry(() => getOrSet(cacheKey, async () => {
       const guests = await withRetry(() => db.guest.findMany({
         where,
         select: {
@@ -96,6 +97,55 @@ export async function GET(request: NextRequest) {
       return { guests, total: guests.length }
     }, 60000), ['Guest'])
 
+    // ── Digit-normalized phone pass (POS CRM lookup, user request): typing
+    // 6+ digits must match the CRM database. Stored phones keep their
+    // formatting ("+91-98765-43210"), so a raw SQL contains misses — strip
+    // non-digits on both sides in JS and merge the matches into the SQL
+    // result set (dedup by id, newest first, same 20-cap as the SQL search).
+    const digitQuery = (search ?? '').trim()
+    if (/^\d{4,}$/.test(digitQuery)) {
+      const cachedAll = await getOrSet(
+        propertyCacheKey('guests:all-for-phone-search', propertyId),
+        async () => db.guest.findMany({
+          where: { propertyId },
+          select: { id: true, phone: true, telephone: true },
+          take: 2000,
+          orderBy: { createdAt: 'desc' },
+        }),
+        60000,
+      )
+      const hitIds = new Set(
+        (cachedAll ?? [])
+          .filter((g) =>
+            normalizePhone(g.phone ?? '').includes(digitQuery)
+            || normalizePhone(g.telephone ?? '').includes(digitQuery))
+          .map((g) => g.id),
+      )
+      if (hitIds.size > 0) {
+        const merged = [...(result.guests as Record<string, unknown>[])]
+        const seen = new Set(merged.map((g) => g.id))
+        for (const id of hitIds) {
+          if (seen.has(id)) continue
+          const g = await withRetry(() => db.guest.findUnique({
+            where: { id },
+            include: {
+              reservations: {
+                select: {
+                  id: true, confirmationNo: true, company: true, status: true,
+                  checkIn: true, checkOut: true,
+                  room: { select: { number: true } },
+                },
+                take: 5,
+                orderBy: { checkIn: 'desc' } as Prisma.ReservationOrderByWithRelationInput,
+              },
+            },
+          }))
+          if (g) { merged.push(g as unknown as Record<string, unknown>); seen.add(id) }
+        }
+        result = { guests: merged, total: merged.length } as typeof result
+      }
+    }
+
     return cachedJson(result, request, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
@@ -122,9 +172,12 @@ export async function POST(request: NextRequest) {
       title, category, companyName, vatPanNumber, telephone, website,
     } = body
 
-    if (!firstName || !lastName) {
-      return cachedError('First name and last name are required', 400)
+    // Single-word names are legitimate (e.g. “Sita”) — lastName may be
+    // empty; only firstName is mandatory.
+    if (!firstName) {
+      return cachedError('First name is required', 400)
     }
+    const lastNameSafe = lastName || ''
 
     // ── Property isolation: scope to the active property ──
     const propertyId = await resolvePropertyId(request)
@@ -133,7 +186,7 @@ export async function POST(request: NextRequest) {
       data: {
         propertyId,
         firstName,
-        lastName,
+        lastName: lastNameSafe,
         email: email || null,
         phone: phone || null,
         nationality: nationality || null,

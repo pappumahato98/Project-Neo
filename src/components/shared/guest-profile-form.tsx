@@ -160,10 +160,12 @@ export function GuestProfileFormDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (!formValid) throw new Error('Fix the highlighted fields first')
-      // one “Profile Name” box → split into first + last on save
+      // one “Profile Name” box → split into first + last on save.
+      // Single-word names (e.g. “Sita”) keep lastName EMPTY — never
+      // duplicated — so every "first last" join renders the name once.
       const tokens = values.firstName.trim().split(/\s+/).filter(Boolean)
       const first = tokens[0] ?? ''
-      const last = tokens.slice(1).join(' ') || first
+      const last = tokens.slice(1).join(' ')
       const payload = {
         title: values.title,
         firstName: first,
