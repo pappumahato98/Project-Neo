@@ -3,11 +3,14 @@ import { db, withRetry, withPoolRetry, isPoolTimeoutError, poolTimeoutResponse, 
 import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Allow up to 60s on Vercel (Hobby plan default is 10s — this prevents timeouts)
 export const maxDuration = 60
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -192,7 +195,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

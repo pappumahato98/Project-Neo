@@ -99,6 +99,60 @@ export async function register() {
   // hosts (e.g. Render) don't run the mini-service; the app falls back to
   // polling there.
   await maybeStartRealtimeService()
+
+  // ─── Process-level crash guards (resilience layer) ───────────────────
+  // An uncaught exception or rejected promise anywhere in the app must
+  // NEVER take the whole server down (one module's crash ≠ everyone's
+  // downtime). Instead it is recorded as a critical "server" incident —
+  // visible with fix points on Admin → System Health — and the process
+  // keeps serving every other module.
+  installCrashGuards()
+}
+
+function installCrashGuards(): void {
+  const g = globalThis as unknown as { __meridianCrashGuards?: boolean }
+  if (g.__meridianCrashGuards) return // HMR-safe: register once
+  g.__meridianCrashGuards = true
+
+  const report = (kind: 'uncaughtException' | 'unhandledRejection', detail: string) => {
+    console.error(`[crash-guard] ${kind} contained:`, detail.slice(0, 300))
+    try {
+      // dynamic import keeps instrumentation edge-compatible at parse time
+      void import('@/lib/resilience/incidents').then(({ recordIncident }) => {
+        recordIncident({
+          moduleKey: 'server',
+          moduleName: 'Server Runtime',
+          component: 'server',
+          severity: 'critical',
+          title: kind === 'uncaughtException' ? 'Uncaught server exception (contained)' : 'Unhandled promise rejection (contained)',
+          message: detail.slice(0, 500),
+          errorCode: kind === 'uncaughtException' ? 'UNCAUGHT' : 'UNHANDLED_REJECTION',
+          suggestions: [
+            'The process was kept alive — other modules are unaffected; check which route triggered this',
+            'Inspect the server log (dev.log) for the full stack trace at the incident timestamp',
+            'If it repeats on one route, the module breaker will isolate it automatically after 5 failures',
+            'Use Admin → System Health → Run Full Diagnostics to verify every component afterwards',
+          ],
+          meta: { kind },
+        })
+      })
+    } catch {
+      /* never let the crash guard itself crash */
+    }
+  }
+
+  process.on('uncaughtException', (err: Error) => {
+    report('uncaughtException', `${err.message}\n${(err.stack ?? '').split('\n').slice(1, 4).join('\n')}`)
+  })
+
+  process.on('unhandledRejection', (reason: unknown) => {
+    const detail = reason instanceof Error
+      ? `${reason.message}\n${(reason.stack ?? '').split('\n').slice(1, 4).join('\n')}`
+      : String(reason)
+    report('unhandledRejection', detail)
+  })
+
+  console.log('[startup] Crash guards installed — uncaught errors become incidents, not downtime')
 }
 
 async function maybeStartRealtimeService() {

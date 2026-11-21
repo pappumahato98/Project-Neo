@@ -7,6 +7,7 @@ import { broadcast } from '@/lib/realtime-broadcast'
 import { notifyHub } from '@/lib/notify-hub'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 import { afterMutation } from '@/lib/cache'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * NeoPOS API — single action-oriented route.
@@ -361,7 +362,9 @@ async function restoreInventoryForOrder(orderId: string): Promise<void> {
 
 // ─── GET views ──────────────────────────────────────────────────────
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -789,7 +792,9 @@ export async function GET(request: NextRequest) {
 
 // ─── POST actions ───────────────────────────────────────────────────
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const response = await handlePosPost(request)
 
   // ── Realtime push — every successful POS mutation fires `pos:changed`

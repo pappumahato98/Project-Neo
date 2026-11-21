@@ -5,8 +5,11 @@ import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { notifyHub } from '@/lib/notify-hub'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   const dbErr = await requireDb(request)
@@ -115,7 +118,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST: Various housekeeping actions
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

@@ -3,9 +3,12 @@ import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { broadcastEvent } from '@/lib/broadcast'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/rate-plans — List all rate plans for the active property
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -35,7 +38,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/rate-plans — Create a new rate plan
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

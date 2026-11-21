@@ -2998,3 +2998,36 @@ model EncryptionKey {
 
   @@index([status])
 }
+
+// ─── SYSTEM RESILIENCE (microservice-style fault isolation) ─────────────
+// Every module runs like an isolated microservice: when it fails, a
+// circuit breaker isolates it and an incident is recorded here (memory
+// ring first, DB best-effort) so the Admin > System Health page can show
+// detailed, actionable diagnostics with fix points.
+model SystemIncident {
+  id             String    @id @default(cuid())
+  moduleKey      String    // pos | front-desk | housekeeping | database | server | ...
+  moduleName     String
+  component      String    // backend | frontend | database | server | service | external
+  severity       String    @default("high") // critical | high | medium | low
+  status         String    @default("open") // open | acknowledged | resolved
+  title          String
+  message        String
+  errorCode      String?   // P2024 | P1001 | UNCAUGHT | CHUNK_LOAD ...
+  signature      String    // dedupe key: module + code + normalized message
+  occurrences    Int       @default(1)
+  suggestions    String    @default("[]") // JSON array of fix points (actionable steps)
+  meta           String?   // JSON: route, method, userAgent, propertyId ...
+  propertyId     String?
+  reportedBy     String?
+  occurredAt     DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  resolutionNote String?
+
+  @@index([status, occurredAt])
+  @@index([moduleKey, signature])
+  @@index([component, occurredAt])
+  @@index([occurredAt])
+}

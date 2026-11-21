@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { serviceFetch, findService } from '@/lib/microservices'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * Notifications API — the browser's authenticated proxy to the
@@ -20,7 +21,9 @@ export const dynamic = 'force-dynamic'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -52,7 +55,9 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(r.data, { headers: NO_STORE })
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

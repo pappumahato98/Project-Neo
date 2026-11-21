@@ -4,6 +4,7 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const BALANCE_TOLERANCE = 0.01
 
@@ -23,7 +24,9 @@ function validateBalance(lines: Array<{ debit: number; credit: number }>): { val
   }
 }
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -134,7 +137,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm']) // Any authenticated user can create journal entries
   if (auth instanceof NextResponse) return auth
 

@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { postNightAuditSummary } from '@/lib/accounting/auto-post'
 import { getHotelNow, getHotelStartOfDay, DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Hotel timezone helpers (replaces manual offset math) ──────
 function getNepalNow(): Date { return getHotelNow() }
@@ -28,7 +29,9 @@ const TRANSACTION_TYPE_LABELS: Record<string, string> = {
   miscellaneous: 'Other Services',
 }
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -611,7 +614,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

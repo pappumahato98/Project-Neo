@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { awaitSchemaSync } from '@/lib/db'
 import { fetchKpis, fetchAlerts, fetchActivity } from './_data'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * Orchestrator — backward-compatible /api/dashboard endpoint.
@@ -16,7 +17,9 @@ import { fetchKpis, fetchAlerts, fetchActivity } from './_data'
 
 export const maxDuration = 60
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
