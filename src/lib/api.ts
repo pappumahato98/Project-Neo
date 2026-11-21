@@ -293,6 +293,25 @@ export async function apiFetch<T = unknown>(
       try { errData = await res.json() } catch {}
       const code = errData?.code as string | undefined
 
+      // ── Module isolation envelope (microservice fault isolation) ──
+      // A guarded route answered 503 because ITS module's circuit breaker
+      // is OPEN. This is a MODULE-SCOPED outage: announce it so the health
+      // poll refetches immediately and the app-shell module gate swaps in
+      // the friendly ModuleDownCard. It must NOT feed the global client
+      // 503 circuit — other modules' requests keep flowing.
+      if (errData?.isolated === true && typeof errData.module === 'string') {
+        window.dispatchEvent(new CustomEvent('meridian:module-isolated', {
+          detail: {
+            module: errData.module,
+            moduleName: errData.moduleName ?? errData.module,
+            retryAfterSec: errData.retryAfterSec ?? 30,
+          },
+        }))
+        throw new Error(typeof errData.error === 'string'
+          ? errData.error
+          : 'This module is temporarily isolated. Other modules keep working.')
+      }
+
       // Pool exhaustion is transient — don't feed the circuit breaker
       // so the client can keep retrying while the server backs off internally.
       if (code !== 'DB_POOL_EXHAUSTED' && code !== 'POOL_TIMEOUT') {

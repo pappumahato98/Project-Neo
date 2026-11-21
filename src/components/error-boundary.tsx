@@ -1,9 +1,11 @@
 'use client'
 
 import React from 'react'
-import { AlertTriangle, RefreshCw, Home, Bug } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Home, Bug, ShieldCheck, Stethoscope } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { apiFetch } from '@/lib/api'
+import { useAuthStore, useNavigationStore } from '@/lib/store'
 
 // ─── Global Error Boundary ─────────────────────────────────────
 // Catches unhandled errors in the entire app.
@@ -100,7 +102,10 @@ export class GlobalErrorBoundary extends React.Component<ErrorBoundaryProps, Err
 
 // ─── Module Error Boundary ─────────────────────────────────────
 // Catches errors in individual modules (accounting, front-desk, etc.)
-// so one broken module doesn't crash the entire app.
+// so one broken module doesn't crash the entire app. Every crash is
+// reported to POST /api/system/incidents (rate-limited to one report
+// per module per 60s) so it lands on Admin → System Health with fix
+// suggestions — the same treatment backend failures get.
 
 interface ModuleErrorBoundaryProps {
   moduleId: string
@@ -114,12 +119,37 @@ interface ModuleErrorBoundaryProps {
 interface ModuleErrorBoundaryState {
   hasError: boolean
   error: Error | null
+  reported: boolean
+}
+
+/** module-scoped crash report throttle — one report / module / 60s */
+const CRASH_REPORT_AT = new Map<string, number>()
+
+function reportModuleCrash(moduleId: string, error: Error, componentStack: string | null): void {
+  if (typeof window === 'undefined') return
+  const last = CRASH_REPORT_AT.get(moduleId) ?? 0
+  if (Date.now() - last < 60_000) return // already reported this module recently
+  CRASH_REPORT_AT.set(moduleId, Date.now())
+
+  void apiFetch('/api/system/incidents', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      moduleKey: moduleId,
+      component: 'frontend',
+      error: error.message || 'Unknown render error',
+      stack: componentStack ?? undefined,
+      userAgent: navigator.userAgent.slice(0, 200),
+    }),
+  }).catch(() => {
+    /* fire-and-forget: a failed crash report must never mask the crash */
+  })
 }
 
 export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProps, ModuleErrorBoundaryState> {
   constructor(props: ModuleErrorBoundaryProps) {
     super(props)
-    this.state = { hasError: false, error: null }
+    this.state = { hasError: false, error: null, reported: false }
   }
 
   static getDerivedStateFromError(error: Error): Partial<ModuleErrorBoundaryState> {
@@ -129,7 +159,7 @@ export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProp
   // Reset error state when resetKey changes (e.g., property switch)
   componentDidUpdate(prevProps: ModuleErrorBoundaryProps) {
     if (this.state.hasError && this.props.resetKey !== prevProps.resetKey) {
-      this.setState({ hasError: false, error: null })
+      this.setState({ hasError: false, error: null, reported: false })
     }
   }
 
@@ -139,25 +169,47 @@ export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProp
     if (process.env.NODE_ENV !== 'production') {
       console.error('[ModuleErrorBoundary] Stack:', errorInfo.componentStack)
     }
+    // report the browser crash to the incident stream (throttled,
+    // fire-and-forget — appears on Admin → System Health)
+    if (!this.state.reported) {
+      reportModuleCrash(this.props.moduleId, error, errorInfo.componentStack)
+      this.setState({ reported: true })
+    }
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null })
+    this.setState({ hasError: false, error: null, reported: false })
+  }
+
+  handleOpenSystemHealth = () => {
+    const nav = useNavigationStore.getState()
+    nav.setActiveModule('admin')
+    nav.setActiveSubModule('system-health')
   }
 
   render() {
     if (this.state.hasError) {
+      const role = useAuthStore.getState().user?.role
+      const isAdminish = role === 'admin' || role === 'gm' || role === 'manager'
       return (
         <div className="flex flex-1 items-center justify-center p-6">
           <Card className="w-full max-w-md">
-            <CardContent className="pt-6 text-center space-y-4">
+            <CardHeader className="text-center pb-2">
               <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
                 <AlertTriangle className="size-6 text-amber-600 dark:text-amber-400" />
               </div>
-              <div>
-                <h3 className="font-semibold text-lg">Module Error</h3>
-                <p className="text-sm text-muted-foreground mt-1">
-                  The <strong>{this.props.moduleLabel}</strong> module encountered an error.
+              <h3 className="font-semibold text-lg">{this.props.moduleLabel} hit an error</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                The <strong>{this.props.moduleLabel}</strong> module stopped responding safely and was
+                contained here.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/30 p-3">
+                <ShieldCheck className="size-4 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                <p className="text-xs text-emerald-800 dark:text-emerald-300">
+                  Every other module keeps working — switch to Front Desk, POS, Housekeeping or any
+                  other section from the sidebar. This error affects only {this.props.moduleLabel}.
                 </p>
               </div>
               {this.state.error && (
@@ -170,10 +222,18 @@ export class ModuleErrorBoundary extends React.Component<ModuleErrorBoundaryProp
                   </pre>
                 </details>
               )}
-              <Button onClick={this.handleRetry} variant="outline" size="sm">
-                <RefreshCw className="size-4 mr-2" />
-                Retry
-              </Button>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Button onClick={this.handleRetry} variant="default" size="sm" className="flex-1">
+                  <RefreshCw className="size-4 mr-2" />
+                  Retry {this.props.moduleLabel}
+                </Button>
+                {isAdminish && (
+                  <Button onClick={this.handleOpenSystemHealth} variant="outline" size="sm" className="flex-1">
+                    <Stethoscope className="size-4 mr-2" />
+                    System Health
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         </div>

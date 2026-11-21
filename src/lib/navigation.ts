@@ -53,6 +53,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'secrets-management', label: 'Secrets' },
       { id: 'integrations', label: 'Integrations' },
       { id: 'microservices', label: 'Microservices' },
+      { id: 'system-health', label: 'System Health' },
       { id: 'cache-management', label: 'Cache Management' },
       { id: 'system-logs', label: 'System Logs' },
       { id: 'license-management', label: 'License' },

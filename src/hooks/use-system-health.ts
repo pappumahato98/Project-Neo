@@ -61,12 +61,32 @@ export function useModuleStatus(moduleId: string | null | undefined): ModuleStat
  * Tracks the previous snapshot and announces:
  *   healthy → isolated/down :  error toast (module isolated message)
  *   isolated/down → healthy:  success toast (recovered)
+ *
+ * EVENT-DRIVEN refresh: a guarded route returning the 503 isolation
+ * envelope dispatches `meridian:module-isolated` (from apiFetch) — the
+ * listener refetches health IMMEDIATELY so the app-shell module gate
+ * swaps in the ModuleDownCard within ~1s, instead of waiting for the
+ * next 30s poll (which could race the breaker's 30s open window).
  */
 export function useSystemHealthAnnouncer() {
   const { data, isError } = useSystemHealth()
   const prevRef = useRef<Record<string, ModuleStatus> | null>(null)
   const announcedErrorRef = useRef(false)
   const queryClient = useQueryClient()
+  const refreshInFlight = useRef(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onModuleIsolated = () => {
+      if (refreshInFlight.current) return // one refetch per burst is enough
+      refreshInFlight.current = true
+      void queryClient
+        .invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY })
+        .finally(() => { setTimeout(() => { refreshInFlight.current = false }, 2000) })
+    }
+    window.addEventListener('meridian:module-isolated', onModuleIsolated)
+    return () => window.removeEventListener('meridian:module-isolated', onModuleIsolated)
+  }, [queryClient])
 
   useEffect(() => {
     if (isError && !announcedErrorRef.current) {

@@ -12,6 +12,8 @@ import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
 import { useModuleSyncRealtime } from '@/hooks/use-module-sync-realtime'
+import { useModuleStatus, useSystemHealthAnnouncer } from '@/hooks/use-system-health'
+import { ModuleDownCard } from '@/components/shared/resilience/module-down-card'
 import { ModuleUsageTracker } from '@/components/shared/module-usage-tracker'
 import { isChunkLoadError, triggerStaleBundleReload } from '@/lib/stale-bundle'
 import { getPosPrefs } from '@/lib/pos-prefs'
@@ -184,6 +186,16 @@ function MainContent() {
   const { activeProperty } = usePropertyStore()
   const role = user?.role ?? 'staff'
 
+  // ── Microservice fault-isolation gate ──
+  // When the health poll reports the ACTIVE module as isolated (breaker
+  // OPEN) or down, render the friendly ModuleDownCard instead of mounting
+  // the module. Every other module keeps working — that's the isolation
+  // promise. Fail-open: 'unknown' (health not loaded) renders normally.
+  const moduleStatus = useModuleStatus(activeModule)
+  if (moduleStatus === 'isolated' || moduleStatus === 'down') {
+    return <ModuleDownCard moduleId={activeModule} />
+  }
+
   // Check if the user has permission to access the active module
   // Uses the direct permission check (synchronous, no useQuery dependency)
   // to avoid render timing issues with the async hook.
@@ -249,6 +261,12 @@ export function AppShell() {
   // activity records) into every open module view instantly via the
   // socket.io mini-service. Degrades to polling when unreachable.
   useModuleSyncRealtime()
+
+  // System health heartbeat — polls /api/system/health every 30s and
+  // toasts REASONABLE messages on module status transitions ("POS is
+  // temporarily unavailable… other modules keep working" / "POS
+  // recovered"). Drives the module isolation gate in MainContent.
+  useSystemHealthAnnouncer()
 
   // Show welcome overlay for admin/gm/manager users on first dashboard load
   const isAdminUser = user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'

@@ -210,6 +210,8 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     'api-keys': 'System Config',
     'secrets-management': 'Secret Management',
     integrations: 'System Config',
+    microservices: 'Audit Logs',
+    'system-health': 'Audit Logs',
     'cache-management': 'System Config',
     'system-logs': 'Audit Logs',
     'license-management': 'System Config',
