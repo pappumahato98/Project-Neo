@@ -201,14 +201,63 @@ function BroadcastList() {
 export function NotificationBell() {
   const [open, setOpen] = React.useState(false)
   const [activeTab, setActiveTab] = React.useState('notifications')
-  const { notifications, unreadCount, isConnected, markAsRead, markAllAsRead, clearNotification, clearAll } =
+  const { notifications, unreadCount, isConnected, markAsRead, markAllAsRead, clearNotification, clearAll, hydrateFromHub } =
     useNotificationStore()
   const { navigateTo } = useNavigationStore()
+
+  // ── MICROSERVICES: hydrate the feed from the notification hub's
+  // server-side history (port 3005 via /api/notifications) once on
+  // mount — the feed then continues LIVE through the `notification:new`
+  // socket event (use-module-sync-realtime). Survives page refreshes;
+  // degrades to the in-memory store when the hub is down. ──
+  const hydratedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hydratedRef.current) return
+    hydratedRef.current = true
+    let cancelled = false
+    apiFetch('/api/notifications?limit=40')
+      .then((data: {
+        notifications?: {
+          id: string
+          category: NotificationCategory
+          severity: 'info' | 'success' | 'warning' | 'error'
+          title: string
+          description: string
+          action?: { module: string; subModule?: string; contextId?: string }
+          read: boolean
+          createdAt: string
+        }[]
+      }) => {
+        if (cancelled || !data?.notifications?.length) return
+        hydrateFromHub(
+          data.notifications.map((n) => ({
+            id: n.id,
+            category: n.category,
+            severity: n.severity,
+            title: n.title,
+            description: n.description,
+            action: n.action,
+            read: n.read,
+            timestamp: n.createdAt,
+          })),
+        )
+      })
+      .catch(() => {
+        /* hub down — the bell keeps its live in-memory feed */
+      })
+    return () => { cancelled = true }
+  }, [hydrateFromHub])
 
   const displayCount = unreadCount > 99 ? '99+' : unreadCount
 
   const handleNotificationClick = (id: string, action?: { module: string; subModule?: string }) => {
     markAsRead(id)
+    // sync read-state to the notification hub (fire-and-forget) so it
+    // survives refreshes across this user's devices
+    void apiFetch('/api/notifications', {
+      method: 'POST',
+      body: JSON.stringify({ op: 'read', ids: [id] }),
+    }).catch(() => {})
     if (action) {
       navigateTo(action.module, action.subModule)
       setOpen(false)
@@ -217,6 +266,10 @@ export function NotificationBell() {
 
   const handleMarkAllRead = () => {
     markAllAsRead()
+    void apiFetch('/api/notifications', {
+      method: 'POST',
+      body: JSON.stringify({ op: 'read', ids: 'all' }),
+    }).catch(() => {})
   }
 
   const handleViewAll = () => {

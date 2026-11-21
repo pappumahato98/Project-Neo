@@ -4,6 +4,7 @@ import { withErrorDetail } from '@/lib/api-error-detail'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
+import { notifyHub } from '@/lib/notify-hub'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 import { afterMutation } from '@/lib/cache'
 
@@ -957,6 +958,20 @@ async function handlePosPost(request: NextRequest) {
         `KOT #${kotRound.kotSeq} · ${rawItems.length} item${rawItems.length === 1 ? '' : 's'}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
         postedBy,
       )
+      // ── MICROSERVICES: fire a live kitchen notification through the
+      // notification hub (port 3005) — every subscribed browser's bell
+      // gets the KOT instantly; degrades silently when the hub is down ──
+      void notifyHub({
+        propertyId,
+        category: 'activity',
+        severity: 'info',
+        title: `KOT #${kotRound.kotSeq} · ${outlet.name}`,
+        message: `${rawItems.length} item${rawItems.length === 1 ? '' : 's'} fired to the kitchen${body.tableNumber != null ? ` · Table T${Number(body.tableNumber)}` : body.guestName ? ` · ${String(body.guestName)}` : ''}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
+        action: { module: 'pos', subModule: 'terminal' },
+        dedupeKey: `kot:${orderId}:${kotRound.kotSeq}`,
+        createdBy: postedBy,
+        showToast: false,
+      })
       // open-order count changed — refresh the Operations dashboard
       afterMutation('operations')
       return NextResponse.json({ order: order ? serializeOrder(order) : null }, { headers: NO_STORE })
@@ -1388,6 +1403,19 @@ async function handlePosPost(request: NextRequest) {
         `Bill ${billNo} settled via ${payments.map((p) => p.method).join('+')}`,
         postedBy,
       )
+      // ── MICROSERVICES: payment notification through the notification
+      // hub — the front desk / cash office sees every settlement live in
+      // their bell (toast on delivery); degrades silently when down ──
+      void notifyHub({
+        propertyId,
+        category: 'payment',
+        severity: 'success',
+        title: `Bill ${billNo} settled · Rs ${grandTotal.toLocaleString('en-IN')}`,
+        message: `${outletName} · ${payments.map((p) => p.method.replace('_', ' ')).join(' + ')}${order.tableNumber != null ? ` · Table T${order.tableNumber}` : order.orderType === 'room_service' ? ' · Room service' : order.orderType === 'take_away' ? ' · Take-away' : ''} · by ${postedBy}`,
+        action: { module: 'pos', subModule: 'payments' },
+        dedupeKey: `settle:${order.id}:${billNo}`,
+        createdBy: postedBy,
+      })
       // settled revenue + payments feed the Operations dashboard (night
       // audit / day close / cashier summary) — drop its server cache
       afterMutation('operations')

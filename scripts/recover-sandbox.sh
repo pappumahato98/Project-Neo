@@ -54,18 +54,31 @@ else
   echo "   ℹ️  No middleware conflict"
 fi
 
-echo "── 5/5 Restarting realtime service …"
+echo "── 5/5 Restarting mini-services (microservices platform) …"
 pkill -f "bun --hot index.ts" 2>/dev/null || true
+pkill -f "mini-services/.*index.ts" 2>/dev/null || true
 sleep 1
-cd mini-services/realtime-service
-nohup bun --hot --env-file=../../.env index.ts > ../../realtime.log 2>&1 &
-cd ../..
-sleep 3
-if grep -q "Running on" realtime.log 2>/dev/null; then
-  echo "   ✅ Realtime service on :3004"
-else
-  echo "   ⚠️  Realtime service may still be starting — check realtime.log"
-fi
+
+# Every service: detached double-fork so the sandbox process reaper
+# cannot kill it from this Bash session.
+start_service() {
+  local dir="$1" port="$2" logname="$3"
+  ( cd "mini-services/$dir" && \
+    setsid bash -c "exec bun --hot --env-file=../../.env index.ts" \
+      < /dev/null > "../../${logname}.log" 2>&1 & )
+}
+start_service realtime-service      3004 realtime
+start_service notification-service  3005 notification
+start_service report-service        3006 report
+sleep 4
+for spec in "realtime:3004" "notification:3005" "report:3006"; do
+  name="${spec%%:*}"; port="${spec##*:}"
+  if curl -sf "http://localhost:${port}/health" > /dev/null 2>&1; then
+    echo "   ✅ ${name}-service on :${port}"
+  else
+    echo "   ⚠️  ${name}-service may still be starting — check ${name}.log"
+  fi
+done
 
 echo ""
 echo "🎉 Recovery complete!"

@@ -104,43 +104,55 @@ export async function register() {
 async function maybeStartRealtimeService() {
   if (process.env.NODE_ENV === 'production') return
 
-  // Already running? (e.g. dev server restart while service survives)
-  try {
-    const res = await fetch('http://localhost:3004/health', {
-      signal: AbortSignal.timeout(1500),
-    })
-    if (res.ok) {
-      console.log('[instrumentation] realtime-service already running on :3004')
-      return
+  // ── MICROSERVICES platform autostart ──
+  // Every mini-service gets the same idempotent treatment: probe the
+  // port, spawn detached (`bun run dev` — hot reload) when not answering.
+  // The children live in the surviving dev-server process tree.
+  const SERVICES: { id: string; dir: string; port: number }[] = [
+    { id: 'realtime-service', dir: 'realtime-service', port: 3004 },
+    { id: 'notification-service', dir: 'notification-service', port: 3005 },
+    { id: 'report-service', dir: 'report-service', port: 3006 },
+  ]
+
+  for (const svc of SERVICES) {
+    // Already running? (e.g. dev server restart while service survives)
+    try {
+      const res = await fetch(`http://localhost:${svc.port}/health`, {
+        signal: AbortSignal.timeout(1500),
+      })
+      if (res.ok) {
+        console.log(`[instrumentation] ${svc.id} already running on :${svc.port}`)
+        continue
+      }
+    } catch {
+      // Not running — start it below.
     }
-  } catch {
-    // Not running — start it below.
-  }
 
-  try {
-    const { spawn } = await import('child_process')
-    const path = await import('path')
-    const fs = await import('fs')
+    try {
+      const { spawn } = await import('child_process')
+      const path = await import('path')
+      const fs = await import('fs')
 
-    const svcDir = path.join(process.cwd(), 'mini-services', 'realtime-service')
-    if (!fs.existsSync(path.join(svcDir, 'index.ts'))) {
-      console.warn('[instrumentation] realtime-service not found, skipping autostart')
-      return
+      const svcDir = path.join(process.cwd(), 'mini-services', svc.dir)
+      if (!fs.existsSync(path.join(svcDir, 'index.ts'))) {
+        console.warn(`[instrumentation] ${svc.id} not found, skipping autostart`)
+        continue
+      }
+
+      // Detached + unref: the service runs independently of the server
+      // process lifecycle; logs append to /tmp/<svc>.log.
+      const logFd = fs.openSync(`/tmp/${svc.id}.log`, 'a')
+      const child = spawn('bun', ['run', 'dev'], {
+        cwd: svcDir,
+        detached: true,
+        stdio: ['ignore', logFd, logFd],
+        env: { ...process.env },
+      })
+      child.unref()
+      console.log(`[instrumentation] ${svc.id} spawned on :${svc.port} (pid ${child.pid})`)
+    } catch (err) {
+      console.warn(`[instrumentation] failed to autostart ${svc.id}:`, err)
     }
-
-    // Detached + unref: the service runs independently of the server
-    // process lifecycle; logs append to /tmp/rt-svc.log.
-    const logFd = fs.openSync('/tmp/rt-svc.log', 'a')
-    const child = spawn('bun', ['run', 'dev'], {
-      cwd: svcDir,
-      detached: true,
-      stdio: ['ignore', logFd, logFd],
-      env: { ...process.env },
-    })
-    child.unref()
-    console.log(`[instrumentation] realtime-service spawned on :3004 (pid ${child.pid})`)
-  } catch (err) {
-    console.warn('[instrumentation] failed to autostart realtime-service:', err)
   }
 }
 

@@ -71,6 +71,12 @@ const PUBLIC_API_ROUTES = [
   // 401s the request before the route's own bootstrap logic can run (the
   // instrumentation auto-seed was hitting exactly that).
   '/api/seed',
+  // Microservices dataset endpoint — called server-to-server by the
+  // mini-services (report-service API composition) with the internal
+  // shared secret, never with a user token. The route itself is guarded
+  // by requireInternalSecret (timing-safe + security-event logged); the
+  // edge Bearer gate must not block it.
+  '/api/microservices/data',
 ]
 
 function isPublicApiRoute(pathname: string): boolean {

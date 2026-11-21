@@ -4,6 +4,7 @@ import { getOrSet, getSettingsMap, afterMutation, propertyCacheKey } from '@/lib
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { notifyHub } from '@/lib/notify-hub'
 
 export async function GET(request: NextRequest) {
   const auth = await requireAuth(request)
@@ -333,6 +334,26 @@ export async function POST(request: NextRequest) {
       // Room Management board and HK boards refresh.
       afterMutation('rooms')
       afterMutation('housekeeping')
+
+      // ── MICROSERVICES: housekeeping progress through the notification
+      // hub — the front desk sees rooms flip to clean/inspected live in
+      // the bell; degrades silently when the hub is down ──
+      if (status === 'cleaned' || status === 'inspected') {
+        const rm = await db.room.findUnique({
+          where: { id: task.roomId ?? '' },
+          select: { number: true },
+        }).catch(() => null)
+        void notifyHub({
+          propertyId,
+          category: 'housekeeping',
+          severity: status === 'inspected' ? 'success' : 'info',
+          title: `Room ${rm?.number ?? '—'} ${status === 'inspected' ? 'inspected & ready' : 'cleaned'}`,
+          message: `Housekeeping task ${status} · task #${task.id.slice(-6).toUpperCase()}`,
+          action: { module: 'housekeeping', subModule: 'task-board' },
+          dedupeKey: `hk:${task.id}:${status}`,
+          showToast: false,
+        })
+      }
       return NextResponse.json(task, { headers: clearCacheHeaders() })
     }
 

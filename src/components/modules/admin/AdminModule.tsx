@@ -15,6 +15,7 @@ import { FeatureFlagsView } from './FeatureFlagsView'
 import { ApiKeysView } from './ApiKeysView'
 import { SecretsManagementView } from './SecretsManagementView'
 import { IntegrationsView } from './IntegrationsView'
+import { MicroservicesView } from './MicroservicesView'
 import { CacheManagementView } from './CacheManagementView'
 import { SystemLogsView } from './SystemLogsView'
 import { LicenseManagementView } from './LicenseManagementView'
@@ -51,6 +52,8 @@ export default function AdminModule() {
       return <SecretsManagementView />
     case 'integrations':
       return <IntegrationsView />
+    case 'microservices':
+      return <MicroservicesView />
     case 'cache-management':
       return <CacheManagementView />
     case 'system-logs':

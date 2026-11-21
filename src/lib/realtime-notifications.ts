@@ -65,6 +65,8 @@ interface NotificationState {
 
   // Actions
   addNotification: (notification: Omit<RealtimeNotification, 'id' | 'read' | 'timestamp'>) => void
+  /** merge the notification hub's persisted feed into the local store */
+  hydrateFromHub: (incoming: RealtimeNotification[]) => void
   markAsRead: (id: string) => void
   markAllAsRead: () => void
   clearNotification: (id: string) => void
@@ -135,6 +137,29 @@ export const useNotificationStore = create<NotificationState>((set) => ({
 
   clearAll: () => {
     set({ notifications: [], unreadCount: 0 })
+  },
+
+  /**
+   * MICROSERVICES: hydrate the feed from the notification hub's
+   * server-side history (GET /api/notifications proxy → port 3005).
+   * Called once when the bell mounts — the feed then continues live
+   * via the `notification:new` socket event. Existing unread local
+   * notifications are preserved (merged, deduped by id).
+   */
+  hydrateFromHub: (incoming) => {
+    set((state) => {
+      const existingIds = new Set(state.notifications.map((n) => n.id))
+      const merged = [
+        ...incoming.filter((n) => !existingIds.has(n.id)),
+        ...state.notifications,
+      ]
+      const trimmed = merged.length > MAX_NOTIFICATIONS ? merged.slice(0, MAX_NOTIFICATIONS) : merged
+      return {
+        notifications: trimmed,
+        unreadCount: trimmed.filter((n) => !n.read).length,
+        lastEventAt: trimmed[0]?.timestamp ?? state.lastEventAt,
+      }
+    })
   },
 
   setConnected: (connected) => {

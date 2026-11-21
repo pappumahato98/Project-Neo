@@ -24,8 +24,10 @@
 import { useEffect } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { getAccessToken } from '@/lib/supabase/client'
+import { useNotificationStore, type RealtimeNotification } from '@/lib/realtime-notifications'
 
 export function useModuleSyncRealtime(): void {
   const queryClient = useQueryClient()
@@ -84,6 +86,60 @@ export function useModuleSyncRealtime(): void {
 
       void queryClient.invalidateQueries({ queryKey: ['operations', pid, 'activity'], refetchType: 'active' })
       void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-log'], refetchType: 'active' })
+    })
+
+    // ── MICROSERVICES: notification hub fanout (port 3005 → bus) ──
+    // Domain events (POS settlements, KOT rounds, check-ins, housekeeping
+    // progress, work orders) routed by the notification-service arrive
+    // here live and land in every browser's bell. Multi-tenant guard:
+    // never apply another property's notifications.
+    socket.on('notification:new', (data: {
+      propertyId?: string
+      notification?: {
+        id?: string
+        category?: RealtimeNotification['category']
+        severity?: RealtimeNotification['severity']
+        title?: string
+        description?: string
+        action?: RealtimeNotification['action']
+        showToast?: boolean
+        timestamp?: string
+      }
+    }) => {
+      if (!pid) return
+      if (data?.propertyId && data.propertyId !== pid) return
+      const n = data?.notification
+      if (!n?.id || !n.title) return
+
+      // skip if this notification was already hydrated from the hub
+      // history (page load) — dedupe by the hub's own id
+      const exists = useNotificationStore.getState().notifications.some((x) => x.id === n.id)
+      if (exists) return
+
+      // hydrateFromHub (not addNotification) so the hub's OWN id is kept —
+      // the bell's read-state sync and the socket dedupe both key on it
+      useNotificationStore.getState().hydrateFromHub([
+        {
+          id: n.id,
+          category: n.category ?? 'system',
+          severity: n.severity ?? 'info',
+          title: n.title,
+          description: n.description ?? '',
+          action: n.action,
+          read: false,
+          timestamp: n.timestamp ?? new Date().toISOString(),
+        },
+      ])
+
+      if (n.showToast !== false) {
+        const toastOptions = { description: n.description ?? '', duration: 5000 }
+        switch (n.severity) {
+          case 'error': toast.error(n.title, toastOptions); break
+          case 'warning': toast.warning(n.title, toastOptions); break
+          case 'success': toast.success(n.title, toastOptions); break
+          default: toast.info(n.title, toastOptions)
+        }
+      }
     })
 
     return () => {

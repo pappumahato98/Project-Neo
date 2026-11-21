@@ -131,3 +131,9 @@ tunnel.log
 # SECURITY: never commit SQLite databases (contain password hashes & PII)
 /*.db
 /prisma/*.db
+
+# ── Microservices runtime artifacts ──
+# The notification hub snapshots its feed to data.json beside its source;
+# service logs land in /tmp (dev) or beside the repo root when started manually.
+mini-services/*/data.json
+mini-services/*/node_modules/

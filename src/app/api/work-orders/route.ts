@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { notifyHub } from '@/lib/notify-hub'
 
 /**
  * Priority rank for correct sort order. A plain `priority: 'desc'` orderBy is
@@ -138,6 +139,28 @@ export async function POST(request: NextRequest) {
 
     afterMutation('work-orders')
     broadcastEvent('work_order:created', workOrder)
+
+    // ── MICROSERVICES: maintenance alert through the notification hub —
+    // engineering/maintenance sees new work orders live in the bell,
+    // emergency/high priorities toast; degrades silently when down ──
+    let woRoomNumber: string | null = null
+    if (workOrder.roomId) {
+      const woRoom = await db.room.findUnique({
+        where: { id: workOrder.roomId },
+        select: { number: true },
+      }).catch(() => null)
+      woRoomNumber = woRoom?.number ?? null
+    }
+    void notifyHub({
+      propertyId,
+      category: 'maintenance',
+      severity: priority === 'emergency' ? 'error' : priority === 'high' ? 'warning' : 'info',
+      title: `Work order · ${workOrder.title}`,
+      message: `${category}${woRoomNumber ? ` · Room ${woRoomNumber}` : ''} · ${priority} priority${workOrder.assignedTo ? ` · assigned to ${workOrder.assignedTo}` : ' · unassigned'}`,
+      action: { module: 'maintenance', subModule: 'work-orders' },
+      dedupeKey: `wo:${workOrder.id}`,
+      createdBy: workOrder.reportedBy ?? undefined,
+    })
     return NextResponse.json({ workOrder }, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

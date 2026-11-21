@@ -20,6 +20,17 @@ import { Server, Socket } from 'socket.io'
  *   4. Caps /broadcast request bodies (1 MB) — previously unbounded (DoS).
  *   5. Binds to 127.0.0.1 (the public path is the app gateway, which proxies
  *      to localhost).
+ *
+ * MICROSERVICES EVENT BUS (platform extension):
+ *   · Clients can `subscribe-service {serviceId?}` — joins the room
+ *     `service:<serviceId>` for one service's stream, or the `services`
+ *     room (all services) when no id is given. The Admin "Microservices"
+ *     dashboard subscribes to `services` for live heartbeats, report
+ *     progress and routed notifications.
+ *   · /broadcast accepts an optional `data.__room` — when present the
+ *     event targets that room ONLY (used by service heartbeats so they
+ *     don't fan out to every property client). Backward compatible:
+ *     property-scoped and global broadcasts behave exactly as before.
  * If no secret is configured the service runs in "sealed" mode: it starts
  * (health checks pass) but rejects every connection and broadcast.
  */
@@ -145,12 +156,19 @@ const httpServer = createServer((req, res) => {
           return
         }
         const data = event.data ?? {}
-        if (data.propertyId && typeof data.propertyId === 'string') {
+        // MICROSERVICES: explicit room targeting (data.__room) wins — used
+        // by service heartbeats / progress so they reach only subscribers of
+        // that room. Sanitized to the `service:` / `services` namespace so a
+        // caller can never hijack `property:` rooms this way.
+        const room = typeof data.__room === 'string' ? data.__room : null
+        if (room && (room === 'services' || /^service:[a-z0-9-]+$/i.test(room))) {
+          realtimeIo.to(room).emit(event.event, data)
+        } else if (data.propertyId && typeof data.propertyId === 'string') {
           realtimeIo.to(`property:${data.propertyId}`).emit(event.event, data)
         } else {
           realtimeIo.emit(event.event, data)
         }
-        console.log(`[Broadcast] ${event.event}:`, JSON.stringify(event.data).slice(0, 120))
+        console.log(`[Broadcast] ${event.event}${room ? ` -> ${room}` : ''}:`, JSON.stringify(event.data).slice(0, 120))
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ success: true, event: event.event }))
       } catch {
@@ -247,6 +265,18 @@ realtimeIo.on('connection', (socket: Socket) => {
     if (!data || typeof data.module !== 'string' || data.module.length > 128) return
     socket.join(`module:${data.module}`)
     console.log(`[Subscribe] ${socket.id} (${user?.userId}) -> module:${data.module}`)
+  })
+
+  // MICROSERVICES: subscribe to one service's live stream, or to ALL
+  // services (the Admin dashboard) when no serviceId is given. Rooms are
+  // read-only for clients — only internal-secret /broadcast callers can
+  // emit into them, so a browser can listen but never inject.
+  socket.on('subscribe-service', (data: { serviceId?: string }) => {
+    const raw = data && typeof data.serviceId === 'string' ? data.serviceId : ''
+    if (raw && !/^[a-z0-9-]{1,64}$/i.test(raw)) return
+    const room = raw ? `service:${raw}` : 'services'
+    socket.join(room)
+    console.log(`[Subscribe] ${socket.id} (${user?.userId}) -> ${room}`)
   })
 
   socket.on('message', (data: { type: string }) => {

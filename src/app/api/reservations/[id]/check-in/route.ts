@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
+import { notifyHub } from '@/lib/notify-hub'
 
 // POST /api/reservations/[id]/check-in — Enhanced check-in endpoint
 export async function POST(
@@ -189,6 +190,20 @@ export async function POST(
     // caches so pickers and boards don't serve stale availability.
     afterMutation('rooms')
     afterMutation('housekeeping')
+
+    // ── MICROSERVICES: check-in notification through the notification hub
+    // (port 3005) — the whole property sees the arrival live in the bell;
+    // degrades silently when the hub is down ──
+    void notifyHub({
+      propertyId,
+      category: 'reservation',
+      severity: 'success',
+      title: `Room ${updatedReservation.room?.number ?? '—'} checked in`,
+      message: `${reservation.guest ? `${reservation.guest.firstName} ${reservation.guest.lastName}`.trim() : 'Guest'} arrived · by ${checkedInBy || 'Front desk'}`,
+      action: { module: 'front-desk', subModule: 'in-house' },
+      dedupeKey: `checkin:${id}`,
+      createdBy: checkedInBy || 'Front desk',
+    })
     return NextResponse.json({ reservation: updatedReservation }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Check-in error:', error)

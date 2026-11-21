@@ -303,6 +303,54 @@ export function getClientIp(req: NextRequest): string {
     ?? 'unknown'
 }
 
+// ─── Internal service auth (microservices platform) ────────────────────
+//
+// Server-to-server guard for the platform's mini-services. The report
+// service (and any future service) calls whitelisted internal endpoints
+// (e.g. POST /api/microservices/data) with the shared
+// REALTIME_INTERNAL_SECRET (falling back to JWT_SECRET) — the SAME secret
+// the realtime bus uses for /broadcast. Timing-safe comparison; requests
+// from the internet without the secret are rejected with 401 and logged.
+
+export function requireInternalSecret(req: NextRequest): NextResponse | null {
+  const secret = process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+  const provided = req.headers.get('x-internal-secret') || ''
+
+  if (!secret || provided.length !== secret.length) {
+    void logSecurityEvent({
+      type: 'auth_failure',
+      level: 'warning',
+      ipAddress: getClientIp(req),
+      path: req.nextUrl.pathname,
+      method: req.method,
+      details: 'Internal-secret guard rejected a request (missing/mismatched X-Internal-Secret)',
+    })
+    return NextResponse.json(
+      { error: 'Internal service secret required' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
+
+  // timing-safe equality on equal-length strings
+  const a = createHash('sha256').update(provided).digest()
+  const b = createHash('sha256').update(secret).digest()
+  if (!a.equals(b)) {
+    void logSecurityEvent({
+      type: 'auth_failure',
+      level: 'warning',
+      ipAddress: getClientIp(req),
+      path: req.nextUrl.pathname,
+      method: req.method,
+      details: 'Internal-secret guard rejected a request (invalid X-Internal-Secret)',
+    })
+    return NextResponse.json(
+      { error: 'Internal service secret required' },
+      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    )
+  }
+  return null
+}
+
 export function getClientUA(req: NextRequest): string {
   return req.headers.get('user-agent') ?? 'unknown'
 }
