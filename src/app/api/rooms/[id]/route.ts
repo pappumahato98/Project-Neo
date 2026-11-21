@@ -3,8 +3,11 @@ import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -55,7 +58,9 @@ const VALID_TRANSITIONS: Record<string, Set<string>> = {
   on_change: new Set(['occupied', 'vacant_clean', 'vacant_dirty']),      // room change in progress
 }
 
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -215,7 +220,9 @@ export async function PATCH(
     return cachedError('Failed to update room', 500, msg.substring(0, 300))
   }
 }
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {

@@ -3,8 +3,11 @@ import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

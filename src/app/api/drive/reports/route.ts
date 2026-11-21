@@ -23,6 +23,7 @@ import {
   listFiles,
   ensureMeridianFolderStructure,
 } from '@/lib/google-drive'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /** Maximum serverless function duration (seconds) */
 export const maxDuration = 60
@@ -212,7 +213,9 @@ async function generateReportData(
  *   - fileName: string (optional — custom file name)
  *   - mimeType: string (optional — custom MIME type)
  */
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   // Auth check — manager and above
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
@@ -365,7 +368,9 @@ export async function POST(request: NextRequest) {
  *   - reportType: string (optional — filter by report type folder)
  *   - limit: number (optional — max results, default 50)
  */
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   // Auth check
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth

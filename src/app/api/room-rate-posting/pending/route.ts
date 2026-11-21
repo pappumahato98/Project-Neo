@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnlyLocal(d: Date): string {
@@ -21,7 +22,9 @@ function addDays(d: Date, days: number): Date {
 // GET /api/room-rate-posting/pending
 // Returns all in-house reservations with unposted nights
 // ──────────────────────────────────────────────────────────
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

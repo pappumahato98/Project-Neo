@@ -3,9 +3,12 @@ import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSc
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { broadcastEvent } from '@/lib/broadcast'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/outlets/menu-items — List menu items for the active property
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -38,7 +41,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/outlets/menu-items — Create a menu item
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

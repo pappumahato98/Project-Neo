@@ -3,6 +3,7 @@ import { db, withRetry, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Valid room status transitions ──────────────────────────────
 const VALID_TRANSITIONS: Record<string, Set<string>> = {
@@ -19,7 +20,9 @@ const VALID_TRANSITIONS: Record<string, Set<string>> = {
 const VALID_STATUSES = ['vacant_clean', 'vacant_dirty', 'occupied', 'cleaning', 'inspected', 'out_of_order', 'out_of_inventory', 'on_change']
 
 // GET: Reconcile all room statuses with active reservations
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -67,7 +70,9 @@ export async function GET(req: NextRequest) {
 
 // PUT: Update room status with validation and reconciliation
 // Supports both single update { roomId, status } and bulk { rooms: [{ roomId, status }] }
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

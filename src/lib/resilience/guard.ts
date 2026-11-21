@@ -31,7 +31,28 @@ import { getBreaker, BREAKER_CONFIG } from './circuit-breaker'
 import { recordModuleRequest, recordShortCircuit } from './registry'
 import { recordIncident } from './incidents'
 
-type RouteHandler = (req: NextRequest, ctx?: { params: Promise<Record<string, string>> }) => Promise<Response>
+/**
+ * Next passes a route context whose `params` shape varies per route
+ * (dynamic segments like { id: string }). Each wrapped handler keeps its
+ * OWN precise ctx type — the guard only forwards it, so the loose type
+ * here keeps every signature assignable while staying fully typed at
+ * the call sites the codemod generates.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RouteHandler = (req: NextRequest, ctx?: any) => Promise<Response>
+
+/**
+ * Defense-in-depth: telemetry/incident recording must NEVER be able to
+ * fail a request. If the observability layer itself has a bug, the module
+ * still serves — the guard degrades to a plain try/catch wrapper.
+ */
+function safe(fn: () => void): void {
+  try {
+    fn()
+  } catch {
+    /* the guard itself must never become the failure point */
+  }
+}
 
 export interface ResilienceOptions {
   /** force a module key instead of pathname resolution */
@@ -94,6 +115,24 @@ function failureResponse(
     ...extra,
   }
   return NextResponse.json(body, { status, headers: NO_STORE })
+}
+
+/** classifyAndRecord wrapped so a recorder bug can never mask the real error. */
+function safeClassify(
+  moduleKey: string,
+  route: string,
+  method: string,
+  error: unknown,
+): { status: number; countsAsFailure: boolean } {
+  try {
+    return classifyAndRecord(moduleKey, route, method, error)
+  } catch {
+    const code = (error as { code?: unknown })?.code
+    return {
+      status: typeof code === 'string' && code.startsWith('P2') ? 400 : 500,
+      countsAsFailure: true,
+    }
+  }
 }
 
 function classifyAndRecord(
@@ -159,7 +198,7 @@ function classifyAndRecord(
 }
 
 export function withModuleResilience(handler: RouteHandler, options?: ResilienceOptions): RouteHandler {
-  return async (req: NextRequest, ctx?: { params: Promise<Record<string, string>> }) => {
+  return async (req: NextRequest, ctx?: Parameters<RouteHandler>[1]) => {
     const pathname = new URL(req.url).pathname
     const moduleKey = options?.module ?? resolveModuleKey(pathname) ?? 'server'
     const mod = findModule(moduleKey)
@@ -168,14 +207,27 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
     // 1. Breaker gate — only for protected modules, never on recovery paths
     const isRecoveryPath = RECOVERY_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
     const gate = !!mod?.breakerProtected && !isRecoveryPath
-    const breaker = getBreaker(moduleKey)
+    let breaker: ReturnType<typeof getBreaker> | null = null
+    try {
+      breaker = getBreaker(moduleKey)
+    } catch {
+      breaker = null // registry hiccup → serve ungated, still error-isolated
+    }
+    if (!breaker) {
+      try {
+        return await handler(req, ctx)
+      } catch (error) {
+        const { status } = safeClassify(moduleKey, route, req.method, error)
+        return failureResponse(status, moduleKey, error, route)
+      }
+    }
 
     if (gate && !breaker.canExecute()) {
       const snap = breaker.snapshot()
       const retryAfterSec = Math.max(1, Math.ceil(snap.msUntilProbe / 1000) || Math.ceil(BREAKER_CONFIG.openMs / 1000))
-      recordShortCircuit(moduleKey, route)
+      safe(() => recordShortCircuit(moduleKey, route))
       if (snap.state === 'open') {
-        recordIncident({
+        safe(() => recordIncident({
           moduleKey,
           moduleName: mod?.name ?? moduleKey,
           component: 'backend',
@@ -185,7 +237,7 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
           errorCode: 'BREAKER_OPEN',
           suggestions: moduleFixPoints(moduleKey),
           meta: { route, shortCircuited: true },
-        })
+        }))
       }
       return isolatedResponse(moduleKey, retryAfterSec, route)
     }
@@ -197,13 +249,13 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
       const latency = Date.now() - began
       const is5xx = res.status >= 500
 
-      recordModuleRequest(moduleKey, !is5xx, latency, { status: res.status, route })
+      safe(() => recordModuleRequest(moduleKey, !is5xx, latency, { status: res.status, route }))
 
       if (is5xx) {
         // route handled its own error but it is still a module health hit
         const { tripped } = breaker.recordFailure(`HTTP ${res.status} ${route}`)
         if (mod?.breakerProtected) {
-          recordIncident({
+          safe(() => recordIncident({
             moduleKey,
             moduleName: mod?.name ?? moduleKey,
             component: 'backend',
@@ -213,7 +265,7 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
             errorCode: `HTTP_${res.status}`,
             suggestions: moduleFixPoints(moduleKey),
             meta: { route },
-          })
+          }))
         }
       } else if (gate || mod?.breakerProtected) {
         breaker.recordSuccess()
@@ -221,8 +273,8 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
       return res
     } catch (error) {
       const latency = Date.now() - began
-      const { status, countsAsFailure } = classifyAndRecord(moduleKey, route, req.method, error)
-      recordModuleRequest(moduleKey, false, latency, { status, error, route })
+      const { status, countsAsFailure } = safeClassify(moduleKey, route, req.method, error)
+      safe(() => recordModuleRequest(moduleKey, false, latency, { status, error, route }))
       if (countsAsFailure) breaker.recordFailure(errorText(error))
       else breaker.recordSuccess() // client error — module itself is fine
       return failureResponse(status, moduleKey, error, route)

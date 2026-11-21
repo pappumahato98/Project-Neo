@@ -3,6 +3,7 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ── Default Chart of Accounts (re-seed on POST if empty) ─────────
 const DEFAULT_CHART_OF_ACCOUNTS = [
@@ -84,7 +85,9 @@ const DEFAULT_CHART_OF_ACCOUNTS = [
  * Reports whether chart of accounts is initialized and how many journal entries
  * have been auto-posted from each source module.
  */
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -140,7 +143,9 @@ export async function GET(req: NextRequest) {
  * Triggers a manual re-sync: ensures chart of accounts is initialized,
  * then returns the current sync status.
  */
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

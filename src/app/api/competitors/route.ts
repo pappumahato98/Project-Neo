@@ -5,12 +5,15 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Our property's reference rate for market position comparison (NPR)
 const OUR_RATE = 12500
 
 // ─── GET: Competitor Rates List ───────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -83,7 +86,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Create / Upsert Competitor Rate ────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -148,7 +153,9 @@ export async function POST(request: NextRequest) {
 }
 
 // ─── DELETE: Delete Competitor Rate ───────────────────────────────────
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

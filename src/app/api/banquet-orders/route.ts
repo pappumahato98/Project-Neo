@@ -5,8 +5,11 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postEventsRevenue } from '@/lib/accounting/auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -96,7 +99,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -147,7 +152,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

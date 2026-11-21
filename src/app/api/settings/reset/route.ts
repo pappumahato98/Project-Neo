@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {

@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/staff/shifts - Get shift assignments
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -41,7 +44,9 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/staff/shifts - Create shift assignment
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -85,7 +90,9 @@ export async function POST(req: NextRequest) {
 }
 
 // PUT /api/staff/shifts - Update shift assignment
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   // SECURITY FIX (H-5): this handler previously had NO auth call (GET/POST/
   // DELETE all did) — any caller with a garbage Bearer header could rewrite
   // any employee's roster, cross-property included.
@@ -127,7 +134,9 @@ export async function PUT(req: NextRequest) {
 }
 
 // DELETE /api/staff/shifts - Remove shift assignment
-export async function DELETE(req: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

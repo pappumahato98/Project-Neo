@@ -5,9 +5,12 @@ import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET — Fetch single job application ───────────────────────
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -30,7 +33,9 @@ export async function GET(
 }
 
 // ─── PATCH — Update job application ────────────────────────────
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -114,7 +119,9 @@ export async function PATCH(
 }
 
 // ─── DELETE — Delete job application ───────────────────────────
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {

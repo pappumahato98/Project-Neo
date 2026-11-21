@@ -5,12 +5,15 @@ import { afterMutation, getOrSet, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/auth/users ──────────────────────────────────────
 // List all AuthUser records (admin + gm). Supports search, pagination,
 // role filter, and status filter. Returns user list with counts.
 // GM users have view-only access (cannot create/modify users).
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -110,7 +113,9 @@ export async function GET(request: NextRequest) {
 // ─── POST /api/auth/users ─────────────────────────────────────
 // Create new user (admin only). Hashes password with bcrypt.
 // Default role: 'staff', active: true.
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

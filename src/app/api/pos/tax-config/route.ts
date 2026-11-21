@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { withErrorDetail } from '@/lib/api-error-detail'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * Tax configuration API.
@@ -29,7 +30,9 @@ async function ensureDefaults(propertyId: string) {
   })
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -50,7 +53,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -79,7 +84,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -109,7 +116,9 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {

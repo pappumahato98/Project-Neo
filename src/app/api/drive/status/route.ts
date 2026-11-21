@@ -17,6 +17,7 @@ import {
   listFiles,
   ensureMeridianFolderStructure,
 } from '@/lib/google-drive'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /** Maximum serverless function duration (seconds) */
 export const maxDuration = 30
@@ -30,7 +31,9 @@ export const maxDuration = 30
  *   - folders: object — folder structure info (if connected)
  *   - error: string — error message (if connection failed)
  */
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   // Auth check — admin/gm only for status check
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth

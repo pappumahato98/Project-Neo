@@ -7,10 +7,13 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { getSecretRotationStatus, rotateSecretKey } from '@/lib/security/secret-rotation'
 import { getIdempotencyStats } from '@/lib/security/idempotency'
 import { getDependencyScanStatus, runDependencyScan } from '@/lib/security/dependency-scan'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/admin/security ──────────────────────────────────
 // Return comprehensive API security stats across all 12 categories.
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -176,7 +179,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST /api/admin/security ─────────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

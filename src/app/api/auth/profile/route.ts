@@ -2,9 +2,12 @@ import { db, awaitSchemaSync } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { getOrSet, invalidateCache } from '@/lib/cache'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/auth/profile — Fetch current user's profile (session-derived)
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -38,7 +41,9 @@ export async function GET(req: NextRequest) {
 }
 
 // PUT /api/auth/profile — Update current user's own profile (session-derived)
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

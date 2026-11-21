@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { apiForbidden } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Tables that need propertyId column
 const TABLES_WITH_PROPERTY_ID = [
@@ -41,7 +42,9 @@ const TABLES_WITH_PROPERTY_ID = [
  *   { action: 'sync-batch', offset: 0, limit: 5 } - Sync a batch of tables
  *   { action: 'list' } - List tables needing sync
  */
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   if (auth.user.role !== 'admin') {

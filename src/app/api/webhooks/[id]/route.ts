@@ -4,11 +4,14 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { triggerWebhook, generateSecret, WEBHOOK_EVENTS } from '@/lib/webhooks'
 import { encryptIfNeeded } from '@/lib/security/encrypt'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
 // ─── GET: Get webhook details + recent deliveries ────────────────
-export async function GET(request: NextRequest, context: RouteContext) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -40,7 +43,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
 }
 
 // ─── PUT: Update webhook ─────────────────────────────────────────
-export async function PUT(request: NextRequest, context: RouteContext) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -146,7 +151,9 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 }
 
 // ─── DELETE: Delete webhook ──────────────────────────────────────
-export async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -173,7 +180,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 }
 
 // ─── POST: Test webhook (send a test event) ──────────────────────
-export async function POST(request: NextRequest, context: RouteContext) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -221,7 +230,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
 }
 
 // ─── PATCH: Regenerate secret ────────────────────────────────────
-export async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

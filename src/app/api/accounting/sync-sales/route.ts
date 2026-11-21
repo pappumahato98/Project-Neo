@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPosSettlement, postRoomRevenue, postFolioCharge } from '@/lib/accounting/auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * /api/accounting/sync-sales
@@ -25,7 +26,9 @@ function round2(n: number): number {
 // ─────────────────────────────────────────────────────────────────────────────
 // GET — today + month-to-date sales aggregates (journal-independent)
 // ─────────────────────────────────────────────────────────────────────────────
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -114,7 +117,9 @@ export async function GET(req: NextRequest) {
 // ─────────────────────────────────────────────────────────────────────────────
 // POST — idempotent backfill of POS + front desk sales into journals
 // ─────────────────────────────────────────────────────────────────────────────
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 

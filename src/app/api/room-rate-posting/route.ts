@@ -6,6 +6,7 @@ import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
 import { calculateNepaliBill, NEPAL_TAX_CONFIG } from '@/lib/nepali-rules'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
 import { clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -79,7 +80,9 @@ async function recalcReservationTotals(reservationId: string) {
 // ──────────────────────────────────────────────────────────
 // GET /api/room-rate-posting?reservationId=xxx
 // ──────────────────────────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -135,7 +138,9 @@ export async function GET(request: NextRequest) {
 // ──────────────────────────────────────────────────────────
 // POST /api/room-rate-posting
 // ──────────────────────────────────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -457,7 +462,9 @@ export async function POST(request: NextRequest) {
 // ──────────────────────────────────────────────────────────
 // DELETE /api/room-rate-posting?id=xxx
 // ──────────────────────────────────────────────────────────
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

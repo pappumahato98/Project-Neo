@@ -5,9 +5,12 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postDepreciationRun } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET: List depreciation entries with filters
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -81,7 +84,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST: Calculate and post depreciation for a given period
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
 

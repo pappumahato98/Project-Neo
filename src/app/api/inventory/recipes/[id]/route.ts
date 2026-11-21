@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
 // GET /api/inventory/recipes/[id] — Get recipe with ingredients
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest, context: RouteContext) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -45,7 +48,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
 }
 
 // PATCH /api/inventory/recipes/[id] — Update recipe
-export async function PATCH(req: NextRequest, context: RouteContext) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(req: NextRequest, context: RouteContext) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -117,7 +122,9 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
 }
 
 // DELETE /api/inventory/recipes/[id] — Delete recipe
-export async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(req: NextRequest, context: RouteContext) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

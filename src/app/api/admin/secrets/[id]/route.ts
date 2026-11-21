@@ -22,6 +22,7 @@ import {
   type ActorContext,
 } from '@/lib/secrets'
 import { sanitizeErrorMessage } from '@/lib/secrets/masking'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 60
 
@@ -37,7 +38,9 @@ function actorFrom(user: { userId: string; email: string; role: string }, req: N
   }
 }
 
-export async function GET(request: NextRequest, context: RouteContext) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -59,7 +62,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
 }
 
-export async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -102,7 +107,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 }
 
-export async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {

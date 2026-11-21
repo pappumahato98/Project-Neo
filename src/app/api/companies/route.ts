@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
@@ -13,7 +14,9 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
  *  GET  /api/companies?search= → { companies: [...] }   (name ▲, take 100)
  *  POST /api/companies         → 201 { company }        (name required, unique per property)
  */
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -45,7 +48,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

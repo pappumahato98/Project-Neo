@@ -7,6 +7,7 @@ import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
 import { logActivityAsync } from '@/lib/security/activity-log'
 import { getHotelNow } from '@/lib/timezone'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Hotel timezone helper (replaces manual offset math)
 function getNepalToday(): Date {
@@ -79,7 +80,9 @@ async function generateDemandCalendar(propertyId: string) {
   return days
 }
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -145,7 +148,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

@@ -3,10 +3,13 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { requireDb, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { fetchAlerts } from '../_data'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 30
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof globalThis.Response) return auth
 

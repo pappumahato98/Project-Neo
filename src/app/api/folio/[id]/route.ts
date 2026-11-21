@@ -5,9 +5,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { postRoomRevenue, postFolioCharge, postFolioSettlement, postVoidReversal, postVoidPaymentReversal } from '@/lib/accounting/auto-post'
 import { recalcReservationTotals } from '@/lib/room-rate-auto-post'
 import { cachedError, cachedJson, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET: Fetch a single folio with full transaction & payment history
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -46,7 +49,9 @@ export async function GET(
 }
 
 // POST: Post a new charge or record a payment
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -196,7 +201,9 @@ export async function POST(
 }
 
 // DELETE: Void a transaction or payment (soft delete)
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -399,7 +406,9 @@ export async function DELETE(
   }
 }
 
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

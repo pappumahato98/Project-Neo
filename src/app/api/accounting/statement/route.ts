@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * GET /api/accounting/statement
@@ -11,7 +12,9 @@ import { cachedJson, cachedError } from '@/lib/api-response'
  * Returns: opening balance, all posted journal lines for that account in date order
  * with running balance, and closing balance.
  */
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

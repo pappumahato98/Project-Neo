@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/room-rate-posts/pending — Get pending rate posts for today
 // Finds all checked_in reservations missing today's room rate post
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

@@ -3,8 +3,11 @@ import { db, awaitSchemaSync } from '@/lib/db'
 import { requireAuth, getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { logSecurityEvent } from '@/lib/security'
 import { verifyPassword, hashPassword, isLegacyHash } from '@/lib/security/password'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   // Require authenticated session
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth

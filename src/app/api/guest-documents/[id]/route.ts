@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Fields allowed to be updated via PATCH
 const ALLOWED_FIELDS = new Set([
@@ -23,7 +24,9 @@ const DATE_FIELDS = ['docExpiry', 'issueDate'] as const
  * GET /api/guest-documents/[id]
  * Fetch a single guest document by ID.
  */
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -63,7 +66,9 @@ export async function GET(
  * PATCH /api/guest-documents/[id]
  * Update guest document fields.
  */
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -128,7 +133,9 @@ export async function PATCH(
  * DELETE /api/guest-documents/[id]
  * Delete a guest document.
  */
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

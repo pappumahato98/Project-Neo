@@ -12,12 +12,15 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError } from '@/lib/api-response'
 import { verifySecret, SecretAccessError, type ActorContext } from '@/lib/secrets'
 import { sanitizeErrorMessage } from '@/lib/secrets/masking'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 60
 
 type RouteContext = { params: Promise<{ id: string }> }
 
-export async function POST(request: NextRequest, context: RouteContext) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {

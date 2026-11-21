@@ -5,9 +5,12 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET: List invoices with filters and stats ─────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -182,7 +185,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Create invoice with line items ──────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -299,7 +304,9 @@ export async function POST(request: NextRequest) {
 }
 
 // ─── PATCH: Update invoice with status transitions ─────────────────────
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -405,7 +412,9 @@ export async function PATCH(request: NextRequest) {
 }
 
 // ─── DELETE: Cancel invoice (soft delete) ──────────────────────────────
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 

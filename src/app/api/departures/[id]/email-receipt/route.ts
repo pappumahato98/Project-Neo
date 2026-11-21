@@ -4,9 +4,12 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { formatDateShort } from '@/lib/nepal-standards'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // POST /api/departures/[id]/email-receipt — Send checkout receipt to guest email
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

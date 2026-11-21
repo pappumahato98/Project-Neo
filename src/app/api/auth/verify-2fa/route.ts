@@ -14,6 +14,7 @@ import {
 import { generateCsrfToken } from '@/lib/auth/csrf'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Demo TOTP code for testing — ONLY works in non-production environments
 // AND only together with a valid, server-signed 2FA pending token (i.e. the
@@ -60,7 +61,9 @@ function verifyTOTP(secret: string, code: string): boolean {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const clientIp = getClientIp(request)
 
   try {

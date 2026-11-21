@@ -15,6 +15,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDriveClient, isGoogleDriveConfigured, getServiceAccountEmail, ensureMeridianFolderStructure } from '@/lib/google-drive'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Setup Instructions (Simplified) ────────────────────────────────
 
@@ -42,7 +43,9 @@ const SETUP_STEPS = [
 
 // ─── GET: Return setup status and instructions ─────────────────────
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -92,7 +95,9 @@ export async function GET(req: NextRequest) {
 
 // ─── POST: Validate and test Google Drive credentials ──────────────
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin'])
   if (auth instanceof NextResponse) return auth
 

@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Fields allowed to be updated via PATCH
 const ALLOWED_FIELDS = new Set([
@@ -33,7 +34,9 @@ const ALLOWED_FIELDS = new Set([
 
 const DATE_FIELDS = ['checkIn', 'checkOut'] as const
 
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -70,7 +73,9 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -342,7 +347,9 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

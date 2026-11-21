@@ -3,6 +3,7 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { db, withPoolRetry, resolvePropertyId } from '@/lib/db'
 import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface PaymentMethodSummary {
@@ -63,7 +64,9 @@ function round2(n: number): number {
 }
 
 // ─── GET Handler ───────────────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
 

@@ -3,11 +3,14 @@ import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolveProperty
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 60
 
 // PATCH /api/room-types/[id] — Update a room type
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -40,7 +43,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 }
 
 // DELETE /api/room-types/[id] — Delete a room type
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

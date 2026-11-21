@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
 // ─── GET: List delivery history for a webhook (paginated) ────────
-export async function GET(request: NextRequest, context: RouteContext) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest, context: RouteContext) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

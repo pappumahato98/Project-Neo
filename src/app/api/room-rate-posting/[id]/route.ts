@@ -3,6 +3,7 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Recalculate folio balance ────────────────────────────
 async function recalcFolioBalance(folioId: string) {
@@ -59,7 +60,9 @@ async function recalcReservationTotals(reservationId: string) {
 // PATCH /api/room-rate-posting/[id]
 // Void a specific rate posting and its folio transactions
 // ──────────────────────────────────────────────────────────
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {

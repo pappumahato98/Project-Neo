@@ -4,6 +4,7 @@ import { hashRefreshToken, getClearRefreshCookie, REFRESH_COOKIE_NAME, parseCook
 import { invalidateAllCache } from '@/lib/cache'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * Build a Set-Cookie header string to clear the CSRF cookie.
@@ -15,7 +16,9 @@ function getClearCsrfCookie(): string {
 
 // ─── POST /api/auth/logout ────────────────────────────────────
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const cookies = parseCookies(req.headers.get('cookie') || '')
   const rawToken = cookies.get(REFRESH_COOKIE_NAME)
 

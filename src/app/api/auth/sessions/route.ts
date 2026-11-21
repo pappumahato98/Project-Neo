@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
 import { logSecurityEvent } from '@/lib/security/audit'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/auth/sessions — Fetch user's active sessions and security events
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -73,7 +76,9 @@ export async function GET(req: NextRequest) {
 }
 
 // DELETE /api/auth/sessions — Revoke ALL refresh tokens for the user (logout all devices)
-export async function DELETE(req: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

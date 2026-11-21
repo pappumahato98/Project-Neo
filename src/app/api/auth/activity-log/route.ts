@@ -2,10 +2,13 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { getOrSet } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/auth/activity-log — Fetch activity log
 // Users can only see their own logs; admins can see all or filter by userId
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 
@@ -75,7 +78,9 @@ export async function GET(req: NextRequest) {
 
 // POST /api/auth/activity-log — Log an activity
 // Uses session-derived userId; ignores any userId in the body
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

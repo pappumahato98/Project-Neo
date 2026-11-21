@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto'
 import { TOTP } from 'otpauth'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { db } from '@/lib/db'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Generate a new TOTP secret for a user
 function generateTOTPSecretInner(email: string) {
@@ -31,7 +32,9 @@ function generateBackupCodesInner(): string[] {
  * Generates a new TOTP secret and backup codes for the authenticated user.
  * The secret is NOT enabled until verified via /api/auth/verify-2fa.
  */
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

@@ -3,9 +3,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { getCacheStats, invalidateAllCache, invalidateCache } from '@/lib/cache'
 import { cachedJson, cachedError } from '@/lib/api-response'
 import { isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/admin/cache ─────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -36,7 +39,9 @@ export async function GET(request: NextRequest) {
 
 // ─── DELETE /api/admin/cache ──────────────────────────────────
 // Clear cache: all, or by prefix
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

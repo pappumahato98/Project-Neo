@@ -4,11 +4,14 @@ import { getOrSet } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/admin/audit-logs ────────────────────────────────
 // List activity logs with filtering (userId, action, dateFrom, dateTo, search).
 // Pagination support. Admin only.
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

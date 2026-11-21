@@ -4,10 +4,13 @@ import { afterMutation, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { isSuperAdmin, SUPER_ADMIN_EMAILS } from '@/lib/auth/super-admins'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/auth/users/[id] ─────────────────────────────────
 // Get single user with activity log count. Admin + gm (view access).
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -63,7 +66,9 @@ export async function GET(
 // Super admin emails cannot have their role downgraded or be deactivated.
 // Uses centralized config from @/lib/auth/super-admins.
 
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -135,7 +140,9 @@ export async function PATCH(
 
 // ─── DELETE /api/auth/users/[id] ──────────────────────────────
 // Deactivate user (set active: false). Admin only. Cannot deactivate self.
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

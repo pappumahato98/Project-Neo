@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Helper: read tax/service charge settings from DB
 async function getSettingsMap() {
@@ -21,7 +22,9 @@ async function getSettingsMap() {
 }
 
 // POST /api/room-rate-posts — Create room rate post(s)
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -138,7 +141,9 @@ export async function POST(request: NextRequest) {
 }
 
 // GET /api/room-rate-posts — List rate posts
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

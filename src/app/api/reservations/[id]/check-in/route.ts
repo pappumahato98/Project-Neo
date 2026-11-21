@@ -5,9 +5,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
 import { notifyHub } from '@/lib/notify-hub'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // POST /api/reservations/[id]/check-in — Enhanced check-in endpoint
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

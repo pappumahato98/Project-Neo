@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, getOrSet, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Default feature flags seeded on first access
 const DEFAULT_FLAGS = [
@@ -32,7 +33,9 @@ async function ensureDefaultFlags() {
 }
 
 // ─── GET /api/admin/feature-flags ─────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -55,7 +58,9 @@ export async function GET(request: NextRequest) {
 
 // ─── PUT /api/admin/feature-flags ─────────────────────────────
 // Update a single feature flag
-export async function PUT(request: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

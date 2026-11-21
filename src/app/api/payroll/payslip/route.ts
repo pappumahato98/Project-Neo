@@ -4,8 +4,11 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 import { getSalaryBreakdown } from '@/lib/nepal-compliance/payroll-engine'
 import type { MaritalStatus } from '@/lib/nepal-compliance/tax-engine'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {

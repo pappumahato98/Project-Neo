@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, getOrSet, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // In-memory backup history (production would use object storage)
 interface BackupRecord {
@@ -18,7 +19,9 @@ const backupHistory: BackupRecord[] = []
 const backupConfig = { schedule: 'daily' as 'daily' | 'weekly' | 'off', retention: 7, location: '/var/backups/meridian' }
 
 // ─── GET /api/admin/backup ────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -55,7 +58,9 @@ export async function GET(request: NextRequest) {
 
 // ─── POST /api/admin/backup ───────────────────────────────────
 // Trigger a new backup
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -113,7 +118,9 @@ export async function POST(request: NextRequest) {
 
 // ─── PUT /api/admin/backup ────────────────────────────────────
 // Update backup configuration
-export async function PUT(request: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

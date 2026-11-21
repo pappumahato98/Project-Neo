@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cancelInvoice } from '@/lib/nepal-compliance/invoice-rules'
 import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── POST: Cancel an invoice (IRD-compliant, no deletion) ──────────
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   try {
     const auth = await requireAuth(request, ['admin', 'manager', 'gm'])
     if (auth instanceof NextResponse) return auth

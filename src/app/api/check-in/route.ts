@@ -4,6 +4,7 @@ import { getSettingsMap, afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { autoPostRoomRates } from '@/lib/room-rate-auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Generate unique 8-char alphanumeric confirmation number ───
 async function generateConfirmationNo(): Promise<string> {
@@ -91,7 +92,9 @@ interface CheckInRequestBody {
   propertyId?: string
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

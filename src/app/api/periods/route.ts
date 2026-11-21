@@ -6,9 +6,12 @@ import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { postPeriodCloseEntries } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET: List accounting periods with journal entry counts ────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -87,7 +90,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Create/open a new accounting period ──────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -158,7 +163,9 @@ export async function POST(request: NextRequest) {
 }
 
 // ─── PATCH: Close a period ──────────────────────────────────────────────
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 

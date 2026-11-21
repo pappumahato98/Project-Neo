@@ -16,6 +16,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { createSecret, getSecretStats, listSecrets, SecretAccessError, SECRET_ENVIRONMENTS, type ActorContext, type SecretEnvironment } from '@/lib/secrets'
 import { sanitizeErrorMessage } from '@/lib/secrets/masking'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 60
 
@@ -29,7 +30,9 @@ function actorFrom(user: { userId: string; email: string; role: string }, req: N
   }
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -53,7 +56,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {

@@ -20,10 +20,13 @@ import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { listKeyVersions, rotateMasterKey, revokeKeyVersion } from '@/lib/secrets/keyring'
 import { isAwsKmsConfigured, getAwsVaultConfig } from '@/lib/secrets/providers/aws'
 import { sanitizeErrorMessage } from '@/lib/secrets/masking'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 120 // master-key rotation re-wraps many DEKs
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -43,7 +46,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
   try {

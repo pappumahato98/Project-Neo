@@ -3,6 +3,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, getOrSet, invalidateAllCache, getCacheStats } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Server start time for uptime calculation
 const serverStartTime = Date.now()
@@ -10,7 +11,9 @@ const serverStartTime = Date.now()
 // ─── GET /api/admin/system ────────────────────────────────────
 // Return system health info (DB stats, user counts, recent activity counts,
 // server uptime). Admin only.
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -94,7 +97,9 @@ export async function GET(request: NextRequest) {
 // ─── POST /api/admin/system ───────────────────────────────────
 // System actions based on `action` field. Admin only.
 // Actions: clear-cache, backup-db, optimize-db
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

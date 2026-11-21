@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/auth/property-preference ─────────────────────────
 // Returns the last selected propertyId for the current user based on
 // their IP address. Used to auto-select a property on re-login from
 // the same device/network.
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const authResult = await requireAuth(req)
   if (authResult instanceof NextResponse) return authResult
   const { user } = authResult
@@ -61,7 +64,9 @@ export async function GET(req: NextRequest) {
 // their current IP address. Called when the user selects a property
 // in the PropertySelectorDialog.
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const authResult = await requireAuth(req)
   if (authResult instanceof NextResponse) return authResult
   const { user } = authResult

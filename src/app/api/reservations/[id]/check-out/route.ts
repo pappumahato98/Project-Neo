@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { broadcastEvent } from '@/lib/broadcast'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * POST /api/reservations/[id]/check-out
@@ -16,7 +17,9 @@ import { broadcastEvent } from '@/lib/broadcast'
  * 5. Update reservation status to checked_out
  * 6. Trigger folio settlement auto-post to accounting
  */
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

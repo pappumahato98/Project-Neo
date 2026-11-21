@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   // SECURITY FIX (C-4): this endpoint previously had NO authentication —
   // the proxy's Bearer-presence check is defeated by any garbage token
   // ("Bearer x"). It exposes the full security-event log (IPs, user agents,

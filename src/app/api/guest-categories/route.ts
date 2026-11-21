@@ -4,13 +4,16 @@ import { healAndRetry } from '@/lib/schema-heal'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /** Default Guest/Company Profile categories (user request). Seeded per
  *  property on first list so every hotel starts with the standard set. */
 const DEFAULT_CATEGORIES = ['Individual', 'Company', 'Staff', 'Bank', 'Wallet']
 
 // GET /api/guest-categories — list categories for the active property
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -45,7 +48,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/guest-categories — create a custom category ("+" button)
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

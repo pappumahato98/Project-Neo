@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { getHotelStartOfDay, getHotelNow } from '@/lib/timezone'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * GET /api/operations/activity — user-wise work records for the
@@ -38,7 +39,9 @@ const FEED_LIMIT = 60
 // A user counts as "online" if they worked within the last 5 minutes
 const ONLINE_WINDOW_MS = 5 * 60 * 1000
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   // User activity of the whole staff is management-level data.
   const auth = await requireAuth(req, ['admin', 'gm', 'manager', 'supervisor'])
   if (auth instanceof NextResponse) return auth

@@ -7,6 +7,7 @@ import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { getSalaryBreakdown, type CompanyFundType } from '@/lib/nepal-compliance/payroll-engine'
 import type { MaritalStatus } from '@/lib/nepal-compliance/tax-engine'
 import { postPayrollRun } from '@/lib/accounting/auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * Payroll run pipeline — generates engine-computed payroll for every active
@@ -40,7 +41,9 @@ function isStatutory(name: string): boolean {
   return STATUTORY_PATTERNS.some((p) => p.test(name))
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -226,7 +229,9 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 

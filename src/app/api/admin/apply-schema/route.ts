@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { apiForbidden } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * POST /api/admin/apply-schema
@@ -14,7 +15,9 @@ import { apiForbidden } from '@/lib/api-response'
  *   { action: 'apply' }   — Apply all missing columns/tables
  *   { action: 'full-sync' } — Run prisma db push via child process
  */
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   if (auth.user.role !== 'admin') {

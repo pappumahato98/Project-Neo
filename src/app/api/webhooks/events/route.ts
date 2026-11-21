@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 import { WEBHOOK_EVENTS } from '@/lib/webhooks'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Available Event Types with Descriptions ─────────────────────
 const EVENT_DESCRIPTIONS: Record<string, { description: string; category: string; exampleData: Record<string, unknown> }> = {
@@ -88,7 +89,9 @@ const EVENT_DESCRIPTIONS: Record<string, { description: string; category: string
 }
 
 // ─── GET: List all available event types ─────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

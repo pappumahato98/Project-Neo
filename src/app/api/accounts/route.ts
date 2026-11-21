@@ -4,6 +4,7 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const VALID_TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const
 
@@ -82,7 +83,9 @@ const DEFAULT_CHART_OF_ACCOUNTS = [
   { code: '5900', name: 'Travel & Entertainment', type: 'expense', subtype: 'admin', description: 'Staff travel and business entertainment' },
 ]
 
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin', 'gm'])
   if (auth instanceof NextResponse) return auth
 
@@ -307,7 +310,9 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin', 'gm']) // Any authenticated user can edit accounts
   if (auth instanceof NextResponse) return auth
 
@@ -346,7 +351,9 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req, ['admin', 'gm']) // Any authenticated user can create accounts
   if (auth instanceof NextResponse) return auth
 

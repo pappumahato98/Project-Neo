@@ -3,12 +3,15 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const VALID_FOLIO_TYPES = ['guest', 'company', 'comp', 'master']
 
 // POST /api/folio/[id]/split
 // Moves selected transactions to a new folio of the specified type.
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

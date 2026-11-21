@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { onPermissionEvent, getRecentPermissionEvents, getListenerCount } from '@/lib/permission-event-bus'
 import { verifyAccessToken } from '@/lib/auth/token'
 import { apiUnauthorized } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,7 +57,9 @@ async function authenticateSSE(request: NextRequest): Promise<{ userId: string; 
   }
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const user = await authenticateSSE(request)
   if (!user) {
     return apiUnauthorized()

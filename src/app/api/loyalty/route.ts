@@ -5,6 +5,7 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Helpers ────────────────────────────────────────────────────────
 
@@ -16,7 +17,9 @@ function computeTier(points: number): string {
 }
 
 // ─── GET: List Loyalty Transactions ──────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -103,7 +106,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Create Loyalty Transaction ────────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

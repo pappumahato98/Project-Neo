@@ -5,9 +5,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { getSettingsMap } from '@/lib/cache'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET — Fetch single POS order ──────────────────────────────
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -43,7 +46,9 @@ export async function GET(
 }
 
 // ─── PATCH — Update order, including void/refund actions ───────
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -243,7 +248,9 @@ export async function PATCH(
 }
 
 // ─── DELETE — Delete POS order ────────────────────────────────
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {

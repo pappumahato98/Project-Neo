@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * GET /api/config/realtime
@@ -11,7 +12,9 @@ import { requireAuth } from '@/lib/security/auth-helpers'
  *   2. Meta tags injected by layout.tsx (zero-hop, secure — not in NEXT_PUBLIC_)
  *   3. This API fallback (one HTTP round-trip)
  */
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   // Require authentication to prevent credential exposure
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth

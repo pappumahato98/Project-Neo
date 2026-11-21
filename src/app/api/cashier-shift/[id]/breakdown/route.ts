@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
 import { db, resolvePropertyId } from '@/lib/db'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Payment method labels for display
 const METHOD_LABELS: Record<string, string> = {
@@ -22,7 +23,9 @@ const CARD_TYPE_LABELS: Record<string, string> = {
   amex: 'American Express',
 }
 
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

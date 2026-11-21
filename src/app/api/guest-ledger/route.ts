@@ -5,12 +5,15 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { postRoomRevenue, postFolioCharge, postFolioSettlement } from '@/lib/accounting/auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Default tax rate ────────────────────────────────────
 const DEFAULT_TAX_RATE = NEPAL_VAT_RATE
 
 // ─── GET: Aggregate guest ledger across all folios ───────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -246,7 +249,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Post a charge or payment to a guest's open folio ─
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

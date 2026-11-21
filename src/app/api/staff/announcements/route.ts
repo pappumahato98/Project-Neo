@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/staff/announcements - Get announcements
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -34,7 +37,9 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/staff/announcements - Create announcement
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {
@@ -71,7 +76,9 @@ export async function POST(req: NextRequest) {
 }
 
 // PUT /api/staff/announcements - Update announcement (pin, expire, etc.)
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   // SECURITY FIX (H-5): this handler previously had NO auth call — any caller
   // with a garbage Bearer header could edit pinned staff-wide announcements
   // (a ready-made internal phishing vector).

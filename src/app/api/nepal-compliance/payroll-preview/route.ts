@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { getSalaryBreakdown, calculateGratuity, calculateInsuranceDeduction, calculateCIT, validateMinimumSalary, type CompanyFundType, type MaritalStatus } from '@/lib/nepal-compliance/payroll-engine'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── POST: Preview full payroll ─────────────────────────────────────────
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

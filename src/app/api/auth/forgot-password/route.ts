@@ -5,10 +5,13 @@ import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import { isDatabaseError } from '@/lib/auth/fallback-users'
 import { sendPasswordResetEmail } from '@/lib/email/smtp'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── POST /api/auth/forgot-password ─────────────────────────────
 
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   try {
     // Rate limit: 3 requests per 15 minutes per IP
     const rateErr = await checkRateLimit(req, 'auth:forgot-password')

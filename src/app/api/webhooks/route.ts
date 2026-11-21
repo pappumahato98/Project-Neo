@@ -4,9 +4,12 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { generateSecret, WEBHOOK_EVENTS } from '@/lib/webhooks'
 import { encryptIfNeeded } from '@/lib/security/encrypt'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET: List all webhook subscriptions ─────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -49,7 +52,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST: Create a new webhook subscription ─────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

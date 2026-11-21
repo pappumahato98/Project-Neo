@@ -8,12 +8,15 @@ import {
 import { db } from '@/lib/db'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 type VATRegisterType = 'sales' | 'purchase' | 'sales_return' | 'purchase_return'
 
 // ─── GET: VAT register entries or VAT return report ──────────────────
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ── Helpers ──────────────────────────────────────────────────
 async function generateGRNNumber(propertyId: string): Promise<string> {
@@ -21,7 +22,9 @@ async function generateGRNNumber(propertyId: string): Promise<string> {
   return `${prefix}${String(nextNum).padStart(3, '0')}`
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 
@@ -84,7 +87,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
 

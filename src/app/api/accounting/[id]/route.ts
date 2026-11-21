@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const BALANCE_TOLERANCE = 0.01
 
@@ -23,7 +24,9 @@ function validateBalance(lines: Array<{ debit: number; credit: number }>): { val
   }
 }
 
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -69,7 +72,9 @@ export async function GET(
   }
 }
 
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -221,7 +226,9 @@ export async function PATCH(
  * POST /api/accounting/[id] — Post the journal entry (draft → posted)
  * Only admin, gm, or manager can post.
  */
-export async function POST(
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -286,7 +293,9 @@ export async function POST(
  * DELETE /api/accounting/[id] — Void the journal entry (soft delete)
  * Sets status to 'voided' instead of hard-deleting.
  */
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {

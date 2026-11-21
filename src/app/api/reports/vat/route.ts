@@ -3,6 +3,7 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { db, resolvePropertyId } from '@/lib/db'
 import { getOrSet, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface VATLine {
@@ -75,7 +76,9 @@ function classifyVATDirection(code: string, name: string): 'output' | 'input' | 
 }
 
 // ─── GET Handler ───────────────────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
 

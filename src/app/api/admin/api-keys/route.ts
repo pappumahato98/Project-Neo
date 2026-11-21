@@ -4,9 +4,12 @@ import { afterMutation, getOrSet, invalidateCache } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import crypto from 'crypto'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/admin/api-keys ──────────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -35,7 +38,9 @@ export async function GET(request: NextRequest) {
 
 // ─── POST /api/admin/api-keys ─────────────────────────────────
 // Create a new API key
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -94,7 +99,9 @@ export async function POST(request: NextRequest) {
 
 // ─── DELETE /api/admin/api-keys ───────────────────────────────
 // Revoke an API key
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

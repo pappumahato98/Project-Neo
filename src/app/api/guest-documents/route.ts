@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Valid document types ─────────────────────────────────
 const VALID_DOC_TYPES = new Set([
@@ -15,7 +16,9 @@ const VALID_DOC_TYPES = new Set([
  * GET /api/guest-documents?reservationId=xxx
  * Fetch all guest documents for a reservation, sorted by createdAt desc.
  */
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -62,7 +65,9 @@ export async function GET(request: NextRequest) {
  * POST /api/guest-documents
  * Create a new guest document record.
  */
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

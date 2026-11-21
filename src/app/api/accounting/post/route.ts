@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Account code constants ─────────────────────────────────────────────
 // MUST stay aligned with the canonical chart seeded by /api/accounting/setup
@@ -458,7 +459,9 @@ async function generateAndCreateEntry(
   }
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request) // Any authenticated user can post journal entries
   if (auth instanceof NextResponse) return auth
 

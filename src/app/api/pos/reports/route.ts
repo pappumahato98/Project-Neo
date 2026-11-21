@@ -18,6 +18,7 @@ import type {
   StaffSalesRow,
   VoidRow,
 } from '@/components/modules/pos/pos-data'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
  * POS reports — GET /api/pos/reports?type=…&from=YYYY-MM-DD&to=YYYY-MM-DD&outletId=…
@@ -91,7 +92,9 @@ function itemsValue(order: ReportOrder, excludeComp = false): number {
 
 const settleTime = (o: ReportOrder): number => (o.settledAt ?? o.createdAt).getTime()
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

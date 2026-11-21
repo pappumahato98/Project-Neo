@@ -25,6 +25,7 @@ import {
   listFiles,
   ensureMeridianFolderStructure,
 } from '@/lib/google-drive'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 /** Maximum serverless function duration (seconds) */
 export const maxDuration = 60
@@ -155,7 +156,9 @@ async function exportDatabase(): Promise<Record<string, unknown>> {
 /**
  * POST /api/drive/backup — Create a database backup on Google Drive.
  */
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   // Auth check — admin only
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
@@ -245,7 +248,9 @@ export async function POST(request: NextRequest) {
 /**
  * GET /api/drive/backup — List recent backups from Google Drive.
  */
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   // Auth check — admin only
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth

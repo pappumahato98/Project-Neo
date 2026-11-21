@@ -5,12 +5,15 @@ import { afterMutation, invalidateCache } from '@/lib/cache'
 import { requireAuth, getClientIp, getClientUA } from '@/lib/security/auth-helpers'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── PUT /api/auth/users/[id]/reset-password ───────────────────
 // Admin direct password reset (no email/token needed).
 // Sets new password hash, revokes all refresh tokens, invalidates
 // pending password resets, logs security event.
-export async function PUT(
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

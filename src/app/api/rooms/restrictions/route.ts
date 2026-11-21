@@ -4,9 +4,12 @@ import { getOrSet, afterMutation, propertyCacheKey } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, clearCacheHeaders } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET — List room restrictions ─────────────────────────────
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -46,7 +49,9 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── POST — Create room restriction ───────────────────────────
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   try {

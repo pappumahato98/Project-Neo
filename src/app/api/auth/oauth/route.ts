@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 const VALID_PROVIDERS = ['google', 'github', 'microsoft'] as const
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   try {
     const body = await request.json()
     const { provider } = body as { provider?: string }

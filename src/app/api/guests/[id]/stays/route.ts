@@ -2,9 +2,12 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/guests/[id]/stays — Fetch guest's past and current stays
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

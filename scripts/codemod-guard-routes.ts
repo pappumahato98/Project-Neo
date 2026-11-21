@@ -1,63 +1,138 @@
 /**
- * One-shot codemod: wrap the exported route handlers of every module's
- * primary API route with the resilience guard (microservice isolation).
+ * Codemod v2 — wrap EVERY route handler under resilience-catalog module
+ * prefixes with withModuleResilience (microservice fault isolation).
  *
+ * Handles all handler shapes in this codebase:
  *   export async function GET(request: NextRequest) {
- * becomes
+ *   export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+ *   export async function PATCH(
+ *     request: NextRequest,
+ *     { params }: { params: Promise<{ id: string }> }
+ *   ) {
+ *   export async function GET(request: NextRequest, context: RouteContext) {
+ *
+ * Transformation (function declarations hoist, so the const wrapper sits above):
  *   export const GET = withModuleResilience(GETHandler)
  *
  *   async function GETHandler(request: NextRequest) {
  *
- * (function declarations hoist, so the const wrapper can sit above).
- * Adds the guard import after the last existing import.
+ * Skips:
+ *   · files already guarded (withModuleResilience / withApiCatch)
+ *   · absolute recovery paths (auth/login, auth/refresh) — zero added deps
+ *   · platform/recovery dirs (system, health, ping, seed, db-setup, debug…)
  */
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync, writeFileSync, readdirSync, statSync } from 'fs'
+import { join } from 'path'
 
-const FILES = [
-  'src/app/api/dashboard/route.ts',
-  'src/app/api/front-desk/dashboard/route.ts',
-  'src/app/api/rooms/route.ts',
-  'src/app/api/operations/route.ts',
-  'src/app/api/pos/route.ts',
-  'src/app/api/housekeeping/route.ts',
-  'src/app/api/guests/route.ts',
-  'src/app/api/employees/route.ts',
-  'src/app/api/staff/dashboard/route.ts',
-  'src/app/api/accounting/route.ts',
-  'src/app/api/inventory/route.ts',
-  'src/app/api/work-orders/route.ts',
-  'src/app/api/rate-plans/route.ts',
-  'src/app/api/channels/route.ts',
-  'src/app/api/notifications/route.ts',
-]
+const API_ROOT = 'src/app/api'
+
+/** module key → dirs under src/app/api (walked recursively) */
+const MODULE_DIRS: Record<string, string[]> = {
+  dashboard: ['dashboard'],
+  'front-desk': [
+    'front-desk', 'reservations', 'folio', 'check-in', 'guest-ledger',
+    'waitlist', 'departures', 'room-moves', 'wake-up-calls', 'guest-documents',
+  ],
+  rooms: ['rooms', 'room-types', 'room-rate-posting', 'room-rate-posts'],
+  operations: ['operations', 'cashier-shift', 'calendar'],
+  pos: ['pos', 'outlets', 'banquet-orders', 'events'],
+  housekeeping: ['housekeeping', 'lost-found'],
+  crm: ['guests', 'loyalty', 'campaigns', 'guest-categories', 'companies', 'support-tickets'],
+  hr: [
+    'employees', 'attendance', 'payroll', 'leave', 'overtime', 'departments',
+    'salary-structures', 'recruitment', 'training', 'performance', 'grievances',
+    'disciplinary-actions', 'shift-exchange', 'schedules', 'employee-documents',
+    'tds-deductions',
+  ],
+  staff: ['staff'],
+  accounting: [
+    'accounting', 'accounts', 'invoices', 'budget', 'trial-balance', 'cash-flow',
+    'reconciliation', 'periods', 'fixed-assets', 'bank-accounts', 'profit-centers',
+    'cost-centers', 'cost-allocations', 'audit-trail', 'tax-returns', 'vendors',
+    'revenue', 'nepal-compliance', 'reports',
+  ],
+  inventory: ['inventory', 'requisitions'],
+  maintenance: ['work-orders', 'assets'],
+  'channel-manager': ['channels', 'channel-bookings', 'webhooks'],
+  revenue: ['rate-plans', 'competitors'],
+  admin: ['admin', 'settings', 'config', 'properties', 'drive'],
+  auth: ['auth', 'security-events'],
+  notifications: ['notifications'],
+}
+
+/** Absolute recovery paths — never wrapped (must have zero added deps) */
+const RECOVERY_FILES = new Set([
+  'auth/login/route.ts',
+  'auth/refresh/route.ts',
+])
 
 const IMPORT = "import { withModuleResilience } from '@/lib/resilience/guard'"
-const HANDLER_RE = /^export async function (GET|POST|PATCH|PUT|DELETE)\((request|req): NextRequest\) \{$/gm
+const HANDLER_RE = /^export async function (GET|POST|PATCH|PUT|DELETE|HEAD|OPTIONS)\(/gm
 
-let changed = 0
-for (const file of FILES) {
-  let src = readFileSync(file, 'utf8')
-  if (src.includes('withModuleResilience')) {
-    console.log(`skip (already guarded): ${file}`)
-    continue
+function walk(dir: string, out: string[] = []): string[] {
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return out
   }
-  const before = src
-  src = src.replace(HANDLER_RE, (_m, verb: string, param: string) =>
-    `export const ${verb} = withModuleResilience(${verb}Handler)\n\nasync function ${verb}Handler(${param}: NextRequest) {`)
-  if (src === before) {
-    console.log(`WARN no handlers matched: ${file}`)
-    continue
+  for (const entry of entries) {
+    const full = join(dir, entry)
+    let st
+    try {
+      st = statSync(full)
+    } catch {
+      continue
+    }
+    if (st.isDirectory()) walk(full, out)
+    else if (entry === 'route.ts') out.push(full)
   }
-  // insert import after the last import line
-  const lines = src.split('\n')
-  let lastImport = -1
-  for (let i = 0; i < lines.length; i++) {
-    if (/^import /.test(lines[i])) lastImport = i
-  }
-  if (lastImport === -1) lines.unshift(IMPORT)
-  else lines.splice(lastImport + 1, 0, IMPORT)
-  writeFileSync(file, lines.join('\n'))
-  console.log(`guarded: ${file}`)
-  changed++
+  return out
 }
-console.log(`\n${changed}/${FILES.length} files wrapped`)
+
+let guarded = 0
+let skippedDone = 0
+let skippedRecovery = 0
+let noMatch: string[] = []
+
+for (const [key, dirs] of Object.entries(MODULE_DIRS)) {
+  for (const dir of dirs) {
+    const files = walk(join(API_ROOT, dir))
+    for (const file of files) {
+      const rel = file.replace(`${API_ROOT}/`, '')
+      if (RECOVERY_FILES.has(rel)) {
+        skippedRecovery++
+        continue
+      }
+      let src = readFileSync(file, 'utf8')
+      if (src.includes('withModuleResilience') || src.includes('withApiCatch')) {
+        skippedDone++
+        continue
+      }
+      const before = src
+      src = src.replace(HANDLER_RE, (_m, verb: string) =>
+        `export const ${verb} = withModuleResilience(${verb}Handler)\n\nasync function ${verb}Handler(`)
+      if (src === before) {
+        noMatch.push(`${key}: ${rel}`)
+        continue
+      }
+      // insert import after the last import line
+      const lines = src.split('\n')
+      let lastImport = -1
+      for (let i = 0; i < lines.length; i++) {
+        if (/^import /.test(lines[i])) lastImport = i
+      }
+      if (lastImport === -1) lines.unshift(IMPORT)
+      else lines.splice(lastImport + 1, 0, IMPORT)
+      writeFileSync(file, lines.join('\n'))
+      guarded++
+      console.log(`guarded [${key}] ${rel}`)
+    }
+  }
+}
+
+console.log(`\n${guarded} files wrapped · ${skippedDone} already guarded · ${skippedRecovery} recovery paths skipped`)
+if (noMatch.length) {
+  console.log(`\nNO HANDLER MATCH in ${noMatch.length} files (inspect manually):`)
+  for (const f of noMatch) console.log(`  ${f}`)
+}

@@ -4,6 +4,7 @@ import { afterMutation, getOrSet } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { emitPermissionEvent } from '@/lib/permission-event-bus'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Default Role-Based Permissions ─────────────────────────────
 // Maps each role to a feature → permission-level grid.
@@ -237,7 +238,9 @@ async function buildUserPermissions(
 // ─── GET /api/admin/staff-permissions ───────────────────────────
 // Fetch permissions for a specific staff member (?userId=xxx) or
 // all staff members who have custom permission overrides.
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -318,7 +321,9 @@ export async function GET(request: NextRequest) {
 // ─── PUT /api/admin/staff-permissions ───────────────────────────
 // Save per-staff custom permission overrides.
 // Body: { userId: string, permissions: Record<string, 'full'|'view'|'none'> }
-export async function PUT(request: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 
@@ -447,7 +452,9 @@ export async function PUT(request: NextRequest) {
 // Reset a staff member's permissions back to role defaults by
 // removing their custom overrides.
 // Body: { userId: string }
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin'])
   if (auth instanceof NextResponse) return auth
 

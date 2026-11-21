@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, requireDb, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET /api/properties ─────────────────────────────────────────
 // Returns all active properties + the resolved active propertyId.
 // Used by the client store to sync from the database.
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
 
@@ -67,7 +70,9 @@ export async function GET(req: NextRequest) {
 
 // ─── POST /api/properties ────────────────────────────────────────
 // Create a new property (admin only).
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
 
@@ -125,7 +130,9 @@ export async function POST(req: NextRequest) {
 
 // ─── PUT /api/properties ─────────────────────────────────────────
 // Update an existing property (admin/gm only).
-export async function PUT(req: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
 

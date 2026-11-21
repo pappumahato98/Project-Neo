@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { validateCBMSSettings, syncFailedInvoices } from '@/lib/nepal-compliance/cbms'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET: CBMS configuration status and recent sync results ──────────
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   // SECURITY FIX (M-1): previously unauthenticated — leaked which CBMS
   // (Nepal tax-portal) credential fields are configured (config recon).
   const auth = await requireAuth(request, ['admin', 'gm'])
@@ -31,7 +34,9 @@ export async function GET(request: NextRequest) {
 
 // ─── POST: Manually trigger CBMS sync for failed invoices ───────────
 
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   try {
     const auth = await requireAuth(request, ['admin', 'manager', 'gm'])
     if (auth instanceof NextResponse) return auth

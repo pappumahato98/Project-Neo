@@ -4,9 +4,12 @@ import { afterMutation } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/guests/[id] — Fetch single guest
-export async function GET(
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -39,7 +42,9 @@ export async function GET(
 }
 
 // PATCH /api/guests/[id] — Update guest
-export async function PATCH(
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -99,7 +104,9 @@ export async function PATCH(
 }
 
 // DELETE /api/guests/[id] — Delete guest
-export async function DELETE(
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {

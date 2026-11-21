@@ -10,12 +10,15 @@ import {
   type EmploymentType,
 } from '@/lib/nepal-compliance/leave-engine'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── GET: Return all leave entitlements ────────────────────────────────
 
 const VALID_EMPLOYMENT_TYPES: EmploymentType[] = ['permanent', 'contract', 'temporary', 'probation']
 
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
 

@@ -6,6 +6,7 @@ import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { encryptIfNeeded, decrypt, isEncrypted } from '@/lib/security/encrypt'
 import { logSecurityEvent } from '@/lib/security/audit'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Sensitive Setting Keys ────────────────────────────────────────
 // Keys matching these patterns are encrypted at rest using AES-256-GCM.
@@ -294,7 +295,9 @@ async function seedDefaults(propertyId: string) {
 }
 
 // ─── GET: Fetch all settings as flat key → parsed value (cached 5 min) ────────
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
   const dbErr = await requireDb(req)
@@ -349,7 +352,9 @@ export async function GET(req: NextRequest) {
 }
 
 // ─── PUT: Upsert settings and return full settings object ───────
-export async function PUT(request: NextRequest) {
+export const PUT = withModuleResilience(PUTHandler)
+
+async function PUTHandler(request: NextRequest) {
   // SECURITY FIX (H-3): settings mutations (tax rates, SMTP/webhook/tax-portal
   // credentials, payment-acceptance flags) are admin/gm-only. Previously any
   // authenticated staff user could overwrite them — e.g. repoint smtpHost to

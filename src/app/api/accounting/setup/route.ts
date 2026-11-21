@@ -4,6 +4,7 @@ import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { DEFAULT_CHART_OF_ACCOUNTS, ensureChartOfAccounts } from '@/lib/accounting/chart-of-accounts'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const maxDuration = 60
 
@@ -14,7 +15,9 @@ export const maxDuration = 60
  * Idempotent — only creates accounts that are missing for the property.
  * This is a lightweight alternative to the full /api/seed for accounting setup.
  */
-export async function POST(req: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req) // Any authenticated user can initialize accounting
   if (auth instanceof NextResponse) return auth
 

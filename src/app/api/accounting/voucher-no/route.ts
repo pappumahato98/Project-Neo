@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // Voucher type to prefix mapping
 const VOUCHER_PREFIX: Record<string, string> = {
@@ -15,7 +16,9 @@ const VOUCHER_PREFIX: Record<string, string> = {
 
 // GET /api/accounting/voucher-no?voucherType=Receipt&fiscalYear=2082/83
 // Returns the next voucher number like "RV-82/83-01"
-export async function GET(req: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(req: NextRequest) {
   const auth = await requireAuth(req)
   if (auth instanceof NextResponse) return auth
 

@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE, formatDateShort } from '@/lib/nepal-standards'
 import { postRoomRevenue } from '@/lib/accounting/auto-post'
 import { clearCacheHeaders } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Date helpers ─────────────────────────────────────────
 function toDateOnly(d: Date): string {
@@ -74,7 +75,9 @@ async function recalcReservationTotals(reservationId: string) {
 // Posts pending charges for one or more reservations
 // Body: { reservationIds: string[] } or { postAll: true }
 // ──────────────────────────────────────────────────────────
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {

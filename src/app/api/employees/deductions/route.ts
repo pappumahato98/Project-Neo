@@ -3,9 +3,12 @@ import { db, withRetry, isPoolTimeoutError, poolTimeoutResponse, resolveProperty
 import { afterMutation } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError } from '@/lib/api-response'
+import { withModuleResilience } from '@/lib/resilience/guard'
 
 // GET /api/employees/deductions?employeeId=xxx
-export async function GET(request: NextRequest) {
+export const GET = withModuleResilience(GETHandler)
+
+async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
@@ -33,7 +36,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/employees/deductions  { employeeId, name, type, amount, frequency, isActive }
-export async function POST(request: NextRequest) {
+export const POST = withModuleResilience(POSTHandler)
+
+async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -71,7 +76,9 @@ export async function POST(request: NextRequest) {
 }
 
 // PATCH /api/employees/deductions?id=xxx  { name, type, amount, frequency, isActive }
-export async function PATCH(request: NextRequest) {
+export const PATCH = withModuleResilience(PATCHHandler)
+
+async function PATCHHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
@@ -102,7 +109,9 @@ export async function PATCH(request: NextRequest) {
 }
 
 // DELETE /api/employees/deductions?id=xxx
-export async function DELETE(request: NextRequest) {
+export const DELETE = withModuleResilience(DELETEHandler)
+
+async function DELETEHandler(request: NextRequest) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
