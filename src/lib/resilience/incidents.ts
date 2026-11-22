@@ -15,10 +15,19 @@
  *   2. best-effort write/merge into the SystemIncident table
  *   3. listing merges DB rows (source of truth) with the memory ring for
  *      incidents that could not be persisted (DB down)
+ *
+ * SELF-HEALING: every SystemIncident query is wrapped in healAndRetry —
+ * if the table is missing (PostgreSQL 42P01, e.g. a deployment whose
+ * startup sync predated this model, or a cold wake where all startup heal
+ * attempts failed), the schema is healed on demand (CREATE TABLE IF NOT
+ * EXISTS) and the query retried once. Without this, the incidents
+ * "black box" stayed volatile-only for the whole process lifetime while
+ * the DB filled with 42P01 errors.
  */
 
 import type { Prisma } from '@prisma/client'
 import { sanitizeErrorText } from '@/lib/api-error-detail'
+import { healAndRetry } from '@/lib/schema-heal'
 
 /**
  * SECURITY: incident messages are rendered in the admin Incidents UI — they
@@ -206,7 +215,7 @@ function signatureMatches(record: IncidentRecord, signature: string): boolean {
 async function persistNew(record: IncidentRecord, signature: string): Promise<void> {
   try {
     const client = await db()
-    const created = await client.systemIncident.create({
+    const created = await healAndRetry(() => client.systemIncident.create({
       data: {
         moduleKey: record.moduleKey,
         moduleName: record.moduleName,
@@ -225,7 +234,7 @@ async function persistNew(record: IncidentRecord, signature: string): Promise<vo
         occurredAt: new Date(record.occurredAt),
         lastSeenAt: new Date(record.lastSeenAt),
       },
-    })
+    }), ['SystemIncident'])
     // adopt the DB id — subsequent merges update the row
     record.id = created.id
     record.volatileOnly = false
@@ -238,7 +247,7 @@ async function mergePersist(record: IncidentRecord, signature: string): Promise<
   if (record.volatileOnly) return // never persisted; persistNew owns it
   try {
     const client = await db()
-    await client.systemIncident.update({
+    await healAndRetry(() => client.systemIncident.update({
       where: { id: record.id },
       data: {
         occurrences: { set: record.occurrences },
@@ -247,7 +256,7 @@ async function mergePersist(record: IncidentRecord, signature: string): Promise<
         severity: record.severity, // may escalate
         suggestions: JSON.stringify(record.suggestions),
       },
-    }).catch(async () => {
+    }), ['SystemIncident']).catch(async () => {
       // id not in DB (ring recovered from a different boot) — create instead
       await persistNew(record, signature)
     })
@@ -277,11 +286,11 @@ export async function listIncidents(filters: IncidentFilters = {}): Promise<Inci
     if (filters.severity && filters.severity !== 'all') where.severity = filters.severity
     if (filters.component && filters.component !== 'all') where.component = filters.component
     if (filters.moduleKey && filters.moduleKey !== 'all') where.moduleKey = filters.moduleKey
-    const rows = await client.systemIncident.findMany({
+    const rows = await healAndRetry(() => client.systemIncident.findMany({
       where,
       orderBy: [{ status: 'asc' }, { lastSeenAt: 'desc' }],
       take: limit,
-    })
+    }), ['SystemIncident'])
     dbRows = rows.map(rowToRecord)
   } catch {
     dbOk = false
@@ -310,7 +319,10 @@ export async function listIncidents(filters: IncidentFilters = {}): Promise<Inci
 export async function countOpenIncidents(): Promise<number | null> {
   try {
     const client = await db()
-    return await client.systemIncident.count({ where: { status: { not: 'resolved' } } })
+    return await healAndRetry(
+      () => client.systemIncident.count({ where: { status: { not: 'resolved' } } }),
+      ['SystemIncident'],
+    )
   } catch {
     // DB down — count from ring
     return RING.filter((r) => r.status !== 'resolved').length
@@ -335,7 +347,7 @@ export async function updateIncidentStatus(
 
   try {
     const client = await db()
-    const row = await client.systemIncident.update({
+    const row = await healAndRetry(() => client.systemIncident.update({
       where: { id },
       data: {
         status,
@@ -343,7 +355,7 @@ export async function updateIncidentStatus(
         resolvedBy: status === 'resolved' ? by : null,
         resolutionNote: note,
       },
-    })
+    }), ['SystemIncident'])
     return rowToRecord(row)
   } catch {
     return mem ?? null

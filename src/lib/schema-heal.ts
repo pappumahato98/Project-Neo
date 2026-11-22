@@ -214,6 +214,14 @@ export async function healSchema(opts: {
         `CREATE INDEX IF NOT EXISTS "PosCompany_propertyId_idx" ON "PosCompany"("propertyId")`,
         `CREATE INDEX IF NOT EXISTS "PosOrder_companyId_idx" ON "PosOrder"("companyId")`,
         `CREATE INDEX IF NOT EXISTS "GuestCategory_propertyId_idx" ON "GuestCategory"("propertyId")`,
+        // Resilience layer (SystemIncident) — parity with the model's
+        // @@index declarations: status/occurredAt drives countOpenIncidents
+        // (the System Health poll) and the status-ordered incident list;
+        // moduleKey+signature drives the dedupe-merge lookup.
+        `CREATE INDEX IF NOT EXISTS "SystemIncident_status_occurredAt_idx" ON "SystemIncident"("status", "occurredAt")`,
+        `CREATE INDEX IF NOT EXISTS "SystemIncident_moduleKey_signature_idx" ON "SystemIncident"("moduleKey", "signature")`,
+        `CREATE INDEX IF NOT EXISTS "SystemIncident_component_occurredAt_idx" ON "SystemIncident"("component", "occurredAt")`,
+        `CREATE INDEX IF NOT EXISTS "SystemIncident_occurredAt_idx" ON "SystemIncident"("occurredAt")`,
       ]
       for (const idxSQL of indexes) {
         try { await db.$executeRawUnsafe(idxSQL) } catch { /* non-fatal */ }
