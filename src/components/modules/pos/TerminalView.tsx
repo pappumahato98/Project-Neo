@@ -621,6 +621,13 @@ export function TerminalView({
   const reservedTableCount = liveTables.filter(
     (t) => !occupiedByTable.has(t.number) && (todayBookedByTable.has(t.number) || t.status === 'reserved'),
   ).length
+  // Table-tab badge — counts EXACTLY what the tab lists for the ACTIVE order
+  // type (user request): dine-in keeps its occupied-table count, but after a
+  // switch to Room Service / Take-away the badge carries THAT type's running
+  // tickets instead — the old always-occupied-tables count was misleading
+  // (e.g. "4" from dine-in tables while the tab listed one room-service
+  // ticket).
+  const tableTabBadgeCount = orderType === 'dine_in' ? occupiedTableCount : runningTypeOrders.length
 
   const activeCompanyId = activeOrder ? activeOrder.companyId ?? '' : companyId
   const activeCompany = companies.find((c) => c.id === activeCompanyId)
@@ -2022,9 +2029,19 @@ export function TerminalView({
                 >
                   <Armchair className="size-4" />
                   Table
-                  {occupiedTableCount > 0 && (
-                    <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                      {occupiedTableCount}
+                  {/* badge — scoped to the active order type (user request):
+                      dine-in → occupied tables (amber); room service → that
+                      type's running tickets (violet); take-away → running
+                      tickets (amber). Never shows the dine-in table count
+                      while the tab is serving another order type. */}
+                  {tableTabBadgeCount > 0 && (
+                    <span
+                      className={cn(
+                        'inline-flex min-w-4 items-center justify-center rounded-full px-1 py-px text-[9px] font-bold leading-none text-white',
+                        orderType === 'room_service' ? 'bg-violet-500' : 'bg-amber-500',
+                      )}
+                    >
+                      {tableTabBadgeCount}
                     </span>
                   )}
                 </TabsTrigger>
@@ -2257,24 +2274,37 @@ export function TerminalView({
                 <div className="p-3">
                   {orderType !== 'dine_in' ? (
                     /* Room-service / take-away — the Table tab carries ONLY
-                       that type's OCCUPIED tickets (user request): one
-                       scrollable row of running-ticket cards (room no. +
-                       customer name, below items · total · running time;
-                       take-away adds the delivery person — sliding when the
-                       card is too narrow). No running tickets → nothing
-                       renders at all. The quick-find search filters the row
+                       that type's OCCUPIED tickets (user request): a wrapping
+                       2-column grid (same rhythm as the dine-in floor plan)
+                       of running-ticket cards — room no. + customer name,
+                       below items · total · running time; take-away adds the
+                       delivery person — sliding when the card is too narrow.
+                       A lone ticket — or the odd one out — spans the FULL row
+                       so no dead space is left beside the card (user
+                       request: fixed-width cards in a one-line scroller left
+                       a large empty gap). No running tickets → nothing
+                       renders at all. The quick-find search filters the grid
                        (room no., guest, rider, bill no.). */
                     <>
                       {searchedTypeOrders.length > 0 && (
                         <div
                           aria-label={`Running ${orderType === 'room_service' ? 'room-service' : 'take-away'} tickets`}
-                          className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
+                          className="grid grid-cols-2 gap-2"
                         >
                           {searchedTypeOrders.map((o, i) => (
                             <RunningTicketCard
                               key={o.id}
                               order={o}
                               index={i + 1}
+                              className={cn(
+                                'w-full',
+                                // lone ticket / odd one out → fill the whole
+                                // row instead of leaving an empty half
+                                searchedTypeOrders.length === 1 ||
+                                  (searchedTypeOrders.length % 2 === 1 && i === searchedTypeOrders.length - 1)
+                                  ? 'col-span-2'
+                                  : undefined,
+                              )}
                               roomNumber={
                                 o.reservationId
                                   ? inHouseGuests.find((g) => g.reservationId === o.reservationId)?.roomNumber
