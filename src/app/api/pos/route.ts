@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
-import { withErrorDetail } from '@/lib/api-error-detail'
+import { apiErrorFrom } from '@/lib/api-error-detail'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
@@ -71,6 +71,13 @@ function round2(n: number): number {
 
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE })
+}
+
+/** bad() + apiErrorFrom: correct status (400 client vs 500 server) and a
+ *  friendly, non-leaking message from any caught error. */
+function badFrom(fallback: string, err: unknown): NextResponse {
+  const { message, status } = apiErrorFrom(fallback, err)
+  return bad(message, status)
 }
 
 /** Flatten Prisma includes into the client-friendly PosOrder shape. */
@@ -786,7 +793,7 @@ async function GETHandler(request: NextRequest) {
     return bad('Unknown view. Use terminal | kitchen | orders | payments | bills | analyzer.')
   } catch (err) {
     console.error('[pos:GET]', err)
-    return bad(withErrorDetail('Could not load POS data', err), 500)
+    return badFrom('Could not load POS data', err)
   }
 }
 
@@ -2725,7 +2732,7 @@ async function handlePosPost(request: NextRequest) {
     return bad('Unknown action')
   } catch (err) {
     console.error('[pos:POST]', err)
-    return bad(withErrorDetail('POS action failed', err), 500)
+    return badFrom('POS action failed', err)
   }
 }
 

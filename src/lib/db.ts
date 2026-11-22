@@ -459,14 +459,81 @@ export function getPropertyIdFromRequest(req: Request): string | null {
 /**
  * Get the active propertyId from a request, falling back to the first
  * active property in the database if the header is missing.
- * 
+ *
+ * SECURITY (multi-tenancy): a provided x-property-id header is VALIDATED
+ * against the Property table before use. A stale/invalid header (e.g. the
+ * database was reset while a session was open) previously flowed straight
+ * into queries: reads silently returned empty lists and — far worse —
+ * auto-seeding/create paths (POS outlets, settings…) crashed with a raw
+ * Prisma P2003 foreign-key 500 that leaked build internals. Now it fails
+ * fast with a clean, typed PROPERTY_NOT_FOUND error that catch blocks and
+ * the resilience guard map to a friendly 400.
+ *
+ * Validation results are cached (positive 60s / negative 10s) — one PK
+ * lookup per property per minute, not per request.
+ *
  * Usage in API routes:
  *   const propertyId = await resolvePropertyId(req)
  *   const guests = await db.guest.findMany({ where: { propertyId } })
  */
+export class PropertyNotFoundError extends Error {
+  readonly code = 'PROPERTY_NOT_FOUND'
+  constructor(propertyId: string) {
+    super(`Property ${propertyId} does not exist — it may have been removed or the database was reset.`)
+    this.name = 'PropertyNotFoundError'
+  }
+}
+
+const _propIdCache = globalThis as unknown as {
+  __propertyIdValidity?: Map<string, { ok: boolean; at: number }>
+}
+const PROP_ID_VALIDITY: Map<string, { ok: boolean; at: number }> =
+  _propIdCache.__propertyIdValidity ?? new Map()
+_propIdCache.__propertyIdValidity = PROP_ID_VALIDITY
+
+const PROP_CACHE_OK_TTL = 60_000
+const PROP_CACHE_MISS_TTL = 10_000
+
+async function isValidPropertyId(id: string): Promise<boolean> {
+  const hit = PROP_ID_VALIDITY.get(id)
+  if (hit) {
+    const age = Date.now() - hit.at
+    if (hit.ok && age < PROP_CACHE_OK_TTL) return true
+    if (!hit.ok && age < PROP_CACHE_MISS_TTL) return false
+  }
+  const prop = await getDb().property.findUnique({ where: { id }, select: { id: true } })
+  const ok = !!prop
+  PROP_ID_VALIDITY.set(id, { ok, at: Date.now() })
+  if (PROP_ID_VALIDITY.size > 100) {
+    // tiny size guard — evict the 50 oldest entries
+    const oldest = [...PROP_ID_VALIDITY.entries()]
+      .sort((a, b) => a[1].at - b[1].at)
+      .slice(0, 50)
+    for (const [k] of oldest) PROP_ID_VALIDITY.delete(k)
+  }
+  return ok
+}
+
+/**
+ * Validate a property header value (shared with the resilience guard so it
+ * can reject stale tenant contexts BEFORE a handler runs). Results are
+ * cached; a DB error here must NEVER block the request — the caller falls
+ * back to letting the handler run and produce its own, proper error.
+ */
+export async function isValidPropertyIdSafe(id: string): Promise<boolean> {
+  try {
+    return await isValidPropertyId(id)
+  } catch {
+    return true // fail-open: DB unreachable → handler produces the 503
+  }
+}
+
 export async function resolvePropertyId(req: Request): Promise<string> {
   const headerId = getPropertyIdFromRequest(req)
-  if (headerId) return headerId
+  if (headerId) {
+    if (await isValidPropertyId(headerId)) return headerId
+    throw new PropertyNotFoundError(headerId)
+  }
 
   // Fallback: find the first active property
   const client = getDb()

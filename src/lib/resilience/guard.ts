@@ -25,7 +25,8 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { isPoolTimeoutError } from '@/lib/db'
+import { isPoolTimeoutError, isValidPropertyIdSafe } from '@/lib/db'
+import { PROPERTY_NOT_FOUND_MESSAGE } from '@/lib/api-error-detail'
 import { findModule, resolveModuleKey, moduleFixPoints } from './modules'
 import { getBreaker, BREAKER_CONFIG } from './circuit-breaker'
 import { recordModuleRequest, recordShortCircuit } from './registry'
@@ -63,6 +64,30 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
 
 /** Recovery paths are never breaker-gated (chicken-and-egg protection). */
 const RECOVERY_PREFIXES = ['/api/system', '/api/health', '/api/ping', '/api/auth/login', '/api/auth/refresh']
+
+/**
+ * Platform-level routes that must stay reachable even when the client sends
+ * a stale x-property-id (e.g. right after a database reset): auth, property
+ * selection, seeding/setup, admin platform tools, diagnostics, realtime
+ * config. Business modules are NOT listed — they get the clean 400 envelope
+ * below so users re-select their property instead of seeing module errors.
+ */
+const PROPERTY_CONTEXT_EXEMPT = [
+  '/api/auth',
+  '/api/properties',
+  '/api/admin',
+  '/api/system',
+  '/api/microservices',
+  '/api/seed',
+  '/api/db-setup',
+  '/api/config',
+  '/api/health',
+  '/api/ping',
+]
+
+function isPrefixMatch(pathname: string, prefixes: string[]): boolean {
+  return prefixes.some((p) => pathname === p || pathname.startsWith(p + '/'))
+}
 
 function prismaErrorCode(error: unknown): string | null {
   const code = (error as { code?: unknown })?.code
@@ -104,10 +129,13 @@ function failureResponse(
 ): NextResponse {
   const mod = findModule(moduleKey)
   const code = prismaErrorCode(error)
+  const isPropMissing = code === 'PROPERTY_NOT_FOUND'
   const body: Record<string, unknown> = {
-    error: status === 503
-      ? `${mod?.name ?? 'The service'} could not reach the database — the request was rejected to protect the system. Please retry shortly.`
-      : `${mod?.name ?? 'The service'} hit an unexpected error. The failure has been recorded and isolated; other modules are unaffected.`,
+    error: isPropMissing
+      ? PROPERTY_NOT_FOUND_MESSAGE
+      : status === 503
+        ? `${mod?.name ?? 'The service'} could not reach the database — the request was rejected to protect the system. Please retry shortly.`
+        : `${mod?.name ?? 'The service'} hit an unexpected error. The failure has been recorded and isolated; other modules are unaffected.`,
     module: moduleKey,
     moduleName: mod?.name ?? moduleKey,
     route,
@@ -176,6 +204,14 @@ function classifyAndRecord(
     return { status: 503, countsAsFailure: true }
   }
 
+  // ── Stale/invalid property context → 400 (client-side; NOT a module health hit) ──
+  // The tenant header references a property that no longer exists. This is
+  // a request-context problem (client holds a stale property selection),
+  // never a module crash — it must not feed the breaker.
+  if (code === 'PROPERTY_NOT_FOUND') {
+    return { status: 400, countsAsFailure: false }
+  }
+
   // ── Prisma request/validation errors → 400 (client-side; NOT a module health hit) ──
   if (code && code.startsWith('P2')) {
     return { status: 400, countsAsFailure: false }
@@ -204,8 +240,29 @@ export function withModuleResilience(handler: RouteHandler, options?: Resilience
     const mod = findModule(moduleKey)
     const route = `${req.method} ${pathname}`
 
+    // 0. Tenant-context guard — a present-but-stale x-property-id header is
+    //    rejected BEFORE the handler runs, no matter how the route shapes
+    //    its own errors. This is a client/context problem: it returns a
+    //    friendly 400 and never feeds the circuit breaker (5 stale-header
+    //    requests must not isolate a healthy module).
+    const headerPropertyId = req.headers.get('x-property-id')
+    if (headerPropertyId && !isPrefixMatch(pathname, PROPERTY_CONTEXT_EXEMPT)) {
+      if (!(await isValidPropertyIdSafe(headerPropertyId))) {
+        return NextResponse.json(
+          {
+            error: PROPERTY_NOT_FOUND_MESSAGE,
+            code: 'PROPERTY_NOT_FOUND',
+            module: moduleKey,
+            moduleName: mod?.name ?? moduleKey,
+            route,
+          },
+          { status: 400, headers: NO_STORE },
+        )
+      }
+    }
+
     // 1. Breaker gate — only for protected modules, never on recovery paths
-    const isRecoveryPath = RECOVERY_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
+    const isRecoveryPath = isPrefixMatch(pathname, RECOVERY_PREFIXES)
     const gate = !!mod?.breakerProtected && !isRecoveryPath
     let breaker: ReturnType<typeof getBreaker> | null = null
     try {

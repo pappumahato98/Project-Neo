@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { withErrorDetail } from '@/lib/api-error-detail'
+import { apiErrorFrom } from '@/lib/api-error-detail'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix } from '@/lib/pos-shared'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -72,7 +72,8 @@ async function GETHandler(request: NextRequest) {
     )
   } catch (err) {
     console.error('[pos-settings:GET]', err)
-    return bad(withErrorDetail('Could not load POS settings', err), 500)
+    const failure = apiErrorFrom('Could not load POS settings', err)
+    return bad(failure.message, failure.status)
   }
 }
 

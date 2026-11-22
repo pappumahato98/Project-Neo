@@ -1,5 +1,5 @@
 /**
- * api-error-detail.ts — Self-diagnosing API 500s.
+ * api-error-detail.ts — Self-diagnosing API errors, safely.
  *
  * WHY: generic "Could not load POS data" messages hide the real cause
  * (Prisma P2021/P2022, PostgreSQL 42P01/42703 schema drift, connection
@@ -8,8 +8,10 @@
  * The frontend (apiFetch → ErrorState/toast) surfaces the `error` field
  * verbatim, so enriching it here makes production failures actionable.
  *
- * Safe for an internal PMS: messages are ANSI-stripped, length-capped and
- * never contain stack traces or query parameters.
+ * SECURITY: messages are ANSI-stripped, invocation preambles are collapsed
+ * to a clean `prisma.<model>.<op>()` form (bundler module identifiers and
+ * absolute build paths never reach the client) and everything is
+ * length-capped. Stack traces and query parameters are never included.
  */
 
 /** Error signatures that mean "database schema is out of sync with code" */
@@ -18,7 +20,32 @@ const SCHEMA_ERROR_RE =
 
 /** Strip ANSI escape codes Prisma sometimes embeds in messages */
 function stripAnsi(s: string): string {
-  return s.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
+  return s.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
+}
+
+/**
+ * Collapse Prisma's runtime invocation preamble into a clean, build-agnostic
+ * `prisma.<model>.<op>()` label — never leak bundler module identifiers
+ * (`__TURBOPACK__imported__module__…["db"]`) or absolute build paths
+ * (/home/.../.next/server/chunks/...) to the client.
+ */
+function sanitizeInvocation(message: string): string {
+  let m = message
+  // `…["db"].outlet.create()` → `prisma.outlet.create()`
+  m = m.replace(
+    /`[^`]*?\["db"\]\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)/g,
+    '`prisma.$1.$2',
+  )
+  // Any other over-long invocation label → keep only its model.op tail
+  m = m.replace(/`([^`]{50,})`/g, (_s, label: string) => {
+    const parts = String(label).split('.')
+    return '`…' + parts.slice(-2).join('.')
+  })
+  // "invocation in /abs/path/chunk.js." tail → "invocation"
+  m = m.replace(/invocation\s+in\s+[\s\S]*$/, 'invocation')
+  // Absolute filesystem paths anywhere else in the message
+  m = m.replace(/(?:\/|\\)(?:home|Users|root|app|var|tmp)\S+/g, '[path]')
+  return m
 }
 
 /**
@@ -30,7 +57,7 @@ function stripAnsi(s: string): string {
  */
 export function withErrorDetail(fallback: string, err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
-  const detail = stripAnsi(raw).trim().slice(0, 240)
+  const detail = sanitizeInvocation(stripAnsi(raw)).trim().slice(0, 240)
   if (!detail) return fallback
 
   const base = `${fallback} — ${detail}`
@@ -42,4 +69,72 @@ export function withErrorDetail(fallback: string, err: unknown): string {
     )
   }
   return base
+}
+
+// ─── Status-aware error mapping (client errors ≠ module crashes) ──────
+
+/**
+ * Prisma codes that mean the REQUEST was invalid — not that the module
+ * crashed. P2024 (pool timeout) is deliberately excluded: it is a
+ * server-side availability problem (503).
+ */
+const PRISMA_CLIENT_CODES = new Set([
+  'P2002', 'P2003', 'P2004', 'P2005', 'P2006', 'P2007',
+  'P2011', 'P2012', 'P2013', 'P2015', 'P2016', 'P2019', 'P2020', 'P2025', 'P2026',
+])
+
+/** Friendly phrasing per client-side Prisma code (user-facing, no internals). */
+const PRISMA_CLIENT_HINTS: Record<string, string> = {
+  P2002: 'a record with the same unique value already exists',
+  P2003: 'the request references a record that does not exist (it may have been deleted by another user)',
+  P2004: 'a database constraint rejected the request',
+  P2005: 'one of the entered values is invalid',
+  P2006: 'one of the entered values is invalid',
+  P2011: 'a required field or relation is missing',
+  P2012: 'a required value is missing',
+  P2013: 'a required value is missing',
+  P2016: 'the requested record was not found',
+  P2025: 'the record was not found — it may have been changed or deleted by another user',
+  P2026: 'the referenced record was not found',
+}
+
+export function isPrismaClientError(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code
+  return typeof code === 'string' && PRISMA_CLIENT_CODES.has(code)
+}
+
+/** Stale/removed property context (thrown by resolvePropertyId). */
+export function isPropertyNotFoundError(err: unknown): boolean {
+  return (err as { code?: unknown })?.code === 'PROPERTY_NOT_FOUND'
+}
+
+export const PROPERTY_NOT_FOUND_MESSAGE =
+  'The selected property is no longer available — it may have been removed or the database was reset. ' +
+  'Reload the page and select a property again.'
+
+export interface ApiErrorShape {
+  message: string
+  status: number
+}
+
+/**
+ * Map an unknown error to (message, status) for API catch blocks:
+ *   - stale property context      → 400, actionable re-select message
+ *   - Prisma client-side (P2xxx)  → 400, friendly hint, NO internals
+ *   - everything else             → 500, sanitized detail (withErrorDetail)
+ *
+ * Client errors return 400 so the resilience guard treats them as a
+ * "request problem", not a module health hit — a bad request must never
+ * trip a module's circuit breaker or degrade System Health.
+ */
+export function apiErrorFrom(fallback: string, err: unknown): ApiErrorShape {
+  if (isPropertyNotFoundError(err)) {
+    return { message: PROPERTY_NOT_FOUND_MESSAGE, status: 400 }
+  }
+  if (isPrismaClientError(err)) {
+    const code = (err as { code: string }).code
+    const hint = PRISMA_CLIENT_HINTS[code] ?? 'the request data is invalid'
+    return { message: `${fallback} — ${hint}. Check the entered values and retry.`, status: 400 }
+  }
+  return { message: withErrorDetail(fallback, err), status: 500 }
 }

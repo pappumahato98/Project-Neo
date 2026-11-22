@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
-import { withErrorDetail } from '@/lib/api-error-detail'
+import { apiErrorFrom } from '@/lib/api-error-detail'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
 /**
@@ -39,7 +39,8 @@ async function GETHandler(request: NextRequest) {
     return NextResponse.json({ items }, { headers: NO_STORE })
   } catch (err) {
     console.error('[pos/menu:GET]', err)
-    return bad(withErrorDetail('Could not load menu', err), 500)
+    const failure = apiErrorFrom('Could not load menu', err)
+    return bad(failure.message, failure.status)
   }
 }
 
