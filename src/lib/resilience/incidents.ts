@@ -18,6 +18,19 @@
  */
 
 import type { Prisma } from '@prisma/client'
+import { sanitizeErrorText } from '@/lib/api-error-detail'
+
+/**
+ * SECURITY: incident messages are rendered in the admin Incidents UI — they
+ * must never carry raw SQL, build paths or bundler identifiers from the
+ * underlying database/driver error. Sanitized once here (the single
+ * recording choke point) so every producer (guard, routes, frontend
+ * boundary reports) is covered.
+ */
+function sanitizeIncidentMessage(message: string): string {
+  const clean = sanitizeErrorText(message, 1000)
+  return clean || 'No further detail is available.'
+}
 
 export type IncidentComponent = 'backend' | 'frontend' | 'database' | 'server' | 'service' | 'external'
 export type IncidentSeverity = 'critical' | 'high' | 'medium' | 'low'
@@ -147,7 +160,7 @@ export function recordIncident(input: IncidentInput): IncidentRecord {
   if (existingMem) {
     existingMem.occurrences += 1
     existingMem.lastSeenAt = now.toISOString()
-    existingMem.message = input.message.slice(0, 1000)
+    existingMem.message = sanitizeIncidentMessage(input.message)
     existingMem.suggestions = input.suggestions ?? existingMem.suggestions
     void mergePersist(existingMem, signature)
     return existingMem
@@ -161,7 +174,7 @@ export function recordIncident(input: IncidentInput): IncidentRecord {
     severity: input.severity,
     status: 'open',
     title: input.title.slice(0, 200),
-    message: input.message.slice(0, 1000),
+    message: sanitizeIncidentMessage(input.message),
     errorCode: input.errorCode ?? null,
     occurrences: 1,
     suggestions: input.suggestions ?? [],

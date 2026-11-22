@@ -8,10 +8,12 @@
  * The frontend (apiFetch → ErrorState/toast) surfaces the `error` field
  * verbatim, so enriching it here makes production failures actionable.
  *
- * SECURITY: messages are ANSI-stripped, invocation preambles are collapsed
- * to a clean `prisma.<model>.<op>()` form (bundler module identifiers and
- * absolute build paths never reach the client) and everything is
- * length-capped. Stack traces and query parameters are never included.
+ * SECURITY: messages are ANSI-stripped, raw SQL statements are redacted to
+ * `[query]`, invocation preambles are collapsed to a clean
+ * `prisma.<model>.<op>()` form (bundler module identifiers, absolute build
+ * paths, schema-qualified SQL and `$n` bind shapes never reach the client)
+ * and everything is length-capped. Stack traces and query parameters are
+ * never included.
  */
 
 /** Error signatures that mean "database schema is out of sync with code" */
@@ -21,6 +23,39 @@ const SCHEMA_ERROR_RE =
 /** Strip ANSI escape codes Prisma sometimes embeds in messages */
 function stripAnsi(s: string): string {
   return s.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
+}
+
+/**
+ * Raw SQL statements must NEVER reach the client or the incident log: they
+ * reveal table/column names, schema layout, filter values and Prisma
+ * internals (the `_count$_all` sub-select shape). Matches what Prisma and
+ * the pg/sqlite drivers actually emit, e.g.
+ *   SELECT COUNT(*) AS "_count$_all" FROM (SELECT "public"."SystemIncident"."id"
+ *     FROM "public"."SystemIncident" WHERE … <> $1 OFFSET $2) AS "sub"
+ *   INSERT INTO "PosOrder" (…) VALUES (…) RETURNING "id"
+ *
+ * Redaction errs on the safe side: a span is only treated as SQL when it
+ * starts with a DML/DDL keyword AND a FROM/SET/VALUES… keyword follows AND
+ * a SQL tell (quoted identifier, `$n` placeholder, `(*)` or a nested SELECT)
+ * appears — plain English that happens to contain "update … from" is left
+ * untouched.
+ */
+const SQL_SPAN_RE = new RegExp(
+  String.raw`\b(?:SELECT|INSERT|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|PRAGMA|TRUNCATE|GRANT|MERGE)\b` +
+  String.raw`(?=[^\n;]{0,600}?\b(?:FROM|INTO|SET|VALUES|WHERE|JOIN|RETURNING|TABLE|INDEX)\b)` +
+  String.raw`(?=[^\n;]{0,600}(?:"[^"\n]{1,64}"|\$\d|\(\*\)|\(\s*SELECT\b))` +
+  String.raw`[^\n;]{0,1200}`,
+  'gi',
+)
+
+/** Continuation lines of a multi-line statement (WHERE "col" = $1 …). */
+const SQL_CONTINUATION_RE =
+  /^[ \t]*(?:FROM|WHERE|SET|VALUES|INTO|RETURNING|GROUP|ORDER|LIMIT|OFFSET|JOIN|ON|AND)\b[^\n]*(?:"[^"\n]{1,64}"|\$\d)[^\n]*$/gm
+
+function stripSql(s: string): string {
+  return s
+    .replace(SQL_SPAN_RE, '[query]')
+    .replace(SQL_CONTINUATION_RE, '[query]')
 }
 
 /**
@@ -49,6 +84,16 @@ function sanitizeInvocation(message: string): string {
 }
 
 /**
+ * Single choke-point sanitizer for ANY error text that will be sent to a
+ * client or persisted for display (API error details, incident records,
+ * health snapshots): ANSI codes → raw SQL → invocation preambles → paths,
+ * then trimmed and length-capped.
+ */
+export function sanitizeErrorText(text: string, max = 240): string {
+  return sanitizeInvocation(stripSql(stripAnsi(text))).trim().slice(0, max)
+}
+
+/**
  * Enrich a generic 500 fallback message with the underlying error detail
  * and a concrete remedy hint when the error looks like schema drift.
  *
@@ -57,7 +102,7 @@ function sanitizeInvocation(message: string): string {
  */
 export function withErrorDetail(fallback: string, err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
-  const detail = sanitizeInvocation(stripAnsi(raw)).trim().slice(0, 240)
+  const detail = sanitizeErrorText(raw)
   if (!detail) return fallback
 
   const base = `${fallback} — ${detail}`

@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { apiForbidden } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { withErrorDetail, sanitizeErrorText } from '@/lib/api-error-detail'
 
 /**
  * POST /api/admin/db-fix
@@ -95,7 +96,8 @@ async function POSTHandler(req: NextRequest) {
         missingCount: missing.length,
       })
     } catch (e: unknown) {
-      return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 })
+      // SECURITY: raw driver errors can carry SQL + build paths — sanitize.
+      return NextResponse.json({ error: withErrorDetail('Could not read database status', e) }, { status: 500 })
     }
   }
 
@@ -131,7 +133,7 @@ async function POSTHandler(req: NextRequest) {
           )
           results[`${table}.${col}`] = 'added'
         } catch (e: unknown) {
-          results[`${table}.${col}`] = `error: ${e instanceof Error ? e.message.substring(0, 80) : 'unknown'}`
+          results[`${table}.${col}`] = `error: ${sanitizeErrorText(e instanceof Error ? e.message : String(e), 80)}`
         }
       }
 
@@ -147,7 +149,7 @@ async function POSTHandler(req: NextRequest) {
     } catch (e: unknown) {
       return NextResponse.json({
         status: 'error',
-        error: e instanceof Error ? e.message : String(e),
+        error: withErrorDetail('Could not apply column fixes', e),
       }, { status: 500 })
     }
   }
@@ -161,13 +163,16 @@ async function POSTHandler(req: NextRequest) {
         timeout: 120_000,
         env: { ...process.env },
       }).toString()
-      return NextResponse.json({ status: 'ok', output: output.substring(0, 2000) })
+      // SECURITY: prisma CLI output embeds absolute paths — sanitize.
+      return NextResponse.json({ status: 'ok', output: sanitizeErrorText(output, 2000) })
     } catch (e: unknown) {
       const err = e as { stdout?: string; stderr?: string; message?: string }
       return NextResponse.json({
         status: 'error',
-        output: (err.stdout || '').substring(0, 1000),
-        error: (err.stderr || err.message || '').substring(0, 1000),
+        // SECURITY: prisma CLI output embeds absolute paths and environment
+        // details — sanitize before it reaches the browser.
+        output: sanitizeErrorText(err.stdout || '', 1000),
+        error: sanitizeErrorText(err.stderr || err.message || 'Schema sync failed', 1000),
       })
     }
   }
