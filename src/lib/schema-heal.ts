@@ -111,6 +111,153 @@ export interface HealResult {
   errors: number
 }
 
+/** Group SCHEMA_PATCHES rows into table → [[column, pgType, sqliteType]] */
+function groupSchemaPatches(tables?: string[]): Map<string, [string, string, string][]> {
+  const tableColumns = new Map<string, [string, string, string][]>()
+  for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
+    if (tables && !tables.includes(table)) continue
+    if (!tableColumns.has(table)) tableColumns.set(table, [])
+    tableColumns.get(table)!.push([column, pgType, sqliteType])
+  }
+  return tableColumns
+}
+
+// ─── Schema audit (read-only) ────────────────────────────────────────────
+
+export interface SchemaAudit {
+  provider: 'postgresql' | 'sqlite'
+  expectedTables: number
+  existingTables: number
+  missingTables: string[]
+  missingColumns: Array<{ table: string; columns: string[] }>
+  /** _prisma_migrations health (postgresql only; null when the table
+   *  does not exist — e.g. a database that was never migrate-managed). */
+  migrationState: { applied: number; failed: number } | null
+  ok: boolean
+}
+
+/** Does _prisma_migrations exist? (db-push-provisioned databases have none) */
+async function migrationTableExists(db: PrismaClient, isPostgres: boolean): Promise<boolean> {
+  const rows = isPostgres
+    ? await db.$queryRawUnsafe(
+        `SELECT 1 AS ok FROM pg_tables WHERE schemaname = 'public' AND tablename = '_prisma_migrations'`
+      ) as Array<{ ok: number }>
+    : await db.$queryRawUnsafe(
+        `SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'`
+      ) as Array<{ ok: number }>
+  return Array.isArray(rows) && rows.length > 0
+}
+
+/**
+ * Read-only counterpart of healSchema: reports which tables/columns the
+ * database is missing relative to the Prisma schema (via schema-patches.json)
+ * and whether _prisma_migrations carries failed rows. Powers the
+ * Admin → System Health → Database Schema card and /api/admin/db-fix.
+ */
+export async function auditSchema(db: PrismaClient): Promise<SchemaAudit> {
+  const dbUrl = process.env.DATABASE_URL || ''
+  const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
+  const tableColumns = groupSchemaPatches()
+
+  const missingTables: string[] = []
+  const missingColumns: Array<{ table: string; columns: string[] }> = []
+  let existingTables = 0
+  let migrationState: SchemaAudit['migrationState'] = null
+
+  if (isPostgres) {
+    const existingTablesRaw = await db.$queryRawUnsafe(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`
+    ) as Array<{ tablename: string }>
+    const existingTableSet = new Set(existingTablesRaw.map(t => t.tablename))
+
+    const existingCols = await db.$queryRawUnsafe(
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'`
+    ) as Array<{ table_name: string; column_name: string }>
+    const existingColSet = new Set(existingCols.map(c => `${c.table_name}.${c.column_name}`))
+
+    for (const [table, columns] of tableColumns) {
+      if (!existingTableSet.has(table)) {
+        missingTables.push(table)
+        continue
+      }
+      existingTables++
+      const missing = columns.map(([col]) => col).filter(col => !existingColSet.has(`${table}.${col}`))
+      if (missing.length > 0) missingColumns.push({ table, columns: missing })
+    }
+
+    try {
+      if (!(await migrationTableExists(db, true))) {
+        migrationState = null // database was never migrate-managed
+      } else {
+        const rows = await db.$queryRawUnsafe(
+          `SELECT finished_at FROM "_prisma_migrations"`
+        ) as Array<{ finished_at: Date | string | null }>
+        migrationState = {
+          applied: rows.filter(r => r.finished_at != null).length,
+          failed: rows.filter(r => r.finished_at == null).length,
+        }
+      }
+    } catch {
+      migrationState = null
+    }
+  } else {
+    const sqliteTables = await db.$queryRawUnsafe(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`
+    ) as Array<{ name: string }>
+    const existingTableSet = new Set(sqliteTables.map(t => t.name))
+
+    for (const [table, columns] of tableColumns) {
+      if (!existingTableSet.has(table)) {
+        missingTables.push(table)
+        continue
+      }
+      existingTables++
+      const cols = await db.$queryRawUnsafe(
+        `PRAGMA table_info("${table}")`
+      ) as Array<{ name: string }>
+      const colSet = new Set(cols.map(c => c.name))
+      const missing = columns.map(([col]) => col).filter(col => !colSet.has(col))
+      if (missing.length > 0) missingColumns.push({ table, columns: missing })
+    }
+  }
+
+  return {
+    provider: isPostgres ? 'postgresql' : 'sqlite',
+    expectedTables: tableColumns.size,
+    existingTables,
+    missingTables,
+    missingColumns,
+    migrationState,
+    ok: missingTables.length === 0 && missingColumns.length === 0,
+  }
+}
+
+/**
+ * Clear poisoned Prisma migration bookkeeping (postgresql only):
+ *   - rows of migrations that failed mid-apply (finished_at IS NULL) —
+ *     these block every future `prisma migrate deploy` with
+ *     "found failed migration"
+ *   - rows of the idempotent baseline, whose checksum goes stale whenever
+ *     the baseline is regenerated — re-applying is a no-op by design, so
+ *     dropping the row lets deploy re-record it with the fresh checksum
+ */
+export async function cleanMigrationBookkeeping(db: PrismaClient, baselineName: string): Promise<number> {
+  try {
+    const dbUrl = process.env.DATABASE_URL || ''
+    const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
+    // db-push-provisioned databases have no _prisma_migrations at all —
+    // probing first keeps the Prisma engine from logging a raw
+    // "no such table" failure for what is an expected state.
+    if (!(await migrationTableExists(db, isPostgres))) return 0
+    const result = await db.$executeRawUnsafe(
+      `DELETE FROM "_prisma_migrations" WHERE "finished_at" IS NULL OR "migration_name" = '${baselineName}'`
+    )
+    return typeof result === 'number' ? result : 0
+  } catch {
+    return 0
+  }
+}
+
 /**
  * Run the schema self-heal: create missing tables, add missing columns.
  *
@@ -139,12 +286,7 @@ export async function healSchema(opts: {
   }
 
   // Group patches by table: Map<tableName, [[col, pgType, sqliteType]]>
-  const tableColumns = new Map<string, [string, string, string][]>()
-  for (const [table, column, pgType, sqliteType] of SCHEMA_PATCHES) {
-    if (tables && !tables.includes(table)) continue
-    if (!tableColumns.has(table)) tableColumns.set(table, [])
-    tableColumns.get(table)!.push([column, pgType, sqliteType])
-  }
+  const tableColumns = groupSchemaPatches(tables)
 
   if (isPostgres) {
     // ── PostgreSQL Path ──────────────────────────────────────────────

@@ -3,7 +3,8 @@
  *
  * For PostgreSQL:
  *   - Checks connectivity to the database
- *   - Runs prisma migrate deploy to apply pending migrations
+ *   - Syncs the schema with prisma db push (migrate deploy only with
+ *     FORCE_PRISMA_MIGRATE=1 — see the note in Step 2)
  *   - Seeds data if the database appears empty
  *
  * For SQLite (fallback):
@@ -49,37 +50,37 @@ async function ensurePostgres() {
     return
   }
 
-  // ── Step 2: Run prisma migrate deploy ──────────────────────────
-  console.log('⏳ ensure-db: applying pending migrations...')
+  // ── Step 2: Sync the schema (db push first) ────────────────────
+  // `prisma db push` is stateless: it diffs the schema against the REAL
+  // database and applies only what is missing — always safe on a
+  // db-push-provisioned production. `prisma migrate deploy` used to run
+  // first here and died with PostgreSQL 42P07 ("relation already exists")
+  // because `_prisma_migrations` was never baselined; the migrations
+  // folder is now a single idempotent baseline, but migrate stays an
+  // opt-in (FORCE_PRISMA_MIGRATE=1), never the automatic path.
+  const useMigrate = process.env.FORCE_PRISMA_MIGRATE === '1'
+  const primaryCmd = useMigrate
+    ? 'npx prisma migrate deploy 2>&1'
+    : 'npx prisma db push 2>&1'
+  console.log(`⏳ ensure-db: syncing schema (${useMigrate ? 'migrate deploy' : 'db push'})...`)
   try {
-    const migrateOutput = execSync('npx prisma migrate deploy 2>&1', {
+    const syncOutput = execSync(primaryCmd, {
       cwd: process.cwd(),
       stdio: 'pipe',
       timeout: 30000,
     })
-    console.log('✅ ensure-db: migrations applied')
-    const output = migrateOutput.toString().trim()
+    console.log(`✅ ensure-db: schema synced via ${useMigrate ? 'migrate deploy' : 'db push'}`)
+    const output = syncOutput.toString().trim()
     if (output) {
       console.log('   Output:', output.slice(0, 300))
     }
   } catch (err: any) {
-    console.log('⚠️  ensure-db: prisma migrate deploy failed, trying db push...')
     const stdout = err.stdout?.toString() || ''
     const stderr = err.stderr?.toString() || ''
-    console.log('   migrate output:', (stdout + stderr).slice(0, 300))
-
-    // Fallback: try prisma db push
-    try {
-      execSync('npx prisma db push 2>&1', {
-        cwd: process.cwd(),
-        stdio: 'pipe',
-        timeout: 30000,
-      })
-      console.log('✅ ensure-db: schema pushed via db push')
-    } catch (pushErr: any) {
-      console.log('⚠️  ensure-db: db push also failed (non-fatal)')
-      console.log('   Error:', (pushErr.stdout?.toString() || pushErr.message).slice(0, 200))
-    }
+    console.log('⚠️  ensure-db: schema sync failed (non-fatal)')
+    console.log('   Output:', (stdout + stderr).slice(0, 300))
+    console.log('   The runtime self-heal (instrumentation.ts) will retry on boot;')
+    console.log('   Admin → System Health → Database Schema can audit + repair on demand.')
   }
 
   // ── Step 3: Check if seeding is needed ─────────────────────────

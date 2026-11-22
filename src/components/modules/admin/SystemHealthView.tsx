@@ -10,6 +10,8 @@
  *   · Admin recovery actions: Probe (deep check), Restart (breaker reset),
  *     Isolate (manual trip) — one module at a time, others untouched
  *   · Incident stream with acknowledge / resolve lifecycle
+ *   · Database schema card — audit vs the Prisma schema + one-click
+ *     idempotent repair (admin only; the 42P01/42P07 drift fix)
  *   · "Run Full Diagnostics" — the deep, uncached report with per-module
  *     DB probes and frontend crash stats
  *
@@ -354,6 +356,185 @@ function IncidentRow({
   )
 }
 
+// ─── Database schema audit + repair (db-fix) ────────────────────────────
+interface SchemaAuditResponse {
+  provider: 'postgresql' | 'sqlite'
+  expectedTables: number
+  existingTables: number
+  missingTables: string[]
+  missingColumns: Array<{ table: string; columns: string[] }>
+  migrationState: { applied: number; failed: number } | null
+  ok: boolean
+  summary: string
+}
+
+interface SchemaRepairResponse {
+  status: string
+  repaired: boolean
+  before: { missingTables: number; missingColumns: number }
+  heal: { tablesCreated: number; columnsAdded: number; alreadyPresent: number; errors: number }
+  migrationRowsCleared: number
+  after: SchemaAuditResponse
+}
+
+/**
+ * Admin-only card: audits the live database against the Prisma schema
+ * (missing tables / columns, _prisma_migrations health) and offers a
+ * one-click idempotent repair. This is the UI for the 42P01/42P07
+ * production drift class: the repair creates only what is missing —
+ * existing tables and data are never touched.
+ */
+function SchemaCard({ visible }: { visible: boolean }) {
+  const queryClient = useQueryClient()
+
+  const auditQuery = useQuery({
+    queryKey: ['system', 'schema-audit'],
+    queryFn: () => apiFetch<SchemaAuditResponse>('/api/admin/db-fix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'status' }),
+    }),
+    enabled: visible,
+    staleTime: 60_000,
+    retry: 1,
+    meta: { silent: true },
+  })
+
+  const repair = useMutation({
+    mutationFn: () => apiFetch<SchemaRepairResponse>('/api/admin/db-fix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'repair' }),
+    }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['system', 'schema-audit'] })
+      queryClient.invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY })
+      if (data.after.ok) {
+        toast.success(data.repaired ? 'Schema repaired' : 'Schema is in sync', {
+          description: data.repaired
+            ? `Created ${data.heal.tablesCreated} table(s), added ${data.heal.columnsAdded} column(s). ${data.after.summary}`
+            : data.after.summary,
+        })
+      } else {
+        toast.warning('Repair finished with issues', {
+          description: `${data.after.summary}. ${data.heal.errors} statement(s) could not be applied — check the server log.`,
+        })
+      }
+    },
+    onError: (e) => toast.error('Schema repair failed', {
+      description: e instanceof Error ? e.message : 'Please try again.',
+    }),
+  })
+
+  if (!visible) return null
+
+  const audit = auditQuery.data
+  const missingColCount = audit?.missingColumns.reduce((n, t) => n + t.columns.length, 0) ?? 0
+  const migrationFailed = audit?.migrationState?.failed ?? 0
+
+  return (
+    <Card className="gap-2 py-4">
+      <CardHeader className="px-4">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+          <Database className="size-4 text-muted-foreground" aria-hidden />
+          Database schema
+          {audit && (
+            <>
+              <Badge variant="secondary" className="text-[10px]">{audit.provider === 'postgresql' ? 'PostgreSQL' : 'SQLite'}</Badge>
+              <Badge variant="outline" className={cn('gap-1 text-[10px]', audit.ok && migrationFailed === 0 ? STATUS_META.healthy.badge : STATUS_META.degraded.badge)}>
+                <span className={cn('size-1.5 rounded-full', audit.ok && migrationFailed === 0 ? STATUS_META.healthy.dot : STATUS_META.degraded.dot)} aria-hidden />
+                {audit.ok && migrationFailed === 0 ? 'In sync' : 'Needs attention'}
+              </Badge>
+            </>
+          )}
+          <span className="ml-auto flex items-center gap-1.5">
+            <Button
+              size="sm" variant="ghost"
+              onClick={() => auditQuery.refetch()}
+              disabled={auditQuery.isFetching}
+              aria-label="Re-check schema"
+            >
+              <RefreshCw className={`size-3.5 ${auditQuery.isFetching ? 'animate-pulse' : ''}`} aria-hidden />
+            </Button>
+            <Button
+              size="sm" variant="outline"
+              onClick={() => repair.mutate()}
+              disabled={repair.isPending || !audit}
+            >
+              <Wrench className={`size-3.5 mr-1.5 ${repair.isPending ? 'animate-pulse' : ''}`} aria-hidden />
+              {repair.isPending ? 'Repairing…' : 'Repair schema'}
+            </Button>
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="px-4">
+        {auditQuery.isError ? (
+          <p className="text-xs text-muted-foreground">
+            Schema audit unavailable right now — the health endpoint still works and all modules keep running.
+          </p>
+        ) : !audit ? (
+          <p className="text-xs text-muted-foreground">{auditQuery.isLoading ? 'Auditing schema…' : 'Audit unavailable.'}</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">
+              {audit.existingTables}/{audit.expectedTables} expected tables present
+              {audit.migrationState && (
+                <> · migrations: {audit.migrationState.applied} applied{migrationFailed > 0 ? `, ${migrationFailed} failed` : ''}</>
+              )}
+            </p>
+
+            {audit.ok && migrationFailed === 0 ? (
+              <p className="text-xs flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                Every table and column the application expects exists — queries like the incident log persist normally.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {audit.missingTables.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+                      Missing tables ({audit.missingTables.length})
+                    </p>
+                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md border bg-muted/40 px-2.5 py-1.5">
+                      {audit.missingTables.map((t) => (
+                        <p key={t} className="text-[11px] font-mono">{t}</p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {missingColCount > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                      <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+                      Missing columns ({missingColCount})
+                    </p>
+                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md border bg-muted/40 px-2.5 py-1.5 space-y-0.5">
+                      {audit.missingColumns.map((t) => (
+                        <p key={t.table} className="text-[11px] font-mono truncate">
+                          {t.table}: {t.columns.join(', ')}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {migrationFailed > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {migrationFailed} failed migration record(s) will be cleared by the repair.
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Repair applies only what is missing (idempotent IF NOT EXISTS statements) — existing tables and data are never touched.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 // ─── The view ───────────────────────────────────────────────────────────
 export function SystemHealthView() {
   const queryClient = useQueryClient()
@@ -507,6 +688,9 @@ export function SystemHealthView() {
 
       {/* ── platform checks ── */}
       <PlatformStrip report={report} diagnostics={diagnostics} />
+
+      {/* ── database schema audit + repair (admin only) ── */}
+      <SchemaCard visible={role === 'admin'} />
 
       {/* ── diagnostics deep results (after Run Full Diagnostics) ── */}
       {diagnostics && (

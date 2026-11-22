@@ -4,37 +4,40 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { apiForbidden } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { withErrorDetail, sanitizeErrorText } from '@/lib/api-error-detail'
+import { auditSchema, cleanMigrationBookkeeping, healSchema } from '@/lib/schema-heal'
 
 /**
- * POST /api/admin/db-fix
- * Fixes database schema by adding missing columns directly via SQL.
- * Does NOT use prisma db push (which can timeout/fail on Render).
+ * POST /api/admin/db-fix — Database schema audit + repair.
+ *
+ * Actions:
+ *   { action: 'status' }    (default) — read-only audit: which tables and
+ *                             columns are missing relative to the Prisma
+ *                             schema, plus _prisma_migrations health.
+ *   { action: 'repair' }    — run the idempotent self-heal (missing tables,
+ *                             columns, critical indexes + FKs), clear
+ *                             poisoned migration bookkeeping, re-audit.
+ *   { action: 'full-sync' } — heavy hammer: `prisma db push` via CLI.
+ *
+ * Why repair instead of migrations: production was provisioned with
+ * `prisma db push`, so classic `prisma migrate deploy` died with 42P07
+ * (relation already exists) on the very first CREATE TABLE. The heal path
+ * applies only what is missing, over the app's own connection, with
+ * IF NOT EXISTS everywhere — safe to run any number of times.
+ *
+ * SECURITY: responses carry object names and counts only — never SQL,
+ * raw driver messages, or build paths.
  */
 
-// Known columns that might be missing from the production database.
-// Each entry: [table, column, type, default]
-const KNOWN_COLUMNS: Array<[string, string, string, string?]> = [
-  ['JournalEntry', 'fiscalYear', 'TEXT', null],
-  ['JournalEntry', 'voucherType', 'TEXT', null],
-  ['JournalEntry', 'voucherNo', 'TEXT', null],
-  ['JournalEntry', 'narration', 'TEXT', null],
-  ['JournalEntry', 'attachments', 'TEXT', null],
-  ['JournalEntry', 'status', 'TEXT', "'draft'"],
-  ['JournalEntry', 'sourceModule', 'TEXT', null],
-  ['JournalEntry', 'sourceId', 'TEXT', null],
-  ['JournalEntry', 'createdBy', 'TEXT', null],
-  ['JournalEntry', 'postedBy', 'TEXT', null],
-  ['JournalEntry', 'postedAt', 'TIMESTAMP(3)', null],
-  ['JournalEntryLine', 'subAccountId', 'TEXT', null],
-  ['JournalEntryLine', 'ledgerFolio', 'TEXT', null],
-  ['JournalEntryLine', 'narration', 'TEXT', null],
-  ['JournalEntryLine', 'remarks', 'TEXT', null],
-  ['PosOrder', 'voidedAt', 'TIMESTAMP(3)', null],
-  ['PosOrder', 'voidedBy', 'TEXT', null],
-  ['PosOrder', 'voidReason', 'TEXT', null],
-]
+// The single idempotent baseline migration (prisma/migrations/…). Its
+// _prisma_migrations rows are cleared during repair so a regenerated
+// baseline re-applies as a no-op instead of tripping a checksum mismatch.
+const BASELINE_MIGRATION_NAME = '20261122000000_schema_baseline'
 
 export const POST = withModuleResilience(POSTHandler)
+
+function countMissingColumns(a: { missingColumns: Array<{ columns: string[] }> }): number {
+  return a.missingColumns.reduce((n, t) => n + t.columns.length, 0)
+}
 
 async function POSTHandler(req: NextRequest) {
   const auth = await requireAuth(req)
@@ -46,117 +49,78 @@ async function POSTHandler(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const action = body?.action || 'status'
 
+  // ── status: read-only audit ──────────────────────────────────────────
   if (action === 'status') {
     try {
-      const tables = await db.$queryRaw<Array<{ tablename: string }>>`
-        SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename
-      `
-      const checks: Record<string, boolean> = {}
-
-      // Check key columns
-      const keyChecks = [
-        { table: 'SystemSetting', col: 'propertyId' },
-        { table: 'PosOrder', col: 'voidedAt' },
-        { table: 'Room', col: 'propertyId' },
-        { table: 'Reservation', col: 'propertyId' },
-        { table: 'JournalEntry', col: 'fiscalYear' },
-      ]
-      for (const { table, col } of keyChecks) {
-        try {
-          const cols = await db.$queryRaw<Array<{ column_name: string }>>`
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = ${table} AND table_schema = 'public' AND column_name = ${col}
-          `
-          checks[`${table}.${col}`] = cols.length > 0
-        } catch {
-          checks[`${table}.${col}`] = false
-        }
-      }
-
-      // Check which KNOWN_COLUMNS are missing
-      const missing: Array<{ table: string; col: string }> = []
-      for (const [table, col] of KNOWN_COLUMNS) {
-        try {
-          const cols = await db.$queryRaw<Array<{ column_name: string }>>`
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = ${table} AND table_schema = 'public' AND column_name = ${col}
-          `
-          if (cols.length === 0) {
-            missing.push({ table, col })
-          }
-        } catch {
-          missing.push({ table, col })
-        }
-      }
-
+      const audit = await auditSchema(db)
       return NextResponse.json({
-        tableCount: tables.length,
-        checks,
-        missingColumns: missing,
-        missingCount: missing.length,
+        provider: audit.provider,
+        expectedTables: audit.expectedTables,
+        existingTables: audit.existingTables,
+        missingTables: audit.missingTables,
+        missingColumns: audit.missingColumns,
+        migrationState: audit.migrationState,
+        ok: audit.ok,
+        summary: audit.ok
+          ? `Schema is in sync (${audit.existingTables}/${audit.expectedTables} tables present)`
+          : `Missing ${audit.missingTables.length} table(s) and ${countMissingColumns(audit)} column(s)`,
       })
     } catch (e: unknown) {
       // SECURITY: raw driver errors can carry SQL + build paths — sanitize.
-      return NextResponse.json({ error: withErrorDetail('Could not read database status', e) }, { status: 500 })
+      return NextResponse.json({ error: withErrorDetail('Could not audit the database schema', e) }, { status: 500 })
     }
   }
 
-  if (action === 'fix-columns') {
+  // ── repair: idempotent heal + migration bookkeeping cleanup ─────────
+  if (action === 'repair') {
     try {
-      const results: Record<string, string> = {}
+      const before = await auditSchema(db)
 
-      for (const [table, col, type, defaultVal] of KNOWN_COLUMNS) {
-        try {
-          // Check if column exists
-          const cols = await db.$queryRaw<Array<{ column_name: string }>>`
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = ${table} AND table_schema = 'public' AND column_name = ${col}
-          `
-          if (cols.length > 0) {
-            results[`${table}.${col}`] = 'already_exists'
-            continue
-          }
+      // 1. Create missing tables, add missing columns, ensure critical
+      //    indexes + FKs. Idempotent; errors are counted per item inside.
+      const heal = await healSchema({ db, log: true, full: true })
 
-          // Check if table exists
-          const tables = await db.$queryRaw<Array<{ tablename: string }>>`
-            SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ${table}
-          `
-          if (tables.length === 0) {
-            results[`${table}.${col}`] = 'table_not_found'
-            continue
-          }
+      // 2. Clear failed/stale migration rows so `prisma migrate deploy`
+      //    (opt-in path) can re-apply the idempotent baseline cleanly.
+      const migrationRowsCleared = await cleanMigrationBookkeeping(db, BASELINE_MIGRATION_NAME)
 
-          // Add missing column
-          const defaultClause = defaultVal ? ` DEFAULT ${defaultVal}` : ''
-          await db.$executeRawUnsafe(
-            `ALTER TABLE "${table}" ADD COLUMN "${col}" ${type}${defaultClause}`
-          )
-          results[`${table}.${col}`] = 'added'
-        } catch (e: unknown) {
-          results[`${table}.${col}`] = `error: ${sanitizeErrorText(e instanceof Error ? e.message : String(e), 80)}`
-        }
-      }
+      // 3. Re-audit to report the result.
+      const after = await auditSchema(db)
 
-      // Also ensure prisma db push runs for full schema sync (tables, indexes, constraints)
-      // But do it after adding the critical columns so the app works immediately
       return NextResponse.json({
-        status: 'ok',
-        results,
-        addedCount: Object.values(results).filter(v => v === 'added').length,
-        alreadyCount: Object.values(results).filter(v => v === 'already_exists').length,
-        errorCount: Object.values(results).filter(v => v.startsWith('error')).length,
+        status: after.ok ? 'ok' : heal.errors > 0 ? 'partial' : 'ok',
+        repaired: after.ok && !before.ok,
+        before: {
+          missingTables: before.missingTables.length,
+          missingColumns: countMissingColumns(before),
+        },
+        heal: {
+          tablesCreated: heal.tablesCreated,
+          columnsAdded: heal.columnsAdded,
+          alreadyPresent: heal.skipped,
+          errors: heal.errors,
+        },
+        migrationRowsCleared,
+        after: {
+          provider: after.provider,
+          expectedTables: after.expectedTables,
+          existingTables: after.existingTables,
+          missingTables: after.missingTables,
+          missingColumns: after.missingColumns,
+          migrationState: after.migrationState,
+          ok: after.ok,
+          summary: after.ok
+            ? `Schema is in sync (${after.existingTables}/${after.expectedTables} tables present)`
+            : `Missing ${after.missingTables.length} table(s) and ${countMissingColumns(after)} column(s)`,
+        },
       })
     } catch (e: unknown) {
-      return NextResponse.json({
-        status: 'error',
-        error: withErrorDetail('Could not apply column fixes', e),
-      }, { status: 500 })
+      return NextResponse.json({ error: withErrorDetail('Could not repair the database schema', e) }, { status: 500 })
     }
   }
 
+  // ── full-sync: prisma db push via CLI (heavy hammer) ────────────────
   if (action === 'full-sync') {
-    // Run prisma db push for full schema sync (tables, constraints, indexes)
-    // This uses child_process.execSync which can timeout on slow connections
     try {
       const { execSync } = await import('child_process')
       const output = execSync('npx prisma db push 2>&1', {
@@ -179,6 +143,6 @@ async function POSTHandler(req: NextRequest) {
 
   return NextResponse.json({
     error: 'Unknown action',
-    availableActions: ['status', 'fix-columns', 'full-sync'],
+    availableActions: ['status', 'repair', 'full-sync'],
   }, { status: 400 })
 }

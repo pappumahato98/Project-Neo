@@ -22,7 +22,10 @@
  *
  * For SQLite there is a single candidate (the file URL).
  *
- * Fallback if ALL db push candidates fail: prisma migrate deploy.
+ * Fallback if ALL db push candidates fail: NONE — the runtime self-healing
+ * sync (src/instrumentation.ts → healSchema) takes over on boot instead.
+ * (The old `prisma migrate deploy` fallback could never succeed on a
+ * db-push-provisioned database — it died with 42P07 on the first CREATE.)
  *
  * Usage: node scripts/db-push-force.js
  */
@@ -133,23 +136,25 @@ function main() {
     }
   }
 
-  // ── Final fallback: prisma migrate deploy ────────────────────────────
-  console.log('[db-push-force] All db push candidates failed — trying fallback: prisma migrate deploy')
-  try {
-    const env = { ...process.env }
-    if (process.env.DATABASE_DIRECT_URL) {
-      env.DATABASE_URL = process.env.DATABASE_DIRECT_URL
-    }
-    const out = runPrisma('prisma migrate deploy', env, 120000)
-    logKeyLines('prisma migrate deploy', out)
-    console.log('[db-push-force] ✅ prisma migrate deploy succeeded')
-  } catch (err) {
-    console.error('[db-push-force] ❌ prisma migrate deploy failed')
-    errDetails(err).forEach(l => console.error(`  ${l}`))
-    console.error('[db-push-force] ❌ All schema sync methods failed')
-    console.error('[db-push-force] The app will start anyway — the runtime self-healing sync (instrumentation.ts)')
-    console.error('[db-push-force] will add missing columns on server start, or call /api/admin/apply-schema manually')
-  }
+  // ── No migrate fallback — by design ─────────────────────────────────
+  // The old fallback (`prisma migrate deploy`) could NEVER succeed on this
+  // database: production was provisioned with db push, so `_prisma_migrations`
+  // was never baselined and the first migration always died with PostgreSQL
+  // 42P07 (relation "AuthUser" already exists) — pure log noise in the
+  // Supabase dashboard. The migrations folder is now a single idempotent
+  // baseline (safe under `migrate deploy` for anyone who prefers it), but it
+  // still needs a direct connection and a clean `_prisma_migrations` state,
+  // which the boot environment cannot guarantee.
+  //
+  // Instead, the runtime self-healing sync takes over: instrumentation.ts →
+  // healSchema() runs over the app's own (already working) pooled connection
+  // right after this, with cold-wake retries and a request-time safety net
+  // (healAndRetry). Admin → System Health → Database Schema offers a
+  // one-click repair + audit as well.
+  console.error('[db-push-force] All db push candidates failed')
+  console.error('[db-push-force] NOT falling back to prisma migrate deploy (see comment above).')
+  console.error('[db-push-force] The runtime self-healing sync (instrumentation.ts) will create missing tables/columns on boot,')
+  console.error('[db-push-force] and Admin → System Health → Database Schema can audit + repair on demand.')
 }
 
 main()

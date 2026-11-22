@@ -3,8 +3,13 @@
  * db-migrate.js — Runs the appropriate database migration based on provider.
  *
  * - SQLite: Uses `prisma db push` (no migration table needed)
- * - PostgreSQL: Uses `prisma migrate deploy` (applies pending migrations)
- *   Falls back to `prisma db push` if migrate deploy fails
+ * - PostgreSQL: Uses `prisma db push` FIRST (stateless, diffs against the
+ *   real database — always safe on a db-push-provisioned production).
+ *   `prisma migrate deploy` only runs when FORCE_PRISMA_MIGRATE=1 is set:
+ *   the migrations folder is a single idempotent baseline, but deploy still
+ *   requires a direct connection + a clean `_prisma_migrations` state, so
+ *   it must never be the automatic path (it used to die with PostgreSQL
+ *   42P07 "relation already exists" on every boot fallback).
  * - Uses DATABASE_DIRECT_URL for DDL operations (Supabase requires
  *   direct connection, not pooled, for schema changes)
  *
@@ -28,15 +33,22 @@ function main() {
     // Prisma reads DATABASE_DIRECT_URL from schema.prisma's directUrl config.
     const directUrl = process.env.DATABASE_DIRECT_URL || ''
 
-    console.log('[db-migrate] PostgreSQL detected — running prisma migrate deploy')
-    console.log(`[db-migrate] Using ${directUrl ? 'DATABASE_DIRECT_URL (direct connection)' : 'DATABASE_URL (pooled — DDL may fail)'}`)
+    if (process.env.FORCE_PRISMA_MIGRATE === '1') {
+      console.log('[db-migrate] PostgreSQL detected — FORCE_PRISMA_MIGRATE=1 → running prisma migrate deploy')
+      console.log(`[db-migrate] Using ${directUrl ? 'DATABASE_DIRECT_URL (direct connection)' : 'DATABASE_URL (pooled — DDL may fail)'}`)
+      const ok = tryCommand('npx prisma migrate deploy', 'migrate deploy')
+      if (!ok) process.exitCode = 1
+      return
+    }
 
-    // Try migrate deploy first, then fall back to db push
-    const migrateOk = tryCommand('npx prisma migrate deploy', 'migrate deploy')
-    if (!migrateOk) {
-      console.log('[db-migrate] migrate deploy failed — falling back to prisma db push')
-      console.log('[db-migrate] (This is normal if the DB was set up with db push instead of migrations)')
-      tryCommand('npx prisma db push --accept-data-loss', 'db push (with accept-data-loss)')
+    console.log('[db-migrate] PostgreSQL detected — running prisma db push (stateless schema diff)')
+    console.log(`[db-migrate] Using ${directUrl ? 'DATABASE_DIRECT_URL (direct connection)' : 'DATABASE_URL (pooled — DDL may fail)'}`)
+    const ok = tryCommand('npx prisma db push --accept-data-loss', 'db push (with accept-data-loss)')
+    if (!ok) {
+      console.log('[db-migrate] db push failed — the runtime self-heal (instrumentation.ts) will sync on boot;')
+      console.log('[db-migrate] Admin → System Health → Database Schema can audit + repair on demand.')
+      console.log('[db-migrate] (Set FORCE_PRISMA_MIGRATE=1 to use the idempotent migration baseline instead.)')
+      process.exitCode = 1
     }
   } else {
     console.log('[db-migrate] SQLite detected — running prisma db push')
