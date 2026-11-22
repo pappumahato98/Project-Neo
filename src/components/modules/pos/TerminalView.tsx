@@ -5388,10 +5388,13 @@ function RunningTicketCard({
       <span className="truncate text-[11px] font-semibold text-foreground" title={who}>
         {who}
       </span>
-      {/* below — items · total · running time */}
-      <span className="flex items-center gap-1 text-[10px] font-medium tabular-nums text-muted-foreground">
-        <Timer className="size-3 shrink-0" />
-        <span className="truncate">
+      {/* below — items · total · running time. WRAPS (user request): the
+          half-width grid cards are too narrow for one line, and truncating
+          cut the amount/time ("Rs 4,8…") — the text now flows to a second
+          line so every figure stays readable. */}
+      <span className="flex items-start gap-1 text-[10px] font-medium tabular-nums text-muted-foreground">
+        <Timer className="mt-px size-3 shrink-0" />
+        <span className="min-w-0 break-words">
           {qty} item{qty === 1 ? '' : 's'} · {fmt(order.totalAmount)} · {minutes}m
         </span>
       </span>
