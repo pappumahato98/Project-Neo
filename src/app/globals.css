@@ -399,6 +399,24 @@ body {
   }
 }
 
+/* ─── Dialogs: hard visual-viewport cap below lg ───
+   ~50 dialogs override the base max-h-[calc(100dvh-1.5rem)] with
+   large-viewport units (max-h-[85vh]/[90vh]). On phone/tablet browsers
+   100vh measures the viewport with the URL bar EXPANDED, so "90vh" can
+   be taller than what is actually visible — the dialog's bottom edge
+   (footer buttons, last form fields) ends up underneath the browser
+   chrome with no way to scroll it into view, because the dialog itself
+   is the scroll container. Cap every dialog at the DYNAMIC viewport on
+   touch-sized widths; ≥lg keeps the authored overrides (desktop windows
+   have no collapsing chrome, 100vh == 100dvh there). */
+@media (max-width: 1023.98px) {
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    max-height: calc(100vh - 1.5rem); /* fallback for engines without dvh */
+    max-height: calc(100dvh - 1.5rem) !important;
+  }
+}
+
 /* ─── App shell scrolling architecture ───
    Two scroller modes, switched at the lg breakpoint (1024px):
 

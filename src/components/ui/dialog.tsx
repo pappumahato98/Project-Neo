@@ -71,17 +71,22 @@ function DialogContent({
         )}
         {...props}
       >
-        {children}
-        <DialogPrimitive.Title className="sr-only" aria-hidden="true">Dialog</DialogPrimitive.Title>
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            // Sticky (not absolute) so the X survives internal scrolling:
+            // tall dialogs scroll their content, and an absolutely
+            // positioned close button scrolls away with it, leaving users
+            // stranded. order-first + negative margin keeps the layout
+            // identical to the old absolute overlay when not scrolled.
+            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground sticky top-1 right-1 z-20 order-first ml-auto -mb-8 flex size-8 shrink-0 items-center justify-center rounded-full bg-background/90 opacity-80 shadow-sm ring-1 ring-border/50 backdrop-blur-sm transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
           >
             <XIcon />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
+        {children}
+        <DialogPrimitive.Title className="sr-only" aria-hidden="true">Dialog</DialogPrimitive.Title>
       </DialogPrimitive.Content>
     </DialogPortal>
   )

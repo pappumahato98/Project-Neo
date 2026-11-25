@@ -877,20 +877,26 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
   const total = roomTypes.reduce((sum, r) => sum + r.value, 0)
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+    // @container — the donut/legend layout adapts to the CARD's own width,
+    // not the viewport: bento cards run 224px (tablet) to 440px (wide
+    // desktop). A fixed w-48 donut + side-by-side legend needed ~336px and
+    // overflowed into the neighbouring card at md–xl widths (legend text
+    // rendered on top of the Revenue tile). Below ~320px the legend stacks
+    // under a centered, percentage-scaled donut.
+    <div className="@container rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
       <div className="mb-4">
         <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>Room Type Distribution</h3>
       </div>
-      <div className="flex items-center gap-6">
-        <div className="h-48 w-48 shrink-0">
+      <div className="flex flex-col items-center gap-4 @[320px]:flex-row @[320px]:items-center @[320px]:gap-5">
+        <div className="h-36 w-36 shrink-0 @[320px]:h-40 @[320px]:w-40 xl:h-44 xl:w-44">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
                 data={roomTypes}
                 cx="50%"
                 cy="50%"
-                innerRadius={50}
-                outerRadius={80}
+                innerRadius="52%"
+                outerRadius="80%"
                 paddingAngle={3}
                 dataKey="value"
                 stroke="none"
@@ -910,17 +916,18 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
             </PieChart>
           </ResponsiveContainer>
         </div>
-        <div className="flex flex-1 flex-col gap-3">
+        {/* min-w-0 lets the legend shrink instead of overflowing the card */}
+        <div className="flex w-full min-w-0 flex-1 flex-col gap-3">
           {roomTypes.map((rt) => (
-            <div key={rt.name} className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div key={rt.name} className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
                 <div
-                  className="size-2.5 rounded-full"
+                  className="size-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: rt.color }}
                 />
-                <span className="text-sm" style={{ color: '#6B7280' }}>{rt.name}</span>
+                <span className="truncate text-sm" style={{ color: '#6B7280' }}>{rt.name}</span>
               </div>
-              <span className="text-sm font-semibold" style={{ color: '#111827' }}>
+              <span className="shrink-0 text-sm font-semibold" style={{ color: '#111827' }}>
                 {rt.value}
               </span>
             </div>
@@ -1111,101 +1118,137 @@ function ReservationsTable({ data }: { data: DashboardData }) {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="max-h-96 overflow-y-auto custom-scrollbar">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b" style={{ borderColor: '#E5E7EB' }}>
-              <th className="px-6 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
-                GUEST
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
-                ROOM
-              </th>
-              <th className="hidden px-4 py-3 text-left text-[10px] font-semibold tracking-wider md:table-cell" style={{ color: '#9CA3AF' }}>
-                CHECK-IN
-              </th>
-              <th className="hidden px-4 py-3 text-left text-[10px] font-semibold tracking-wider lg:table-cell" style={{ color: '#9CA3AF' }}>
-                CHECK-OUT
-              </th>
-              <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
-                SOURCE
-              </th>
-              <th className="px-6 py-3 text-right text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
-                AMOUNT
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {reservations.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-6">
-                  <EmptyState
-                    size="sm"
-                    icon={CalendarX}
-                    title="No recent reservations"
-                    description="New reservations will appear here as they are booked."
-                  />
-                </td>
-              </tr>
-            ) : (
-              reservations.map((res) => (
-                <tr
-                  key={res.id}
-                  className="border-b transition-colors last:border-0 hover:bg-gray-50"
-                  style={{ borderColor: '#F3F4F6' }}
+      {/* Mobile: stacked cards (a 6-col table is ~580px wide — SOURCE and
+          AMOUNT sat entirely off-screen at phone widths with no hint they
+          existed). md+ keeps the table. */}
+      {reservations.length === 0 ? (
+        <div className="p-6">
+          <EmptyState
+            size="sm"
+            icon={CalendarX}
+            title="No recent reservations"
+            description="New reservations will appear here as they are booked."
+          />
+        </div>
+      ) : (
+        <>
+          <div className="divide-y md:hidden" style={{ borderColor: '#F3F4F6' }}>
+            {reservations.map((res) => (
+              <div key={res.id} className="flex items-center gap-3 px-4 py-3">
+                <div
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                  style={{ backgroundColor: '#10B981' }}
                 >
-                  <td className="px-6 py-3">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
-                        style={{ backgroundColor: '#10B981' }}
-                      >
-                        {getInitials(res.guestName)}
-                      </div>
-                      <span className="truncate text-sm font-medium" style={{ color: '#111827' }}>
-                        {res.guestName}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div>
-                      <p className="text-sm font-medium" style={{ color: '#111827' }}>{res.roomNumber}</p>
-                      <p className="text-xs" style={{ color: '#9CA3AF' }}>{res.roomType}</p>
-                    </div>
-                  </td>
-                  <td className="hidden px-4 py-3 md:table-cell">
-                    <span className="text-sm" style={{ color: '#6B7280' }}>
-                      {formatChartDate(res.checkIn)}
-                    </span>
-                  </td>
-                  <td className="hidden px-4 py-3 lg:table-cell">
-                    <span className="text-sm" style={{ color: '#6B7280' }}>
-                      {formatChartDate(res.checkOut)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className="inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-medium"
-                      style={{
-                        backgroundColor: getSourceColor(res.source).split(' ')[0],
-                        color: getSourceColor(res.source).split(' ')[1],
-                      }}
-                    >
-                      {res.source}
-                    </span>
-                  </td>
-                  <td className="px-6 py-3 text-right">
-                    <span className="text-sm font-semibold" style={{ color: '#111827' }}>
-                      {formatNPR(res.amount)}
-                    </span>
-                  </td>
+                  {getInitials(res.guestName)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium" style={{ color: '#111827' }}>
+                    {res.guestName}
+                  </p>
+                  <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>
+                    Room {res.roomNumber} · {res.roomType} · {formatChartDate(res.checkIn)} → {formatChartDate(res.checkOut)}
+                  </p>
+                  <span
+                    className="mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: getSourceColor(res.source).split(' ')[0],
+                      color: getSourceColor(res.source).split(' ')[1],
+                    }}
+                  >
+                    {res.source}
+                  </span>
+                </div>
+                <span className="shrink-0 text-sm font-semibold" style={{ color: '#111827' }}>
+                  {formatNPR(res.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Table (md+) */}
+          <div className="hidden max-h-96 overflow-y-auto custom-scrollbar md:block">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b" style={{ borderColor: '#E5E7EB' }}>
+                  <th className="px-6 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                    GUEST
+                  </th>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                    ROOM
+                  </th>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider md:table-cell" style={{ color: '#9CA3AF' }}>
+                    CHECK-IN
+                  </th>
+                  <th className="hidden px-4 py-3 text-left text-[10px] font-semibold tracking-wider lg:table-cell" style={{ color: '#9CA3AF' }}>
+                    CHECK-OUT
+                  </th>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                    SOURCE
+                  </th>
+                  <th className="px-6 py-3 text-right text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                    AMOUNT
+                  </th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {reservations.map((res) => (
+                  <tr
+                    key={res.id}
+                    className="border-b transition-colors last:border-0 hover:bg-gray-50"
+                    style={{ borderColor: '#F3F4F6' }}
+                  >
+                    <td className="px-6 py-3">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                          style={{ backgroundColor: '#10B981' }}
+                        >
+                          {getInitials(res.guestName)}
+                        </div>
+                        <span className="truncate text-sm font-medium" style={{ color: '#111827' }}>
+                          {res.guestName}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div>
+                        <p className="text-sm font-medium" style={{ color: '#111827' }}>{res.roomNumber}</p>
+                        <p className="text-xs" style={{ color: '#9CA3AF' }}>{res.roomType}</p>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="text-sm" style={{ color: '#6B7280' }}>
+                        {formatChartDate(res.checkIn)}
+                      </span>
+                    </td>
+                    <td className="hidden px-4 py-3 lg:table-cell">
+                      <span className="text-sm" style={{ color: '#6B7280' }}>
+                        {formatChartDate(res.checkOut)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className="inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-medium"
+                        style={{
+                          backgroundColor: getSourceColor(res.source).split(' ')[0],
+                          color: getSourceColor(res.source).split(' ')[1],
+                        }}
+                      >
+                        {res.source}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3 text-right">
+                      <span className="text-sm font-semibold" style={{ color: '#111827' }}>
+                        {formatNPR(res.amount)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   )
 }
