@@ -1,0 +1,80 @@
+[
+  {
+    "label": "settings-dialog",
+    "found": false
+  },
+  {
+    "label": "notifications-dropdown",
+    "found": false
+  },
+  {
+    "label": "crm-new-profile",
+    "found": true,
+    "rect": {
+      "top": 42,
+      "left": 8,
+      "w": 374,
+      "h": 760
+    },
+    "fitsViewport": true,
+    "dialogScrollH": 907,
+    "dialogClientH": 758,
+    "clippedContent": false,
+    "innerScrollers": 0,
+    "btnInfo": {
+      "text": "Close",
+      "bottom": 75,
+      "withinViewport": true
+    },
+    "vw": 390,
+    "vh": 844
+  },
+  {
+    "label": "frontdesk-walkin",
+    "error": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: /walk.?in/i }).first()\n"
+  },
+  {
+    "label": "pos-payment-sheet",
+    "found": true,
+    "rect": {
+      "top": 74,
+      "left": 8,
+      "w": 374,
+      "h": 696
+    },
+    "fitsViewport": true,
+    "dialogScrollH": 694,
+    "dialogClientH": 694,
+    "clippedContent": false,
+    "innerScrollers": 0,
+    "btnInfo": {
+      "text": "Close",
+      "bottom": 107,
+      "withinViewport": true
+    },
+    "vw": 390,
+    "vh": 844
+  },
+  {
+    "label": "room-detail-drawer",
+    "found": true,
+    "rect": {
+      "top": 0,
+      "left": 0,
+      "w": 390,
+      "h": 844
+    },
+    "fitsViewport": true,
+    "dialogScrollH": 844,
+    "dialogClientH": 844,
+    "clippedContent": false,
+    "innerScrollers": 0,
+    "btnInfo": {
+      "text": "Close",
+      "bottom": 32,
+      "withinViewport": true
+    },
+    "vw": 390,
+    "vh": 844
+  }
+]

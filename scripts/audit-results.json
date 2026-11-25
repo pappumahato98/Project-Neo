@@ -1,0 +1,419 @@
+[
+  {
+    "label": "Dashboard",
+    "hOverflow": 0,
+    "offenders": 21,
+    "worst": [
+      {
+        "tag": "table",
+        "cls": "w-full",
+        "left": 12,
+        "right": 610,
+        "w": 598,
+        "text": "GUESTROOMCHECK-INCHECK-OUTSOUR"
+      },
+      {
+        "tag": "thead",
+        "cls": "",
+        "left": 12,
+        "right": 610,
+        "w": 598,
+        "text": "GUESTROOMCHECK-INCHECK-OUTSOUR"
+      },
+      {
+        "tag": "tr",
+        "cls": "border-b",
+        "left": 12,
+        "right": 610,
+        "w": 598,
+        "text": "GUESTROOMCHECK-INCHECK-OUTSOUR"
+      },
+      {
+        "tag": "tbody",
+        "cls": "",
+        "left": 12,
+        "right": 610,
+        "w": 598,
+        "text": "NRNew reservation MH-001004100"
+      }
+    ]
+  },
+  {
+    "label": "Front Desk",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  },
+  {
+    "label": "Room Management",
+    "hOverflow": 0,
+    "offenders": 6,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "ml-auto flex items-center gap-1",
+        "left": 282,
+        "right": 474,
+        "w": 192,
+        "text": "ExportRefreshBulk AddAdd RoomV"
+      },
+      {
+        "tag": "button",
+        "cls": "inline-flex items-center justify-center whitespace-nowrap font-medium transition",
+        "left": 402,
+        "right": 436,
+        "w": 34,
+        "text": "Add Room"
+      },
+      {
+        "tag": "button",
+        "cls": "inline-flex items-center justify-center whitespace-nowrap font-medium transition",
+        "left": 440,
+        "right": 474,
+        "w": 34,
+        "text": "View Calendar"
+      },
+      {
+        "tag": "svg",
+        "cls": "",
+        "left": 412,
+        "right": 426,
+        "w": 14,
+        "text": ""
+      }
+    ]
+  },
+  {
+    "label": "Operations",
+    "hOverflow": 0,
+    "offenders": 1,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -82,
+        "right": 226,
+        "w": 308,
+        "text": ""
+      }
+    ]
+  },
+  {
+    "label": "Point of Sale",
+    "hOverflow": 0,
+    "offenders": 1,
+    "worst": [
+      {
+        "tag": "button",
+        "cls": "shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors bg",
+        "left": 362,
+        "right": 426,
+        "w": 64,
+        "text": "Starter"
+      }
+    ]
+  },
+  {
+    "label": "Housekeeping",
+    "hOverflow": 0,
+    "offenders": 40,
+    "worst": [
+      {
+        "tag": "table",
+        "cls": "w-full caption-bottom text-sm border-separate border-spacing-0",
+        "left": 13,
+        "right": 1025,
+        "w": 1012,
+        "text": "RoomRoom TypeHK StatusPriority"
+      },
+      {
+        "tag": "thead",
+        "cls": "[&_tr]:border-b sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] d",
+        "left": 13,
+        "right": 1025,
+        "w": 1012,
+        "text": "RoomRoom TypeHK StatusPriority"
+      },
+      {
+        "tag": "tr",
+        "cls": "data-[state=selected]:bg-muted border-b border-border/50 transition-colors group",
+        "left": 13,
+        "right": 1025,
+        "w": 1012,
+        "text": "RoomRoom TypeHK StatusPriority"
+      },
+      {
+        "tag": "tbody",
+        "cls": "[&_tr:last-child]:border-0",
+        "left": 13,
+        "right": 1025,
+        "w": 1012,
+        "text": "101(East)Standard Room(STD)Dir"
+      }
+    ]
+  },
+  {
+    "label": "Guest CRM",
+    "hOverflow": 0,
+    "offenders": 40,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "",
+        "left": 13,
+        "right": 521,
+        "w": 508,
+        "text": "ProfileCategoryCompanyVAT / PA"
+      },
+      {
+        "tag": "div",
+        "cls": "relative w-full overflow-x-auto",
+        "left": 13,
+        "right": 521,
+        "w": 508,
+        "text": "ProfileCategoryCompanyVAT / PA"
+      },
+      {
+        "tag": "table",
+        "cls": "w-full caption-bottom text-sm border-separate border-spacing-0",
+        "left": 13,
+        "right": 521,
+        "w": 508,
+        "text": "ProfileCategoryCompanyVAT / PA"
+      },
+      {
+        "tag": "thead",
+        "cls": "[&_tr]:border-b sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] d",
+        "left": 13,
+        "right": 521,
+        "w": 508,
+        "text": "ProfileCategoryCompanyVAT / PA"
+      }
+    ]
+  },
+  {
+    "label": "HR & Payroll",
+    "hOverflow": 0,
+    "offenders": 23,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "",
+        "left": 21,
+        "right": 403,
+        "w": 382,
+        "text": "DepartmentHeadcountAvg SalaryF"
+      },
+      {
+        "tag": "div",
+        "cls": "relative w-full overflow-x-auto",
+        "left": 21,
+        "right": 403,
+        "w": 382,
+        "text": "DepartmentHeadcountAvg SalaryF"
+      },
+      {
+        "tag": "table",
+        "cls": "w-full caption-bottom text-sm border-separate border-spacing-0",
+        "left": 21,
+        "right": 403,
+        "w": 382,
+        "text": "DepartmentHeadcountAvg SalaryF"
+      },
+      {
+        "tag": "thead",
+        "cls": "[&_tr]:border-b sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] d",
+        "left": 21,
+        "right": 403,
+        "w": 382,
+        "text": "DepartmentHeadcountAvg Salary"
+      }
+    ]
+  },
+  {
+    "label": "Staff Management",
+    "hOverflow": 0,
+    "offenders": 9,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -267,
+        "right": 41,
+        "w": 308,
+        "text": ""
+      },
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -267,
+        "right": 41,
+        "w": 308,
+        "text": ""
+      },
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -267,
+        "right": 41,
+        "w": 308,
+        "text": ""
+      },
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -267,
+        "right": 41,
+        "w": 308,
+        "text": ""
+      }
+    ]
+  },
+  {
+    "label": "Accounting",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  },
+  {
+    "label": "Inventory",
+    "hOverflow": 0,
+    "offenders": 13,
+    "worst": [
+      {
+        "tag": "p",
+        "cls": "text-sm leading-relaxed text-muted-foreground",
+        "left": 0,
+        "right": 519,
+        "w": 519,
+        "text": "Add your first inventory item "
+      },
+      {
+        "tag": "div",
+        "cls": "",
+        "left": 17,
+        "right": 501,
+        "w": 484,
+        "text": "ItemCategoryBarcodeCurrent Sto"
+      },
+      {
+        "tag": "div",
+        "cls": "relative w-full overflow-x-auto",
+        "left": 17,
+        "right": 501,
+        "w": 484,
+        "text": "ItemCategoryBarcodeCurrent Sto"
+      },
+      {
+        "tag": "table",
+        "cls": "w-full caption-bottom text-sm border-separate border-spacing-0",
+        "left": 17,
+        "right": 501,
+        "w": 484,
+        "text": "ItemCategoryBarcodeCurrent Sto"
+      }
+    ]
+  },
+  {
+    "label": "Maintenance",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  },
+  {
+    "label": "Revenue Mgmt",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  },
+  {
+    "label": "Channel Manager",
+    "hOverflow": 0,
+    "offenders": 23,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "",
+        "left": 13,
+        "right": 566,
+        "w": 553,
+        "text": "ChannelTypeStatusBookingsCommi"
+      },
+      {
+        "tag": "div",
+        "cls": "relative w-full overflow-x-auto",
+        "left": 13,
+        "right": 566,
+        "w": 553,
+        "text": "ChannelTypeStatusBookingsCommi"
+      },
+      {
+        "tag": "table",
+        "cls": "w-full caption-bottom text-sm border-separate border-spacing-0",
+        "left": 13,
+        "right": 566,
+        "w": 553,
+        "text": "ChannelTypeStatusBookingsCommi"
+      },
+      {
+        "tag": "thead",
+        "cls": "[&_tr]:border-b sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] d",
+        "left": 13,
+        "right": 566,
+        "w": 553,
+        "text": "ChannelTypeStatusBookingsCommi"
+      }
+    ]
+  },
+  {
+    "label": "Help & Support",
+    "hOverflow": 0,
+    "offenders": 4,
+    "worst": [
+      {
+        "tag": "div",
+        "cls": "h-full w-full flex-1 bg-primary transition-all",
+        "left": -291,
+        "right": 33,
+        "w": 324,
+        "text": ""
+      },
+      {
+        "tag": "button",
+        "cls": "data-[state=active]:bg-background dark:data-[state=active]:text-foreground focus",
+        "left": 457,
+        "right": 592,
+        "w": 135,
+        "text": "Contact Support"
+      },
+      {
+        "tag": "button",
+        "cls": "data-[state=active]:bg-background dark:data-[state=active]:text-foreground focus",
+        "left": 305,
+        "right": 412,
+        "w": 107,
+        "text": "User Manual"
+      },
+      {
+        "tag": "button",
+        "cls": "data-[state=active]:bg-background dark:data-[state=active]:text-foreground focus",
+        "left": 412,
+        "right": 457,
+        "w": 45,
+        "text": "FAQ"
+      }
+    ]
+  },
+  {
+    "label": "My Profile",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  },
+  {
+    "label": "Settings",
+    "hOverflow": 0,
+    "offenders": 0,
+    "worst": []
+  }
+]
