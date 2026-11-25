@@ -1,0 +1,233 @@
+# Nepal Compliance - self-contained, production-style Docker stack.
+#
+# Follows the frappe_docker conventions (x-customizable-image /
+# x-depends-on-configurator / x-backend-defaults anchors, configurator
+# rendering sites/common_site_config.json, one-shot create-site job,
+# nginx frontend) and adds the database and Redis services, so the whole
+# stack is a single file.
+#
+# The app image is built from the Dockerfile next to this file
+# (erpnext v15 + Frappe HR + nepal_compliance). Override it without
+# editing this file:
+#
+#   CUSTOM_IMAGE=registry.example.com/nepal_compliance CUSTOM_TAG=latest
+#
+# Environment variables (put them in a .env file next to compose.yaml or
+# export them, see docs/deployment.md):
+#
+#   SITE_NAME         site name created by the create-site job
+#                    (default erp.localhost)
+#   DB_ROOT_PASSWORD   MariaDB root password          (default admin - change it)
+#   ADMIN_PASSWORD     Administrator password of the site (default admin - change it)
+#
+# Quickstart:
+#
+#   docker compose up -d
+#   docker compose run --rm create-site     # first boot only
+#   # then open http://localhost:8080 and log in as Administrator
+name: nepal_compliance
+
+x-customizable-image: &customizable_image
+  # By default the image used only contains the frappe and erpnext apps.
+  # This stack uses the custom image built from this directory's Dockerfile
+  # (frappe/erpnext:v15 + hrms + nepal_compliance).
+  image: ${CUSTOM_IMAGE:-nepal_compliance}:${CUSTOM_TAG:-v15}
+  restart: ${RESTART_POLICY:-unless-stopped}
+
+x-depends-on-configurator: &depends_on_configurator
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+x-backend-defaults: &backend-defaults
+  <<: [*depends_on_configurator, *customizable_image]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - assets:/home/frappe/frappe-bench/sites/assets
+  environment:
+    # Scheduler cron jobs (CBMS retry every 5 minutes, nightly pull at 02:00,
+    # BS-month jobs at 00:30) must fire on Nepal time - see docs/deployment.md.
+    TZ: Asia/Kathmandu
+
+services:
+  # Renders sites/common_site_config.json (db host/port, redis URLs,
+  # socketio port) from the environment, once per stack start.
+  configurator:
+    <<: *backend-defaults
+    restart: on-failure
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host $$DB_HOST;
+        bench set-config -gp db_port $$DB_PORT;
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_SOCKETIO";
+        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_CACHE: redis-cache:6379
+      REDIS_QUEUE: redis-queue:6379
+      REDIS_SOCKETIO: redis-socketio:6379
+      SOCKETIO_PORT: "9000"
+    depends_on: {}
+
+  # One-shot job: create the site with all three apps installed.
+  # Re-running it on an existing site is a no-op.
+  create-site:
+    <<: *customizable_image
+    restart: "no"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >
+        wait-for-it -t 120 db:3306;
+        wait-for-it -t 120 redis-cache:6379;
+        wait-for-it -t 120 redis-queue:6379;
+        export start=`date +%s`;
+        until [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".db_host // empty"` ]] && \
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_cache // empty"` ]] && \
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_queue // empty"` ]];
+        do
+          echo "Waiting for sites/common_site_config.json to be created";
+          sleep 5;
+          if (( `date +%s`-start > 120 )); then
+            echo "could not find sites/common_site_config.json with required keys";
+            exit 1
+          fi
+        done;
+        echo "sites/common_site_config.json found";
+        if [ -d "sites/$$SITE_NAME" ]; then
+          echo "Site $$SITE_NAME already exists, skipping creation";
+          exit 0;
+        fi;
+        echo "Creating site $$SITE_NAME";
+        bench new-site --mariadb-user-host-login-scope='%' \
+          --db-root-username=root \
+          --db-root-password="$$DB_ROOT_PASSWORD" \
+          --admin-password="$$ADMIN_PASSWORD" \
+          --install-app erpnext \
+          --install-app hrms \
+          --install-app nepal_compliance \
+          --set-default \
+          "$$SITE_NAME";
+        bench --site "$$SITE_NAME" migrate;
+        bench --site "$$SITE_NAME" clear-cache;
+    environment:
+      SITE_NAME: ${SITE_NAME:-erp.localhost}
+      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+
+  # Gunicorn (image default entrypoint/command).
+  backend:
+    <<: *backend-defaults
+
+  # Background workers (CBMS queue, reports, emails).
+  queue-short:
+    <<: *backend-defaults
+    command: bench worker --queue short,default
+
+  queue-long:
+    <<: *backend-defaults
+    command: bench worker --queue long,default,short
+
+  # Required for the CBMS retry queue (*/5), the nightly pull (02:00) and the
+  # BS-month boundary jobs (00:30) - keep it running, see docs/deployment.md.
+  scheduler:
+    <<: *backend-defaults
+    command: bench schedule
+
+  websocket:
+    <<: [*depends_on_configurator, *customizable_image]
+    command:
+      - node
+      - /home/frappe/frappe-bench/apps/frappe/socketio.js
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+    environment:
+      TZ: Asia/Kathmandu
+
+  # nginx terminates HTTP on 8080 and proxies to backend + websocket.
+  # This is a single-site stack: every hostname is routed to $SITE_NAME.
+  # Set FRAPPE_SITE_NAME_HEADER=$host (compose: $$host) when hosting more
+  # than one site, and put your TLS terminator in front for production.
+  frontend:
+    <<: *customizable_image
+    command:
+      - nginx-entrypoint.sh
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+      - websocket
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: ${SITE_NAME:-erp.localhost}
+      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: 120
+      CLIENT_MAX_BODY_SIZE: 50m
+      TZ: Asia/Kathmandu
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - assets:/home/frappe/frappe-bench/sites/assets
+
+  redis-cache:
+    image: redis:7-alpine
+    restart: ${RESTART_POLICY:-unless-stopped}
+
+  redis-queue:
+    image: redis:7-alpine
+    restart: ${RESTART_POLICY:-unless-stopped}
+    volumes:
+      - redis-queue-data:/data
+
+  # Kept as a dedicated instance for backward compatibility with configs
+  # and apps that still read `redis_socketio`.
+  redis-socketio:
+    image: redis:7-alpine
+    restart: ${RESTART_POLICY:-unless-stopped}
+
+  db:
+    image: mariadb:10.6
+    restart: ${RESTART_POLICY:-unless-stopped}
+    healthcheck:
+      test: mysqladmin ping -h localhost -u root --password=$$MYSQL_ROOT_PASSWORD
+      interval: 1s
+      timeout: 3s
+      retries: 20
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-symbolic-links
+      - --skip-innodb-read-only-compressed # Temporary fix for MariaDB 10.6
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-admin}
+    volumes:
+      - db-data:/var/lib/mysql
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:
+  # Backs sites/assets: seeded from the baked assets of the image on first
+  # start, shared by the bench services and nginx.
+  assets:

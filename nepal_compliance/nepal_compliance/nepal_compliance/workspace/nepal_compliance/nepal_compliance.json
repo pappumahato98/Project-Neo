@@ -1,0 +1,77 @@
+{
+ "charts": [],
+ "content": "[{\"id\":\"hdr1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Nepal Compliance</b></span>\",\"col\":12}},{\"id\":\"par1\",\"type\":\"paragraph\",\"data\":{\"text\":\"Nepal compliance suite: Bikram Sambat dates, IRD CBMS sync, VAT registers and Labour Act 2074 payroll and leave.\",\"col\":12}},{\"id\":\"sh1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Nepal Compliance Settings\",\"col\":3}},{\"id\":\"sh2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"CBMS Sync Log\",\"col\":3}},{\"id\":\"sh3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"SQL Query Log\",\"col\":3}},{\"id\":\"sh4\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Sales VAT Register\",\"col\":3}},{\"id\":\"sh5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"VAT Return Report\",\"col\":3}},{\"id\":\"sh6\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Audit Trail Report\",\"col\":3}}]",
+ "creation": "2025-01-01 00:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "flag",
+ "idx": 0,
+ "is_hidden": 0,
+ "label": "Nepal Compliance",
+ "links": [],
+ "modified": "2025-01-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Nepal Compliance",
+ "name": "Nepal Compliance",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Nepal Compliance Manager"
+  },
+  {
+   "role": "Nepal Compliance Auditor"
+  }
+ ],
+ "sequence_id": 100.0,
+ "shortcuts": [
+  {
+   "color": "grey",
+   "label": "Nepal Compliance Settings",
+   "link_to": "Nepal Compliance Settings",
+   "type": "DocType"
+  },
+  {
+   "color": "grey",
+   "label": "CBMS Sync Log",
+   "link_to": "CBMS Sync Log",
+   "type": "DocType"
+  },
+  {
+   "color": "grey",
+   "label": "SQL Query Log",
+   "link_to": "SQL Query Log",
+   "type": "DocType"
+  },
+  {
+   "color": "grey",
+   "label": "Sales VAT Register",
+   "link_to": "Sales VAT Register",
+   "type": "Report"
+  },
+  {
+   "color": "grey",
+   "label": "VAT Return Report",
+   "link_to": "VAT Return Report",
+   "type": "Report"
+  },
+  {
+   "color": "grey",
+   "label": "Audit Trail Report",
+   "link_to": "Audit Trail Report",
+   "type": "Report"
+  }
+ ],
+ "title_translations": [],
+ "charts_label": "",
+ "number_cards_label": "",
+ "shortcuts_label": "Quick Access"
+}

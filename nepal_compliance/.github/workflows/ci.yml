@@ -1,0 +1,56 @@
+# Continuous integration for the Nepal Compliance app.
+#
+# NOTE: the app currently ships inside the Project-Neo monorepo under
+# nepal_compliance/. GitHub Actions only executes workflows from a
+# repository's own .github/ directory, so when the app is split into its
+# own repository this .github/ folder must move to that repository's root.
+# At that point also drop the `cd nepal_compliance` prefixes below and
+# adjust the `paths` filter (the repository root becomes the app itself).
+name: nepal-compliance-ci
+
+on:
+  push:
+    paths:
+      - "nepal_compliance/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "nepal_compliance/**"
+      - ".github/workflows/ci.yml"
+
+jobs:
+  unittest:
+    name: Unit tests (pure engines, no Frappe site)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        # requests is the only third-party import of the pure test suite.
+        run: pip install requests
+
+      - name: Run unit tests
+        run: cd nepal_compliance && python3 -m unittest discover -s tests -t . && python3 -m compileall -q nepal_compliance/nepal_compliance
+
+  lint:
+    name: Lint (syntax and undefined names)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Run ruff
+        # E9 = syntax errors, F = all pyflakes rules (undefined names,
+        # unused imports/variables). The tree is clean as of the 1.0.0
+        # cleanup pass - keep it that way.
+        run: cd nepal_compliance && ruff check --select E9,F nepal_compliance

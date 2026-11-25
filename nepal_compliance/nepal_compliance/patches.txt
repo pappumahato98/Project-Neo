@@ -1,0 +1,1 @@
+nepal_compliance.patches.v1_0.init_settings

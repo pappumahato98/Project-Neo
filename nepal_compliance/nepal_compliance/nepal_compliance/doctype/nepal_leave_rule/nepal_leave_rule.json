@@ -1,0 +1,79 @@
+{
+ "actions": [],
+ "creation": "2025-01-01 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "leave_type",
+  "days_per",
+  "per_working_days",
+  "round_method",
+  "max_annual",
+  "min_service_days"
+ ],
+ "fields": [
+  {
+   "fieldname": "leave_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Leave Type",
+   "options": "Leave Type",
+   "reqd": 1
+  },
+  {
+   "default": "1",
+   "description": "Days accrued per interval, e.g. 1 day.",
+   "fieldname": "days_per",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Days Accrued",
+   "precision": "1",
+   "reqd": 1
+  },
+  {
+   "default": "20",
+   "description": "...per this many days worked. Labour Act 2074: home leave 1/20, sick leave 1/30.",
+   "fieldname": "per_working_days",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Per Working Days",
+   "reqd": 1
+  },
+  {
+   "default": "Nearest",
+   "description": "Rounding of the monthly accrual (usually to the nearest half day).",
+   "fieldname": "round_method",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Rounding",
+   "options": "None\nNearest\nUp\nDown"
+  },
+  {
+   "description": "Cap on annual accrual (0 = no cap).",
+   "fieldname": "max_annual",
+   "fieldtype": "Float",
+   "label": "Max Annual Days",
+   "precision": "1"
+  },
+  {
+   "default": "0",
+   "description": "Days of service required before accrual starts.",
+   "fieldname": "min_service_days",
+   "fieldtype": "Int",
+   "label": "Min Service Days"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2025-01-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Nepal Compliance",
+ "name": "Nepal Leave Rule",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

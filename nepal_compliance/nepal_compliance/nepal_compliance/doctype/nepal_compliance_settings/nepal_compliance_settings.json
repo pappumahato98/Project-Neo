@@ -1,0 +1,369 @@
+{
+ "actions": [],
+ "creation": "2025-01-01 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_nepali_date",
+  "show_bs_hints",
+  "show_bs_in_lists",
+  "bs_date_format",
+  "require_employee_nepal_fields",
+  "section_cbms",
+  "cbms_enabled",
+  "cbms_mode",
+  "cbms_base_url",
+  "cbms_username",
+  "cbms_password",
+  "cbms_seller_pan",
+  "cbms_vat_pan",
+  "cbms_timeout",
+  "cbms_verify_ssl",
+  "cbms_date_format",
+  "cbms_max_attempts",
+  "cbms_auto_pull",
+  "section_cbms_endpoints",
+  "cbms_endpoint_register",
+  "cbms_endpoint_return",
+  "cbms_endpoint_cancellation",
+  "cbms_endpoint_pull",
+  "cbms_endpoint_taxpayer",
+  "section_invoicing",
+  "block_backdated_invoices",
+  "require_cancel_reason",
+  "copy_label_format",
+  "section_payroll",
+  "default_tax_fy",
+  "enable_auto_tax",
+  "tds_component",
+  "single_woman_rebate",
+  "enable_partial_month_proration",
+  "proration_method",
+  "auto_leave_allocation",
+  "leave_rules",
+  "section_audit",
+  "enable_sql_audit",
+  "sql_audit_sample_rate",
+  "sql_audit_slow_only_ms",
+  "section_fx",
+  "nrb_api_url",
+  "auto_fx_refresh"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_nepali_date",
+   "fieldtype": "Section Break",
+   "label": "Nepali Date (Bikram Sambat)"
+  },
+  {
+   "default": "1",
+   "description": "Show the BS date hint under every date field on forms.",
+   "fieldname": "show_bs_hints",
+   "fieldtype": "Check",
+   "label": "Show BS Date Hints on Forms"
+  },
+  {
+   "default": "1",
+   "description": "Append the BS date to date columns in list views.",
+   "fieldname": "show_bs_in_lists",
+   "fieldtype": "Check",
+   "label": "Show BS Dates in List Views"
+  },
+  {
+   "default": "%Y-%m-%d",
+   "fieldname": "bs_date_format",
+   "fieldtype": "Data",
+   "label": "BS Date Format"
+  },
+  {
+   "default": "0",
+   "description": "Citizenship Number and PAN become mandatory on Employee.",
+   "fieldname": "require_employee_nepal_fields",
+   "fieldtype": "Check",
+   "label": "Require Nepal Fields on Employee"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_cbms",
+   "fieldtype": "Section Break",
+   "label": "IRD CBMS Integration"
+  },
+  {
+   "default": "0",
+   "description": "Sync bills with the Inland Revenue Department Central Billing Management System.",
+   "fieldname": "cbms_enabled",
+   "fieldtype": "Check",
+   "label": "Enable CBMS Sync"
+  },
+  {
+   "default": "Queued",
+   "description": "Realtime pushes on submit; Queued uses the 5-minute retry scheduler.",
+   "fieldname": "cbms_mode",
+   "fieldtype": "Select",
+   "label": "Sync Mode",
+   "options": "Realtime\nQueued"
+  },
+  {
+   "default": "https://irdcbms.gov.np:8080",
+   "fieldname": "cbms_base_url",
+   "fieldtype": "Data",
+   "label": "CBMS Base URL"
+  },
+  {
+   "fieldname": "cbms_username",
+   "fieldtype": "Data",
+   "label": "CBMS Username"
+  },
+  {
+   "fieldname": "cbms_password",
+   "fieldtype": "Password",
+   "label": "CBMS Password"
+  },
+  {
+   "description": "Seller PAN registered with IRD (9 digits).",
+   "fieldname": "cbms_seller_pan",
+   "fieldtype": "Data",
+   "label": "Seller PAN"
+  },
+  {
+   "fieldname": "cbms_vat_pan",
+   "fieldtype": "Data",
+   "label": "VAT PAN"
+  },
+  {
+   "default": "30",
+   "fieldname": "cbms_timeout",
+   "fieldtype": "Int",
+   "label": "Timeout (seconds)"
+  },
+  {
+   "default": "1",
+   "fieldname": "cbms_verify_ssl",
+   "fieldtype": "Check",
+   "label": "Verify SSL"
+  },
+  {
+   "default": "%Y.%m.%d",
+   "description": "CBMS expects dot-separated dates, e.g. 2025.08.01",
+   "fieldname": "cbms_date_format",
+   "fieldtype": "Data",
+   "label": "CBMS Date Format"
+  },
+  {
+   "default": "10",
+   "description": "Retry queue attempts before flagging for manual intervention.",
+   "fieldname": "cbms_max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Retry Attempts"
+  },
+  {
+   "default": "1",
+   "description": "Nightly pull of IRD-recorded bills and reconciliation against local invoices.",
+   "fieldname": "cbms_auto_pull",
+   "fieldtype": "Check",
+   "label": "Auto Pull and Reconcile"
+  },
+  {
+   "collapsible": 1,
+   "depends_on": "cbms_enabled",
+   "fieldname": "section_cbms_endpoints",
+   "fieldtype": "Section Break",
+   "label": "Endpoint Overrides (leave blank for defaults)"
+  },
+  {
+   "fieldname": "cbms_endpoint_register",
+   "fieldtype": "Data",
+   "label": "Register Endpoint"
+  },
+  {
+   "fieldname": "cbms_endpoint_return",
+   "fieldtype": "Data",
+   "label": "Return Endpoint"
+  },
+  {
+   "fieldname": "cbms_endpoint_cancellation",
+   "fieldtype": "Data",
+   "label": "Cancellation Endpoint"
+  },
+  {
+   "fieldname": "cbms_endpoint_pull",
+   "fieldtype": "Data",
+   "label": "Pull Endpoint"
+  },
+  {
+   "fieldname": "cbms_endpoint_taxpayer",
+   "fieldtype": "Data",
+   "label": "Taxpayer Status Endpoint"
+  },
+  {
+   "fieldname": "section_invoicing",
+   "fieldtype": "Section Break",
+   "label": "Invoicing (IRD Rules)"
+  },
+  {
+   "default": "1",
+   "description": "Block invoices dated before the latest issued invoice (strictly chronological numbering).",
+   "fieldname": "block_backdated_invoices",
+   "fieldtype": "Check",
+   "label": "Block Backdated Invoices"
+  },
+  {
+   "default": "1",
+   "description": "Invoices are cancelled, never deleted; a reason is mandatory and kept on the audit trail.",
+   "fieldname": "require_cancel_reason",
+   "fieldtype": "Check",
+   "label": "Require Cancellation Reason"
+  },
+  {
+   "default": "Copy {n} of Original",
+   "description": "{n} is replaced by the copy number; the first print is always 'Original'.",
+   "fieldname": "copy_label_format",
+   "fieldtype": "Data",
+   "label": "Print Copy Label Format"
+  },
+  {
+   "fieldname": "section_payroll",
+   "fieldtype": "Section Break",
+   "label": "Payroll and Leave (Labour Act 2074)"
+  },
+  {
+   "default": "2082/83",
+   "description": "Fiscal year whose tax slabs apply by default.",
+   "fieldname": "default_tax_fy",
+   "fieldtype": "Data",
+   "label": "Default Tax Fiscal Year"
+  },
+  {
+   "default": "1",
+   "description": "Compute TDS on salary slips with the Nepal slab engine (marital-status aware).",
+   "fieldname": "enable_auto_tax",
+   "fieldtype": "Check",
+   "label": "Auto Nepal Tax (TDS)"
+  },
+  {
+   "default": "TDS",
+   "description": "Deduction component that receives the computed tax.",
+   "fieldname": "tds_component",
+   "fieldtype": "Data",
+   "label": "TDS Salary Component"
+  },
+  {
+   "default": "1",
+   "description": "10% rebate for a single woman with only remuneration income.",
+   "fieldname": "single_woman_rebate",
+   "fieldtype": "Check",
+   "label": "Single Woman Tax Rebate"
+  },
+  {
+   "default": "1",
+   "description": "Prorate salary by worked days over the actual BS month length (29-32 days).",
+   "fieldname": "enable_partial_month_proration",
+   "fieldtype": "Check",
+   "label": "Partial Month Proration"
+  },
+  {
+   "default": "Calendar Days",
+   "fieldname": "proration_method",
+   "fieldtype": "Select",
+   "label": "Proration Method",
+   "options": "Calendar Days\nWorking Days"
+  },
+  {
+   "default": "1",
+   "description": "Monthly scheduler accrues sick/home leave from attendance (working-day based).",
+   "fieldname": "auto_leave_allocation",
+   "fieldtype": "Check",
+   "label": "Auto Leave Allocation from Working Days"
+  },
+  {
+   "fieldname": "leave_rules",
+   "fieldtype": "Table",
+   "label": "Leave Rules",
+   "options": "Nepal Leave Rule"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_audit",
+   "fieldtype": "Section Break",
+   "label": "Audit"
+  },
+  {
+   "default": "0",
+   "description": "Record SQL statements executed through frappe.db.sql with user and duration. Keep off unless auditing.",
+   "fieldname": "enable_sql_audit",
+   "fieldtype": "Check",
+   "label": "Enable SQL Query Audit Log"
+  },
+  {
+   "default": "1.0",
+   "description": "Fraction of queries logged (1.0 = all).",
+   "fieldname": "sql_audit_sample_rate",
+   "fieldtype": "Float",
+   "label": "Sample Rate",
+   "precision": "2"
+  },
+  {
+   "default": "0",
+   "description": "Only log queries slower than this many milliseconds (0 = all sampled queries).",
+   "fieldname": "sql_audit_slow_only_ms",
+   "fieldtype": "Int",
+   "label": "Slow Only Above (ms)"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_fx",
+   "fieldtype": "Section Break",
+   "label": "Multi-Currency (NRB)"
+  },
+  {
+   "default": "https://www.nrb.org.np/api/index.php?c=forex",
+   "description": "Nepal Rastra Bank reference-rate endpoint; verify against current NRB docs.",
+   "fieldname": "nrb_api_url",
+   "fieldtype": "Data",
+   "label": "NRB Forex API URL"
+  },
+  {
+   "default": "0",
+   "description": "Refresh Currency Exchange rates daily from NRB.",
+   "fieldname": "auto_fx_refresh",
+   "fieldtype": "Check",
+   "label": "Auto Refresh Rates"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2025-01-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Nepal Compliance",
+ "name": "Nepal Compliance Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Nepal Compliance Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Nepal Compliance Auditor"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.*.swp
+.DS_Store
+.idea/
+.vscode/
+
+# Node
+node_modules/
+
+# Packaging
+dist/
+build/
+
+# Frappe bench artifacts
+.bench/
+sites/
+logs/
+*.log
+
+# Environment
+.env
+.env.*

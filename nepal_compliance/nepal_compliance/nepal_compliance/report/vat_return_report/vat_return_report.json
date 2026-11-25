@@ -1,0 +1,66 @@
+{
+ "add_total_row": 0,
+ "columns": [],
+ "creation": "2025-01-01 00:00:00.000000",
+ "disabled": 0,
+ "docstatus": 0,
+ "doctype": "Report",
+ "filters": [
+ {
+  "fieldname": "company",
+  "label": "Company",
+  "fieldtype": "Link",
+  "options": "Company",
+  "default": "",
+  "mandatory": 1,
+  "wildcard_filter": 0
+ },
+ {
+  "fieldname": "fiscal_year",
+  "label": "Fiscal Year (BS)",
+  "fieldtype": "Data",
+  "default": "",
+  "mandatory": 0,
+  "wildcard_filter": 0,
+  "description": "Nepali fiscal year, e.g. 2082/83"
+ },
+ {
+  "fieldname": "month_bs",
+  "label": "Month (BS)",
+  "fieldtype": "Select",
+  "options": "\nBaishakh\nJestha\nAshadh\nShrawan\nBhadra\nAshwin\nKartik\nMangsir\nPoush\nMagh\nFalgun\nChaitra",
+  "default": "",
+  "mandatory": 0,
+  "wildcard_filter": 0
+ }
+],
+ "idx": 0,
+ "is_standard": "Yes",
+ "letterhead": null,
+ "modified": "2025-01-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Nepal Compliance",
+ "name": "VAT Return Report",
+ "owner": "Administrator",
+ "prepared_report": 0,
+ "ref_doctype": "Sales Invoice",
+ "report_name": "VAT Return Report",
+ "report_type": "Script Report",
+ "roles": [
+ {
+  "role": "Accounts User"
+ },
+ {
+  "role": "Accounts Manager"
+ },
+ {
+  "role": "System Manager"
+ },
+ {
+  "role": "Nepal Compliance Manager"
+ },
+ {
+  "role": "Nepal Compliance Auditor"
+ }
+]
+}
