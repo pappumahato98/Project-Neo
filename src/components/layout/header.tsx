@@ -848,7 +848,11 @@ export function AppHeader() {
 
   return (
     <>
-      <header className="z-30 flex shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background px-2.5 sm:px-4 md:px-6 h-[calc(3.5rem+max(0px,env(safe-area-inset-top)))] pt-[max(0px,env(safe-area-inset-top))]">
+      {/* sticky top-0: keeps the header reachable while the document
+          scrolls on mobile/tablet (<lg the shell frame unlocks and the
+          page itself scrolls). On ≥lg the frame never scrolls, so the
+          sticky positioning is inert there. */}
+      <header className="sticky top-0 z-30 flex shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background px-2.5 sm:px-4 md:px-6 h-[calc(3.5rem+max(0px,env(safe-area-inset-top)))] pt-[max(0px,env(safe-area-inset-top))]">
         {/* Mobile sidebar toggle — hamburger menu */}
         <SidebarTrigger className="-ml-1 md:hidden" />
         {/* Page name — the POS module swaps the breadcrumb for its arrow

@@ -290,7 +290,13 @@ export function AppShell() {
   }, [user])
 
   return (
-    <SidebarProvider className="h-svh max-h-svh overflow-hidden">
+    // .app-shell-frame (globals.css): ≥lg the shell is locked to the
+    // viewport and .app-shell-scroll below is the page scroller (POS
+    // terminal needs the fixed-height chain). <lg the frame unlocks and
+    // the document itself scrolls — the one scroller every mobile engine
+    // optimizes; nested overflow divs are what broke scrolling on some
+    // phones/tablets (jumpy, stuck, or invisible scrollbars).
+    <SidebarProvider className="app-shell-frame">
       <AppSidebar />
       {/* collapses the sidebar when the POS module opens (user pref) */}
       <PosSidebarAutoCollapse />
@@ -308,8 +314,10 @@ export function AppShell() {
             cut off) whenever a banner appeared. In here the in-flow strips
             push the header down within the shell instead. */}
         <NetworkStatusManager />
+        {/* Header is sticky so it stays reachable while the document
+            scrolls on mobile/tablet (on ≥lg it never scrolls anyway). */}
         <AppHeader />
-        <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto">
+        <div className="app-shell-scroll flex-1 min-h-0 min-w-0 flex flex-col">
           <MainContent />
         </div>
       </SidebarInset>

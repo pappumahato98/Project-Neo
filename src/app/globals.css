@@ -323,18 +323,62 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Enable smooth touch scrolling on all scroll containers */
+/* Enable smooth touch scrolling on all scroll containers.
+   -webkit-overflow-scrolling: touch restores momentum scrolling on
+   legacy iOS (<13) and older Android WebViews where nested overflow
+   divs otherwise scroll jerkily or not at all. */
 .overflow-y-auto,
 .overflow-auto,
 .overflow-x-auto,
 [data-slot="sidebar-inset"],
-.sidebar-scroll-area {
+.sidebar-scroll-area,
+.app-shell-scroll {
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
-/* Prevent body scroll lock issues on mobile when sidebar sheet is open */
+/* Prevent pull-to-refresh from fighting the app shell on mobile */
 body {
   overscroll-behavior-y: contain;
+}
+
+/* ─── App shell scrolling architecture ───
+   Two scroller modes, switched at the lg breakpoint (1024px):
+
+   ≥ lg (desktop / landscape tablet) — LOCKED FRAME:
+     .app-shell-frame pins the shell to the viewport and .app-shell-scroll
+     is the page scroller. The POS terminal and split views (three side-
+     by-side internal panes) need this fixed-height flex chain.
+
+   < lg (phones / portrait tablets) — DOCUMENT SCROLL:
+     The frame unlocks and the page flows naturally; the DOCUMENT is the
+     one and only page scroller. Document scrolling is the scroller every
+     mobile browser engine optimizes for (compositor-thread, momentum,
+     URL-bar collapse, keyboard avoidance); nested overflow divs are the
+     classic cause of "page won't scroll / scroll snaps back / scrollbar
+     doesn't show" reports on older phones and tablets. */
+.app-shell-frame {
+  height: 100vh;        /* fallback: engines without svh units */
+  height: 100svh;
+  max-height: 100vh;    /* fallback */
+  max-height: 100svh;
+  overflow: hidden;
+}
+
+.app-shell-scroll {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 1023.98px) {
+  .app-shell-frame {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .app-shell-scroll {
+    overflow-y: visible;
+  }
 }
 
 /* Ensure comfortable touch targets on NAVIGATION surfaces only.
