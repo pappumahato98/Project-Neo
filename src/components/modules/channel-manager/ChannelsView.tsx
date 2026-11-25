@@ -53,12 +53,15 @@ export function ChannelsView() {
 
   return (
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
-      <div className="flex items-center justify-between">
-        <div>
+      {/* Header wraps on phones — title + description + Sync/badges on one
+          non-wrapping row squeezed the description into an unreadable
+          sliver at 390px. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Connected Channels</h1>
           <p className="text-xs text-muted-foreground">Distribution channel management and connectivity</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"

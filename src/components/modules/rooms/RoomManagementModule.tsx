@@ -28,11 +28,13 @@ export default function RoomManagementModule() {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      {/* Sub-module header */}
-      <div className="flex items-center gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-4 py-2">
+      {/* Sub-module header — wraps on phones: the label + tabs + action
+          buttons sat on ONE non-wrapping row and the rightmost buttons
+          were clipped off-screen at 390px. */}
+      <div className="flex flex-wrap items-center gap-2 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-4 py-2">
         <div className="flex items-center gap-2 text-muted-foreground">
           <BedDouble className="size-4 text-teal-600" />
-          <span className="text-xs font-medium">Room Management</span>
+          <span className="hidden text-xs font-medium sm:inline">Room Management</span>
         </div>
         <div className="flex items-center gap-1 ml-2">
           {SUB_TABS.map((tab) => {
@@ -54,7 +56,7 @@ export default function RoomManagementModule() {
             )
           })}
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center gap-1">
           {/* Search input */}
           <div className="relative hidden sm:flex items-center">
             <Search className="absolute left-2 size-3 text-muted-foreground pointer-events-none" />

@@ -401,7 +401,36 @@ export function StockView() {
         )}
       </div>
 
-      {/* Stock Table */}
+      {/* Stock Table — empty / no-results states render OUTSIDE the
+          horizontally scrollable table: inside a TableCell the message
+          stretched to the 8-column table width and was clipped at the
+          screen edge on phones. */}
+      {!isLoading && !isError && filteredItems && filteredItems.length === 0 ? (
+        <Card className="py-0">
+          <CardContent className="p-6">
+            {(searchQuery || filterCategory) ? (
+              <NoResultsState
+                query={searchQuery || undefined}
+                searchLabel="items"
+                filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
+                onClear={() => { setSearchQuery(''); setFilterCategory('') }}
+              />
+            ) : (
+              <EmptyState
+                icon={Boxes}
+                title="No stock items yet"
+                description="Add your first inventory item to start tracking stock levels and reorder points."
+                action={
+                  <Button size="sm" className="gap-1" onClick={openCreate}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Item
+                  </Button>
+                }
+              />
+            )}
+          </CardContent>
+        </Card>
+      ) : (
       <Card className="py-0">
         <CardContent className="p-0">
           <ScrollArea className="max-h-[500px]">
@@ -437,37 +466,6 @@ export function StockView() {
                       <LoadingState variant="table" rows={10} columns={6} />
                     </TableCell>
                   </TableRow>
-                ) : filteredItems?.length === 0 ? (
-                  (searchQuery || filterCategory) ? (
-                    // ⑥ No Results — search/category filter matched nothing
-                    <TableRow>
-                      <TableCell colSpan={8}>
-                        <NoResultsState
-                          query={searchQuery || undefined}
-                          searchLabel="items"
-                          filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
-                          onClear={() => { setSearchQuery(''); setFilterCategory('') }}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    // ① Empty — no inventory items at all
-                    <TableRow>
-                      <TableCell colSpan={8}>
-                        <EmptyState
-                          icon={Boxes}
-                          title="No stock items yet"
-                          description="Add your first inventory item to start tracking stock levels and reorder points."
-                          action={
-                            <Button size="sm" className="gap-1" onClick={openCreate}>
-                              <Plus className="h-3.5 w-3.5" />
-                              Add Item
-                            </Button>
-                          }
-                        />
-                      </TableCell>
-                    </TableRow>
-                  )
                 ) : (
                   filteredItems?.map((item: InventoryItem) => (
                     <TableRow key={item.id} className={cn(
@@ -537,6 +535,7 @@ export function StockView() {
           </ScrollArea>
         </CardContent>
       </Card>
+      )}
 
       {/* ── Create Item Dialog ─────────────────────────────────── */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

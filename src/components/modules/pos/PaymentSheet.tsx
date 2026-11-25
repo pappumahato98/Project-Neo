@@ -599,11 +599,19 @@ export function PaymentSheet({
                   </div>
                 </ScrollArea>
 
-                {/* footer actions */}
+                {/* footer actions — on phones the secondary actions go
+                    icon-only so the primary “Settle Rs …” button keeps its
+                    full amount label readable (it was truncating to
+                    “Settle Rs 6,0…” on 390px) */}
                 <div className="flex items-center gap-2 border-t border-border bg-card p-4">
                   {/* Generate Bill mode has NO backward Cancel (user request) —
                       the bill settles on this page */}
-                  {!generateBill && <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>}
+                  {!generateBill && (
+                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy} aria-label="Cancel">
+                      <X className="size-4 sm:hidden" />
+                      <span className="hidden sm:inline">Cancel</span>
+                    </Button>
+                  )}
                   {onGenerateBill && (
                     <Button
                       variant="outline"
@@ -612,18 +620,19 @@ export function PaymentSheet({
                       onClick={() => onGenerateBill(order)}
                       title="Preview the customer bill — printable final invoice"
                     >
-                      <ReceiptText className="size-4" /> Preview Bill
+                      <ReceiptText className="size-4" />
+                      <span className="hidden sm:inline">Preview Bill</span>
                     </Button>
                   )}
-                  <div className="flex-1" />
+                  <div className="hidden flex-1 sm:block" />
                   <Button
-                    className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700"
+                    className="min-w-0 flex-1 justify-center gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700 sm:flex-none"
                     disabled={busy || !!amountError || !!tenderedError || (method === 'room_charge' && !roomGuest)}
                     onClick={addPayment}
                   >
-                    {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-                    {amount >= remaining - 0.011 ? `Settle ${fmt(remaining)}` : 'Add payment'}
-                    <ArrowRight className="size-4" />
+                    {busy ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <Plus className="size-4 shrink-0" />}
+                    <span className="min-w-0 truncate">{amount >= remaining - 0.011 ? `Settle ${fmt(remaining)}` : 'Add payment'}</span>
+                    <ArrowRight className="hidden size-4 shrink-0 sm:block" />
                   </Button>
                 </div>
               </div>

@@ -474,7 +474,10 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                   {room.wing && ` · ${room.wing} Wing`}
                 </SheetDescription>
               </div>
-              <div className="flex items-center gap-1.5">
+              {/* pr-8 keeps the edit button + status badge clear of the
+                  sheet's absolute close (×) button which sits top-right —
+                  they overlapped on phones. */}
+              <div className="flex items-center gap-1.5 pr-8">
                 {!editMode && (
                   <Button
                     variant="ghost"
@@ -490,7 +493,11 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
             </div>
           </SheetHeader>
 
-          <ScrollArea className="flex-1 h-[calc(100vh-120px)]">
+          {/* flex-1 (not h-[calc(100vh-120px)]): the sheet is already
+              inset-y-0 full-height, so flex-1 always fills exactly the
+              remaining space — the 100vh math overflowed by the browser
+              URL bar on phones and cut off the drawer’s bottom. */}
+          <ScrollArea className="min-h-0 flex-1">
             <div className="p-4 pt-2 space-y-3">
 
               {/* ── Edit Mode ─────────────────────────── */}

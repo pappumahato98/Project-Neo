@@ -606,11 +606,14 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
       {navItem.icon && <navItem.icon className={cn('size-4 shrink-0', navItem.color)} />}
       {hasChildren && subLabel ? (
         <>
+          {/* On phones the parent-module segment is hidden — icon +
+              sub-page label alone identify the page, and the two-segment
+              breadcrumb truncated to “Front D… › Night Au…” at 390px. */}
           <button
             type="button"
             onClick={handleModuleClick}
             className={cn(
-              'font-semibold truncate hover:underline underline-offset-2 transition-colors',
+              'hidden font-semibold truncate underline-offset-2 transition-colors hover:underline sm:inline',
               navItem.color,
               activeSubModule !== getDefaultSubModule(activeModule) ? 'cursor-pointer' : 'cursor-default'
             )}
@@ -619,7 +622,7 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
           >
             {navItem.label}
           </button>
-          <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+          <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
           <span className="text-foreground font-medium truncate">
             {subLabel}
           </span>

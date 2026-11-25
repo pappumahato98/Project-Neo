@@ -512,12 +512,16 @@ export function FrontDeskDashboard() {
             <Card key={card.label} className={cn(
               card.label === 'Overbooking Alert' && 'border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20',
             )}>
-              <CardContent className="p-2.5 flex items-center gap-3">
-                <div className={cn('flex size-10 items-center justify-center rounded-lg shrink-0', card.iconBg)}>
-                  <card.icon className={cn('size-5', card.iconColor)} />
+              <CardContent className="p-2.5 flex items-center gap-2 sm:gap-3">
+                {/* size-9 + text-base on phones: at 2 columns on a 390px
+                    screen the value ("Rs. 8,72,705 Only") and label
+                    ("Departures Today") collided/truncated with the
+                    desktop-size icon and text-lg value. */}
+                <div className={cn('flex size-9 items-center justify-center rounded-lg shrink-0 sm:size-10', card.iconBg)}>
+                  <card.icon className={cn('size-4.5 sm:size-5', card.iconColor)} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-lg font-bold leading-tight">{card.value}</p>
+                  <p className="text-base font-bold leading-tight sm:text-lg">{card.value}</p>
                   <p className="text-xs text-muted-foreground truncate">{card.label}</p>
                   {'subtext' in card && card.subtext && (
                     <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{card.subtext}</p>
