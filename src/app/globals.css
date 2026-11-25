@@ -323,23 +323,48 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Enable smooth touch scrolling on all scroll containers.
-   -webkit-overflow-scrolling: touch restores momentum scrolling on
-   legacy iOS (<13) and older Android WebViews where nested overflow
-   divs otherwise scroll jerkily or not at all. */
+/* Momentum scrolling on legacy touch engines (iOS < 13, old Android
+   WebViews). Deliberately NO overscroll-behavior here — a blanket
+   `overscroll-behavior: contain` on every .overflow-* element is what
+   BROKE single-finger scrolling on real phones/tablets (WebKit):
+   below lg many panels keep the overflow-y-auto class without actually
+   overflowing, and a non-overflowing overflow:auto element is STILL a
+   scroll container. WebKit latches the finger to it, is already at its
+   scroll boundary, and `contain` forbids chaining up to the document —
+   so the page never moves (Chromium skips non-overflowing scrollers
+   when latching, which is why the bug never showed in desktop tests).
+   Scrolling must chain FREELY below lg; see the scoped rule below. */
 .overflow-y-auto,
 .overflow-auto,
 .overflow-x-auto,
-[data-slot="sidebar-inset"],
 .sidebar-scroll-area,
 .app-shell-scroll {
-  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
 
-/* Prevent pull-to-refresh from fighting the app shell on mobile */
+/* Document scroller: `contain` here only stops chaining PAST the page
+   (Android pull-to-refresh, iOS rubber-band). It can never block
+   scrolling the document itself. */
 body {
   overscroll-behavior-y: contain;
+}
+
+/* Contain inner scrollers ONLY inside the ≥lg locked frame, where the
+   panes are genuine scrollers and must not rubber-band the page behind
+   them. Written in @layer base so explicit Tailwind overscroll-*
+   utilities (POS's overscroll-y-auto panes, the welcome overlay's
+   overscroll-contain) still override it per element — unlayered rules
+   used to beat the utilities layer and silently defeat them. */
+@layer base {
+  @media (min-width: 1024px) {
+    .overflow-y-auto,
+    .overflow-auto,
+    .overflow-x-auto,
+    .sidebar-scroll-area,
+    .app-shell-scroll {
+      overscroll-behavior: contain;
+    }
+  }
 }
 
 /* ─── App shell scrolling architecture ───
