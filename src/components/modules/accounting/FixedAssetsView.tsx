@@ -23,10 +23,12 @@ import {
 } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Building, Truck, Monitor, Sofa, Wrench, Calculator,
   TrendingDown, Plus, Pencil, Trash2, DollarSign, Calendar,
-  AlertTriangle, Play, History,
+  AlertTriangle, Play, History, Activity, HeartPulse, FileText,
 } from 'lucide-react'
 import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
@@ -55,11 +57,38 @@ interface FixedAsset {
   accumulatedDepreciation: number
   bookValue: number
   status: AssetStatus
+  condition?: string | null
+  conditionNotes?: string | null
+  lastConditionCheck?: string | null
   disposedAt?: string
   disposalValue?: number
   disposalReason?: string
   createdAt: string
   updatedAt: string
+}
+
+/** One audited working-condition change on an asset. */
+interface ConditionLog {
+  id: string
+  fromCondition: string
+  toCondition: string
+  reason?: string | null
+  notes?: string | null
+  valuationImpact: number
+  bookValueBefore: number
+  bookValueAfter: number
+  journalEntryId?: string | null
+  changedBy?: string | null
+  createdAt: string
+}
+
+interface ConditionHistoryData {
+  assetId: string
+  assetName: string
+  condition: string
+  conditionNotes?: string | null
+  lastConditionCheck?: string | null
+  logs: ConditionLog[]
 }
 
 interface DisposalRecord {
@@ -81,6 +110,14 @@ interface AssetsData {
     totalBookValue: number
     totalAccumDep: number
     dueForReview: number
+    condition?: {
+      byCondition: Record<string, number>
+      working: number
+      needsAttention: number
+      underRepair: number
+      workingPct: number
+      lastCheckAt?: string | null
+    }
   }
 }
 
@@ -156,6 +193,78 @@ const DEPRECIATION_METHODS: DepreciationMethod[] = [
 ]
 
 const STATUS_OPTIONS: AssetStatus[] = ['Active', 'Disposed', 'Under Review']
+
+// ── Working condition ─────────────────────────────────────
+type WorkingCondition = 'excellent' | 'good' | 'fair' | 'poor' | 'damaged' | 'under_repair'
+
+const WORKING_CONDITIONS: { value: WorkingCondition; label: string; hint: string }[] = [
+  { value: 'excellent', label: 'Excellent', hint: 'As new — no defects' },
+  { value: 'good', label: 'Good', hint: 'Fully working, minor wear' },
+  { value: 'fair', label: 'Fair', hint: 'Working, noticeable wear' },
+  { value: 'poor', label: 'Poor', hint: 'Usable but degraded' },
+  { value: 'damaged', label: 'Damaged', hint: 'Not usable — needs repair' },
+  { value: 'under_repair', label: 'Under Repair', hint: 'Currently being repaired' },
+]
+
+/** Conditions where an impairment write-down may be recorded. */
+const IMPAIRMENT_CONDITIONS: string[] = ['poor', 'damaged', 'under_repair']
+
+const CONDITION_LABELS: Record<string, string> = {
+  excellent: 'Excellent',
+  good: 'Good',
+  fair: 'Fair',
+  poor: 'Poor',
+  damaged: 'Damaged',
+  under_repair: 'Under Repair',
+}
+
+const conditionColors: Record<string, string> = {
+  excellent: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
+  good: 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 border-teal-200 dark:border-teal-800',
+  fair: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-800',
+  poor: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400 border-orange-200 dark:border-orange-800',
+  damaged: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800',
+  under_repair: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400 border-violet-200 dark:border-violet-800',
+}
+
+/** Normalize any stored condition to the canonical lowercase set. */
+function normCondition(c?: string | null): string {
+  const v = (c || 'good').trim().toLowerCase()
+  return CONDITION_LABELS[v] ? v : 'good'
+}
+
+function conditionLabel(c?: string | null): string {
+  return CONDITION_LABELS[normCondition(c)] ?? 'Good'
+}
+
+function conditionColor(c?: string | null): string {
+  return conditionColors[normCondition(c)] ?? conditionColors.good
+}
+
+/** Normalize asset status for display (DB may hold 'active' or 'Active'). */
+function statusLabel(s?: string | null): string {
+  const v = (s || 'active').toLowerCase()
+  if (v === 'active') return 'Active'
+  if (v === 'disposed') return 'Disposed'
+  if (v === 'under_review' || v === 'under review') return 'Under Review'
+  return s || 'Active'
+}
+
+/** Map the stored snake_case method to its display label. */
+const DEP_METHOD_LABELS: Record<string, string> = {
+  straight_line: 'Straight Line',
+  declining_balance: 'Declining Balance',
+  units_of_production: 'Units of Prod.',
+}
+
+function depMethodLabel(m?: string | null): string {
+  return DEP_METHOD_LABELS[(m || '').toLowerCase()] ?? m ?? '—'
+}
+
+function statusColor(s?: string | null): string {
+  const key = statusLabel(s) as AssetStatus
+  return statusColors[key] ?? statusColors.Active
+}
 
 const categoryIcons: Record<AssetCategory, React.ReactNode> = {
   Furniture: <Sofa className="h-3.5 w-3.5" />,
@@ -247,6 +356,7 @@ export function FixedAssetsView() {
   const [categoryFilter, setCategoryFilter] = useState<string>('')
   const [locationFilter, setLocationFilter] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<string>('')
+  const [conditionFilter, setConditionFilter] = useState<string>('')
 
   // Depreciation schedule filters
   const currentYear = new Date().getFullYear()
@@ -284,15 +394,27 @@ export function FixedAssetsView() {
   })
   const [depPreview, setDepPreview] = useState<DepreciationResult | null>(null)
 
+  // Working-condition update dialog state
+  const [condAsset, setCondAsset] = useState<FixedAsset | null>(null)
+  const [condTo, setCondTo] = useState<WorkingCondition>('good')
+  const [condReason, setCondReason] = useState('')
+  const [condNotes, setCondNotes] = useState('')
+  const [condImpairment, setCondImpairment] = useState('')
+  const [condPostToLedger, setCondPostToLedger] = useState(true)
+
+  // Condition history dialog state
+  const [condHistoryAsset, setCondHistoryAsset] = useState<FixedAsset | null>(null)
+
   // ── Data Fetching ──────────────────────────────────────────
 
   const assetParams = new URLSearchParams()
   if (categoryFilter) assetParams.set('category', categoryFilter)
   if (locationFilter) assetParams.set('location', locationFilter)
   if (statusFilter) assetParams.set('status', statusFilter)
+  if (conditionFilter) assetParams.set('condition', conditionFilter)
 
   const { data: assetsData, isLoading: assetsLoading, error: assetsError, refetch: refetchAssets, isFetching: assetsFetching } = useQuery<AssetsData>({
-    queryKey: ['fixed-assets', pid, categoryFilter, locationFilter, statusFilter],
+    queryKey: ['fixed-assets', pid, categoryFilter, locationFilter, statusFilter, conditionFilter],
     queryFn: () => apiFetch(`/api/fixed-assets?${assetParams.toString()}`),
   })
 
@@ -311,8 +433,16 @@ export function FixedAssetsView() {
     queryFn: () => apiFetch('/api/fixed-assets/depreciation'),
   })
 
+  // Condition history (fetched lazily when the history dialog is open)
+  const { data: conditionHistory, isLoading: conditionHistoryLoading, refetch: refetchConditionHistory } = useQuery<ConditionHistoryData>({
+    queryKey: ['asset-condition-history', pid, condHistoryAsset?.id],
+    queryFn: () => apiFetch(`/api/fixed-assets/${condHistoryAsset!.id}/condition`),
+    enabled: !!condHistoryAsset,
+  })
+
   const assets = assetsData?.assets ?? []
   const stats = assetsData?.stats
+  const conditionStats = stats?.condition
   const disposals = disposalsData?.disposals ?? []
   const accounts = accountsData?.accounts ?? []
   const depEntries = depreciationData?.entries ?? []
@@ -325,7 +455,8 @@ export function FixedAssetsView() {
   )
 
   const activeAssets = useMemo(
-    () => assets.filter(a => a.status === 'Active'),
+    // Case-insensitive: DB rows may hold 'active' or 'Active'
+    () => assets.filter(a => (a.status || 'active').toLowerCase() === 'active'),
     [assets],
   )
 
@@ -424,6 +555,28 @@ export function FixedAssetsView() {
       queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
       queryClient.invalidateQueries({ queryKey: ['depreciation-entries', pid] })
       setDepPreview(data)
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  // Update working condition (with optional impairment → GL journal)
+  const updateConditionMutation = useMutation({
+    mutationFn: (body: { assetId: string; toCondition: string; reason: string; notes?: string; impairmentAmount?: number; postToLedger?: boolean }) =>
+      apiFetch(`/api/fixed-assets/${body.assetId}/condition`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    onSuccess: (data: { journal?: { posted: boolean } | null }) => {
+      const posted = data?.journal?.posted
+      toast.success(
+        posted
+          ? 'Condition updated — impairment journal posted to the GL'
+          : 'Condition updated',
+      )
+      queryClient.invalidateQueries({ queryKey: ['fixed-assets', pid] })
+      queryClient.invalidateQueries({ queryKey: ['asset-condition-history', pid] })
+      closeConditionForm()
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -553,6 +706,59 @@ export function FixedAssetsView() {
     setDepPreview(null)
   }
 
+  // Working-condition form helpers
+  const openConditionForm = (asset: FixedAsset) => {
+    setCondAsset(asset)
+    setCondTo(normCondition(asset.condition) as WorkingCondition)
+    setCondReason('')
+    setCondNotes(asset.conditionNotes || '')
+    setCondImpairment('')
+    setCondPostToLedger(true)
+  }
+
+  const closeConditionForm = () => {
+    setCondAsset(null)
+    setCondTo('good')
+    setCondReason('')
+    setCondNotes('')
+    setCondImpairment('')
+    setCondPostToLedger(true)
+  }
+
+  const condImpairmentValue = Math.round((parseFloat(condImpairment) || 0) * 100) / 100
+  const condImpairmentAllowed = IMPAIRMENT_CONDITIONS.includes(condTo)
+  const condNewBookValue = condAsset
+    ? Math.max(0, Math.round((condAsset.bookValue - condImpairmentValue) * 100) / 100)
+    : 0
+
+  const handleUpdateCondition = () => {
+    if (!condAsset) return
+    if (!condReason.trim()) {
+      toast.error('A reason is required for every condition change')
+      return
+    }
+    if (normCondition(condAsset.condition) === condTo) {
+      toast.error(`Asset is already in '${conditionLabel(condTo)}' condition`)
+      return
+    }
+    if (condImpairmentValue > 0 && !condImpairmentAllowed) {
+      toast.error('Impairment write-downs are only allowed for Poor, Damaged, or Under Repair')
+      return
+    }
+    if (condImpairmentValue > (condAsset.bookValue || 0)) {
+      toast.error('Impairment cannot exceed the current book value')
+      return
+    }
+    updateConditionMutation.mutate({
+      assetId: condAsset.id,
+      toCondition: condTo,
+      reason: condReason.trim(),
+      notes: condNotes.trim() || undefined,
+      impairmentAmount: condImpairmentValue > 0 ? condImpairmentValue : undefined,
+      postToLedger: condImpairmentValue > 0 ? condPostToLedger : undefined,
+    })
+  }
+
   // ── Render ─────────────────────────────────────────────────
 
   return (
@@ -588,13 +794,13 @@ export function FixedAssetsView() {
 
       {/* ── Tabs ───────────────────────────────────────────── */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-7">
-          <TabsTrigger value="register" className="text-xs h-5 px-3">Asset Register</TabsTrigger>
-          <TabsTrigger value="depreciation" className="text-xs h-5 px-3">Depreciation Schedule</TabsTrigger>
-          <TabsTrigger value="dep-history" className="text-xs h-5 px-3">
+        <TabsList className="h-7 w-full overflow-x-auto sm:w-auto">
+          <TabsTrigger value="register" className="text-xs h-5 px-3 whitespace-nowrap">Asset Register</TabsTrigger>
+          <TabsTrigger value="depreciation" className="text-xs h-5 px-3 whitespace-nowrap">Depreciation Schedule</TabsTrigger>
+          <TabsTrigger value="dep-history" className="text-xs h-5 px-3 whitespace-nowrap">
             <History className="h-3 w-3 mr-1" />Dep. History ({depEntries.length})
           </TabsTrigger>
-          <TabsTrigger value="disposal" className="text-xs h-5 px-3">Disposal</TabsTrigger>
+          <TabsTrigger value="disposal" className="text-xs h-5 px-3 whitespace-nowrap">Disposal</TabsTrigger>
         </TabsList>
 
         {/* ══════════════════════════════════════════════════════
@@ -604,11 +810,11 @@ export function FixedAssetsView() {
 
           {/* KPI Cards */}
           {assetsLoading ? (
-            <LoadingState variant="cards" count={4} className="grid-cols-2 gap-2 p-0 md:grid-cols-4 lg:grid-cols-4" />
+            <LoadingState variant="cards" count={5} className="grid-cols-2 gap-2 p-0 md:grid-cols-5 lg:grid-cols-5" />
           ) : assetsError ? (
             <AccountingError error={assetsError} onRetry={() => refetchAssets()} title="Failed to load assets" />
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
               {/* Total Assets */}
               <Card className="p-3">
                 <div className="flex items-center gap-2">
@@ -645,18 +851,102 @@ export function FixedAssetsView() {
                   </div>
                 </div>
               </Card>
-              {/* Due for Review */}
+              {/* Working Condition */}
+              <Card className="p-3">
+                <div className="flex items-center gap-2">
+                  <div className={cn(
+                    'rounded-full p-1.5',
+                    (conditionStats?.workingPct ?? 100) >= 80
+                      ? 'bg-teal-100 dark:bg-teal-900/30'
+                      : (conditionStats?.workingPct ?? 100) >= 50
+                        ? 'bg-amber-100 dark:bg-amber-900/30'
+                        : 'bg-red-100 dark:bg-red-900/30',
+                  )}>
+                    <HeartPulse className={cn(
+                      'h-3.5 w-3.5',
+                      (conditionStats?.workingPct ?? 100) >= 80
+                        ? 'text-teal-600 dark:text-teal-400'
+                        : (conditionStats?.workingPct ?? 100) >= 50
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-red-600 dark:text-red-400',
+                    )} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground truncate">Working Condition</p>
+                    <p className="text-sm font-semibold truncate">
+                      {conditionStats?.workingPct ?? 100}%
+                      <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                        ({conditionStats?.working ?? 0}/{stats?.totalAssets ?? 0})
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </Card>
+              {/* Due for Review / Condition Alerts */}
               <Card className="p-3">
                 <div className="flex items-center gap-2">
                   <div className="rounded-full bg-amber-100 dark:bg-amber-900/30 p-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground truncate">Due for Review</p>
-                    <p className="text-sm font-semibold truncate">{stats?.dueForReview ?? 0}</p>
+                    <p className="text-xs text-muted-foreground truncate">Needs Attention</p>
+                    <p className="text-sm font-semibold truncate">
+                      {(conditionStats?.needsAttention ?? 0) + (conditionStats?.underRepair ?? 0)}
+                      <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                        ({conditionStats?.underRepair ?? 0} in repair)
+                      </span>
+                    </p>
                   </div>
                 </div>
               </Card>
+            </div>
+          )}
+
+          {/* Condition distribution bar */}
+          {!assetsLoading && !assetsError && assets.length > 0 && conditionStats && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex h-2 flex-1 min-w-32 overflow-hidden rounded-full bg-muted">
+                {WORKING_CONDITIONS.map(({ value }) => {
+                  const count = conditionStats.byCondition?.[value] ?? 0
+                  if (count === 0) return null
+                  const pct = (count / (stats?.totalAssets || 1)) * 100
+                  const barColors: Record<string, string> = {
+                    excellent: 'bg-green-500',
+                    good: 'bg-teal-500',
+                    fair: 'bg-amber-500',
+                    poor: 'bg-orange-500',
+                    damaged: 'bg-red-500',
+                    under_repair: 'bg-violet-500',
+                  }
+                  return (
+                    <div
+                      key={value}
+                      className={barColors[value]}
+                      style={{ width: `${pct}%` }}
+                      title={`${conditionLabel(value)}: ${count} (${Math.round(pct)}%)`}
+                    />
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-2 text-[10px] text-muted-foreground">
+                {WORKING_CONDITIONS.map(({ value }) => {
+                  const count = conditionStats.byCondition?.[value] ?? 0
+                  if (count === 0) return null
+                  return (
+                    <span key={value} className="inline-flex items-center gap-1">
+                      <span className={cn('h-1.5 w-1.5 rounded-full', {
+                        'bg-green-500': value === 'excellent',
+                        'bg-teal-500': value === 'good',
+                        'bg-amber-500': value === 'fair',
+                        'bg-orange-500': value === 'poor',
+                        'bg-red-500': value === 'damaged',
+                        'bg-violet-500': value === 'under_repair',
+                      })} />
+                      {conditionLabel(value)} {count}
+                    </span>
+                  )
+                })}
+              </div>
             </div>
           )}
 
@@ -683,6 +973,13 @@ export function FixedAssetsView() {
                 {STATUS_OPTIONS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
               </SelectContent>
             </Select>
+            <Select value={conditionFilter || 'all'} onValueChange={v => setConditionFilter(v === 'all' ? '' : v)}>
+              <SelectTrigger className="h-7 w-36 text-xs"><SelectValue placeholder="All Conditions" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Conditions</SelectItem>
+                {WORKING_CONDITIONS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Asset Register Table */}
@@ -702,49 +999,68 @@ export function FixedAssetsView() {
                 }
               />
             ) : (
-              <ScrollArea className="max-h-96">
+              <div className="max-h-96 overflow-y-auto">
                 <Table>
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
-                      <TableHead className="text-xs h-8">Asset Name</TableHead>
-                      <TableHead className="text-xs h-8 hidden sm:table-cell">Category</TableHead>
-                      <TableHead className="text-xs h-8 hidden md:table-cell">Location</TableHead>
-                      <TableHead className="text-xs h-8 hidden lg:table-cell">Purchase Date</TableHead>
-                      <TableHead className="text-xs h-8 text-right">Purchase Cost</TableHead>
+                      <TableHead className="text-xs h-8 px-2 sm:px-4">Asset Name</TableHead>
+                      <TableHead className="text-xs h-8 hidden sm:table-cell">Status</TableHead>
+                      <TableHead className="text-xs h-8 px-2 sm:px-4">Condition</TableHead>
+                      <TableHead className="text-xs h-8 text-right hidden sm:table-cell">Purchase Cost</TableHead>
+                      <TableHead className="text-xs h-8 text-right hidden sm:table-cell">Book Value</TableHead>
                       <TableHead className="text-xs h-8 text-right hidden sm:table-cell">Accum. Dep.</TableHead>
-                      <TableHead className="text-xs h-8 text-right hidden md:table-cell">Book Value</TableHead>
-                      <TableHead className="text-xs h-8 hidden lg:table-cell">Dep. Method</TableHead>
-                      <TableHead className="text-xs h-8 hidden xl:table-cell">Useful Life</TableHead>
-                      <TableHead className="text-xs h-8">Status</TableHead>
-                      <TableHead className="text-xs h-8 w-20">Actions</TableHead>
+                      <TableHead className="text-xs h-8 hidden 2xl:table-cell">Dep. Method</TableHead>
+                      <TableHead className="text-xs h-8 hidden 2xl:table-cell">Category</TableHead>
+                      <TableHead className="text-xs h-8 hidden 2xl:table-cell">Location</TableHead>
+                      <TableHead className="text-xs h-8 hidden 2xl:table-cell">Purchase Date</TableHead>
+                      <TableHead className="text-xs h-8 hidden 2xl:table-cell">Useful Life</TableHead>
+                      <TableHead className="text-xs h-8 w-24 px-2 sm:px-4 sticky right-0 shadow-[-4px_0_8px_-6px_rgb(0_0_0/0.25)]">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {assets.map(asset => (
                       <TableRow key={asset.id} className="text-xs">
-                        <TableCell className="font-medium py-1.5">{asset.name}</TableCell>
+                        <TableCell className="font-medium py-1.5 px-2 sm:px-4 whitespace-normal min-w-0">{asset.name}</TableCell>
                         <TableCell className="py-1.5 hidden sm:table-cell">
+                          <Badge variant="outline" className={cn('text-xs', statusColor(asset.status))}>{statusLabel(asset.status)}</Badge>
+                        </TableCell>
+                        <TableCell className="py-1.5 px-2 sm:px-4">
+                          <div className="flex flex-col gap-0.5">
+                            <Badge variant="outline" className={cn('text-xs w-fit', conditionColor(asset.condition))}>
+                              {conditionLabel(asset.condition)}
+                            </Badge>
+                            {asset.lastConditionCheck && (
+                              <span className="hidden sm:inline text-[10px] text-muted-foreground" title={new Date(asset.lastConditionCheck).toLocaleString()}>
+                                checked {new Date(asset.lastConditionCheck).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-1.5 text-right hidden sm:table-cell">{formatNPR(asset.purchaseCost)}</TableCell>
+                        <TableCell className="py-1.5 text-right font-medium hidden sm:table-cell">{formatNPR(asset.bookValue)}</TableCell>
+                        <TableCell className="py-1.5 text-right text-red-600 dark:text-red-400 hidden sm:table-cell">
+                          {formatNPR(asset.accumulatedDepreciation)}
+                        </TableCell>
+                        <TableCell className="py-1.5 text-muted-foreground hidden 2xl:table-cell">{depMethodLabel(asset.depreciationMethod)}</TableCell>
+                        <TableCell className="py-1.5 hidden 2xl:table-cell">
                           <Badge variant="outline" className={cn('text-xs', categoryColors[asset.category])}>
                             {asset.category}
                           </Badge>
                         </TableCell>
-                        <TableCell className="py-1.5 text-muted-foreground hidden md:table-cell">{asset.location || '—'}</TableCell>
-                        <TableCell className="py-1.5 text-muted-foreground hidden lg:table-cell">{asset.purchaseDate}</TableCell>
-                        <TableCell className="py-1.5 text-right">{formatNPR(asset.purchaseCost)}</TableCell>
-                        <TableCell className="py-1.5 text-right text-red-600 dark:text-red-400 hidden sm:table-cell">
-                          {formatNPR(asset.accumulatedDepreciation)}
-                        </TableCell>
-                        <TableCell className="py-1.5 text-right font-medium hidden md:table-cell">
-                          {formatNPR(asset.bookValue)}
-                        </TableCell>
-                        <TableCell className="py-1.5 text-muted-foreground hidden lg:table-cell">{asset.depreciationMethod}</TableCell>
-                        <TableCell className="py-1.5 text-muted-foreground hidden xl:table-cell">{asset.usefulLifeYears} yr{asset.usefulLifeYears > 1 ? 's' : ''}</TableCell>
-                        <TableCell className="py-1.5">
-                          <Badge variant="outline" className={cn('text-xs', statusColors[asset.status])}>{asset.status}</Badge>
-                        </TableCell>
-                        <TableCell className="py-1.5">
+                        <TableCell className="py-1.5 text-muted-foreground hidden 2xl:table-cell">{asset.location || '—'}</TableCell>
+                        <TableCell className="py-1.5 text-muted-foreground hidden 2xl:table-cell">{asset.purchaseDate}</TableCell>
+                        <TableCell className="py-1.5 text-muted-foreground hidden 2xl:table-cell">{asset.usefulLifeYears} yr{asset.usefulLifeYears > 1 ? 's' : ''}</TableCell>
+                        <TableCell className="py-1.5 sticky right-0 px-2 sm:px-4 bg-card shadow-[-4px_0_8px_-6px_rgb(0_0_0/0.15)]">
                           <div className="flex items-center gap-1">
-                            {asset.status !== 'Disposed' && (
+                            {statusLabel(asset.status) !== 'Disposed' && (
+                              <button onClick={() => openConditionForm(asset)} className="p-1 rounded hover:bg-muted" title="Update working condition">
+                                <Activity className="h-3 w-3 text-muted-foreground" />
+                              </button>
+                            )}
+                            <button onClick={() => { setCondHistoryAsset(asset); refetchConditionHistory() }} className="p-1 rounded hover:bg-muted" title="Condition history">
+                              <History className="h-3 w-3 text-muted-foreground" />
+                            </button>
+                            {statusLabel(asset.status) !== 'Disposed' && (
                               <button onClick={() => openEdit(asset)} className="p-1 rounded hover:bg-muted" title="Edit">
                                 <Pencil className="h-3 w-3 text-muted-foreground" />
                               </button>
@@ -758,7 +1074,7 @@ export function FixedAssetsView() {
                     ))}
                   </TableBody>
                 </Table>
-              </ScrollArea>
+              </div>
             )}
           </Card>
         </TabsContent>
@@ -1391,6 +1707,257 @@ export function FixedAssetsView() {
               >
                 <Play className="h-3 w-3 mr-1" />
                 {runDepreciationMutation.isPending ? 'Running...' : 'Post Depreciation'}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ════════════════════════════════════════════════════════
+          DIALOG — Update Working Condition
+      ════════════════════════════════════════════════════════ */}
+      <Dialog open={!!condAsset} onOpenChange={open => { if (!open) closeConditionForm() }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm flex items-center gap-2">
+              <Activity className="h-4 w-4 text-teal-600" />
+              Update Working Condition
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Record the physical working condition of &quot;{condAsset?.name}&quot;. Every change is kept in the audit history.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 py-2 max-h-[60vh] overflow-y-auto">
+            {/* Current condition + book value */}
+            {condAsset && (
+              <div className="bg-muted/50 rounded-md p-2 text-xs space-y-1">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Current condition:</span>
+                  <Badge variant="outline" className={cn('text-xs', conditionColor(condAsset.condition))}>
+                    {conditionLabel(condAsset.condition)}
+                  </Badge>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Book value:</span>
+                  <span className="font-medium">{formatNPR(condAsset.bookValue)}</span>
+                </div>
+                {condAsset.lastConditionCheck && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Last checked:</span>
+                    <span>{new Date(condAsset.lastConditionCheck).toLocaleDateString()}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* New condition */}
+            <div className="grid gap-1.5">
+              <Label className="text-xs">New Condition *</Label>
+              <Select value={condTo} onValueChange={v => setCondTo(v as WorkingCondition)}>
+                <SelectTrigger className="h-7 text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {WORKING_CONDITIONS.map(c => (
+                    <SelectItem key={c.value} value={c.value}>
+                      <span className="flex flex-col">
+                        <span>{c.label}</span>
+                        <span className="text-[10px] text-muted-foreground">{c.hint}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Reason */}
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Reason *</Label>
+              <Input
+                className="h-8 text-xs"
+                value={condReason}
+                onChange={e => setCondReason(e.target.value)}
+                placeholder="e.g. Annual inspection, AC compressor failure"
+              />
+            </div>
+
+            {/* Notes */}
+            <div className="grid gap-1.5">
+              <Label className="text-xs">Notes</Label>
+              <Textarea
+                className="text-xs min-h-16"
+                value={condNotes}
+                onChange={e => setCondNotes(e.target.value)}
+                placeholder="Optional technician notes, repair ticket references…"
+              />
+            </div>
+
+            {/* Impairment (only for degraded conditions) */}
+            {condImpairmentAllowed && condAsset && (
+              <div className="rounded-md border border-orange-200 dark:border-orange-900 bg-orange-50/60 dark:bg-orange-950/20 p-2 space-y-2">
+                <div className="grid gap-1.5">
+                  <Label className="text-xs">Impairment / Write-down (NPR)</Label>
+                  <Input
+                    className="h-8 text-xs"
+                    type="number"
+                    min="0"
+                    max={condAsset.bookValue}
+                    step="0.01"
+                    value={condImpairment}
+                    onChange={e => setCondImpairment(e.target.value)}
+                    placeholder={`0 – ${condAsset.bookValue.toFixed(2)}`}
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Reduce the asset&apos;s carrying value to reflect its degraded condition.
+                  </p>
+                </div>
+                {condImpairmentValue > 0 && (
+                  <>
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="postToLedger"
+                        checked={condPostToLedger}
+                        onCheckedChange={v => setCondPostToLedger(v === true)}
+                      />
+                      <Label htmlFor="postToLedger" className="text-xs font-normal">
+                        Post impairment journal to the General Ledger
+                        <span className="block text-[10px] text-muted-foreground">
+                          DR 5510 Impairment Loss / CR 1600 Accumulated Depreciation
+                        </span>
+                      </Label>
+                    </div>
+                    <div className="bg-white/60 dark:bg-black/20 rounded p-2 text-xs space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Book value before:</span>
+                        <span>{formatNPR(condAsset.bookValue)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Write-down:</span>
+                        <span className="text-red-600 dark:text-red-400">−{formatNPR(condImpairmentValue)}</span>
+                      </div>
+                      <Separator className="my-1" />
+                      <div className="flex justify-between font-medium">
+                        <span>New book value:</span>
+                        <span>{formatNPR(condNewBookValue)}</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={closeConditionForm}>Cancel</Button>
+            <Button
+              size="sm"
+              className="h-7 text-xs"
+              onClick={handleUpdateCondition}
+              disabled={updateConditionMutation.isPending || !condReason.trim()}
+            >
+              {updateConditionMutation.isPending ? 'Updating...' : 'Update Condition'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ════════════════════════════════════════════════════════
+          DIALOG — Condition History (audit trail)
+      ════════════════════════════════════════════════════════ */}
+      <Dialog open={!!condHistoryAsset} onOpenChange={open => { if (!open) setCondHistoryAsset(null) }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-sm flex items-center gap-2">
+              <History className="h-4 w-4 text-muted-foreground" />
+              Condition History — {condHistoryAsset?.name}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Full audit trail of working-condition changes for this asset
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2 max-h-[60vh] overflow-y-auto">
+            {conditionHistoryLoading ? (
+              <LoadingState variant="detail" />
+            ) : !conditionHistory || conditionHistory.logs.length === 0 ? (
+              <EmptyState
+                size="sm"
+                icon={HeartPulse}
+                title="No condition changes recorded"
+                description={`This asset is in '${conditionLabel(conditionHistory?.condition || condHistoryAsset?.condition)}' condition and has never been reassessed.`}
+              />
+            ) : (
+              <div className="space-y-2">
+                {/* Current status summary */}
+                <div className="flex items-center justify-between rounded-md bg-muted/50 p-2 text-xs">
+                  <span className="flex items-center gap-2">
+                    <HeartPulse className="h-3.5 w-3.5 text-teal-600" />
+                    Currently:
+                  </span>
+                  <Badge variant="outline" className={conditionColor(conditionHistory.condition)}>
+                    {conditionLabel(conditionHistory.condition)}
+                  </Badge>
+                </div>
+
+                {/* Timeline */}
+                <div className="relative space-y-3 pl-4">
+                  <div className="absolute left-[7px] top-2 bottom-2 w-px bg-border" aria-hidden="true" />
+                  {conditionHistory.logs.map((log) => (
+                    <div key={log.id} className="relative">
+                      <span
+                        className={cn(
+                          'absolute -left-4 top-1 h-3 w-3 rounded-full border-2 border-background',
+                          IMPAIRMENT_CONDITIONS.includes(log.toCondition) ? 'bg-red-500' : 'bg-teal-500',
+                        )}
+                        aria-hidden="true"
+                      />
+                      <div className="rounded-md border p-2 text-xs space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline" className={cn('text-[10px]', conditionColor(log.fromCondition))}>
+                            {conditionLabel(log.fromCondition)}
+                          </Badge>
+                          <span className="text-muted-foreground">→</span>
+                          <Badge variant="outline" className={cn('text-[10px]', conditionColor(log.toCondition))}>
+                            {conditionLabel(log.toCondition)}
+                          </Badge>
+                          <span className="ml-auto text-[10px] text-muted-foreground">
+                            {new Date(log.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {log.reason && (
+                          <p className="text-muted-foreground">
+                            <span className="font-medium text-foreground">Reason:</span> {log.reason}
+                          </p>
+                        )}
+                        {log.notes && <p className="text-muted-foreground italic">{log.notes}</p>}
+                        {log.valuationImpact > 0 && (
+                          <p className="flex flex-wrap items-center gap-1 text-red-600 dark:text-red-400">
+                            <TrendingDown className="h-3 w-3" />
+                            Impairment {formatNPR(log.valuationImpact)} — book value {formatNPR(log.bookValueBefore)} → {formatNPR(log.bookValueAfter)}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+                          <span>by {log.changedBy || '—'}</span>
+                          {log.journalEntryId && (
+                            <span className="inline-flex items-center gap-0.5 text-teal-600 dark:text-teal-400">
+                              <FileText className="h-3 w-3" /> GL journal posted
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => refetchConditionHistory()}>
+              <History className="h-3 w-3 mr-1" />Refresh
+            </Button>
+            {condHistoryAsset && statusLabel(condHistoryAsset.status) !== 'Disposed' && (
+              <Button
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => { const a = condHistoryAsset; setCondHistoryAsset(null); openConditionForm(a) }}
+              >
+                <Activity className="h-3 w-3 mr-1" />Update Condition
               </Button>
             )}
           </DialogFooter>

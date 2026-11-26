@@ -26,13 +26,27 @@ async function GETHandler(request: NextRequest, { params }: { params: Promise<{ 
 
 export const PATCH = withModuleResilience(PATCHHandler)
 
+/** Accept UI labels ('Straight Line') or canonical snake_case for the method. */
+function normalizeDepreciationMethod(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return ['straight_line', 'declining_balance', 'units_of_production'].includes(key) ? key : null
+}
+
 async function PATCHHandler(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireAuth(request, ['admin', 'gm', 'manager'])
   if (auth instanceof NextResponse) return auth
   try {
     const { id } = await params
     const body = await request.json()
-    const { id: _id, ...updateData } = body
+    const { id: _id, depreciationMethod, ...updateData } = body
+    if (depreciationMethod !== undefined) {
+      const normalized = normalizeDepreciationMethod(depreciationMethod)
+      if (!normalized) {
+        return cachedError('Invalid depreciationMethod. Must be straight_line, declining_balance, or units_of_production', 400)
+      }
+      updateData.depreciationMethod = normalized
+    }
     const item = await withRetry(() => db.fixedAsset.update({ where: { id }, data: updateData }))
     afterMutation('maintenance')
     broadcastEvent('fixed-asset:updated', item)

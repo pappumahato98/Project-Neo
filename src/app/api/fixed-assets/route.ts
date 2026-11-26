@@ -9,6 +9,18 @@ import { withModuleResilience } from '@/lib/resilience/guard'
 
 export const GET = withModuleResilience(GETHandler)
 
+/**
+ * Normalize a depreciation method label to its canonical snake_case value.
+ * Accepts 'Straight Line', 'straight-line', 'straight_line', etc. — the UI
+ * sends display labels while the DB stores snake_case (UI↔API mismatch used
+ * to 400-reject every asset created from the Add Asset dialog).
+ */
+function normalizeDepreciationMethod(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return ['straight_line', 'declining_balance', 'units_of_production'].includes(key) ? key : null
+}
+
 async function GETHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
@@ -23,25 +35,50 @@ async function GETHandler(request: NextRequest) {
     const category = searchParams.get('category')
     const status = searchParams.get('status')
     const location = searchParams.get('location')
+    const condition = searchParams.get('condition')
 
-    const cacheKey = `fixed-assets:list:${category || ''}:${status || ''}:${location || ''}`
+    // NOTE: status/condition values are matched case-insensitively (SQLite
+    // Prisma has no `mode: 'insensitive'`, and legacy rows may hold either
+    // 'active' or 'Active'). Filtering in JS keeps every casing working.
+    const cacheKey = `fixed-assets:list:${category || ''}:${(status || '').toLowerCase()}:${(condition || '').toLowerCase()}:${location || ''}`
     const data = await getOrSet(propertyCacheKey(cacheKey, propertyId), async () => {
       const where: Prisma.FixedAssetWhereInput = { propertyId }
 
       if (category) where.category = category
-      if (status) where.status = status
       if (location) where.location = location
 
-      const assets = await db.fixedAsset.findMany({
+      const allAssets = await db.fixedAsset.findMany({
         where,
         orderBy: [{ category: 'asc' }, { name: 'asc' }],
       })
 
-      // Stats
+      const assets = allAssets.filter((a) => {
+        if (status && a.status?.toLowerCase() !== status.toLowerCase()) return false
+        if (condition && (a.condition || 'good').toLowerCase() !== condition.toLowerCase()) return false
+        return true
+      })
+
+      // Stats (over the filtered list — mirrors what the table shows)
       const totalAssets = assets.length
       const totalBookValue = assets.reduce((s, a) => s + a.bookValue, 0)
       const totalAccumDepreciation = assets.reduce((s, a) => s + a.accumulatedDepreciation, 0)
-      const dueForReview = assets.filter((a) => a.status === 'under_review').length
+      const dueForReview = assets.filter((a) => a.status?.toLowerCase() === 'under_review').length
+
+      // Working-condition analytics (canonical values: excellent, good, fair,
+      // poor, damaged, under_repair — matched case-insensitively for legacy rows)
+      const cond = (a: { condition?: string | null }) => (a.condition || 'good').toLowerCase()
+      const byCondition: Record<string, number> = {}
+      for (const a of assets) {
+        const c = cond(a)
+        byCondition[c] = (byCondition[c] || 0) + 1
+      }
+      const working = assets.filter((a) => ['excellent', 'good', 'fair'].includes(cond(a))).length
+      const needsAttention = assets.filter((a) => ['poor', 'damaged'].includes(cond(a))).length
+      const underRepair = assets.filter((a) => cond(a) === 'under_repair').length
+      const lastConditionChecks = assets
+        .map((a) => a.lastConditionCheck)
+        .filter((d): d is Date => d instanceof Date)
+        .map((d) => d.getTime())
 
       // Category breakdown
       const byCategory: Record<string, { count: number; bookValue: number; purchaseCost: number }> = {}
@@ -62,6 +99,14 @@ async function GETHandler(request: NextRequest) {
           totalAccumDepreciation: Math.round(totalAccumDepreciation * 100) / 100,
           dueForReview,
           byCategory,
+          condition: {
+            byCondition,
+            working,
+            needsAttention,
+            underRepair,
+            workingPct: totalAssets > 0 ? Math.round((working / totalAssets) * 100) : 100,
+            lastCheckAt: lastConditionChecks.length > 0 ? new Date(Math.max(...lastConditionChecks)).toISOString() : null,
+          },
         },
       }
     }, 120000)
@@ -105,8 +150,9 @@ async function POSTHandler(request: NextRequest) {
       )
     }
 
-    // Validate depreciationMethod
-    if (!['straight_line', 'declining_balance', 'units_of_production'].includes(depreciationMethod)) {
+    // Validate depreciationMethod (accepts UI labels or canonical snake_case)
+    const depMethod = normalizeDepreciationMethod(depreciationMethod)
+    if (!depMethod) {
       return cachedError('Invalid depreciationMethod. Must be straight_line, declining_balance, or units_of_production', 400)
     }
 
@@ -119,7 +165,7 @@ async function POSTHandler(request: NextRequest) {
 
     // Calculate depreciation rate for declining balance method
     let depreciationRate = 0
-    if (depreciationMethod === 'declining_balance') {
+    if (depMethod === 'declining_balance') {
       depreciationRate = (1 / lifeYears) * 2 // double declining balance
     }
 
@@ -133,7 +179,7 @@ async function POSTHandler(request: NextRequest) {
           purchaseCost: cost,
           salvageValue: salvage,
           usefulLifeYears: lifeYears,
-          depreciationMethod,
+          depreciationMethod: depMethod,
           accumulatedDepreciation: 0,
           bookValue: Math.round(bookValue * 100) / 100,
           depreciationRate: Math.round(depreciationRate * 1000) / 1000,
@@ -229,7 +275,7 @@ async function PATCHHandler(request: NextRequest) {
       purchaseCost: data.purchaseCost !== undefined ? parseFloat(data.purchaseCost) : undefined,
       salvageValue: data.salvageValue !== undefined ? parseFloat(data.salvageValue) : undefined,
       usefulLifeYears: data.usefulLifeYears !== undefined ? parseInt(data.usefulLifeYears) : undefined,
-      depreciationMethod: data.depreciationMethod ?? undefined,
+      depreciationMethod: data.depreciationMethod !== undefined ? normalizeDepreciationMethod(data.depreciationMethod) ?? undefined : undefined,
       accumulatedDepreciation: data.accumulatedDepreciation !== undefined ? parseFloat(data.accumulatedDepreciation) : undefined,
       bookValue: data.bookValue !== undefined ? parseFloat(data.bookValue) : undefined,
       depreciationRate: data.depreciationRate !== undefined ? parseFloat(data.depreciationRate) : undefined,

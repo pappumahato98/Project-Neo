@@ -58,6 +58,8 @@ const ACCT = {
   HK_SUPPLIES_EXPENSE: '5310',
   MARKETING_ADVERTISING: '5400',
   DEPRECIATION_EXPENSE: '5500',
+  IMPAIRMENT_LOSS: '5510',
+  ACCUMULATED_DEPRECIATION: '1600',
   INSURANCE_EXPENSE: '5600',
   OFFICE_PRINTING: '5700',
   TRAVEL_ENTERTAINMENT: '5800',
@@ -605,6 +607,64 @@ export async function postDepreciationRun(params: {
     return { posted: true, entryId: entry.entryId }
   } catch (error) {
     console.error('[AutoPost] postDepreciationRun error:', error)
+    return { posted: false, reason: 'error' }
+  }
+}
+
+/**
+ * Auto-post a working-condition impairment write-down for a fixed asset.
+ *
+ * Fired when an asset's condition is downgraded (e.g. good → damaged) with a
+ * valuation impact. Posts a balanced journal:
+ *   DR 5510 Impairment Loss      (expense)
+ *   CR 1600 Accumulated Depreciation (contra-asset carrying the write-down)
+ *
+ * Idempotent by reference (IMP-<logId>) so replayed condition updates never
+ * double-post. Returns entryId for linking back onto the condition log row.
+ */
+export async function postAssetImpairment(params: {
+  logId: string // AssetConditionLog id — makes the reference unique
+  assetId: string
+  assetName: string
+  fromCondition: string
+  toCondition: string
+  impairmentAmount: number
+  postedBy: string
+  propertyId?: string
+}): Promise<{ posted: boolean; entryId?: string; reason?: string }> {
+  const { logId, assetId, assetName, fromCondition, toCondition, postedBy, propertyId } = params
+  const amount = round2(params.impairmentAmount)
+  if (amount <= 0) return { posted: false, reason: 'zero-amount' }
+
+  const reference = `IMP-${logId}`
+  try {
+    // Idempotency guard — never post the same impairment twice
+    const existing = await db.journalEntry.findFirst({
+      where: { sourceModule: 'fixed_assets', reference, ...(propertyId ? { propertyId } : {}) },
+      select: { id: true },
+    })
+    if (existing) return { posted: false, reason: 'already-posted', entryId: existing.id }
+
+    const impAcct = await findAccountByCode(ACCT.IMPAIRMENT_LOSS, propertyId)
+    const accumAcct = await findAccountByCode(ACCT.ACCUMULATED_DEPRECIATION, propertyId)
+    if (!impAcct || !accumAcct) return { posted: false, reason: 'missing-accounts' }
+
+    const entry = await createJournalEntry({
+      description: `Impairment — ${assetName} (${fromCondition} → ${toCondition})`,
+      reference,
+      sourceModule: 'fixed_assets',
+      sourceId: assetId,
+      createdBy: postedBy,
+      propertyId,
+      lines: [
+        { accountId: impAcct.id, debit: amount, credit: 0, narration: `Impairment loss on ${assetName} — condition downgrade` },
+        { accountId: accumAcct.id, debit: 0, credit: amount, narration: `Carrying value reduction — condition ${fromCondition} → ${toCondition}` },
+      ],
+    })
+    if (!entry.success) return { posted: false, reason: entry.error ?? 'post-failed' }
+    return { posted: true, entryId: entry.entryId }
+  } catch (error) {
+    console.error('[AutoPost] postAssetImpairment error:', error)
     return { posted: false, reason: 'error' }
   }
 }

@@ -172,7 +172,11 @@ export function afterMutation(module?: string): void {
     // all shown on the Operations dashboard.
     pos: ['pos', 'operations'],
     operations: ['operations', 'night-audit', 'shift-handover', 'cashier'],
-    maintenance: ['maintenance', 'work-orders', 'assets'],
+    // fixed-assets mutations (create/update/dispose/depreciate/condition
+    // change) all invalidate the register list — the GET caches under
+    // 'fixed-assets:list:*' which 'maintenance' alone never matched, serving
+    // stale register data for up to 2 minutes after every change.
+    maintenance: ['maintenance', 'work-orders', 'assets', 'fixed-assets', 'asset-disposals', 'depreciation'],
   }
 
   const keys = moduleKeys[module]

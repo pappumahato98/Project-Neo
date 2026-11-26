@@ -160,6 +160,7 @@ model Property {
   bankTransfers          BankTransfer[]
   fixedAssets            FixedAsset[]
   assetDisposals         AssetDisposal[]
+  assetConditionLogs     AssetConditionLog[]
   depreciationEntries    DepreciationEntry[]
   taxReturns             TaxReturn[]
   taxDeductions          TaxDeduction[]
@@ -2420,15 +2421,51 @@ model FixedAsset {
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
+  // ── Working condition tracking (asset health) ──────────────
+  // Canonical values: excellent, good, fair, poor, damaged, under_repair
+  condition          String    @default("good")
+  conditionNotes     String?
+  lastConditionCheck DateTime?
+
   depreciationEntries DepreciationEntry[]
+  conditionHistory    AssetConditionLog[]
   propertyId          String              @default("prop-001")
   property            Property            @relation(fields: [propertyId], references: [id])
 
   @@index([category])
   @@index([status])
   @@index([location])
+  @@index([condition])
   @@index([propertyId])
   @@index([glAccountId])
+}
+
+// ─── ASSET WORKING CONDITION LOG ─────────────────────
+// Immutable audit trail of every working-condition change on a fixed asset.
+// Records who changed it, when, why, and any valuation impact (impairment).
+model AssetConditionLog {
+  id              String    @id @default(cuid())
+  assetId         String
+  fromCondition   String
+  toCondition     String
+  reason          String?
+  notes           String?
+  valuationImpact Float     @default(0) // impairment write-down amount (0 = none)
+  bookValueBefore Float     @default(0)
+  bookValueAfter  Float     @default(0)
+  journalEntryId  String?   // linked impairment journal entry, if posted
+  changedBy       String?
+  changedByName   String?
+  createdAt       DateTime  @default(now())
+
+  asset      FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  propertyId String     @default("prop-001")
+  property   Property   @relation(fields: [propertyId], references: [id])
+
+  @@index([assetId])
+  @@index([propertyId])
+  @@index([toCondition])
+  @@index([createdAt])
 }
 
 model AssetDisposal {
