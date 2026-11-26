@@ -186,6 +186,9 @@ async function PATCHHandler(
           await db.journalEntryLine.create({
             data: {
               entryId: id,
+              // Keep the line on the entry's own property — the 'prop-001'
+              // schema default violates the FK on other deployments.
+              propertyId: existing.propertyId,
               accountId: line.accountId,
               subAccountId: line.subAccountId || null,
               ledgerFolio: line.ledgerFolio || null,

@@ -436,7 +436,9 @@ async function generateAndCreateEntry(
         postedBy,
         postedAt: new Date(),
         lines: {
-          create: normalizedLines,
+          // Explicit propertyId per line — never rely on the 'prop-001' schema
+          // default (FK 23503 on deployments with a different property id).
+          create: normalizedLines.map((line) => ({ ...line, propertyId })),
         },
       },
       include: {

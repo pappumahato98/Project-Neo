@@ -198,7 +198,11 @@ async function POSTHandler(request: NextRequest) {
         sourceModule: sourceModule || null,
         sourceId: sourceId || null,
         lines: {
+          // propertyId MUST be explicit on every line: the schema default is
+          // 'prop-001', which silently violates JournalEntryLine_propertyId_fkey
+          // on any deployment whose real property id differs (prod FK 23503).
           create: lines.map((line: { accountId: string; subAccountId?: string; ledgerFolio?: string; debit: number; credit: number; narration?: string; remarks?: string }) => ({
+            propertyId,
             accountId: line.accountId,
             subAccountId: line.subAccountId || null,
             ledgerFolio: line.ledgerFolio || null,

@@ -1331,12 +1331,15 @@ export async function POST(req: NextRequest) {
         for (const je of journalEntries) {
           await db.journalEntry.create({
             data: {
+              propertyId: property.id,
               date: je.date,
               description: je.description,
               reference: je.reference,
               status: je.status,
               createdBy: je.createdBy,
-              lines: { create: je.lines },
+              // Explicit propertyId per line — the 'prop-001' schema default
+              // breaks the FK on deployments with a different property id.
+              lines: { create: je.lines.map((l) => ({ ...l, propertyId: property.id })) },
             },
           })
         }

@@ -246,9 +246,11 @@ async function createPaymentJournalEntry(
         postedBy: userName,
         postedAt: new Date(),
         lines: {
+          // Explicit propertyId per line — the 'prop-001' schema default
+          // breaks the FK on deployments with a different property id.
           create: [
-            { accountId: drAccountId, debit: amount, credit: 0, narration: drNarration },
-            { accountId: crAccountId, debit: 0, credit: amount, narration: crNarration },
+            { propertyId, accountId: drAccountId, debit: amount, credit: 0, narration: drNarration },
+            { propertyId, accountId: crAccountId, debit: 0, credit: amount, narration: crNarration },
           ],
         },
       },
