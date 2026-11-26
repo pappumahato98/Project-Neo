@@ -585,8 +585,11 @@ export function FixedAssetsView() {
 
   const resetForm = () => {
     setFormName(''); setFormCategory('Equipment'); setFormLocation('')
-    setFormPurchaseDate(''); setFormPurchaseCost(''); setFormSalvageValue('0')
-    setFormDepMethod('Straight Line'); setFormUsefulLife(''); setFormGlAccountId('')
+    // Sensible defaults so the form opens valid: most assets are registered
+    // the day they're entered, and 5 years covers typical hotel equipment.
+    setFormPurchaseDate(new Date().toISOString().slice(0, 10))
+    setFormPurchaseCost(''); setFormSalvageValue('0')
+    setFormDepMethod('Straight Line'); setFormUsefulLife('5'); setFormGlAccountId('')
   }
 
   const closeForm = () => { setCreateOpen(false); setEditAsset(null); resetForm() }
@@ -794,14 +797,22 @@ export function FixedAssetsView() {
 
       {/* ── Tabs ───────────────────────────────────────────── */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-7 w-full overflow-x-auto sm:w-auto">
-          <TabsTrigger value="register" className="text-xs h-5 px-3 whitespace-nowrap">Asset Register</TabsTrigger>
-          <TabsTrigger value="depreciation" className="text-xs h-5 px-3 whitespace-nowrap">Depreciation Schedule</TabsTrigger>
-          <TabsTrigger value="dep-history" className="text-xs h-5 px-3 whitespace-nowrap">
-            <History className="h-3 w-3 mr-1" />Dep. History ({depEntries.length})
-          </TabsTrigger>
-          <TabsTrigger value="disposal" className="text-xs h-5 px-3 whitespace-nowrap">Disposal</TabsTrigger>
-        </TabsList>
+        {/* Scrollable tab rail with a right-edge fade on mobile so a clipped
+            tab reads as "scroll for more" instead of broken text. */}
+        <div className="relative">
+          <TabsList className="h-7 w-full overflow-x-auto sm:w-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabsTrigger value="register" className="text-xs h-5 px-3 whitespace-nowrap">Asset Register</TabsTrigger>
+            <TabsTrigger value="depreciation" className="text-xs h-5 px-3 whitespace-nowrap">Depreciation Schedule</TabsTrigger>
+            <TabsTrigger value="dep-history" className="text-xs h-5 px-3 whitespace-nowrap">
+              <History className="h-3 w-3 mr-1" />Dep. History ({depEntries.length})
+            </TabsTrigger>
+            <TabsTrigger value="disposal" className="text-xs h-5 px-3 whitespace-nowrap">Disposal</TabsTrigger>
+          </TabsList>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-gradient-to-l from-background to-transparent sm:hidden"
+          />
+        </div>
 
         {/* ══════════════════════════════════════════════════════
             TAB 1 — Asset Register
