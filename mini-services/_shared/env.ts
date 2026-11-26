@@ -1,0 +1,125 @@
+/**
+ * Shared secret resolution for mini-services.
+ *
+ * WHY THIS EXISTS: the main app resolves its JWT signing secret as
+ *   1. JWT_SECRET env var (required in production, fail-closed)
+ *   2. dev-only per-installation file  db/.dev-jwt-secret   (see
+ *      src/lib/auth/token.ts)
+ *
+ * The mini-services must converge on the SAME secret, otherwise the whole
+ * service mesh "seals" itself: the bus rejects browser JWT handshakes,
+ * /broadcast + /metrics + /jobs + /notify all answer 401, heartbeats are
+ * dropped and the Admin → Microservices dashboard shows every service as
+ * degraded. A sandbox boot that regenerates .env (or spawning services with
+ * a bare environment) used to desync the two sides — this module makes the
+ * services resolve the secret exactly like the app, from any spawn context:
+ *
+ *   process.env  →  <repo-root>/.env  →  db/.dev-jwt-secret (dev only)
+ *
+ * Real environment variables always win (Render sets JWT_SECRET /
+ * REALTIME_INTERNAL_SECRET per deployment). Never throws — a service that
+ * cannot resolve a secret starts "sealed" but alive, same as before.
+ */
+
+import { existsSync, readFileSync } from 'fs'
+import { dirname, join } from 'path'
+
+// Provided by Bun (dev) and by Node CJS (compiled via tsconfig.build.json).
+declare const __dirname: string | undefined
+
+const DEV_SECRET_MIN_LEN = 64
+const ENV_SECRET_MIN_LEN = 16
+const PLACEHOLDER_SECRET = 'change-me-to-a-long-random-secret-in-production'
+
+/** Directories to search from: the module's own dir first, then cwd. */
+function candidateStartDirs(): string[] {
+  const dirs: string[] = []
+  if (typeof __dirname === 'string' && __dirname) dirs.push(__dirname)
+  const cwd = process.cwd()
+  if (cwd && !dirs.includes(cwd)) dirs.push(cwd)
+  return dirs
+}
+
+/**
+ * The repo root is the directory that contains both `package.json` and the
+ * `mini-services/` folder. Search up to 6 levels from each candidate so it
+ * works from mini-services/<svc>/ (bun dev), mini-services/_shared/ and the
+ * repo root itself (compiled sidecars on Render start with cwd = repo root).
+ */
+function findRepoRoot(): string | null {
+  for (const start of candidateStartDirs()) {
+    let dir = start
+    for (let i = 0; i < 6; i++) {
+      if (existsSync(join(dir, 'mini-services')) && existsSync(join(dir, 'package.json'))) return dir
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+  }
+  return null
+}
+
+/** Apply KEY=VALUE pairs from an .env file. Existing env vars always win. */
+function applyEnvFile(envPath: string): void {
+  let raw: string
+  try {
+    raw = readFileSync(envPath, 'utf8')
+  } catch {
+    return // unreadable — ignore
+  }
+  for (const line of raw.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq <= 0) continue
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '')
+    const current = process.env[key]
+    if (current === undefined || current === '') process.env[key] = value
+  }
+}
+
+/** The app's dev-only fallback secret (mirrors src/lib/auth/token.ts). */
+function readDevJwtSecret(repoRoot: string | null): string {
+  if (!repoRoot || process.env.NODE_ENV === 'production') return ''
+  try {
+    const stored = readFileSync(join(repoRoot, 'db', '.dev-jwt-secret'), 'utf8').trim()
+    return stored.length >= DEV_SECRET_MIN_LEN ? stored : ''
+  } catch {
+    return ''
+  }
+}
+
+export interface SharedSecrets {
+  /** effective JWT secret (signs/verifies user access tokens) */
+  jwtSecret: string
+  /** internal service-to-service secret (REALTIME_INTERNAL_SECRET || jwtSecret) */
+  internalSecret: string
+  /** resolved repo root (null when not found — secrets may still come from env) */
+  repoRoot: string | null
+}
+
+let cached: SharedSecrets | null = null
+
+/**
+ * Resolve the shared secrets once per process (module reload — e.g. bun
+ * --hot — recomputes). Loads <repo-root>/.env for any keys the spawn
+ * environment is missing, then falls back to the dev secret file exactly
+ * like the main app does.
+ */
+export function resolveSharedSecrets(): SharedSecrets {
+  if (cached) return cached
+
+  const repoRoot = findRepoRoot()
+  if (repoRoot) applyEnvFile(join(repoRoot, '.env'))
+
+  const envJwt = process.env.JWT_SECRET
+  const validEnvJwt =
+    envJwt && envJwt.length >= ENV_SECRET_MIN_LEN && envJwt !== PLACEHOLDER_SECRET ? envJwt : ''
+
+  const jwtSecret = validEnvJwt || readDevJwtSecret(repoRoot)
+  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || jwtSecret
+
+  cached = { jwtSecret, internalSecret, repoRoot }
+  return cached
+}

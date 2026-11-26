@@ -18,8 +18,8 @@ services:
     name: project-neo
     runtime: node
     plan: free
-    buildCommand: npm run build
-    startCommand: npm run start
+    buildCommand: bash scripts/render-build.sh
+    startCommand: bash scripts/render-start.sh
     envVars:
       # ── Supabase Database (PRIMARY) ─────────────────────────────
       # Set these manually from Supabase Dashboard → Settings → Database
@@ -49,6 +49,19 @@ services:
       # ── Authentication ────────────────────────────────────────
       - key: JWT_SECRET
         generateValue: true
+
+      # ── Mini-service mesh (single-host sidecars, started by
+      #    scripts/render-start.sh) ─────────────────────────────
+      # Internal secret for app ↔ service calls. Falls back to JWT_SECRET
+      # when unset (the services resolve the same chain — see
+      # mini-services/_shared/env.ts — so the mesh can never seal itself).
+      - key: REALTIME_INTERNAL_SECRET
+        generateValue: true
+      # OPTIONAL: public origin of a dedicated realtime-bus deployment
+      # (wss://...). Leave unset on single-host free-tier deploys — browser
+      # clients then degrade to polling; server-side mesh still works.
+      # - key: NEXT_PUBLIC_REALTIME_URL
+      #   sync: false
 
       # ── App URL (needed for password reset links, CSRF origins) ──
       - key: NEXT_PUBLIC_APP_URL

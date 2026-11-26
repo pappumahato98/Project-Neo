@@ -104,6 +104,10 @@ interface MicroservicesData {
   services: ServiceStatus[]
   reportQueue: ReportQueueData | null
   generatedAt: string
+  /** 'development' (dev mesh — services auto-start with the dev server) or
+   *  'production' (sidecars started by the deploy script) — drives the
+   *  copy shown when a service is unreachable. */
+  env?: 'development' | 'production'
   architecture: { gateway: string; eventBus: string; dataOwnership: string }
 }
 
@@ -222,12 +226,14 @@ interface ServiceCardProps {
   service: ServiceStatus
   pingPending: boolean
   restartPending: boolean
+  /** deployment flavour — changes the unreachable guidance */
+  env: 'development' | 'production'
   onPing: () => void
   onLogs: () => void
   onRestart: () => void
 }
 
-function ServiceCard({ service, pingPending, restartPending, onPing, onLogs, onRestart }: ServiceCardProps) {
+function ServiceCard({ service, pingPending, restartPending, env, onPing, onLogs, onRestart }: ServiceCardProps) {
   const Icon = SERVICE_ICONS[service.icon] ?? Radio
   const down = service.status === 'down'
   const isBus = service.id === 'realtime-service'
@@ -294,7 +300,9 @@ function ServiceCard({ service, pingPending, restartPending, onPing, onLogs, onR
       <CardContent className="flex flex-1 flex-col gap-3">
         {down && (
           <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-            Service unreachable — will auto-start on next server boot
+            {env === 'production'
+              ? 'Service unreachable — on this host the mesh is started by the deploy script (scripts/render-start.sh). Check the deploy logs, then redeploy.'
+              : 'Service unreachable — it auto-starts on the next dev-server boot, or use Restart once it is back up.'}
           </p>
         )}
         {service.metrics ? (
@@ -449,7 +457,7 @@ export function MicroservicesView() {
     onSuccess: (res) => {
       const svc = res.service
       if (svc.status === 'healthy') toast.success(`${svc.name} is healthy (${svc.latencyMs ?? '—'} ms)`)
-      else toast.warning(`${svc.name} is unreachable (${svc.latencyMs ?? '—'} ms)`)
+      else toast.warning(`${svc.name} is unreachable (${svc.latencyMs ?? '—'} ms) — nothing answered on :${svc.port}`)
       invalidate()
     },
     onError: (err: Error) => toast.error(`Ping failed — ${err.message}`),
@@ -547,6 +555,9 @@ export function MicroservicesView() {
   // ── Derived values ──
 
   const services = data?.services ?? []
+  // Deployment flavour from the API (dev mesh vs production sidecars) —
+  // drives the guidance shown on an unreachable service card.
+  const env = data?.env ?? 'development'
   const healthyCount = services.filter(s => s.status === 'healthy').length
   const totalServices = data?.services.length ?? 3
   const totalRequests = services.reduce((sum, s) => sum + (s.metrics?.requests ?? 0), 0)
@@ -732,6 +743,7 @@ export function MicroservicesView() {
               service={s}
               pingPending={pingMutation.isPending && pingMutation.variables === s.id}
               restartPending={restartMutation.isPending && restartMutation.variables === s.id}
+              env={env}
               onPing={() => pingMutation.mutate(s.id)}
               onLogs={() => openLogs(s)}
               onRestart={() => restartMutation.mutate(s.id)}

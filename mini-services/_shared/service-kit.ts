@@ -37,6 +37,7 @@
 
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { timingSafeEqual } from 'crypto'
+import { resolveSharedSecrets } from './env'
 
 // ─── Service contract types ────────────────────────────────────────────
 
@@ -95,8 +96,13 @@ export interface StartOptions {
 
 // ─── Environment ───────────────────────────────────────────────────────
 
+// Resolve through the shared loader (process.env → repo .env → dev secret
+// file) so the mesh can never seal itself when spawned with a bare env.
+// Must run before the consts below are evaluated.
+const SHARED_SECRETS = resolveSharedSecrets()
+
 const INTERNAL_SECRET =
-  process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+  process.env.REALTIME_INTERNAL_SECRET || SHARED_SECRETS.internalSecret || ''
 const REALTIME_URL = process.env.REALTIME_SERVICE_URL || 'http://localhost:3004'
 
 // ─── Internals ─────────────────────────────────────────────────────────
@@ -387,13 +393,31 @@ export function startService(options: StartOptions): void {
   process.on('SIGTERM', () => void gracefulShutdown())
   process.on('SIGINT', () => void gracefulShutdown())
 
-  server.listen(spec.port, host, () => {
-    ctx.log('info', `${spec.name} listening on ${host}:${spec.port} (v${spec.version})`)
-    if (!INTERNAL_SECRET) {
-      ctx.log('warn', 'no REALTIME_INTERNAL_SECRET/JWT_SECRET configured — running SEALED (data routes reject callers)')
+  // ── listen with EADDRINUSE retry ──
+  // A dashboard Restart races the old process draining its keep-alive
+  // sockets: the respawn may hit EADDRINUSE for a second or two. Retry
+  // instead of dying (the old twin exits, the port frees, we bind).
+  let listenAttempts = 0
+  const tryListen = (): void => {
+    listenAttempts += 1
+    server.listen(spec.port, host, () => {
+      ctx.log('info', `${spec.name} listening on ${host}:${spec.port} (v${spec.version})`)
+      if (!INTERNAL_SECRET) {
+        ctx.log('warn', 'no REALTIME_INTERNAL_SECRET/JWT_SECRET configured — running SEALED (data routes reject callers)')
+      }
+      onStart?.(ctx)
+    })
+  }
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE' && listenAttempts < 30) {
+      if (listenAttempts === 1) ctx.log('warn', `port ${spec.port} still busy — retrying every 500ms (previous twin draining?)`)
+      setTimeout(tryListen, 500)
+      return
     }
-    onStart?.(ctx)
+    ctx.log('error', `listen failed on ${host}:${spec.port}: ${err.message}`)
+    process.exit(1)
   })
+  tryListen()
 }
 
 // ─── Sandbox dev-server bootstrap ──────────────────────────────────────

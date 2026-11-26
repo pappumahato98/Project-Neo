@@ -137,3 +137,7 @@ tunnel.log
 # service logs land in /tmp (dev) or beside the repo root when started manually.
 mini-services/*/data.json
 mini-services/*/node_modules/
+
+# Mini-service mesh build artifacts (tsconfig.build.json emits in place)
+mini-services/*/index.js
+mini-services/_shared/*.js

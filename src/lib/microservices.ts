@@ -22,6 +22,8 @@
  *     /logs and graceful /shutdown through the shared service kit.
  */
 
+import { getSigningSecret } from '@/lib/auth/token'
+
 // ─── Service catalog ───────────────────────────────────────────────────
 
 export interface MicroServiceDescriptor {
@@ -106,7 +108,10 @@ export function findService(id: string): MicroServiceDescriptor | undefined {
 // ─── Service client (server-side only) ────────────────────────────────
 
 function internalSecret(): string {
-  return process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+  // REALTIME_INTERNAL_SECRET (explicit ops override) → the app's effective
+  // JWT signing secret. The mini-services resolve the exact same chain
+  // (mini-services/_shared/env.ts), so both sides always converge.
+  return process.env.REALTIME_INTERNAL_SECRET || getSigningSecret()
 }
 
 function serviceUrl(port: number, path: string): string {

@@ -1,6 +1,7 @@
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { createHmac, timingSafeEqual } from 'crypto'
 import { Server, Socket } from 'socket.io'
+import { resolveSharedSecrets } from '../_shared/env'
 
 /**
  * Realtime Service — HARDENED
@@ -39,8 +40,13 @@ const PORT = 3004
 const HOST = '127.0.0.1'
 const MAX_BROADCAST_BODY = 1_000_000 // 1 MB
 
-const JWT_SECRET = process.env.JWT_SECRET || ''
-const INTERNAL_SECRET = process.env.REALTIME_INTERNAL_SECRET || JWT_SECRET
+// Resolve through the shared loader (process.env → repo .env → dev secret
+// file, mirroring src/lib/auth/token.ts) so the bus never seals itself when
+// spawned with a bare environment. Must run before the consts below.
+const SHARED_SECRETS = resolveSharedSecrets()
+
+const JWT_SECRET = process.env.JWT_SECRET || SHARED_SECRETS.jwtSecret || ''
+const INTERNAL_SECRET = process.env.REALTIME_INTERNAL_SECRET || SHARED_SECRETS.internalSecret || ''
 const APP_ORIGIN = process.env.APP_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || ''
 
 // ─── Minimal HS256 JWT verification (no external deps) ─────────────────
@@ -299,12 +305,27 @@ realtimeIo.on('connection', (socket: Socket) => {
   })
 })
 
-httpServer.listen(PORT, HOST, () => {
-  console.log(`[Realtime Service] Running on ${HOST}:${PORT}`)
-  console.log(`[Realtime Service] Auth: ${JWT_SECRET ? 'JWT required' : 'SEALED (no JWT_SECRET set)'}`)
-  console.log(`[Realtime Service] /broadcast: internal secret ${INTERNAL_SECRET ? 'required' : 'SEALED'}`)
-  console.log(`[Realtime Service] CORS origins: ${corsOrigins.join(', ')}`)
+// ── listen with EADDRINUSE retry (a twin may still be draining) ──
+let listenAttempts = 0
+function tryListen(): void {
+  listenAttempts += 1
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`[Realtime Service] Running on ${HOST}:${PORT}`)
+    console.log(`[Realtime Service] Auth: ${JWT_SECRET ? 'JWT required' : 'SEALED (no JWT_SECRET set)'}`)
+    console.log(`[Realtime Service] /broadcast: internal secret ${INTERNAL_SECRET ? 'required' : 'SEALED'}`)
+    console.log(`[Realtime Service] CORS origins: ${corsOrigins.join(', ')}`)
+  })
+}
+httpServer.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE' && listenAttempts < 30) {
+    if (listenAttempts === 1) console.warn(`[Realtime Service] Port ${PORT} busy — retrying every 500ms (twin draining?)`)
+    setTimeout(tryListen, 500)
+    return
+  }
+  console.error(`[Realtime Service] listen failed on ${HOST}:${PORT}:`, err.message)
+  process.exit(1)
 })
+tryListen()
 
 // Graceful shutdown
 process.on('SIGTERM', () => {

@@ -62,6 +62,26 @@ function resolveJwtSecret(): string {
 }
 
 const _jwtSecretRaw = resolveJwtSecret()
+
+/**
+ * The effective JWT signing secret (env JWT_SECRET, or the per-installation
+ * dev secret file in development).
+ *
+ * Shared with the mini-service mesh callers (microservices platform,
+ * notify-hub, realtime-broadcast) so the app and the services ALWAYS
+ * converge on one secret: the services mirror this exact resolution chain
+ * in mini-services/_shared/env.ts. When the two sides diverged (e.g. a
+ * sandbox boot that regenerates .env), every internal service call was
+ * rejected with 401 and the bus sealed itself — this export is the
+ * single source of truth that prevents that.
+ *
+ * NOTE: for service-to-service calls prefer REALTIME_INTERNAL_SECRET when
+ * it is set; callers do `process.env.REALTIME_INTERNAL_SECRET || getSigningSecret()`.
+ */
+export function getSigningSecret(): string {
+  return _jwtSecretRaw
+}
+
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
   throw new Error(
     'FATAL: JWT_SECRET environment variable is not set. ' +

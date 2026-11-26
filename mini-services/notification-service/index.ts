@@ -298,8 +298,26 @@ startService({
           }
         }
 
-        // live fanout — property room; the bell listens for `notification:new`
+        // live fanout — TWO rooms:
+        //   1. property room — every connected browser's bell updates instantly
+        //   2. `services` room — the Admin → Microservices live event stream
+        //      (documented platform contract: routed notifications are visible
+        //      to services-room subscribers as well)
         ctx.publish('notification:new', {
+          propertyId: notification.propertyId,
+          notification: {
+            id: notification.id,
+            category: notification.category,
+            severity: notification.severity,
+            title: notification.title,
+            description: notification.message,
+            action: notification.action ?? undefined,
+            showToast: notification.showToast,
+            timestamp: notification.createdAt,
+          },
+        })
+        ctx.publish('notification:new', {
+          __room: 'services',
           propertyId: notification.propertyId,
           notification: {
             id: notification.id,

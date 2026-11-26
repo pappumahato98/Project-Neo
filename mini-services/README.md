@@ -43,6 +43,13 @@ every service:
 - Browser → app: user JWT (cookie / Bearer), tenant scoped by `x-property-id`.
 - App ↔ services: `X-Internal-Secret` (`REALTIME_INTERNAL_SECRET`, falling back to `JWT_SECRET`).
 - Browser → bus: user JWT on the socket handshake (same secret as the app).
+- **Secret convergence:** services resolve the secret through
+  `mini-services/_shared/env.ts` — `process.env` → `<repo-root>/.env` →
+  `db/.dev-jwt-secret` (dev only) — the EXACT chain the app uses in
+  `src/lib/auth/token.ts` (`getSigningSecret()`). Both sides always
+  converge, so the mesh can never "seal" itself (rejecting every internal
+  call with 401) when it is spawned with a bare environment or a sandbox
+  boot regenerates `.env`.
 
 **Data ownership** — only the app touches Prisma/SQLite. Services that need
 data call the app's whitelisted dataset endpoint (`/api/microservices/data`)
@@ -62,6 +69,11 @@ or receive payloads with the request. No service opens the database file.
 - Restart one: Admin → Microservices → Restart (graceful shutdown + respawn,
   admin/GM only, 30s cooldown).
 - Logs: `/tmp/<service-id>.log` or Admin → Microservices → Logs.
+- **Production (Render):** the mesh runs as single-host sidecars —
+  `scripts/render-build.sh` compiles the services to CommonJS JS and
+  `scripts/render-start.sh` starts them (loopback) alongside the app.
+  Browser sockets degrade to polling unless a dedicated public bus is
+  deployed (`NEXT_PUBLIC_REALTIME_URL`).
 
 ## Adding a service
 

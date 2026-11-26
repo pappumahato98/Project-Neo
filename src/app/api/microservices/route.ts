@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { MICROSERVICES, findService, probeService, serviceFetch, type ServiceStatus } from '@/lib/microservices'
+import { getSigningSecret } from '@/lib/auth/token'
 
 /**
  * Microservices platform API — the app's authenticated proxy to the
@@ -50,7 +51,8 @@ export async function GET(request: NextRequest) {
     try {
       const res = await fetch(`http://localhost:${report.port}/jobs/${encodeURIComponent(download)}/result`, {
         headers: {
-          'X-Internal-Secret': process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || '',
+          // Same resolution chain as the report-service (mini-services/_shared/env.ts)
+          'X-Internal-Secret': process.env.REALTIME_INTERNAL_SECRET || getSigningSecret(),
         },
         signal: AbortSignal.timeout(8000),
         cache: 'no-store',
@@ -91,6 +93,10 @@ export async function GET(request: NextRequest) {
         services,
         reportQueue,
         generatedAt,
+        // Lets the dashboard tell "dev mesh (auto-starts)" apart from
+        // "production sidecars (started by the deploy script)" when a
+        // service is unreachable.
+        env: process.env.NODE_ENV === 'production' ? 'production' : 'development',
         architecture: {
           gateway: 'Next.js app :3000 (user JWT) → mini-services (X-Internal-Secret)',
           eventBus: 'realtime-service :3004 — property / module / service rooms',
@@ -158,7 +164,7 @@ export async function POST(request: NextRequest) {
 
     const svc = findService(String(body.serviceId ?? ''))
     if (!svc) return NextResponse.json({ error: 'Unknown service' }, { status: 400, headers: NO_STORE })
-    if (svc.id === 'realtime-service') {
+    if (svc.id === 'realtime-service' && process.env.ALLOW_BUS_RESTART !== '1') {
       return NextResponse.json(
         { error: 'The realtime bus cannot be restarted from the dashboard (it would drop every live client)' },
         { status: 409, headers: NO_STORE },

@@ -14,6 +14,7 @@
  */
 
 import type { NotificationCategory } from '@/lib/realtime-notifications'
+import { getSigningSecret } from '@/lib/auth/token'
 
 const NOTIFICATION_SERVICE_URL =
   process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3005'
@@ -41,7 +42,9 @@ export function notifyHub(payload: NotifyHubPayload): Promise<void> {
   // Guard against server-side rendering / edge runtimes without fetch
   if (typeof fetch === 'undefined') return Promise.resolve()
 
-  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+  // Same resolution chain as the notification-service (mini-services/_shared/env.ts):
+  // explicit internal secret → the app's effective JWT signing secret.
+  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || getSigningSecret()
 
   return fetch(`${NOTIFICATION_SERVICE_URL}/notify`, {
     method: 'POST',

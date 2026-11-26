@@ -11,6 +11,8 @@
  * Render) this silently no-ops and clients fall back to polling.
  */
 
+import { getSigningSecret } from '@/lib/auth/token'
+
 const REALTIME_SERVICE_URL =
   process.env.REALTIME_SERVICE_URL || 'http://localhost:3004'
 
@@ -20,9 +22,11 @@ export function broadcast(event: string, data: Record<string, unknown>): Promise
   if (typeof fetch === 'undefined') return Promise.resolve()
 
   // SECURITY FIX: /broadcast now requires the internal shared secret
-  // (REALTIME_INTERNAL_SECRET, falling back to JWT_SECRET) so arbitrary
-  // internet callers cannot inject events into connected clients.
-  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || process.env.JWT_SECRET || ''
+  // (REALTIME_INTERNAL_SECRET, falling back to the app's effective JWT
+  // signing secret — same chain the bus resolves in
+  // mini-services/_shared/env.ts) so arbitrary internet callers cannot
+  // inject events into connected clients.
+  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || getSigningSecret()
 
   return fetch(`${REALTIME_SERVICE_URL}/broadcast`, {
     method: 'POST',

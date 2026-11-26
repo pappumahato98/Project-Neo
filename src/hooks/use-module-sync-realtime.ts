@@ -39,7 +39,9 @@ export function useModuleSyncRealtime(): void {
 
     // Gateway routes /socket.io to the realtime mini-service on port 3004.
     // Always use XTransformPort in the URL query — never a direct port host.
-    const socket: Socket = io('/?XTransformPort=3004', {
+    // Single-host production deployments can point NEXT_PUBLIC_REALTIME_URL at
+    // a dedicated public bus origin instead (falls back to the gateway path).
+    const socket: Socket = io(process.env.NEXT_PUBLIC_REALTIME_URL || '/?XTransformPort=3004', {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 10,
