@@ -28,7 +28,15 @@ async function ensureDefaultFlags() {
   const existingKeys = new Set(existing.map(f => f.key))
   const missing = DEFAULT_FLAGS.filter(f => !existingKeys.has(f.key))
   if (missing.length > 0) {
-    await db.featureFlag.createMany({ data: missing.map(f => ({ ...f, enabled: f.defaultValue })) })
+    // FeatureFlag.propertyId has a 'prop-001' client-side default that violates
+    // the Property FK outside local dev (prod 23503 class). Stamp a real
+    // property row; skip flag creation entirely when no property exists yet.
+    const prop = await db.property.findFirst({ select: { id: true } })
+    if (!prop) {
+      console.warn('[feature-flags] No Property row exists — skipping default flag seeding')
+      return
+    }
+    await db.featureFlag.createMany({ data: missing.map(f => ({ ...f, enabled: f.defaultValue, propertyId: prop.id })) })
   }
 }
 

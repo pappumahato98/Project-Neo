@@ -307,10 +307,16 @@ async function recomputeOrder(orderId: string) {
 /** Decrement inventory for recipe-linked items and log stock movements. */
 async function decrementInventoryForOrder(orderId: string): Promise<void> {
   try {
-    const items = await db.orderItem.findMany({
-      where: { orderId, status: { not: 'voided' } },
-      include: { menuItem: { include: { recipe: { include: { ingredients: true } } } } },
-    })
+    const [items, order] = await Promise.all([
+      db.orderItem.findMany({
+        where: { orderId, status: { not: 'voided' } },
+        include: { menuItem: { include: { recipe: { include: { ingredients: true } } } } },
+      }),
+      db.posOrder.findUnique({ where: { id: orderId }, select: { propertyId: true } }),
+    ])
+    // StockMovement.propertyId has a 'prop-001' client-side default that is
+    // invalid outside local dev — always stamp the order's true property.
+    const propertyId = order?.propertyId
     for (const item of items) {
       const recipe = item.menuItem.recipe
       if (!recipe) continue
@@ -321,6 +327,7 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
         })
         await db.stockMovement.create({
           data: {
+            ...(propertyId ? { propertyId } : {}),
             inventoryItemId: ing.inventoryItemId,
             type: 'sale',
             quantity: -round2(ing.quantity * item.quantity),
@@ -339,10 +346,16 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
 /** Restore recipe-linked stock when a settled order is refunded / unsettled. */
 async function restoreInventoryForOrder(orderId: string): Promise<void> {
   try {
-    const items = await db.orderItem.findMany({
-      where: { orderId, status: { not: 'voided' } },
-      include: { menuItem: { include: { recipe: { include: { ingredients: true } } } } },
-    })
+    const [items, order] = await Promise.all([
+      db.orderItem.findMany({
+        where: { orderId, status: { not: 'voided' } },
+        include: { menuItem: { include: { recipe: { include: { ingredients: true } } } } },
+      }),
+      db.posOrder.findUnique({ where: { id: orderId }, select: { propertyId: true } }),
+    ])
+    // StockMovement.propertyId has a 'prop-001' client-side default that is
+    // invalid outside local dev — always stamp the order's true property.
+    const propertyId = order?.propertyId
     for (const item of items) {
       const recipe = item.menuItem.recipe
       if (!recipe) continue
@@ -353,6 +366,7 @@ async function restoreInventoryForOrder(orderId: string): Promise<void> {
         })
         await db.stockMovement.create({
           data: {
+            ...(propertyId ? { propertyId } : {}),
             inventoryItemId: ing.inventoryItemId,
             type: 'return',
             quantity: round2(ing.quantity * item.quantity),

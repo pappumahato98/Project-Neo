@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { db } from '@/lib/db'
+import { db, resolvePropertyId } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -28,6 +28,10 @@ async function POSTHandler(request: NextRequest) {
   const auth = await requireAuth(request)
   if (auth instanceof NextResponse) return auth
   try {
+    // Property scope for every row this route writes. Folio / FolioTransaction /
+    // RoomRatePosting all carry a 'prop-001' client-side default that violates
+    // the Property FK outside local dev (prod 23503, 2026-11-26).
+    const requestPropertyId = await resolvePropertyId(request)
     const body = await request.json()
     const {
       reservationId,
@@ -70,6 +74,7 @@ async function POSTHandler(request: NextRequest) {
     if (!folio) {
       folio = await db.folio.create({
         data: {
+          propertyId: requestPropertyId,
           reservationId,
           guestId: reservation.guestId,
           folioType: 'guest',
@@ -78,6 +83,8 @@ async function POSTHandler(request: NextRequest) {
         },
       })
     }
+    // The folio's own property is authoritative for its child rows.
+    const propertyId = folio.propertyId
 
     // 3. Calculate amounts
     const settings = await getSettingsMap()
@@ -93,6 +100,7 @@ async function POSTHandler(request: NextRequest) {
     // 4. Create the RoomRatePosting record (matches schema: postingDate, not postDate)
     const ratePost = await db.roomRatePosting.create({
       data: {
+        propertyId,
         reservationId,
         folioId: folio.id,
         roomId: effectiveRoomId,
@@ -108,6 +116,7 @@ async function POSTHandler(request: NextRequest) {
     // 5. Create a FolioTransaction (type: "room")
     await db.folioTransaction.create({
       data: {
+        propertyId,
         folioId: folio.id,
         transactionType: 'room',
         description: `Room charge - ${reservation.room?.number || 'N/A'} - ${parsedPostDate.toLocaleDateString()}`,

@@ -208,8 +208,11 @@ async function main() {
   }))})
   console.log('  ✅ Guests')
 
-  const allGuests = await db.guest.findMany()
-  const allRooms = await db.room.findMany()
+  // Property-scoped selection — unscoped sweeps once grabbed OTHER
+  // properties' guests/rooms into this property's demo reservations
+  // (cross-property FK pollution when the seed runs on a non-empty DB).
+  const allGuests = await db.guest.findMany({ where: { propertyId: prop1.id } })
+  const allRooms = await db.room.findMany({ where: { propertyId: prop1.id } })
   const occupiedRooms = allRooms.filter(r => r.status === 'occupied')
 
   // ─── 9. Reservations ──────────────────────────────────────
@@ -246,10 +249,13 @@ async function main() {
   await db.reservation.createMany({ data: reservations })
   console.log('  ✅ Reservations:', reservations.length)
 
-  const allReservations = await db.reservation.findMany({ include: { guest: true } })
+  const allReservations = await db.reservation.findMany({ where: { propertyId: prop1.id }, include: { guest: true } })
 
   // ─── 10. Folios & Transactions ─────────────────────────────
-  const folioEligible = allReservations.filter(r => r.status === 'checked_in' || r.status === 'confirmed')
+  // Scope to THIS seed's property only — without the propertyId filter this
+  // sweep once stamped prop-001 folios onto OTHER properties' reservations
+  // (cross-property FK pollution when the seed runs on a non-empty DB).
+  const folioEligible = allReservations.filter(r => r.propertyId === prop1.id && (r.status === 'checked_in' || r.status === 'confirmed'))
   for (let i = 0; i < folioEligible.length; i++) {
     const res = folioEligible[i]
     if (!res.guestId) continue

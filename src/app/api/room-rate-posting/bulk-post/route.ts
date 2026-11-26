@@ -180,6 +180,7 @@ async function POSTHandler(request: NextRequest) {
 
           const posting = await db.roomRatePosting.create({
             data: {
+              propertyId,
               reservationId,
               folioId,
               roomId,
@@ -196,6 +197,7 @@ async function POSTHandler(request: NextRequest) {
           const roomTxnTotal = roomRate + taxAmount
           await db.folioTransaction.create({
             data: {
+              propertyId,
               folioId,
               transactionType: 'room',
               description: `Room Charge - ${roomNumber} - ${dateStr}`,
@@ -212,6 +214,7 @@ async function POSTHandler(request: NextRequest) {
           if (serviceCharge > 0) {
             await db.folioTransaction.create({
               data: {
+                propertyId,
                 folioId,
                 transactionType: 'room',
                 description: `Service Charge - ${roomNumber} - ${dateStr}`,

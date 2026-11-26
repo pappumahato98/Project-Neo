@@ -6,6 +6,7 @@ import { getOrSet, getSettingsMap, afterMutation, propertyCacheKey } from '@/lib
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { NEPAL_VAT_RATE } from '@/lib/nepal-standards'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
+import { apiErrorFrom } from '@/lib/api-error-detail'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
 // ─── Nepali Fiscal Year Helpers ─────────────────────────────
@@ -214,8 +215,9 @@ async function GETHandler(request: NextRequest) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Reservations API error:', error)
 
-    const msg = error instanceof Error ? error.message : String(error)
-    return cachedError('Failed to fetch reservations', 500, msg.substring(0, 300))
+    // Stale property context → friendly 400 (never a 500, never a breaker hit)
+    const { message, status } = apiErrorFrom('Failed to fetch reservations', error)
+    return cachedError(message, status)
   }
 }
 
@@ -393,7 +395,7 @@ async function POSTHandler(request: NextRequest) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Create reservation error:', error)
 
-    const msg = error instanceof Error ? error.message : String(error)
-    return cachedError('Failed to create reservation', 500, msg.substring(0, 300))
+    const { message, status } = apiErrorFrom('Failed to create reservation', error)
+    return cachedError(message, status)
   }
 }

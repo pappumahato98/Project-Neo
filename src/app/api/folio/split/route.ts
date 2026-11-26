@@ -60,6 +60,7 @@ async function POSTHandler(request: NextRequest) {
       // Create a negative charge on source folio (reducing balance)
       await db.folioTransaction.create({
         data: {
+          propertyId,
           folioId: fromFolioId,
           transactionType: 'adjustment',
           description: description || `Split transfer to folio ${targetFolio.id.substring(0, 8)}`,
@@ -74,6 +75,7 @@ async function POSTHandler(request: NextRequest) {
       // Create a positive charge on target folio (increasing balance)
       await db.folioTransaction.create({
         data: {
+          propertyId,
           folioId: toFolioId,
           transactionType: 'transfer',
           description: description || `Split transfer from folio ${sourceFolio.id.substring(0, 8)} (${sourceFolio.guest?.firstName} ${sourceFolio.guest?.lastName})`,

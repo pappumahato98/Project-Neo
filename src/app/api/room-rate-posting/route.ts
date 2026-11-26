@@ -288,7 +288,11 @@ async function POSTHandler(request: NextRequest) {
       status: 'posted'
       postedBy: string
     }> = []
+    // propertyId is stamped on every transaction row: the FolioTransaction
+    // schema default 'prop-001' is only valid for local dev — in production it
+    // violates FolioTransaction_propertyId_fkey (prod 23503, 2026-11-26).
     const transactionsData: Array<{
+      propertyId: string
       folioId: string
       transactionType: 'room'
       description: string
@@ -329,6 +333,7 @@ async function POSTHandler(request: NextRequest) {
 
       const roomTxnTotal = roomRate + taxAmount
       transactionsData.push({
+        propertyId,
         folioId,
         transactionType: 'room',
         description: `Room Charge - ${roomNumber} - ${dateStr}`,
@@ -342,6 +347,7 @@ async function POSTHandler(request: NextRequest) {
 
       if (serviceCharge > 0) {
         transactionsData.push({
+          propertyId,
           folioId,
           transactionType: 'room',
           description: `Service Charge - ${roomNumber} - ${dateStr}`,
@@ -356,6 +362,7 @@ async function POSTHandler(request: NextRequest) {
 
       if (tourismFee > 0) {
         transactionsData.push({
+          propertyId,
           folioId,
           transactionType: 'room',
           description: `Tourism Fee - ${roomNumber} - ${dateStr}`,

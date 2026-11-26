@@ -203,7 +203,7 @@ export async function POST(req: NextRequest) {
             available: Math.max(1, Math.floor(Math.random() * 10) + 1),
           })
         }
-        await db.dailyRate.createMany({ data: rateData })
+        await db.dailyRate.createMany({ data: rateData.map((r) => ({ ...r, propertyId: property.id })) })
       }
       counts.ratePlans = selectedPlans.length
     }
@@ -233,6 +233,7 @@ export async function POST(req: NextRequest) {
       const created = await db.guest.createMany({
         data: guestData.map((g) => ({
           ...g,
+          propertyId: property.id,
           lastStayAt: addDays(today, -Math.floor(Math.random() * 30)),
           dateOfBirth: null,
           gender: null,
@@ -398,6 +399,7 @@ export async function POST(req: NextRequest) {
         // Create folio
         const folio = await db.folio.create({
           data: {
+            propertyId: property.id,
             reservationId: res.id,
             guestId: res.guestId,
             folioType: 'guest',
@@ -411,6 +413,7 @@ export async function POST(req: NextRequest) {
           (new Date(res.checkOut).getTime() - new Date(res.checkIn).getTime()) / 86400000,
         )
         const roomTxData: {
+          propertyId: string
           folioId: string
           transactionType: string
           description: string
@@ -429,6 +432,7 @@ export async function POST(req: NextRequest) {
           const roomNum = res.room?.number || 'TBD'
           const tax = Math.round(res.roomRate * 0.13)
           roomTxData.push({
+            propertyId: property.id,
             folioId: folio.id,
             transactionType: 'room',
             description: `Room ${roomNum} — Night ${n + 1} charge`,
@@ -456,6 +460,7 @@ export async function POST(req: NextRequest) {
           const fb = pick(fbCharges)
           const tax = Math.round(fb.amount * 0.13)
           roomTxData.push({
+            propertyId: property.id,
             folioId: folio.id,
             transactionType: 'f_and_b',
             description: fb.desc,
@@ -483,6 +488,7 @@ export async function POST(req: NextRequest) {
           const mc = pick(miscCharges)
           const tax = Math.round(mc.amount * 0.13)
           roomTxData.push({
+            propertyId: property.id,
             folioId: folio.id,
             transactionType: mc.type,
             description: mc.desc,
@@ -510,6 +516,7 @@ export async function POST(req: NextRequest) {
           const method = pick(paymentMethods)
           await db.folioPayment.create({
             data: {
+              propertyId: property.id,
               folioId: folio.id,
               paymentMethod: method,
               amount: balance,
@@ -613,11 +620,12 @@ export async function POST(req: NextRequest) {
 
       const createdOutlets = []
       for (const o of outlets) {
-        const outlet = await db.outlet.create({ data: o })
+        const outlet = await db.outlet.create({ data: { ...o, propertyId: property.id } })
         const items = menuDataByType[o.type] || []
         if (items.length > 0) {
           await db.menuItem.createMany({
             data: items.map((item, idx) => ({
+              propertyId: property.id,
               outletId: outlet.id,
               name: item.name,
               category: item.category,
@@ -643,6 +651,7 @@ export async function POST(req: NextRequest) {
         const status = statuses[Math.floor(Math.random() * statuses.length)]
         const order = await db.posOrder.create({
           data: {
+            propertyId: property.id,
             outletId: outlet.id,
             tableNumber: Math.floor(Math.random() * 15) + 1,
             status,
@@ -760,7 +769,7 @@ export async function POST(req: NextRequest) {
         notes: null,
       }))
 
-      await db.hkTask.createMany({ data: hkTaskData })
+      await db.hkTask.createMany({ data: hkTaskData.map((t) => ({ ...t, propertyId: property.id })) })
       counts.hkTasks = hkTaskData.length
     }
 
@@ -783,6 +792,7 @@ export async function POST(req: NextRequest) {
       await db.hkWorkFlow.createMany({
         data: wfData.map((w) => ({
           ...w,
+          propertyId: property.id,
           requestedDate: addDays(today, -(Math.floor(Math.random() * 5) + 1)),
           dueDate: w.status === 'completed' ? addDays(today, -1) : addDays(today, Math.floor(Math.random() * 3) + 1),
         })),
@@ -807,7 +817,7 @@ export async function POST(req: NextRequest) {
         { title: 'Gym equipment maintenance', description: 'Treadmill belt slipping. Annual service required.', priority: 'low', status: 'completed', category: 'general', roomId: null, assignedTo: engStaff[1]?.id, reportedBy: 'Management', completedAt: addDays(today, -3) },
       ]
 
-      await db.workOrder.createMany({ data: workOrders })
+      await db.workOrder.createMany({ data: workOrders.map((w) => ({ ...w, propertyId: property.id })) })
       counts.workOrders = workOrders.length
     }
 
@@ -841,7 +851,7 @@ export async function POST(req: NextRequest) {
           notes: d === 0 ? 'Shift handover complete' : null,
         })
       }
-      await db.nightAudit.createMany({ data: nightAuditData })
+      await db.nightAudit.createMany({ data: nightAuditData.map((n) => ({ ...n, propertyId: property.id })) })
       counts.nightAudits = nightAuditData.length
     }
 
@@ -914,7 +924,7 @@ export async function POST(req: NextRequest) {
           notes: 'Custom cake ordered. Special vegetarian menu requested.',
         },
       ]
-      await db.event.createMany({ data: events })
+      await db.event.createMany({ data: events.map((e) => ({ ...e, propertyId: property.id })) })
       counts.events = events.length
     }
 
@@ -942,6 +952,7 @@ export async function POST(req: NextRequest) {
       await db.inventoryItem.createMany({
         data: invItems.map((item) => ({
           ...item,
+          propertyId: property.id,
           minStock: Math.floor(item.reorderPoint * 0.5),
           maxStock: item.reorderPoint * 3,
           active: true,
@@ -963,7 +974,7 @@ export async function POST(req: NextRequest) {
         { name: 'Thamel Textile House', contact: 'Anita Lama', phone: '+977-1-4890123', email: 'textile@thamelhouse.com', category: 'Uniforms', rating: 4.3, status: 'active', lastOrderDate: addDays(today, -45), totalOrders: 12, address: 'Thamel, Kathmandu' },
         { name: 'Digital Tech Nepal', contact: 'Suman Karki', phone: '+977-1-4123456', email: 'tech@digitalnepal.com', category: 'IT & Electronics', rating: 4.4, status: 'active', lastOrderDate: addDays(today, -8), totalOrders: 56, address: 'Putalisadak, Kathmandu' },
       ]
-      await db.vendor.createMany({ data: vendors })
+      await db.vendor.createMany({ data: vendors.map((v) => ({ ...v, propertyId: property.id })) })
       counts.vendors = vendors.length
     }
 
@@ -1032,7 +1043,7 @@ export async function POST(req: NextRequest) {
         },
       ]
       for (const po of poData) {
-        try { await db.purchaseOrder.create({ data: po }) } catch (e) { console.error('[SEED PO ERROR]', e); }
+        try { await db.purchaseOrder.create({ data: { ...po, propertyId: property.id } }) } catch (e) { console.error('[SEED PO ERROR]', e); }
       }
       counts.purchaseOrders = poData.length
     }
@@ -1046,7 +1057,7 @@ export async function POST(req: NextRequest) {
         { name: 'Direct Website', type: 'Direct', logo: 'W', status: 'connected', lastSync: new Date(), totalBookings: 278, monthlyCommission: 0, mappingStatus: 'complete', commissionRate: 0, notes: 'Hotel website booking engine.' },
         { name: 'Corporate Portal', type: 'Corporate', logo: 'C', status: 'connected', lastSync: new Date(), totalBookings: 201, monthlyCommission: 0, mappingStatus: 'complete', commissionRate: 0, notes: 'Corporate rate portal for partner companies.' },
       ]
-      await db.channel.createMany({ data: channels })
+      await db.channel.createMany({ data: channels.map((c) => ({ ...c, propertyId: property.id })) })
       counts.channels = channels.length
     }
 
@@ -1060,7 +1071,7 @@ export async function POST(req: NextRequest) {
         { ticketNo: 'ST-004', subject: 'Printer connectivity issue at front desk', description: 'Receipt printer intermittently disconnects from USB. Reinstalling drivers resolves temporarily.', category: 'technical', priority: 'high', status: 'resolved', createdBy: authUser.userId, createdByName: `${authUser.firstName} ${authUser.lastName}`, department: 'Front Office', assignedTo: authUser.userId, assignedName: `${authUser.firstName} ${authUser.lastName}`, resolution: 'Replaced USB cable and updated printer firmware. Issue resolved.', resolvedAt: addDays(today, -1) },
         { ticketNo: 'ST-005', subject: 'Housekeeping app training needed', description: 'New HK staff need training on the mobile HK task app before next shift.', category: 'training', priority: 'normal', status: 'open', createdBy: authUser.userId, createdByName: `${authUser.firstName} ${authUser.lastName}`, department: 'Housekeeping', assignedTo: null, assignedName: null },
       ]
-      await db.supportTicket.createMany({ data: tickets })
+      await db.supportTicket.createMany({ data: tickets.map((t) => ({ ...t, propertyId: property.id })) })
       counts.supportTickets = tickets.length
     }
 
@@ -1143,7 +1154,7 @@ export async function POST(req: NextRequest) {
       ]
 
       for (const a of accounts) {
-        const acct = await db.ledgerAccount.create({ data: a })
+        const acct = await db.ledgerAccount.create({ data: { ...a, propertyId: property.id } })
         ledgerMap[a.code] = acct.id
       }
       counts.ledgerAccounts = accounts.length
@@ -1370,7 +1381,7 @@ export async function POST(req: NextRequest) {
         }
       })
 
-      await db.attendance.createMany({ data: attData })
+      await db.attendance.createMany({ data: attData.map((r) => ({ ...r, propertyId: property.id })) })
       counts.attendance = attData.length
     }
 
@@ -1388,6 +1399,7 @@ export async function POST(req: NextRequest) {
         const deductions = Math.round((baseSalary + variablePay) * 0.1)
         const netPay = baseSalary + variablePay + overtime - deductions
         return {
+          propertyId: property.id,
           employeeId: emp.id,
           employeeName: `${emp.firstName} ${emp.lastName}`,
           department: emp.department,
@@ -1418,7 +1430,7 @@ export async function POST(req: NextRequest) {
         { roomId: null, itemName: 'Gold Necklace', category: 'jewelry', description: 'Found in restaurant — Himalayan, Table 7.', storageLocation: 'Safe — Front Desk', foundBy: 'Kamal Tamang', foundDate: addDays(today, -5), claimedBy: null, claimDate: null, status: 'found', identityVerified: false },
         { roomId: lfRooms[2]?.id, itemName: 'Black Leather Jacket', category: 'clothing', description: 'Hanging in closet, size L. No name tag.', storageLocation: 'Lost & Found Room B1', foundBy: 'Srijana Khadka', foundDate: addDays(today, -7), claimedBy: null, claimDate: null, status: 'found', identityVerified: false },
       ]
-      await db.lostFound.createMany({ data: lostFound })
+      await db.lostFound.createMany({ data: lostFound.map((l) => ({ ...l, propertyId: property.id })) })
       counts.lostFound = lostFound.length
     }
 
@@ -1437,7 +1449,7 @@ export async function POST(req: NextRequest) {
       ].filter((wc) => wc.roomId) // only keep those with valid rooms
 
       if (wakeCalls.length > 0) {
-        await db.wakeUpCall.createMany({ data: wakeCalls })
+        await db.wakeUpCall.createMany({ data: wakeCalls.map((w) => ({ ...w, propertyId: property.id })) })
         counts.wakeUpCalls = wakeCalls.length
       }
     }
@@ -1451,7 +1463,7 @@ export async function POST(req: NextRequest) {
         { guestName: 'Yuki Tanaka', contactPhone: '+81-80-9876-5432', contactEmail: 'yuki.tanaka@email.com', roomPreference: 'Any Suite', roomTypeId: rtIds[2] || rtIds[0], checkInDate: fmtDate(addDays(today, 3)), checkOutDate: fmtDate(addDays(today, 8)), adults: 1, children: 0, priority: 'Normal', status: 'Waiting', notes: 'Solo traveler, prefers quiet floor.' },
         { guestName: 'Ravi Kumar', contactPhone: '+91-9988776655', contactEmail: 'ravi.kumar@email.com', roomPreference: 'Deluxe Room', roomTypeId: rtIds[1] || rtIds[0], checkInDate: fmtDate(addDays(today, 1)), checkOutDate: fmtDate(addDays(today, 4)), adults: 2, children: 1, priority: 'Normal', status: 'Waiting', notes: 'Family with one child (age 8).' },
       ]
-      await db.waitlistEntry.createMany({ data: waitlist })
+      await db.waitlistEntry.createMany({ data: waitlist.map((w) => ({ ...w, propertyId: property.id })) })
       counts.waitlistEntries = waitlist.length
     }
 

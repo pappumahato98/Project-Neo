@@ -142,6 +142,13 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     const folioProp = await db.folio.findUnique({ where: { id: folioId }, select: { propertyId: true } })
     propertyIdForGl = folioProp?.propertyId ?? undefined
   }
+  // Without a resolvable property id we cannot stamp FolioTransaction /
+  // RoomRatePosting rows — Prisma would fall back to the 'prop-001' schema
+  // default, which violates the Property FK outside local dev (prod 23503).
+  if (!propertyIdForGl) {
+    console.error('[autoPostRoomRates] Cannot resolve propertyId for folio', folioId, '— aborting to avoid FK violation')
+    return { postedCount: 0, totalAmount: 0, skippedCount: 0 }
+  }
 
   // 1. Read tax, service charge, tourism tax from system settings
   const s = await getSettingsMap()
@@ -196,7 +203,14 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
   }
 
   // 5. Create RoomRatePosting + FolioTransaction records
+  // NOTE: propertyId is stamped explicitly on every row. Both models carry a
+  // client-side schema default ('prop-001') which is only valid for the local
+  // dev seed — in production the active property id differs and the default
+  // violates FolioTransaction_propertyId_fkey / RoomRatePosting_propertyId_fkey
+  // (prod 23503, 2026-11-26). propertyIdForGl is resolved above with a folio
+  // fallback, so it always holds the folio's true property.
   const postingsData: Array<{
+    propertyId: string
     reservationId: string
     folioId: string
     roomId: string
@@ -210,6 +224,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
   }> = []
 
   const transactionsData: Array<{
+    propertyId: string
     folioId: string
     transactionType: string
     description: string
@@ -231,6 +246,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
     const tempRef = `tmp-${toDateOnly(postingDate)}-${Math.random().toString(36).slice(2, 9)}`
 
     postingsData.push({
+      propertyId: propertyIdForGl!,
       reservationId,
       folioId,
       roomId,
@@ -245,6 +261,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
 
     const roomTxnTotal = roomRate + taxAmount
     transactionsData.push({
+      propertyId: propertyIdForGl!,
       folioId,
       transactionType: 'room',
       description: `Room Charge - ${roomNumber} - ${dateStr}`,
@@ -258,6 +275,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
 
     if (serviceCharge > 0) {
       transactionsData.push({
+        propertyId: propertyIdForGl!,
         folioId,
         transactionType: 'room',
         description: `Service Charge - ${roomNumber} - ${dateStr}`,
@@ -272,6 +290,7 @@ export async function autoPostRoomRates(params: AutoPostRoomRatesParams): Promis
 
     if (tourismFee > 0) {
       transactionsData.push({
+        propertyId: propertyIdForGl!,
         folioId,
         transactionType: 'room',
         description: `Tourism Fee - ${roomNumber} - ${dateStr}`,

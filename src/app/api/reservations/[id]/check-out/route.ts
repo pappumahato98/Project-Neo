@@ -68,6 +68,9 @@ async function POSTHandler(
       const folio = reservation.folios[0]
       await db.folioPayment.create({
         data: {
+          // The folio's own property — never the 'prop-001' schema default
+          // (invalid outside local dev, prod 23503).
+          propertyId: folio.propertyId,
           folioId: folio.id,
           paymentMethod,
           amount: paymentAmount,

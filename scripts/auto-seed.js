@@ -33,7 +33,11 @@ const p = new PrismaClient();
     const count = await p.authUser.count();
     console.log('COUNT:' + count);
   } catch (e) {
-    console.log('COUNT:0');
+    // FAIL-CLOSED: a query error must NEVER be treated as an empty DB.
+    // A transient client-init error once re-seeded a LIVE database,
+    // wiping business data. Print a non-numeric sentinel so the caller
+    // skips seeding (count stays -1 → "could not determine" path).
+    console.log('COUNT:ERROR');
     console.error('Check error:', e.message);
   } finally {
     await p['$disconnect']();

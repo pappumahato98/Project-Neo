@@ -283,6 +283,13 @@ export async function POST(req: NextRequest) {
     let accountsSeeded = 0
     try {
       const { db } = await import('@/lib/db')
+      // LedgerAccount.propertyId has a 'prop-001' client-side default that is
+      // invalid outside local dev (prod 23503 class). Stamp a REAL property
+      // row on every seeded account; skip seeding when none exists yet.
+      const seedProp = await db.property.findFirst({ select: { id: true } })
+      if (!seedProp) {
+        log('No Property row exists — skipping chart of accounts seed (create a property first)')
+      } else {
       const existingAccounts = await db.ledgerAccount.count()
       log(`Found ${existingAccounts} existing accounts`)
 
@@ -291,7 +298,7 @@ export async function POST(req: NextRequest) {
         let result
         try {
           result = await db.ledgerAccount.createMany({
-            data: CHART_OF_ACCOUNTS_DATA,
+            data: CHART_OF_ACCOUNTS_DATA.map((a) => ({ ...a, propertyId: seedProp.id })),
           })
         } catch (seedErr: unknown) {
           const msg = seedErr instanceof Error ? seedErr.message : String(seedErr)
@@ -307,6 +314,7 @@ export async function POST(req: NextRequest) {
         log('Chart of accounts already exists — skipping seed')
         accountsSeeded = existingAccounts
       }
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       log(`Account seed error: ${msg.substring(0, 300)}`)
@@ -317,6 +325,11 @@ export async function POST(req: NextRequest) {
     log('Step 6/7: Checking accounting periods...')
     try {
       const { db } = await import('@/lib/db')
+      // Same FK safety as step 5 — stamp a real property, skip when none.
+      const periodProp = await db.property.findFirst({ select: { id: true } })
+      if (!periodProp) {
+        log('No Property row exists — skipping accounting period creation')
+      } else {
       const periodCount = await db.accountingPeriod.count()
       if (periodCount === 0) {
         const now = new Date()
@@ -327,6 +340,7 @@ export async function POST(req: NextRequest) {
         // Create current period as open
         await db.accountingPeriod.create({
           data: {
+            propertyId: periodProp.id,
             period: `${monthNames[month]} ${year}`,
             periodType: 'month',
             startDate: new Date(year, month, 1),
@@ -338,6 +352,7 @@ export async function POST(req: NextRequest) {
       } else {
         log(`Found ${periodCount} existing accounting periods`)
       }
+      } // end property-exists guard
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       log(`Period check note: ${msg.substring(0, 200)}`)

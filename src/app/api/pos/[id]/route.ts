@@ -105,6 +105,7 @@ async function PATCHHandler(
         // Create audit trail
         await db.stockMovement.create({
           data: {
+            propertyId,
             inventoryItemId: invItem.id,
             type: 'void',
             quantity: orderItem.quantity,
@@ -167,6 +168,7 @@ async function PATCHHandler(
         // Create audit trail
         await db.stockMovement.create({
           data: {
+            propertyId,
             inventoryItemId: invItem.id,
             type: 'return',
             quantity: orderItem.quantity,
@@ -186,6 +188,7 @@ async function PATCHHandler(
         // Create a negative folio transaction (credit)
         await db.folioTransaction.create({
           data: {
+            propertyId,
             folioId: existingOrder.folioId,
             transactionType: 'f_and_b',
             description: `Refund — Order ${id.slice(-8)}`,

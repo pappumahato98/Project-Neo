@@ -73,6 +73,7 @@ async function PATCHHandler(req: NextRequest, context: RouteContext) {
       // Create new ingredients
       await db.recipeIngredient.createMany({
         data: ingredients.map((ing: { inventoryItemId: string; quantity: number; unit?: string; notes?: string }) => ({
+          propertyId,
           recipeId: id,
           inventoryItemId: ing.inventoryItemId,
           quantity: ing.quantity,

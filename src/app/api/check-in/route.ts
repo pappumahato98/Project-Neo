@@ -379,6 +379,7 @@ async function POSTHandler(request: NextRequest) {
         if (folio) {
           await db.folioPayment.create({
             data: {
+              propertyId,
               folioId: folio.id,
               paymentMethod: advancePaymentMethod || 'cash',
               amount: advanceAmount,
@@ -406,6 +407,7 @@ async function POSTHandler(request: NextRequest) {
       if (documents && documents.length > 0) {
         await db.guestDocument.createMany({
           data: documents.map((doc) => ({
+            propertyId,
             reservationId: reservationIdToUse,
             guestId: guestIdToUse,
             docType: doc.docType,
