@@ -100,10 +100,14 @@ function verifyAccessToken(token: unknown): TokenClaims | null {
   return claims
 }
 
-function extractToken(req: IncomingMessage): { token?: unknown; authHeader?: string } {
-  const authHeader = req.headers.authorization
+function extractToken(req?: IncomingMessage): { token?: unknown; authHeader?: string } {
+  // Defensive: under bun --hot reloads the handshake request object can be
+  // undefined/released by the time the namespace middleware runs — a token
+  // extractor must never throw, just report "no token".
+  const headers = req?.headers as IncomingMessage['headers'] | undefined
+  const authHeader = headers?.authorization
   if (authHeader?.startsWith('Bearer ')) return { token: authHeader.slice(7).trim() }
-  const cookieHeader = req.headers.cookie
+  const cookieHeader = headers?.cookie
   if (cookieHeader) {
     const match = cookieHeader.match(/(?:^|;\s*)neo_rt_access=([^;]+)/)
     if (match) return { token: decodeURIComponent(match[1]) }
@@ -218,35 +222,43 @@ const realtimeIo = new Server(httpServer, {
 
 // Handshake authentication middleware
 realtimeIo.use((socket, next) => {
-  let claims: TokenClaims | null = null
+  // The whole handshake MUST end in next() or next(err) — an uncaught throw
+  // here kills the middleware chain silently and the client hangs until
+  // timeout instead of getting a clean "Unauthorized" it can react to.
+  try {
+    let claims: TokenClaims | null = null
 
-  const auth = socket.handshake.auth as { token?: string } | undefined
-  if (auth?.token) {
-    claims = verifyAccessToken(auth.token)
-  }
+    const auth = socket.handshake?.auth as { token?: string } | undefined
+    if (auth?.token) {
+      claims = verifyAccessToken(auth.token)
+    }
 
-  if (!claims) {
-    const { token } = extractToken(socket.handshake.headers)
-    if (token) claims = verifyAccessToken(token)
-  }
+    if (!claims) {
+      const { token } = extractToken(socket.handshake?.headers as IncomingMessage | undefined)
+      if (token) claims = verifyAccessToken(token)
+    }
 
-  if (!claims) {
-    const qToken = extractTokenFromUrl(socket.handshake.url || '')
-    if (qToken) claims = verifyAccessToken(qToken)
-  }
+    if (!claims) {
+      const qToken = extractTokenFromUrl(socket.handshake?.url || '')
+      if (qToken) claims = verifyAccessToken(qToken)
+    }
 
-  if (!claims) {
-    // Sealed mode (no secret configured) or invalid token
-    console.warn(`[Auth] Rejected socket handshake from ${socket.handshake.address || 'unknown'}`)
-    return next(new Error('Unauthorized'))
-  }
+    if (!claims) {
+      // Sealed mode (no secret configured) or invalid token
+      console.warn(`[Auth] Rejected socket handshake from ${socket.handshake?.address || 'unknown'}`)
+      return next(new Error('Unauthorized'))
+    }
 
-  ;(socket.data as Record<string, unknown>).user = {
-    userId: claims.sub,
-    email: claims.email,
-    role: claims.role,
+    ;(socket.data as Record<string, unknown>).user = {
+      userId: claims.sub,
+      email: claims.email,
+      role: claims.role,
+    }
+    next()
+  } catch (err) {
+    console.error('[Auth] Handshake middleware error (rejecting cleanly):', err)
+    next(new Error('Unauthorized'))
   }
-  next()
 })
 
 // Track connected clients
