@@ -29,6 +29,95 @@ import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { getAccessToken } from '@/lib/supabase/client'
 import { useNotificationStore, type RealtimeNotification } from '@/lib/realtime-notifications'
 
+// ── Generic entity → queryKey invalidation map ─────────────────────
+//
+// `lib/broadcast.ts` funnels every broadcastEvent() call from the API
+// routes (150+ unique `entity:action` event names across accounting,
+// HR, inventory, housekeeping, maintenance, CRM, channels…) through the
+// realtime bus. The dedicated socket.on handlers below cover the
+// cross-module workflows; this map makes the REST of the fleet live:
+// any `entity:*` event invalidates the React Query caches of the views
+// that display that entity, in every connected browser.
+//
+// Keys are the entity prefix of the event name (`journal_entry:posted`
+// → 'journal_entry'). Values are query-key prefixes — prefix matching
+// means ['employees'] also refreshes ['employees', pid, …].
+const ENTITY_QUERY_KEYS: Record<string, readonly (readonly string[])[]> = {
+  // ── Accounting ──
+  journal_entry:   [['journal-entries'], ['trial-balance'], ['accounts'], ['cash-flow']],
+  account:         [['accounts'], ['accounts-dropdown'], ['accounts-list'], ['account-statement'], ['accounts-dashboard']],
+  'bank-account':    [['bank-accounts']],
+  bankTransaction: [['bank-accounts'], ['bank-transactions']],
+  bankTransfer:    [['bank-accounts'], ['bank-transfers']],
+  budget:          [['budgets'], ['budget-dashboard']],
+  'cost-center':     [['cost-centers']],
+  'cost-allocation': [['cost-allocations']],
+  'profit-center':   [['profit-centers']],
+  reconciliation:  [['reconciliations'], ['reconciliation-summary']],
+  period:          [['periods']],
+  'tds-deduction':   [['tds-deductions']],
+  'tax-return':      [['tax-returns']],
+  invoice:         [['invoices'], ['invoices-dashboard'], ['nepal-compliance'], ['accounts-rec'], ['ar-aging']],
+  'fixed-asset':     [['fixed-assets'], ['asset-condition-history']],
+  depreciation:    [['depreciation-entries'], ['fixed-assets']],
+  assetDisposal:   [['asset-disposals'], ['fixed-assets']],
+  // ── Maintenance ──
+  asset:           [['assets']],
+  'work_order':      [['work-orders'], ['rooms-for-wo'], ['employees-for-wo']],
+  // ── Housekeeping ──
+  'hk-task':         [['housekeeping-tasks'], ['housekeeping-rooms'], ['housekeeping-workflow'], ['inspection-audit'], ['front-desk-dashboard']],
+  lostFound:       [['lost-found']],
+  // ── Inventory ──
+  inventory:       [['inventory'], ['inventory-items'], ['stock-movements']],
+  grn:             [['grns'], ['inventory']],
+  'purchase-order':  [['purchase-orders'], ['inventory']],
+  requisition:     [['requisitions']],
+  vendor:          [['vendors']],
+  // ── HR / Staff ──
+  employee:        [['employees'], ['employees-list']],
+  'employee-document': [['employee-documents']],
+  attendance:      [['attendance'], ['attendance-today']],
+  leave:           [['leave'], ['leaves'], ['employees-for-leave']],
+  overtime:        [['overtime'], ['employees-for-overtime']],
+  'shift-exchange':  [['shift-exchange']],
+  performance:     [['performance'], ['performance-dashboard']],
+  payroll:         [['payroll'], ['payroll-dashboard'], ['payslip']],
+  salaryStructure: [['employees'], ['payslip']],
+  schedules:       [['schedules']],
+  recruitment:     [['recruitment'], ['recruitment-applications']],
+  training:        [['training']],
+  grievance:       [['grievances'], ['employees-for-grievances']],
+  'disciplinary-action': [['disciplinary-actions']],
+  department:      [['employees']],
+  // ── Admin / Security ──
+  securityEvent:   [['admin', 'security']],
+  // ── CRM / Channels / Revenue ──
+  campaign:        [['campaigns']],
+  loyalty:         [['loyalty']],
+  channel:         [['channels'], ['channel-bookings']],
+  'competitor-rate': [['competitors']],
+  ratePlan:        [['revenue-pricing'], ['revenue']],
+  dailyRate:       [['revenue-pricing'], ['revenue']],
+  // ── Front Desk / POS ──
+  reservation:     [['reservation'], ['reservations'], ['arrivals'], ['in-house'], ['departures'], ['front-desk-dashboard'], ['rooms-available'], ['rooms']],
+  event:           [['events'], ['calendar']],
+  'banquet_order':    [['banquet-orders'], ['events']],
+  menuItem:        [['pos']],
+  outlet:          [['pos']],
+}
+
+// Events with dedicated socket.on handlers below (or none needed) —
+// onAny must not double-process them. Their entities ('pos', 'revenue',
+// 'nepal-compliance', 'activity', 'notification') are deliberately NOT
+// in the map above for the same reason.
+const DEDICATED_EVENTS = new Set([
+  'pos:changed',
+  'revenue:changed',
+  'activity:changed',
+  'notification:new',
+  'nepal-compliance:changed',
+])
+
 export function useModuleSyncRealtime(): void {
   const queryClient = useQueryClient()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
@@ -97,6 +186,30 @@ export function useModuleSyncRealtime(): void {
       if (data?.reason === 'invoice-cancelled') {
         void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-log'], refetchType: 'active' })
         void queryClient.invalidateQueries({ queryKey: ['operations', pid, 'activity'], refetchType: 'active' })
+      }
+    })
+
+    // ── Generic entity fan-out (revived broadcastEvent fleet) ──
+    // Any `entity:action` event from the map above invalidates the
+    // affected views' caches. Multi-tenant guard mirrors the dedicated
+    // handlers: skip only when the event carries a DIFFERENT propertyId;
+    // events without one apply (single-property fallback).
+    socket.onAny((event: string, ...args: unknown[]) => {
+      if (!pid) return
+      if (typeof event !== 'string' || DEDICATED_EVENTS.has(event)) return
+      const keys = ENTITY_QUERY_KEYS[event.split(':')[0]]
+      if (!keys) return
+
+      const first = args[0]
+      const data =
+        first && typeof first === 'object' && !Array.isArray(first)
+          ? (first as { propertyId?: unknown })
+          : {}
+      const eventPropertyId = typeof data.propertyId === 'string' ? data.propertyId : undefined
+      if (eventPropertyId && eventPropertyId !== pid) return
+
+      for (const key of keys) {
+        void queryClient.invalidateQueries({ queryKey: [...key], refetchType: 'active' })
       }
     })
 
