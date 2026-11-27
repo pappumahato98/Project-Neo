@@ -1809,3 +1809,17 @@ E2E verified in browser (zero page errors, zero console errors):
 **Verification (agent-browser, through port 81):** login → Nepal ERP → CBMS Sync → clicked "Sync Failed Invoices" and watched the full chain live: `POST /api/nepal-compliance/cbms-status 200` → `[Broadcast] nepal-compliance:changed {prop-001, cbms-sync}` in realtime.log → instant `GET /api/nepal-compliance/cbms-status` re-fetch from the browser (network-tracked) → dev.log shows the refetch. Also verified a synthetic curl broadcast pre-subscription vs post-subscription (only post-subscription delivered, confirming room routing). All 4 Nepal ERP tabs walked post-fix (Overview/CBMS/VAT/Audit) — 0 console/page errors. `bun run lint` 0 errors (223 pre-existing warnings, unchanged). Dev server + bus healthy at close.
 
 **Shipped:** pushed `bf724e2..742bf8f` → origin/main.
+
+## Session 41 — Realtime fleet live: generic entity fan-out for all revived broadcastEvent emitters (Nov 27, "continue")
+
+**Gap found:** Session 40 revived the transport (`broadcastEvent` → bus) but only 5 event names had client-side listeners. The other ~150 unique `entity:action` events (accounting journals, bank txns, payroll, HK tasks, inventory, vendors, employees, attendance…) reached connected browsers and died there — no invalidation, no refetch.
+
+**Fix (`4c6ec04`, 1 file — `use-module-sync-realtime.ts`):**
+- `ENTITY_QUERY_KEYS` map: 50+ entity prefixes → verified query-key prefixes (every key verified against actual view code, e.g. `journal_entry` → ['journal-entries'], ['trial-balance'], ['accounts'], ['cash-flow']; `hk-task` → 4 HK keys + front-desk-dashboard; `invoice` → invoices + nepal-compliance (VAT registers!) + AR aging…).
+- `socket.onAny` handler: entity-prefix lookup, multi-tenant guard (skip only on different propertyId; propertyless events apply), prefix invalidation of active queries.
+- `DEDICATED_EVENTS` skip-set so `pos:changed` / `revenue:changed` / `activity:changed` / `notification:new` / `nepal-compliance:changed` keep their specialized handlers (no double-processing; their entities deliberately absent from the map).
+- Gotcha fixed en route: hyphenated object keys (`bank-account:` etc.) must be quoted — parses as subtraction otherwise (ESLint parse error caught it).
+
+**Verification (agent-browser via :81 + curl, real call-site):** HR Dashboard open (active `['employees', pid]` query, headcount 21 rendered) → `curl PATCH /api/employees/emp-001` (admin Bearer token, no-op value) → bus log `[Broadcast] employee:updated {emp-001, prop-001}` (proof the revived stub fires from a real route) → browser auto-refetched `GET /api/employees` (dev.log) with zero user action → headcount intact, 0 console/page errors. `bun run lint` 0 errors (223 warnings unchanged). Pushed `96443d4..4c6ec04` → origin/main.
+
+**Net effect:** every module's mutations now refresh every connected user's views of the affected entity — accountants see journal posts live, HK board updates on task changes, inventory syncs on GRN/movements, payroll dashboards refresh on run approval, etc. Supabase postgres_changes remains the prod fast-path for the 13 subscribed tables; the bus fleet covers the rest (and everything in local/SQLite deployments).
