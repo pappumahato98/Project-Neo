@@ -138,6 +138,15 @@ export async function cancelInvoice(
     return { success: false, message: 'Invoice is already cancelled.' }
   }
 
+  // IRD practice: a settled invoice must be reversed with a credit note,
+  // not cancelled — cancellation is only for erroneous/unsettled documents.
+  if (invoice.status === 'Paid') {
+    return {
+      success: false,
+      message: 'Cannot cancel a paid invoice. Create a credit note instead.',
+    }
+  }
+
   await db.invoice.update({
     where: { id: invoiceId },
     data: {

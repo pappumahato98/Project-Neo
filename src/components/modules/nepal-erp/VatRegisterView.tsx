@@ -1,11 +1,20 @@
 'use client'
 
 import { useMemo, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -25,7 +34,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import {
+  AlertTriangle,
+  Ban,
   RefreshCw,
   Download,
   Receipt,
@@ -41,6 +53,7 @@ import {
   getNepalFiscalYearShort,
   NEPAL_VAT_RATE,
 } from '@/lib/nepal-standards'
+import { useAuthStore } from '@/lib/store'
 import { EmptyState, LoadingState, ErrorState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
@@ -208,6 +221,38 @@ function RegisterSection({
   onRetry,
   extraFilters,
 }: RegisterSectionProps) {
+  // ── Invoice cancellation (IRD rule: cancel with a reason, never delete) ──
+  const queryClient = useQueryClient()
+  const role = useAuthStore((s) => s.user?.role ?? 'staff')
+  const canCancel = role === 'admin' || role === 'gm' || role === 'manager'
+
+  const [cancelTarget, setCancelTarget] = useState<VatRegisterEntry | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
+
+  const closeCancelDialog = () => {
+    setCancelTarget(null)
+    setCancelReason('')
+  }
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ invoiceId, reason }: { invoiceId: string; reason: string }) =>
+      apiFetch<{ success: boolean; message: string }>('/api/nepal-compliance/invoice-cancel', {
+        method: 'POST',
+        body: JSON.stringify({ invoiceId, reason }),
+      }),
+    onSuccess: (result) => {
+      toast.success(result.message)
+      setCancelTarget(null)
+      setCancelReason('')
+      // Refetch — the register API excludes cancelled invoices, so the row
+      // disappears from the table and totals.
+      queryClient.invalidateQueries({ queryKey: ['nepal-compliance'] })
+    },
+    onError: (err: Error) => toast.error(err.message),
+  })
+
+  const canSubmit = cancelReason.trim().length >= 3 && !cancelMutation.isPending
+
   const entries = data?.entries ?? []
   const totals = entries.reduce(
     (acc, entry) => ({
@@ -337,13 +382,16 @@ function RegisterSection({
                     </TableHead>
                     <TableHead className="text-xs h-8 text-right font-medium">Total</TableHead>
                     <TableHead className="text-xs h-8">Status</TableHead>
+                    {canCancel && (
+                      <TableHead className="text-xs h-8 text-right">Actions</TableHead>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {entries.map((entry) => {
+                    const normalizedStatus = entry.status.toUpperCase()
                     const status =
-                      entryStatusConfig[entry.status.toUpperCase()] ??
-                      entryStatusConfig[entry.status]
+                      entryStatusConfig[normalizedStatus] ?? entryStatusConfig[entry.status]
                     return (
                       <TableRow key={entry.invoiceId} className="text-xs">
                         <TableCell className="py-1.5 text-muted-foreground">
@@ -378,6 +426,34 @@ function RegisterSection({
                             </Badge>
                           )}
                         </TableCell>
+                        {canCancel && (
+                          <TableCell className="py-1.5 text-right">
+                            {normalizedStatus === 'CANCELLED' ? null : normalizedStatus ===
+                            'PAID' ? (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 p-0 cursor-not-allowed opacity-40"
+                                disabled
+                                aria-label="Paid invoice — issue a credit note instead"
+                                title="Paid invoice — issue a credit note instead"
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 p-0 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                aria-label={`Cancel invoice ${entry.invoiceNumber}`}
+                                title="Cancel invoice (IRD-compliant)"
+                                onClick={() => setCancelTarget(entry)}
+                              >
+                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            )}
+                          </TableCell>
+                        )}
                       </TableRow>
                     )
                   })}
@@ -397,6 +473,7 @@ function RegisterSection({
                       {formatNPR(totals.total, { noSuffix: true })}
                     </TableCell>
                     <TableCell />
+                    {canCancel && <TableCell />}
                   </TableRow>
                 </TableFooter>
               </Table>
@@ -404,6 +481,102 @@ function RegisterSection({
           </>
         )}
       </Card>
+
+      {/* Cancel-invoice dialog (IRD: cancelled with a reason, never deleted) */}
+      <Dialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) closeCancelDialog()
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cancel Invoice</DialogTitle>
+            <DialogDescription>
+              IRD-compliant cancellation — invoices are never deleted.
+            </DialogDescription>
+          </DialogHeader>
+          {cancelTarget && (
+            <>
+              {/* Invoice summary */}
+              <div className="grid gap-1.5 rounded-md border p-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Invoice No</span>
+                  <span className="font-mono font-medium">{cancelTarget.invoiceNumber}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Party</span>
+                  <span className="max-w-56 truncate font-medium">
+                    {cancelTarget.partyName || '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Date</span>
+                  <span>{formatEntryDate(cancelTarget.date)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Total</span>
+                  <span className="font-medium tabular-nums">
+                    {formatNPR(cancelTarget.totalAmount, { noSuffix: true })}
+                  </span>
+                </div>
+              </div>
+
+              {/* IRD compliance notice */}
+              <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <p>
+                  Per IRD rules, invoices cannot be deleted. Cancellation is permanent, the
+                  reason is mandatory, and the action is recorded in the compliance audit log.
+                  The invoice will be removed from the VAT register and totals.
+                </p>
+              </div>
+
+              {/* Mandatory cancellation reason */}
+              <div className="grid gap-1.5">
+                <Label htmlFor={`vat-cancel-reason-${registerType}`} className="text-xs">
+                  Cancellation reason
+                </Label>
+                <Textarea
+                  id={`vat-cancel-reason-${registerType}`}
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Billing error — incorrect amount charged"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Mandatory per IRD compliance (min 3 characters).
+                </p>
+              </div>
+            </>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              className="h-9"
+              onClick={closeCancelDialog}
+              disabled={cancelMutation.isPending}
+            >
+              Back
+            </Button>
+            <Button
+              variant="destructive"
+              className="h-9"
+              disabled={!canSubmit}
+              onClick={() => {
+                if (!cancelTarget) return
+                cancelMutation.mutate({
+                  invoiceId: cancelTarget.invoiceId,
+                  reason: cancelReason.trim(),
+                })
+              }}
+            >
+              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+              {cancelMutation.isPending ? 'Cancelling…' : 'Cancel Invoice'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

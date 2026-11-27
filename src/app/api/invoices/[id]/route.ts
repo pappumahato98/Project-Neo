@@ -3,7 +3,8 @@ import { db, resolvePropertyId } from '@/lib/db'
 import { afterMutation } from '@/lib/cache'
 import { broadcastEvent } from '@/lib/broadcast'
 import type { Prisma } from '@prisma/client'
-import { requireAuth } from '@/lib/security/auth-helpers'
+import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
+import { cancelInvoice } from '@/lib/nepal-compliance/invoice-rules'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -65,6 +66,15 @@ async function PATCHHandler(
       return cachedError(`Invalid status. Must be one of: ${validStatuses.join(', ')}`, 400)
     }
 
+    // IRD compliance: cancellation must go through the compliant route so a
+    // mandatory reason is captured and the cancellation is audit-logged.
+    if (status === 'Cancelled') {
+      return cachedError(
+        'Direct cancellation is blocked per IRD compliance rules. Use POST /api/nepal-compliance/invoice-cancel with a mandatory reason.',
+        400,
+      )
+    }
+
     const current = await db.invoice.findFirst({ where: { id, propertyId },
       include: { lineItems: true },
     })
@@ -118,7 +128,7 @@ async function PATCHHandler(
 
       if (status === 'Paid') {
         data.paidAmount = current.totalAmount
-        await createPaymentJournalEntry(current, auth.firstName ? `${auth.firstName} ${auth.lastName || ''}`.trim() : 'System', propertyId)
+        await createPaymentJournalEntry(current, `${auth.user.firstName} ${auth.user.lastName}`.trim() || 'System', propertyId)
       } else if (status === 'Partially Paid' && paidAmount !== undefined) {
         data.paidAmount = parseFloat(paidAmount)
       } else if (status === 'Sent' && current.status !== 'Draft') {
@@ -143,14 +153,16 @@ async function PATCHHandler(
   }
 }
 
-// ─── DELETE: Cancel invoice ─────────────────────────────────────────────
+// ─── DELETE: Cancel invoice (IRD-compliant — reason required)─────────────────────────────────────────────
 export const DELETE = withModuleResilience(DELETEHandler)
 
 async function DELETEHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await requireAuth(request)
+  // Cancellation is a sensitive compliance action — same role gate as the
+  // dedicated /api/nepal-compliance/invoice-cancel route.
+  const auth = await requireAuth(request, ['admin', 'manager', 'gm'])
   if (auth instanceof NextResponse) return auth
 
     const propertyId = await resolvePropertyId(request)
@@ -171,15 +183,47 @@ async function DELETEHandler(
       return cachedError('Cannot cancel a paid invoice. Create a credit note instead.', 400)
     }
 
-    const record = await db.invoice.update({
-      where: { id },
-      data: { status: 'Cancelled' },
+    // IRD compliance: a cancellation reason is mandatory. Accept it from the
+    // JSON body or the ?reason= query parameter.
+    let reason = ''
+    try {
+      const body = await request.json()
+      if (body && typeof body.reason === 'string') reason = body.reason
+    } catch {
+      // No JSON body — fall through to the query parameter.
+    }
+    if (!reason) {
+      reason = new URL(request.url).searchParams.get('reason') ?? ''
+    }
+    if (!reason.trim()) {
+      return cachedError(
+        'A cancellation reason is mandatory per IRD compliance rules. Send { "reason": "…" } in the request body or ?reason=… — or use POST /api/nepal-compliance/invoice-cancel.',
+        400,
+      )
+    }
+
+    // Delegate to the IRD-compliant engine: stamps the [CANCELLED] note and
+    // writes the compliance audit-trail entry (never a hard delete).
+    const userName = `${auth.user.firstName} ${auth.user.lastName}`.trim() || 'System'
+    const result = await cancelInvoice(
+      id,
+      reason.trim(),
+      auth.user.userId,
+      userName,
+      getClientIp(request),
+    )
+    if (!result.success) {
+      return cachedError(result.message, 400)
+    }
+
+    const record = await db.invoice.findFirst({
+      where: { id, propertyId },
       include: { lineItems: true },
     })
 
     afterMutation('accounting')
-    broadcastEvent('invoice:cancelled', record)
-    return NextResponse.json(record, { headers: clearCacheHeaders() })
+    broadcastEvent('invoice:cancelled', record ?? { id, propertyId, status: 'Cancelled' })
+    return NextResponse.json(record ?? current, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Invoice DELETE by ID error:', error)
 

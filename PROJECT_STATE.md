@@ -144,7 +144,7 @@ Full domain listing is maintained in **README.md → API Endpoints**. Summary by
 
 ---
 
-## 6. MODULES (19 modules, 168 view files)
+## 6. MODULES (19 modules, 175 view files)
 
 | # | Module | Folder | Files | Key Features | API Data? |
 |---|--------|--------|-------|-------------|-----------|
@@ -152,13 +152,13 @@ Full domain listing is maintained in **README.md → API Endpoints**. Summary by
 | 2 | **Front Desk** | `front-desk/` | 25 | Check-in wizard (3 steps), reservations, arrivals/departures/in-house, folio (split), guest ledger, calendar, reports, waitlist, wake-up calls, guest directory, room rate posting, settlement, quick search | ✅ |
 | 3 | **Rooms** | `rooms/` | 8 | Drag-drop room board, room types, restrictions, floor plans, room moves | ✅ |
 | 4 | **Operations** | `operations/` | 5 | Night audit, day close, cashier shifts (float/variance/breakdown), shift handover | ✅ |
-| 5 | **POS** | `pos/` | 22 | 6 outlets (Restaurant, Bar, Spa, Business Center, KDS, Room Service), table management (split/merge, PosTable), payments (split bill, separate checkout), payment ledger, thermal print, tax config, daily sales | ✅ |
+| 5 | **POS** | `pos/` | 22 | 6 outlets (Restaurant, Bar, Spa, Business Center, KDS, Room Service), table management (split/merge, PosTable), payments (split bill, separate checkout), payment ledger, thermal print, tax config, daily sales, events & banquet (relocated here) | ✅ |
 | 6 | **Housekeeping** | `housekeeping/` | 5 | Task board (table/kanban/attendant), inspections, lost & found, workflow | ✅ |
 | 7 | **CRM** | `crm/` | 4 | Guest profiles, loyalty, campaigns, competitor rate intelligence | ✅ |
 | 8 | **HR & Payroll** | `hr/` | 19 | Employees, departments, attendance, payroll (Nepal tax), leave, overtime, salary structures, benefits/deductions, performance, training, shift exchange, recruitment, grievances, disciplinary actions, documents | ✅ |
 | 9 | **Staff Portal** | `staff/` | 9 | Staff dashboard, shifts, scheduling, announcements, communication, documents, attendance, performance | ✅ |
-| 10 | **Events** | `events/` | 3 | Event booking, BEO, channel bookings | ✅ |
-| 11 | **Accounting** | `accounting/` | 20 | Chart of accounts, journals, vouchers, P&L/balance sheet/trial balance/cash flow, periods, reconciliation, budget, cost centers, invoices, VAT returns, TDS, bank accounts, AR/AP aging, Nepal compliance | ✅ |
+| 10 | **Accounting** | `accounting/` | 20 | Chart of accounts, journals, vouchers, P&L/balance sheet/trial balance/cash flow, periods, reconciliation, budget, cost centers, invoices, VAT returns, TDS, bank accounts, AR/AP aging, Nepal compliance | ✅ |
+| 11 | **Nepal ERP** | `nepal-erp/` | 7 | IRD compliance suite: overview (CBMS/FY/VAT position/audit), CBMS sync + IRD response codes, VAT registers (sales/purchase/returns + VAT return) with **IRD-compliant invoice cancellation** (mandatory reason, audit-logged, paid→credit-note guard), income-tax calculator + payroll preview, Labour Act 2074 leave entitlements + BS holidays, compliance audit log | ✅ |
 | 12 | **Inventory** | `inventory/` | 8 | Stock dashboard, levels, movements, GRN, recipes, vendors, requisitions, POs | ✅ |
 | 13 | **Maintenance** | `maintenance/` | 3 | Work orders, fixed assets & depreciation, disposals | ✅ |
 | 14 | **Revenue** | `revenue/` | 4 | Demand calendar, pricing rules, rate intelligence, rate plans | ✅ |
