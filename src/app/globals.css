@@ -377,13 +377,24 @@ body {
    tablets — tall forms scroll there too). Scoped to default-padded
    dialogs — custom full-bleed dialogs (p-0, e.g. POS payment sheet)
    manage their own footers and are excluded via :not(.p-0).
-   Negative margins mirror the dialog's own padding (p-4 <sm, sm:p-6
-   ≥sm) so the bar bleeds edge-to-edge and re-pads internally. */
+
+   Space reservation (overlap bug fix): the container drops its own
+   bottom padding whenever a footer child exists (:has) and the footer
+   re-pads internally, so the scroll flow ENDS at the footer. The old
+   version cancelled the padding with margin-bottom: -1rem/-1.5rem on
+   the footer instead — at heights where the content just exceeded the
+   dialog cap, the last elements (helper text, final form fields)
+   flowed UNDER the opaque stuck bar and were clipped with NO way to
+   scroll them out, because the bar follows the scroll. Inline negative
+   margins keep the horizontal edge-to-edge bleed; vertical space now
+   comes from the container rule below. */
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) {
+  padding-bottom: 0;
+}
 [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
   position: sticky;
   bottom: 0;
   margin-inline: -1rem;
-  margin-bottom: -1rem;
   padding: 0.75rem 1rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
   background: var(--background);
   border-top: 1px solid var(--border);
@@ -394,7 +405,6 @@ body {
 @media (min-width: 640px) {
   [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
     margin-inline: -1.5rem;
-    margin-bottom: -1.5rem;
     padding: 0.75rem 1.5rem;
   }
 }
