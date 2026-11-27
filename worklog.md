@@ -1786,3 +1786,26 @@ E2E verified in browser (zero page errors, zero console errors):
 **Verification:** all 7 API endpoints smoke-tested with admin token (200s, shapes documented) · browser E2E (agent-browser): login → Nepal ERP → all 6 tabs walked — tax calc hand-verified (unmarried 1.5M→Rs 2,35,000; married→Rs 2,06,000), payroll preview matches API exactly (net 58,117, gratuity 60,000 @4y), VAT return renders Shrawan→Ashadh for 2083/84, audit rows expand, quick-action nav works · 0 console/page errors · mobile 390px: no horizontal overflow, tabs scrollable, content padding OK · desktop 1440px: VLM-verified clean · `bun run lint` 0 errors (223 pre-existing warnings) · tsc OOMs in-sandbox (dev server co-resident) but subagents verified 0 errors pre-wiring and lint+Next compile clean post-wiring.
 
 **Docs:** README module table + counts (19 modules / 175 views), PROJECT_STATE counts.
+
+## Session 40 — "Real time in our project?" — realtime audit + Nepal ERP live-refresh wired (Nov 27, "continue")
+
+**User question:** couldn't find the realtime functions inside the modules — is there real time in the project at all?
+
+**Audit findings (the answer was "barely, and half of it was dead"):**
+- The realtime architecture is **centralized, not per-module** — hooks live in the app shell (`use-module-sync-realtime`, `use-pos-realtime`, `use-services-realtime`) and Supabase-provider (`use-realtime`), pushes originate from API routes. Nothing module-local, hence "not found in modules".
+- **`src/lib/broadcast.ts` was a no-op stub** — `broadcastEvent()` did literally nothing, yet **100+ API routes** (HK, inventory, bank, accounting, HR, payroll, leave, assets, vendors, GRN, work orders, cost centers, disciplinary actions…) called it into the void. Comment claimed Supabase `postgres_changes` covers everything — false for standalone/SQLite deployments and any table without a client subscription.
+- Nepal ERP module had **zero realtime**: its 7 API routes never broadcast, no listener invalidated its `['nepal-compliance']` queries.
+- Supabase Realtime (13-table subscriptions) is prod-only; local relies entirely on the socket.io bus (:3004), which was healthy but underused.
+- POS/revenue/activity/notification-hub emitters (via `realtime-broadcast.ts`) were the only live pipeline.
+
+**Fixes (4 files, `742bf8f`):**
+1. `lib/broadcast.ts` — activated the stub: `broadcastEvent()` now delegates to the real bus (`broadcast()` in `realtime-broadcast.ts`, fire-and-forget, property-room routing via `data.propertyId`). One-line change per call-site semantics; instantly revives all 100+ dormant emitters. No event-name collisions with Supabase path (bus events are explicitly-listened granular names; postgres_changes drives generic table invalidation).
+2. `api/nepal-compliance/cbms-status` POST — broadcasts `nepal-compliance:changed {propertyId, reason:'cbms-sync'}` after manual sync trigger.
+3. `api/nepal-compliance/invoice-cancel` POST — broadcasts `nepal-compliance:changed {propertyId, reason:'invoice-cancelled'}` after IRD-compliant cancellation.
+4. `hooks/use-module-sync-realtime.ts` — new `nepal-compliance:changed` listener: multi-tenant guard, invalidates all `['nepal-compliance']` queries (refreshes VAT registers, VAT return, CBMS status, audit log, tax slabs, leave entitlements in every connected browser); cancellations additionally refresh admin audit-log + operations activity.
+
+**Key operational discovery — the port-81 gateway requirement:** first E2E attempt connected to `localhost:3000` directly and the browser socket never even attempted a connection (0 connections on bus). Root cause: Caddy (port 81) owns the `/socket.io` → :3004 route; the app origin served by :3000 has no socket route, so `io('/?XTransformPort=3004')` fails against it. Realtime **only works through the gateway origin** — which is exactly what the user-facing Preview Panel uses, so production/user paths are correct; only direct-port dev browsing bypasses realtime. Documented in the bus-connection diagnosis; no code change needed (behavior by design of the sandbox gateway).
+
+**Verification (agent-browser, through port 81):** login → Nepal ERP → CBMS Sync → clicked "Sync Failed Invoices" and watched the full chain live: `POST /api/nepal-compliance/cbms-status 200` → `[Broadcast] nepal-compliance:changed {prop-001, cbms-sync}` in realtime.log → instant `GET /api/nepal-compliance/cbms-status` re-fetch from the browser (network-tracked) → dev.log shows the refetch. Also verified a synthetic curl broadcast pre-subscription vs post-subscription (only post-subscription delivered, confirming room routing). All 4 Nepal ERP tabs walked post-fix (Overview/CBMS/VAT/Audit) — 0 console/page errors. `bun run lint` 0 errors (223 pre-existing warnings, unchanged). Dev server + bus healthy at close.
+
+**Shipped:** pushed `bf724e2..742bf8f` → origin/main.
