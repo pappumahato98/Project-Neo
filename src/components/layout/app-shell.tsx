@@ -40,6 +40,7 @@ const MODULE_IMPORTS: Record<string, ModuleImportFn> = {
   'pos': () => import('@/components/modules/pos/PosModule').then(m => ({ default: m.PosModule })),
   'operations': () => import('@/components/modules/operations/OperationsModule'),
   'accounting': () => import('@/components/modules/accounting/AccountingModule'),
+  'nepal-erp': () => import('@/components/modules/nepal-erp/NepalErpModule'),
   'inventory': () => import('@/components/modules/inventory/InventoryModule'),
   'maintenance': () => import('@/components/modules/maintenance/MaintenanceModule'),
   'revenue': () => import('@/components/modules/revenue/RevenueModule'),

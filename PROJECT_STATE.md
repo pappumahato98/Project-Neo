@@ -3,7 +3,7 @@
 > **Last Updated:** 2025-11-05 (Docs refresh — codebase stats brought up to date)
 > **Latest Commit:** `8b9c4a5` — auth page scroll fix (min-h-dvh + flex-col/my-auto across all 8 auth views)
 > **Total Source Code:** ~192,800 lines across 588 files in `src/`
-> **Module View Code:** 168 module view files across 19 modules
+> **Module View Code:** 175 module view files across 19 modules
 > **API Route Code:** 238 route files across 87 endpoint domains
 > **Database:** 104 Prisma models (prisma/schema.prisma)
 > **GitHub:** `https://github.com/pappumahato98/Project-Neo` | **Branch:** `main`
@@ -55,7 +55,7 @@ src/
 │   ├── not-found.tsx         # 404 page
 │   └── api/                  # 238 API route files across 87 domains (see §5)
 ├── components/
-│   ├── modules/              # 19 feature modules, 168 view files
+│   ├── modules/              # 19 feature modules, 175 view files
 │   │   ├── front-desk/       # 25 files (largest module)
 │   │   ├── pos/              # 22 files (incl. pos-types.ts)
 │   │   ├── accounting/       # 20 files

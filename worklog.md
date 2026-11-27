@@ -1763,3 +1763,26 @@ E2E verified in browser (zero page errors, zero console errors):
 **Local verification:** lint 0 errors · mesh tsc compile OK · supervisor spawn logs in dev.log · Bus connected + 3/3 healthy + 20s heartbeats via gateway browser E2E, 0 console errors.
 
 **Production verification (after the `da02494` deploy landed):** `GET /api/microservices` (superadmin token) → **3/3 healthy** — Realtime Bus 3ms · Notification Hub 4ms (15 reqs, 0 errors, 75MB RSS, up 13m27s) · Report Engine 4ms (15 reqs, 0 errors, 76MB) · reportQueue reachable (service-to-app API composition working). The Notification Hub being up at all proves the da02494 ESM fix is live; the mesh coming up without any Render dashboard change proves the instrumentation supervisor path works in production. /api/health stayed 200 throughout (zero-downtime swap).
+
+## Session 39 — Thread B: Nepal ERP module implemented (Nov 27, "pending implementation the Thread B — Nepal ERP")
+
+**State found:** Thread B was defined but never started. All the Nepal-compliance *backend* existed (7 engines in `src/lib/nepal-compliance/` — tax, payroll, leave, CBMS, VAT, audit-trail, invoice-rules — plus 7 API routes under `/api/nepal-compliance/*`), but **no UI** drove any of it: nothing in NAV_ITEMS, no module, only the Settings → Nepal Standards display tab.
+
+**Sandbox reset #6 en route:** dev server came up with "@prisma/client did not initialize" (stale client after reset) → `bunx prisma generate` + dev restart, then DB was empty → `bun run recover` (its own dev-server instance clashed EADDRINUSE with my nohup one — recover's instance won and is the running one; single server verified, login OK, DB reseeded 3 MB).
+
+**Implementation (module id `nepal-erp`, label "Nepal ERP", Landmark icon, after Accounting in sidebar):**
+- `src/components/modules/nepal-erp/` — 7 files: module shell + 6 views
+  - **ComplianceOverviewView** — CBMS status card (missing-credential chips), current FY card, VAT-position card (payable/refundable), audit-trail card, quick actions
+  - **CbmsSyncView** — status card, manual "Sync Failed Invoices" (POST, toasts, invalidates), static IRD response-code reference (200/100–105)
+  - **VatRegisterView** — 4 inner tabs: Sales/Purchase/Returns registers (FY-default date range, totals footer, status badges, CSV export) + VAT Return (FY select, 3 summary cards, Shrawan→Ashadh monthly table, CSV export)
+  - **TaxPayrollView** — income tax calculator (slab-by-slab w/ active-slab highlight, married/unmarried), FY 2081/82 slab reference tables, payroll preview (SSF/EPF, gratuity, CIT, insurance, min-salary banner, full breakdown table)
+  - **LeaveComplianceView** — 7 Labour Act 2074 entitlement cards (employment-type aware), BS 2082 public holidays table (21 entries, Devanagari + AD dates)
+  - **AuditLogView** — filterable (docType/date/user), expandable rows (old/new value diff), method-badge rendering for auto-tracked API entries, pagination
+- Wiring: `navigation.ts` (NAV_ITEMS + Landmark), `app-shell.tsx` (MODULE_IMPORTS), `permissions.ts` (MODULE_PERMISSION_MAP: `_self`→Financial Reports, cbms/audit→Audit Logs, tax→Payroll, leave→Leave — matches backend requireAuth roles; reuses existing feature keys so no backend permission-grid change needed). `/api/nepal-compliance` stays under Accounting's resilience breaker (already registered).
+- Views built by two parallel subagents (4-a: overview/cbms/vat, 4-b: tax/leave/audit) against verified-live API contracts; shell + wiring by main thread.
+
+**Bug found & root-fixed during E2E:** `getNepalFiscalYearShort()` in `nepal-standards.ts` was **one year ahead** in both halves of the FY (added +1 to the AD year after Jul 15, then +57 — instead of −1 before Jul 16). It showed FY 2084/85 on 27 Nov 2026 (Mangsir 2083 = FY 2083/84). Consumers: NepalStandardsTab display, `formatFiscalYearForInvoice` (IRD invoice numbers!), and the new module. Fixed the helper (FY-start-AD-year ± logic); all consumers now correct.
+
+**Verification:** all 7 API endpoints smoke-tested with admin token (200s, shapes documented) · browser E2E (agent-browser): login → Nepal ERP → all 6 tabs walked — tax calc hand-verified (unmarried 1.5M→Rs 2,35,000; married→Rs 2,06,000), payroll preview matches API exactly (net 58,117, gratuity 60,000 @4y), VAT return renders Shrawan→Ashadh for 2083/84, audit rows expand, quick-action nav works · 0 console/page errors · mobile 390px: no horizontal overflow, tabs scrollable, content padding OK · desktop 1440px: VLM-verified clean · `bun run lint` 0 errors (223 pre-existing warnings) · tsc OOMs in-sandbox (dev server co-resident) but subagents verified 0 errors pre-wiring and lint+Next compile clean post-wiring.
+
+**Docs:** README module table + counts (19 modules / 175 views), PROJECT_STATE counts.

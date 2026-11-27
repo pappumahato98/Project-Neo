@@ -325,6 +325,18 @@ const MODULE_PERMISSION_MAP: Record<string, Record<string, string>> = {
     'cost-centers': 'Chart of Accounts',
     'audit-trail': 'Audit Logs',
   },
+  'nepal-erp': {
+    // Module gate: finance-facing (admin/gm/manager see it; supervisor/staff don't)
+    _self: 'Financial Reports',
+    overview: 'Financial Reports',
+    vat: 'Financial Reports',
+    // CBMS status GET is admin/gm-only server-side (requireAuth ['admin','gm'])
+    cbms: 'Audit Logs',
+    tax: 'Payroll',
+    leave: 'Leave',
+    // Audit log GET is admin/gm-only server-side (requireAuth ['admin','gm'])
+    audit: 'Audit Logs',
+  },
   inventory: {
     _self: 'Restaurant',
     stock: 'Restaurant',

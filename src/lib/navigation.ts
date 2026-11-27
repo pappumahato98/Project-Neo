@@ -2,7 +2,7 @@ import {
   LayoutDashboard, CalendarDays, BedDouble, Clock, UtensilsCrossed,
   ClipboardCheck, Users, UserCog, Calculator, Package,
   Wrench, TrendingUp, Globe, LifeBuoy, BarChart3, Settings, UserCircle,
-  Shield, UserCheck,
+  Shield, UserCheck, Landmark,
 } from 'lucide-react'
 
 export interface NavItem {
@@ -208,6 +208,20 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'bank-accounts', label: 'Bank Accounts' },
       { id: 'cost-centers', label: 'Cost Centers' },
       { id: 'audit-trail', label: 'Audit Trail' },
+    ],
+  },
+  {
+    id: 'nepal-erp',
+    label: 'Nepal ERP',
+    icon: Landmark,
+    color: 'text-amber-700',
+    children: [
+      { id: 'overview', label: 'Compliance Overview' },
+      { id: 'cbms', label: 'CBMS / IRD Sync' },
+      { id: 'vat', label: 'VAT Registers & Return' },
+      { id: 'tax', label: 'Tax & Payroll' },
+      { id: 'leave', label: 'Leave & Holidays' },
+      { id: 'audit', label: 'Audit Log' },
     ],
   },
   {

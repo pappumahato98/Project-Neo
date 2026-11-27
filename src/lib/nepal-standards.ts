@@ -422,11 +422,15 @@ export function getNepalFiscalYearShort(date?: Date): string {
   const d = date || new Date()
   const month = d.getMonth() // 0-indexed
   const day = d.getDate()
-  
-  // After July 15 = new fiscal year in AD → add offset
-  const adYear = (month > 6 || (month === 6 && day >= 16)) ? d.getFullYear() + 1 : d.getFullYear()
-  // Approximate BS offset (56-57 years ahead)
-  const bsYear = adYear + 57
+
+  // The fiscal year STARTS on Shrawan 1 (≈ Jul 16). For a date on/after
+  // Jul 16 the FY started in THIS AD year; for Jan 1 – Jul 15 it started
+  // in the PREVIOUS AD year. (FY 2083/84 = Shrawan 2083 (Jul 2026) →
+  // Ashadh 2084 (mid-Jul 2027).)
+  const fyStartAdYear = (month > 6 || (month === 6 && day >= 16))
+    ? d.getFullYear()
+    : d.getFullYear() - 1
+  const bsYear = fyStartAdYear + 57
   return `${bsYear}/${(bsYear + 1) % 100}`
 }
 

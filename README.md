@@ -17,7 +17,7 @@ Fixoria is a single-page application that covers every aspect of hotel operation
 
 **Current scale** (Nov 2025):
 
-- **19 functional modules** — 168 view components, all wired to real backend APIs
+- **19 functional modules** — 175 view components, all wired to real backend APIs
 - **104 Prisma data models** across 12+ business domains
 - **238 API route files** across 87 endpoint domains
 - **~193,000 lines** of TypeScript/TSX across 588 source files
@@ -51,6 +51,7 @@ Fixoria is a single-page application that covers every aspect of hotel operation
 | **Staff Portal** | 9 | Self-service staff dashboard, shifts, scheduling, announcements, communication, documents, attendance, performance |
 | **Events & Banquet** | 3 | Event booking, Banquet Event Orders (BEO), channel bookings |
 | **Accounting** | 20 | Chart of accounts, double-entry journal entries, vouchers, financial reports (P&L, balance sheet, trial balance, cash flow), accounting periods, reconciliation, budget, cost centers/allocations, profit centers, invoices, VAT returns, TDS deductions, bank accounts/transactions/transfers, AR/AP aging, Nepal compliance (CBMS) |
+| **Nepal ERP** | 7 | IRD compliance suite: compliance overview dashboard, CBMS/IRD real-time invoice sync (status + manual re-sync), sales/purchase/return VAT registers with CSV export, annual VAT return report (Shrawan–Ashadh monthly breakdown), income tax calculator (FY 2081/82 slabs, married/unmarried), payroll preview (SSF/EPF, gratuity, CIT, insurance, minimum-salary check), Labour Act 2074 leave entitlements + BS 2082 public holidays, immutable compliance audit log |
 | **Inventory** | 8 | Stock dashboard, stock levels, movements, GRN, recipes, vendor management, requisitions, purchase orders |
 | **Maintenance** | 3 | Work orders (electrical, plumbing, HVAC), fixed assets & depreciation, disposals |
 | **Revenue Management** | 4 | Demand calendar, pricing rules, rate intelligence, rate plans & daily rates |
@@ -240,7 +241,7 @@ src/
 │       ├── admin/              # Users, flags, keys, webhooks, backups
 │       └── ...                 # 76 more domains
 ├── components/
-│   ├── modules/                # 19 feature modules (168 view files)
+│   ├── modules/                # 19 feature modules (175 view files)
 │   │   ├── dashboard/          # 2 files
 │   │   ├── front-desk/         # 25 files (largest module)
 │   │   ├── pos/                # 22 files
