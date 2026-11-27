@@ -81,6 +81,25 @@ export function useModuleSyncRealtime(): void {
       void queryClient.invalidateQueries({ queryKey: ['operations', pid, 'activity'], refetchType: 'active' })
     })
 
+    // ── Nepal ERP compliance data changed (invoice cancelled / CBMS sync) ──
+    // Fired by /api/nepal-compliance mutations (invoice-cancel, cbms-status
+    // POST). All six Nepal ERP views key their queries off the shared
+    // ['nepal-compliance', …] prefix, so one scoped invalidation refreshes
+    // the VAT registers, VAT return, CBMS status, audit log, tax slabs and
+    // leave entitlements in every connected browser at once.
+    socket.on('nepal-compliance:changed', (data: { propertyId?: string; reason?: string }) => {
+      if (!pid) return
+      // Multi-tenant safety: never apply another property's events
+      if (data?.propertyId && data.propertyId !== pid) return
+
+      void queryClient.invalidateQueries({ queryKey: ['nepal-compliance'], refetchType: 'active' })
+      // Cancellations also land in the central audit trail / activity feed
+      if (data?.reason === 'invoice-cancelled') {
+        void queryClient.invalidateQueries({ queryKey: ['admin', 'audit-log'], refetchType: 'active' })
+        void queryClient.invalidateQueries({ queryKey: ['operations', pid, 'activity'], refetchType: 'active' })
+      }
+    })
+
     // ── User-wise work records updated (any module mutation) ──
     socket.on('activity:changed', (data: { propertyId?: string }) => {
       if (!pid) return

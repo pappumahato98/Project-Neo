@@ -3,6 +3,8 @@ import { cancelInvoice } from '@/lib/nepal-compliance/invoice-rules'
 import { requireAuth, getClientIp } from '@/lib/security/auth-helpers'
 import { cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { resolvePropertyId } from '@/lib/db'
+import { broadcast } from '@/lib/realtime-broadcast'
 
 // ─── POST: Cancel an invoice (IRD-compliant, no deletion) ──────────
 
@@ -40,6 +42,22 @@ async function POSTHandler(request: NextRequest) {
 
     if (!result.success) {
       return cachedError(result.message, 400)
+    }
+
+    // REALTIME (Thread B): an IRD-compliant cancellation changes the VAT
+    // registers, the compliance audit trail and the overview KPIs. Push
+    // `nepal-compliance:changed` through the realtime bus so every
+    // connected browser's Nepal ERP views refetch instantly (see
+    // use-module-sync-realtime.ts).
+    try {
+      const propertyId = await resolvePropertyId(request)
+      void broadcast('nepal-compliance:changed', {
+        propertyId,
+        reason: 'invoice-cancelled',
+        invoiceId,
+      })
+    } catch {
+      // No resolvable property — skip the push; readers refetch on focus
     }
 
     return NextResponse.json({ success: true, message: result.message }, { headers: clearCacheHeaders() })
