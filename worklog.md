@@ -1847,3 +1847,15 @@ E2E verified in browser (zero page errors, zero console errors):
 - `bun run lint` 0 errors (223 pre-existing warnings, unchanged). Dev server restarted en route (sandbox reset had stale `@prisma/client` → `bunx prisma generate` + single-instance restart; DB intact, 22 users, schema-sync 1475 columns OK). Bus :3004 healthy (its stdout lives at `/tmp/realtime-service.log` — note for future sessions).
 
 **Shipped:** 3 files — VatRegisterView cancel UI + invoices-route hardening + engine Paid guard.
+
+## Session 43 — Dialog-footer clipping fix + infra/deps audit (Nov 27, "4 questions")
+
+**User questions:** (1) dialog pop-up blocking content, (2) is nginx working, (3) pending tasks, (4) deps up-to-date.
+
+**1. Dialog fix (`0ef01f6`):** Reproduced via gateway E2E on the VAT-register cancel dialog at 1280×577 — the global sticky-footer rule in globals.css cancelled the dialog's bottom padding with `margin-bottom: -1rem/-1.5rem` on the footer, so at heights where content just exceeded the dialog cap, the last elements (helper text, final form fields) flowed UNDER the opaque stuck bar and were clipped with NO way to scroll them out (the bar follows the scroll). VLM screenshot analysis flagged it; pixel-sampling proved the overlay itself was fine (exact 50% dim — VLM misread that part) and DOM measurement confirmed the 8px overlap (helpRect.bottom 470 > footerRect.top 462). Fix: `[data-slot="dialog-content"]:has(> [data-slot="dialog-footer"]) { padding-bottom: 0 }` + removed the footer's negative `margin-bottom`; the scroll flow now ENDS at the footer (~50 dialogs share the pattern — all fixed at once). Verified: repro viewport clean 16px gap · 1280×400 worst case scrollable + all content reachable · 390×844 no overlap/overflow · tall walk-in form keeps the sticky Save bar with the last field fully clearing it at scroll end · 0 console errors.
+
+**2. nginx:** NOT running and binary gone — the user-space install (`~/.local/nginx`, :8080) documented in nginx/README.md was wiped by a sandbox reset; port 8080 dark. The project never depends on it: the sandbox gateway is **Caddy (:81)** → Next.js :3000 + bus :3004 (realtime requires the :81 origin). The `nginx/` folder is production-deployment config for a future VPS, inert here.
+
+**3. Pending tasks:** none — tree was clean, `main == origin/main` through Session 42 (the last summary's "commit the 4 realtime files" was already done in `742bf8f`; invoice-cancel UI E2E was completed in Session 42). Thread B (Nepal ERP) is fully implemented. Known non-blocking: 223 pre-existing lint warnings, tsc OOMs in-sandbox when dev server co-resident.
+
+**4. Dependencies (`9ffd76b`):** applied all 10 in-range updates (@aws-sdk ×2 patch, @neondatabase, @supabase/supabase-js, @tanstack/react-query 5.107→5.108, ioredis 6.0→6.1, jose, tailwind-merge, @types/react, bun-types). Majors deliberately NOT taken (breaking; revisit individually): prisma 6→7/8, zod 3→4, recharts 2→3, lucide-react 0.525→1, react-day-picker 9→10, googleapis 185→190, eslint 9→10. Post-update: /api/health 200, app renders via gateway, bus reconnected + heartbeats, lint 0 errors. Both commits pushed → origin/main.
