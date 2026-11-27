@@ -138,6 +138,10 @@ tunnel.log
 mini-services/*/data.json
 mini-services/*/node_modules/
 
-# Mini-service mesh build artifacts (tsconfig.build.json emits in place)
-mini-services/*/index.js
-mini-services/_shared/*.js
+# NOTE: the compiled CJS sidecars (mini-services/*/index.js and
+# mini-services/_shared/*.js, output of `tsc -p mini-services/tsconfig.build.json`)
+# are intentionally COMMITTED — they are the production fallback that lets the
+# app's instrumentation supervisor start the mesh even on deployments whose
+# build command predates scripts/render-build.sh. After editing any service
+# TypeScript, recompile and commit the updated output:
+#   node_modules/.bin/tsc -p mini-services/tsconfig.build.json

@@ -89,11 +89,13 @@ export async function registerNode(): Promise<void> {
     startKeepAlive()
   }
 
-  // ─── Dev-only: Microservices Autostart ───────────────────────────────
-  // Auto-starts the socket.io realtime mini-service (:3004), notification
-  // hub (:3005) and report engine (:3006) in development if they are not
-  // already running. Skipped in production: single-service hosts (e.g.
-  // Render) don't run the mini-services; the app falls back to polling.
+  // ─── Microservices Mesh Supervisor (dev + production) ────────────────
+  // Keeps the realtime bus (:3004), notification hub (:3005) and report
+  // engine (:3006) alive beside the app — spawns at boot and re-checks
+  // every 60s. Dev uses `bun run dev`; production spawns the compiled CJS
+  // sidecars (render-build.sh output, committed as fallback). This is the
+  // safety net for deployments where the start command doesn't launch the
+  // mesh itself. Skipped on Vercel / with MESH_AUTOSTART=false.
   await maybeStartRealtimeService()
 
   // ─── Process-level crash guards (resilience layer) ───────────────────
@@ -151,58 +153,137 @@ function installCrashGuards(): void {
   console.log('[startup] Crash guards installed — uncaught errors become incidents, not downtime')
 }
 
+// ─── Mini-Service Mesh Supervisor ─────────────────────────────
+// Keeps the realtime bus (:3004), notification hub (:3005) and report
+// engine (:3006) alive next to the app:
+//
+//   · dev       → spawns `bun run dev` (hot reload) per service dir
+//   · production → spawns `node index.js` — the CJS sidecars compiled by
+//                 scripts/render-build.sh (and committed to the repo as a
+//                 fallback for deployments that still run an older build
+//                 command — see mini-services/README.md)
+//
+// Runs at boot AND every 60s afterwards, so a crashed sidecar is
+// respawned within a minute (consecutive-failure backoff included).
+// Only spawns when the port is genuinely unbound (connection refused) —
+// an occupied-but-unhealthy port never gets a twin. Skipped on Vercel
+// (serverless — no persistent processes) and with MESH_AUTOSTART=false.
+const MESH_SERVICES: { id: string; dir: string; port: number }[] = [
+  { id: 'realtime-service', dir: 'realtime-service', port: 3004 },
+  { id: 'notification-service', dir: 'notification-service', port: 3005 },
+  { id: 'report-service', dir: 'report-service', port: 3006 },
+]
+const MESH_PROBE_TIMEOUT_MS = 1500
+const MESH_SUPERVISE_INTERVAL_MS = 60_000
+const MESH_SPAWN_COOLDOWN_MS = 30_000
+const MESH_MAX_CONSECUTIVE_FAILS = 3
+const MESH_BACKOFF_MS = 5 * 60_000
+
+const meshLastSpawnAt = new Map<string, number>()
+const meshConsecutiveFails = new Map<string, number>()
+const meshNextAttemptAt = new Map<string, number>()
+let meshTimer: ReturnType<typeof setInterval> | null = null
+
+function meshDisabled(): boolean {
+  // Serverless hosts cannot run persistent sidecars
+  if (process.env.VERCEL) return true
+  // Ops escape hatch
+  if (process.env.MESH_AUTOSTART === 'false') return true
+  return false
+}
+
+/** Probe one service. Resolves true when the port is OCCUPIED (healthy or
+ *  not — never spawn a twin against a bound port). False only when nothing
+ *  answered (connection refused / timeout). */
+async function meshPortOccupied(port: number): Promise<boolean> {
+  try {
+    await fetch(`http://localhost:${port}/health`, {
+      signal: AbortSignal.timeout(MESH_PROBE_TIMEOUT_MS),
+    })
+    return true // any HTTP answer means something is bound
+  } catch {
+    return false
+  }
+}
+
+async function ensureMeshService(svc: { id: string; dir: string; port: number }): Promise<void> {
+  if (await meshPortOccupied(svc.port)) {
+    meshConsecutiveFails.set(svc.id, 0)
+    return
+  }
+
+  const now = Date.now()
+
+  // backoff after repeated failed attempts (spawned but still not binding)
+  if ((meshNextAttemptAt.get(svc.id) ?? 0) > now) return
+  // never double-spawn within the cooldown window
+  if (now - (meshLastSpawnAt.get(svc.id) ?? 0) < MESH_SPAWN_COOLDOWN_MS) return
+
+  try {
+    const { spawn } = await import('child_process')
+    const path = await import('path')
+    const fs = await import('fs')
+
+    const isProd = process.env.NODE_ENV === 'production'
+    const svcDir = path.join(process.cwd(), 'mini-services', svc.dir)
+    const entry = isProd ? 'index.js' : 'index.ts'
+    if (!fs.existsSync(path.join(svcDir, entry))) {
+      // prod without compiled sidecars, or dev without sources — nothing to run
+      return
+    }
+
+    meshLastSpawnAt.set(svc.id, now)
+
+    // Detached + unref: the service runs independently of the server
+    // process lifecycle; logs append to /tmp/<svc>.log.
+    const logFd = fs.openSync(`/tmp/${svc.id}.log`, 'a')
+    const child = isProd
+      ? spawn('node', ['index.js'], {
+          cwd: svcDir,
+          detached: true,
+          stdio: ['ignore', logFd, logFd],
+          env: { ...process.env },
+        })
+      : spawn('bun', ['run', 'dev'], {
+          cwd: svcDir,
+          detached: true,
+          stdio: ['ignore', logFd, logFd],
+          env: { ...process.env },
+        })
+    child.unref()
+    console.log(`[instrumentation] ${svc.id} spawned on :${svc.port} (pid ${child.pid})`)
+
+    // if the next supervision pass still finds the port down, count it
+    const fails = (meshConsecutiveFails.get(svc.id) ?? 0) + 1
+    meshConsecutiveFails.set(svc.id, fails)
+    if (fails >= MESH_MAX_CONSECUTIVE_FAILS) {
+      meshNextAttemptAt.set(svc.id, Date.now() + MESH_BACKOFF_MS)
+      meshConsecutiveFails.set(svc.id, 0)
+      console.warn(`[instrumentation] ${svc.id} failed to bind ${fails}× — backing off 5 min`)
+    }
+  } catch (err) {
+    console.warn(`[instrumentation] failed to autostart ${svc.id}:`, err)
+  }
+}
+
+async function superviseMesh(): Promise<void> {
+  for (const svc of MESH_SERVICES) {
+    await ensureMeshService(svc)
+  }
+}
+
 async function maybeStartRealtimeService() {
-  if (process.env.NODE_ENV === 'production') return
+  if (meshDisabled()) return
 
-  // ── MICROSERVICES platform autostart ──
-  // Every mini-service gets the same idempotent treatment: probe the
-  // port, spawn detached (`bun run dev` — hot reload) when not answering.
-  // The children live in the surviving dev-server process tree.
-  const SERVICES: { id: string; dir: string; port: number }[] = [
-    { id: 'realtime-service', dir: 'realtime-service', port: 3004 },
-    { id: 'notification-service', dir: 'notification-service', port: 3005 },
-    { id: 'report-service', dir: 'report-service', port: 3006 },
-  ]
+  await superviseMesh()
 
-  for (const svc of SERVICES) {
-    // Already running? (e.g. dev server restart while service survives)
-    try {
-      const res = await fetch(`http://localhost:${svc.port}/health`, {
-        signal: AbortSignal.timeout(1500),
+  // Keep watching — a crashed sidecar is respawned within a minute.
+  if (!meshTimer) {
+    meshTimer = setInterval(() => {
+      void superviseMesh().catch(() => {
+        /* supervision must never take the server down */
       })
-      if (res.ok) {
-        console.log(`[instrumentation] ${svc.id} already running on :${svc.port}`)
-        continue
-      }
-    } catch {
-      // Not running — start it below.
-    }
-
-    try {
-      const { spawn } = await import('child_process')
-      const path = await import('path')
-      const fs = await import('fs')
-
-      const svcDir = path.join(process.cwd(), 'mini-services', svc.dir)
-      if (!fs.existsSync(path.join(svcDir, 'index.ts'))) {
-        console.warn(`[instrumentation] ${svc.id} not found, skipping autostart`)
-        continue
-      }
-
-      // Detached + unref: the service runs independently of the server
-      // process lifecycle; logs append to /tmp/<svc>.log.
-      const logFd = fs.openSync(`/tmp/${svc.id}.log`, 'a')
-      const child = spawn('bun', ['run', 'dev'], {
-        cwd: svcDir,
-        detached: true,
-        stdio: ['ignore', logFd, logFd],
-        env: { ...process.env },
-      })
-      child.unref()
-      console.log(`[instrumentation] ${svc.id} spawned on :${svc.port} (pid ${child.pid})`)
-    } catch (err) {
-      console.warn(`[instrumentation] failed to autostart ${svc.id}:`, err)
-    }
+    }, MESH_SUPERVISE_INTERVAL_MS)
   }
 }
 

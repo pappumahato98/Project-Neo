@@ -69,11 +69,45 @@ or receive payloads with the request. No service opens the database file.
 - Restart one: Admin → Microservices → Restart (graceful shutdown + respawn,
   admin/GM only, 30s cooldown).
 - Logs: `/tmp/<service-id>.log` or Admin → Microservices → Logs.
+- **Supervisor:** the app's instrumentation (`src/instrumentation-node.ts`)
+  probes all three ports at boot AND every 60s, respawning a down service
+  (dev: `bun run dev`; production: `node index.js` on the compiled CJS
+  sidecar). Only an UNBOUND port is respawned — an occupied-but-unhealthy
+  port never gets a twin. Disable with `MESH_AUTOSTART=false`.
 - **Production (Render):** the mesh runs as single-host sidecars —
   `scripts/render-build.sh` compiles the services to CommonJS JS and
   `scripts/render-start.sh` starts them (loopback) alongside the app.
   Browser sockets degrade to polling unless a dedicated public bus is
   deployed (`NEXT_PUBLIC_REALTIME_URL`).
+
+### Compiled sidecars are committed (production fallback)
+
+`mini-services/*/index.js` and `mini-services/_shared/*.js` are the output of
+
+```bash
+node_modules/.bin/tsc -p mini-services/tsconfig.build.json
+```
+
+and are **committed to git on purpose**: they are the fallback that lets the
+instrumentation supervisor start the mesh even on a deployment whose Render
+build/start commands predate `scripts/render-build.sh` (dashboard-configured
+services do not auto-apply `render.yaml` changes). `socket.io` (the bus's
+only runtime dep) is also a root `package.json` dependency, so the compiled
+bus resolves it from the root `node_modules` when the service-local install
+never ran.
+
+> ⚠️ **After editing any service TypeScript, recompile and commit the output**
+> (`tsc -p mini-services/tsconfig.build.json`) — otherwise production keeps
+> running the previous compiled version.
+
+### Never use the ESM URL idiom in service sources
+
+`import.meta.url`-based `__dirname` derivation **must not appear** in service
+sources: tsc's CJS emit can't transform it (`noCheck` suppresses the error and
+emits the token verbatim), and its mere presence makes Node classify the
+compiled file as an ES module — the CommonJS prologue then crashes with
+`exports is not defined`. Use `serviceDir()` from `_shared/env.ts` instead
+(runtime-agnostic: CJS `__dirname` → repo root from cwd → cwd).
 
 ## Adding a service
 
@@ -99,7 +133,7 @@ ensureDevServer()
 ```
 
 4. Register it in `src/lib/microservices.ts` (`MICROSERVICES` catalog) and the
-   instrumentation `SERVICES` list.
+   instrumentation `MESH_SERVICES` list.
 5. If it needs datasets, add a whitelisted branch to
    `src/app/api/microservices/data/route.ts` and fetch it with
    `MAIN_APP_URL` + the internal secret.

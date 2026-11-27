@@ -25,14 +25,16 @@
  */
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { startService, ensureDevServer, type RouteContext } from '../_shared/service-kit'
+import { serviceDir } from '../_shared/env'
 import type { IncomingMessage, ServerResponse } from 'http'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const DATA_FILE = join(__dirname, 'data.json')
+// NEVER derive this from the ESM URL idiom (see the serviceDir docs in
+// _shared/env.ts) — compiled CJS output crashes under Node otherwise.
+const SERVICE_DIR = serviceDir('notification-service')
+const DATA_FILE = join(SERVICE_DIR, 'data.json')
 
 const SPEC = {
   id: 'notification-service',
@@ -124,7 +126,7 @@ function persistSnapshot(): void {
   persistTimer = setTimeout(() => {
     persistTimer = null
     try {
-      mkdirSync(__dirname, { recursive: true })
+      mkdirSync(SERVICE_DIR, { recursive: true })
       const shape: PersistedShape = {
         version: 1,
         savedAt: new Date().toISOString(),
@@ -227,7 +229,7 @@ startService({
   onShutdown() {
     // flush the debounced snapshot synchronously on shutdown
     try {
-      if (existsSync(__dirname)) {
+      if (existsSync(SERVICE_DIR)) {
         const shape: PersistedShape = {
           version: 1,
           savedAt: new Date().toISOString(),

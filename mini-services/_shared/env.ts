@@ -90,6 +90,38 @@ function readDevJwtSecret(repoRoot: string | null): string {
   }
 }
 
+/**
+ * Resolve a mini-service's own directory in a runtime-agnostic way.
+ *
+ * WHY THIS EXISTS: the ESM idiom `dirname(fileURLToPath(import.meta.url))`
+ * must NEVER be used in service sources. tsc's CJS emit cannot transform
+ * `import.meta` (normally a compile error — but tsconfig.build.json runs
+ * with noCheck, which suppresses it and emits the token verbatim), and the
+ * mere PRESENCE of `import.meta` in the emitted .js makes Node classify
+ * the whole file as an ES module — so the CommonJS prologue
+ * (`Object.defineProperty(exports, …)`) crashes with "exports is not
+ * defined in ES module scope". That took the Notification Hub down on
+ * every Render boot while the same code ran fine under bun.
+ *
+ * Resolution order:
+ *   1. CJS `__dirname` global (compiled sidecar — always correct)
+ *   2. repo root located from cwd (bun dev spawns with cwd = service dir)
+ *   3. process.cwd()
+ */
+export function serviceDir(dirName: string): string {
+  if (typeof __dirname === 'string' && __dirname) {
+    // <repo>/mini-services/_shared → <repo>/mini-services/<dirName>
+    const viaShared = join(dirname(__dirname), dirName)
+    if (existsSync(viaShared)) return viaShared
+  }
+  const root = findRepoRoot()
+  if (root) {
+    const viaRoot = join(root, 'mini-services', dirName)
+    if (existsSync(viaRoot)) return viaRoot
+  }
+  return process.cwd()
+}
+
 export interface SharedSecrets {
   /** effective JWT secret (signs/verifies user access tokens) */
   jwtSecret: string
