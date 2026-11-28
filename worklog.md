@@ -1879,3 +1879,27 @@ E2E verified in browser (zero page errors, zero console errors):
 **En-route incident (pre-existing, not nginx):** the post-reset dev server had the stale-@prisma/client condition (worklog Session 39) → `bunx prisma generate` + supervisor restart; the bus had booted SEALED before db/.dev-jwt-secret existed (Session 37 race) → killed it, instrumentation supervisor respawned unsealed ("Auth: JWT required"). Gateway :81, direct :3000, and nginx :8080 all 200 at close; lint 0 errors (223 warnings unchanged).
 
 **Shipped:** new files (nginx-sandbox.conf, meridian-pms-sandbox.conf, websocket-params.conf, build-nginx-user.sh) + fixed (security-headers.conf, proxy-params.conf, both prod site confs, nginx-manager.sh, setup-nginx.sh, README.md). nginx running on :8080.
+
+## Session 45 — Popup footers responsive fix: form/div-wrapped dialogs + AlertDialog (Nov 28, "fix the pop-up page hides the content from footer buttons with responsive")
+
+**Root cause:** Session 43's sticky action-bar system only matched `DialogFooter` as a DIRECT child of `DialogContent` (`> [data-slot="dialog-footer"]`). Audit found 14 dialogs that author the footer one level deeper and therefore silently got NO sticky bar — on phones/short viewports their Save/Cancel scrolled below the fold while every direct-child dialog kept it:
+- **12 form-wrapped** (`<DialogContent><form>…<DialogFooter/></form></DialogContent>`, footer last so Enter/type=submit keep working): AddRoomDialog ×2, RoomTypesView ×4, POS TicketDialogs ×6 (discount/transfer/etc.).
+- **2 div-wrapped** (child component returns `<div class="space-y-3">…<DialogFooter/></div>`): RestrictionsView EditRestrictionForm, POS SettingsView MenuItemForm.
+- **AlertDialog had no sticky footer at all** — and couldn't: `AlertDialogContent` was `grid`, and grid items cannot stick (their constraint rect is their own grid area, so `position: sticky; bottom: 0` is a no-op in an auto row). Long confirmations (delete room, cancel IRD invoice) pushed Cancel/Delete below the fold on responsive screens.
+
+**Fix (2 files):**
+- `globals.css`: sticky + space-reservation selectors extended to `> form > [data-slot="dialog-footer"]` and `> div > [data-slot="dialog-footer"]` (both the `:has()` padding-drop and the bar styling, incl. the ≥sm margin/padding variant). Same treatment added for `[data-slot="alert-dialog-content"] > [data-slot="alert-dialog-footer"]` (alert padding is p-6 at every breakpoint → single rule, -1.5rem margins, no media query). Comment documents why the selector must NOT be broadened to a bare descendant (tab panels / future nested wrappers must not inherit the bar).
+- `alert-dialog.tsx`: content `grid` → `flex flex-col` (visual no-op for the stacked header/description/footer; required for sticky to work). All 26 AlertDialogFooter usages verified last-children beforehand.
+
+**Safety audit before writing:** no `p-5` dialogs exist (the `:not(.p-5)` guard is protective); CalendarView's 4 div-wrapped footers all live in `p-0` custom dialogs (excluded); the only footer className overrides are `gap-2` (no clash — rule doesn't set gap); no dialog places content after the footer (would scroll under the bar).
+
+**Verified (agent-browser, admin@meridian.com):**
+- Form-wrapped (Room Types edit) at 390×560: `formIsDirectChild/footerInsideForm` ✓, footer `position: sticky; bottom: 0` ✓, container `padding-bottom: 0` ✓, dialog scrolls internally ✓, **scroll-end: last field (Amenities) bottom 426 vs bar top 442 — 16px clearance, LAST_FIELD_FULLY_VISIBLE** ✓, mid-scroll bar stays stuck with 0 fields partially clipped ✓.
+- Div-wrapped (POS Settings → Menu → edit item) at 390×560: `.space-y-3` wrapper recognized, sticky + space reservation active, buttons visible ✓.
+- Direct-child regression (RoomBoard add-room) at 390×844: unchanged behaviour ✓.
+- AlertDialog (room drawer → Delete Room): flex layout ✓, sticky footer, both buttons visible; **390×300 stress** — dialog scrolls (276px cap), buttons pinned at viewport bottom, scroll-end leaves description fully above the bar (166 ≤ 182) ✓; desktop 1280×800 clean, footer flush with dialog bottom ✓.
+- Desktop 1280×800 form-wrapped dialog: 512px wide, footer flush (-24px bleed, 12/24px padding), last field clears ✓.
+- VLM screenshot audit (4 shots + 2 zoomed crops): all footers/buttons visible, no content hidden, single clean divider (initial "double border"/"gray band" impressions disproved on zoomed crops — they're the amenity-chip borders and the intended border-top) ✓.
+- `bun run lint` 0 errors (224 warnings, none from touched files); dev.log clean; no console/page errors.
+
+**Shipped:** globals.css + alert-dialog.tsx.

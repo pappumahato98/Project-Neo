@@ -387,11 +387,30 @@ body {
    flowed UNDER the opaque stuck bar and were clipped with NO way to
    scroll them out, because the bar follows the scroll. Inline negative
    margins keep the horizontal edge-to-edge bleed; vertical space now
-   comes from the container rule below. */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) {
+   comes from the container rule below.
+
+   Wrapper shapes (responsive gap): the footer must also stick when it
+   is NOT a direct child of DialogContent. Two authoring patterns exist
+   in the codebase — <form> dialogs (the footer is the last child of a
+   <form> so Enter submits and type=submit works: AddRoomDialog,
+   RoomTypesView, POS TicketDialogs ×12) and component-wrapped forms
+   (a child component returns <div>…fields…<DialogFooter/></div>:
+   RestrictionsView edit form, POS SettingsView item form). Without
+   these selectors those 14 dialogs silently lost the sticky bar —
+   Save/Cancel scrolled below the fold on phones/short viewports while
+   every other dialog kept it. Sticky positions against the scrollport
+   regardless of the intermediate wrapper (neither form nor div is a
+   scroll container), so behaviour is identical to the direct-child
+   shape. Do NOT broaden to a bare descendant selector — tab panels
+   and future nested wrappers must not inherit the bar. */
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]),
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> form > [data-slot="dialog-footer"]),
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]) {
   padding-bottom: 0;
 }
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
   position: sticky;
   bottom: 0;
   margin-inline: -1rem;
@@ -403,10 +422,36 @@ body {
   box-shadow: 0 -4px 12px -6px oklch(0 0 0 / 15%);
 }
 @media (min-width: 640px) {
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
     margin-inline: -1.5rem;
     padding: 0.75rem 1.5rem;
   }
+}
+
+/* ─── Alert dialogs: same sticky action footer ───
+   AlertDialogContent is flex-col (grid items cannot stick — their
+   constraint rect is their own grid area, so a sticky footer in an
+   auto row just sits there). Long confirmations (delete room, cancel
+   IRD invoice, bulk actions) pushed Cancel/Delete below the fold on
+   phones exactly like the form dialogs above. Alert padding is p-6 at
+   EVERY breakpoint (no sm: variant), so one rule with -1.5rem margins
+   covers both sizes — no media query needed. All 26 AlertDialogFooter
+   usages are last children, so the space-reservation flow is safe. */
+[data-slot="alert-dialog-content"]:has(> [data-slot="alert-dialog-footer"]) {
+  padding-bottom: 0;
+}
+[data-slot="alert-dialog-content"] > [data-slot="alert-dialog-footer"] {
+  position: sticky;
+  bottom: 0;
+  margin-inline: -1.5rem;
+  padding: 0.75rem 1.5rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  z-index: 1;
+  box-shadow: 0 -4px 12px -6px oklch(0 0 0 / 15%);
 }
 
 /* ─── Dialogs: hard visual-viewport cap below lg ───
