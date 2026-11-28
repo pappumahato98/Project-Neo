@@ -453,6 +453,34 @@ export function TerminalView({
 
   const orderSectionRef = React.useRef<HTMLElement | null>(null)
 
+  // ── mobile order bar — scroll-triggered visibility (user request) ──
+  // The bar appears ONLY once the user scrolls: at the top the workspace
+  // sits naturally and a floating bar just eats screen space below the
+  // content; scrolling into the menu/ticket is exactly when the total +
+  // Confirm Payment need to be within thumb reach again. Hysteresis
+  // (show > 40px, hide ≤ 12px) stops flicker around the threshold, and
+  // rAF throttling keeps the passive scroll listener cheap. <lg only —
+  // on ≥lg the document never scrolls (locked shell), so scrollY stays 0
+  // and the bar (lg:hidden) never mounts its visible state anyway.
+  const [orderBarShown, setOrderBarShown] = React.useState(false)
+  React.useEffect(() => {
+    let raf = 0
+    const onScroll = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const y = window.scrollY
+        setOrderBarShown((shown) => (shown ? y > 12 : y > 40))
+      })
+    }
+    onScroll() // sync with restored scroll position on mount
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [])
+
   // ── left column — Table / Customer Info tabs ──
   type LeftTab = 'table' | 'customer'
   const [leftTab, setLeftTab] = React.useState<LeftTab>('table')
@@ -3794,8 +3822,16 @@ export function TerminalView({
         </section>
       </div>
 
-      {/* ── mobile order bar — total + Confirm Payment always reachable ── */}
-      <div className="sticky bottom-0 z-20 -mx-3 pb-2 pt-2 lg:hidden" style={{ background: 'linear-gradient(to top, var(--background) 60%, transparent)' }}>
+      {/* ── mobile order bar — scroll-triggered (user request): hidden at
+          the top of the page, slides in once the user scrolls so the
+          total + Confirm Payment stay within thumb reach while browsing
+          the menu/ticket. Unmounted (not faded) when hidden so it takes
+          NO space in the flow at all. ── */}
+      {orderBarShown && (
+        <div
+          className="sticky bottom-0 z-20 -mx-3 pb-2 pt-2 animate-in fade-in slide-in-from-bottom-6 duration-300 lg:hidden"
+          style={{ background: 'linear-gradient(to top, var(--background) 60%, transparent)' }}
+        >
         <div className="flex items-center gap-3 rounded-2xl border border-border bg-card/95 px-3.5 py-2.5 shadow-lg backdrop-blur">
           <button className="min-w-0 flex-1 text-left" onClick={scrollToOrder} aria-label="View order details">
             <p className="truncate text-[11px] text-muted-foreground">
@@ -3813,7 +3849,8 @@ export function TerminalView({
             Confirm Payment
           </Button>
         </div>
-      </div>
+        </div>
+      )}
 
       {/* ── dialogs ── */}
       <PaymentSheet

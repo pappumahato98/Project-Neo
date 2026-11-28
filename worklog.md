@@ -1923,3 +1923,24 @@ E2E verified in browser (zero page errors, zero console errors):
 **En route:** dev server had the stale-`@prisma/client` sandbox-reset condition again → `bunx prisma generate` + restart (worklog Session 44 remedy).
 
 **Shipped:** TerminalView.tsx (1 line of classes + comment).
+
+## Session 47 — POS order bar: scroll-triggered visibility (Nov 28, "i mean when scrolled then show sticky footer button")
+
+**Clarification of Session 46:** the user's intent for the footer picture wasn't only the dead space — the mobile order bar should APPEAR ONLY WHEN SCROLLED. At the top of the terminal the bar just floats over/eats space; the total + Confirm Payment only need thumb reach once the user is scrolling through the menu/ticket.
+
+**Fix (TerminalView.tsx):**
+- New `orderBarShown` state + passive scroll listener (rAF-throttled) with **hysteresis** — shows past 40px, hides at ≤12px, so the bar never flickers around the threshold; `onScroll()` runs once on mount to sync with restored scroll position.
+- The bar now conditionally renders: unmounted when hidden (takes ZERO flow space — stronger than fading, which would still reserve its slot), and mounts with `animate-in fade-in slide-in-from-bottom-6 duration-300` for the slide-up reveal.
+- No desktop concern: ≥lg the locked shell means `window.scrollY` stays 0 and the bar is `lg:hidden` anyway.
+
+**Verified (agent-browser, 390×844):**
+- At top (scrollY 0): bar not in DOM ✓.
+- Scroll to 300px: bar in DOM, `stuckAtViewportBottom` (bottom 844 = viewport), `animation: enter` running ✓.
+- 20px (between thresholds, previously shown): stays visible — no flicker ✓.
+- Back to 0: unmounts ✓.
+- Scroll end: settles at flow position, 12px page inset below, Confirm Payment visible + enabled ✓.
+- Desktop 1280×800: bar never mounts ✓.
+- VLM flagged "clipped Rs total" again — disproven by hit-test: the dark circle is the **Next.js Dev Tools badge** (36×36 at x:20 y:788, inside `<nextjs-portal>` shadow DOM, dev-only; the price `P` element is intact at 23px height, no overflow clipping). Same false positive as Session 46.
+- `bun run lint` 0 errors (224 warnings unchanged).
+
+**Shipped:** TerminalView.tsx (scroll state + effect, conditional bar render with slide-in).
