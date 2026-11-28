@@ -293,6 +293,17 @@ export function LoginPage() {
     }
   }, [isAuthenticated])
 
+  // Navigate to the app once authenticated — the app shell (and the inline
+  // login → shell swap) lives at "/", this route has none. One effect covers
+  // every success path (direct login, 503/schema retry, 2FA verify) and
+  // bounces already-authenticated visitors off the login route. A hard
+  // navigation is intentional: the auth store is localStorage-persisted, so
+  // "/" rehydrates straight into the app shell.
+  React.useEffect(() => {
+    if (!isAuthenticated) return
+    window.location.assign('/')
+  }, [isAuthenticated])
+
   // Load remembered email on mount
   React.useEffect(() => {
     try {

@@ -75,8 +75,40 @@ nginx/
 scripts/
 ├── build-nginx-user.sh                     # Reproducible sandbox build + config deploy
 ├── nginx-manager.sh                        # start|stop|restart|reload|status|test|deploy
+├── services-manager.sh                     # Backend-chain ops: status/start/stop/restart/health/logs
 └── setup-nginx.sh                          # Production (root) installer: apt nginx + configs + systemd
 ```
+
+## Backend Verification & Recovery
+
+The backend chain is four processes behind nginx:
+
+```
+nginx :8080 → Next.js :3000 → realtime :3004 · notification :3005 · report :3006
+```
+
+`scripts/services-manager.sh` is the one-command ops tool for the whole chain
+(the in-app mesh supervisor in `src/instrumentation-node.ts` recovers dead
+sidecars too, but can lag up to ~5 min with backoff and cannot run when the
+Next.js process itself is down):
+
+```bash
+bash scripts/services-manager.sh status   # port/pid/health table for all 5 components
+bash scripts/services-manager.sh health   # 8 end-to-end checks THROUGH nginx :8080
+bash scripts/services-manager.sh start    # idempotent recovery of any down mini-service
+bash scripts/services-manager.sh logs     # tail mesh logs (/tmp/<service>.log)
+```
+
+The `health` suite verifies the full round trip through the proxy: page 200,
+`/api/ping`, `/health` alias, POST login round-trip (401 with JSON = the whole
+stack works), **WebSocket 101 upgrade** on `/socket.io/`, gzip, single
+`X-Frame-Options`, hidden-file 403. Reading failures:
+
+| Symptom | Meaning |
+|---|---|
+| `502`/`504` | a backend process is down → `status` + `start` |
+| WS check fails | realtime service `:3004` specifically |
+| everything `429` | rate-limit zone tripped — wait 60 s |
 
 ## Quick Start
 
@@ -225,14 +257,25 @@ The SSL configuration follows **Mozilla Modern** recommendations:
 
 ## Static File Caching Strategy
 
-| Path / File Type | Cache Duration | Rationale |
-|-----------------|----------------|-----------|
-| `/_next/static/*` | 1 year (immutable) | Content-hashed filenames |
-| `/_next/image` | 7 days | Optimized images |
-| `*.ico, *.jpg, *.png, *.svg, *.woff2` etc. | 1 year (immutable) | Static assets |
-| HTML pages | No cache | Always fresh content |
+| Path / File Type | Production | Sandbox (dev backend) |
+|-----------------|----------------|------------------------|
+| `/_next/static/*` | 1 year, immutable | **No forced caching** |
+| `/_next/image` | 7 days | **No forced caching** |
+| `*.ico, *.jpg, *.png, *.svg, *.woff2` etc. | 1 year, immutable | ETag revalidation |
+| HTML pages | No cache | No cache |
 
-The `immutable` directive tells browsers never to revalidate within the cache period, since Next.js static assets include content hashes in filenames.
+**Production** may use `immutable` because `next build` emits content-hashed
+filenames — a changed file gets a new URL, so a pinned cache entry can never
+go stale. Each location sets **one** authoritative
+`Cache-Control: public, max-age=…, immutable` header (never `expires` +
+`add_header` together — nginx would emit two conflicting `Cache-Control`
+headers).
+
+**Sandbox must NOT**: the dev server (Turbopack) serves chunks under **stable
+filenames whose content changes on every edit**. Pinning them immutable froze
+stale JavaScript in browsers behind the proxy — edits appeared to "not work"
+until a hard cache reset. The sandbox site config therefore forwards the dev
+server's own headers (`no-cache, must-revalidate` + weak ETag → cheap 304s).
 
 ## WebSocket / Socket.io Support
 
@@ -271,6 +314,12 @@ The `security-headers.conf` snippet applies comprehensive security headers:
 | `Permissions-Policy` | Restrict features | Limit browser API access |
 | `Cross-Origin-Opener-Policy` | `same-origin` | Cross-origin isolation |
 | `Cross-Origin-Resource-Policy` | `same-origin` | Prevent CORB attacks |
+
+**Deduplication**: the Next.js app sends its own copies of most of these
+(from `next.config.ts`). The snippet's `proxy_hide_header` directives strip
+the upstream copies so clients receive exactly **one** of each header — the
+proxy is the single source of truth. Without this, browsers received doubled
+headers (and two *different* CSPs, whose intersection browsers enforce).
 
 ### Content Security Policy
 
