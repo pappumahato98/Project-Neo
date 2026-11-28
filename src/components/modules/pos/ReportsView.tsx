@@ -4,14 +4,18 @@
  * ReportsView — the POS report center.
  *
  * Every report the F&B / audit team needs:
+ *   • Overview Dashboard (range analytics with recharts: trend, order-type
+ *     mix, hourly curve, payment mix, categories, outlets, top items)
  *   • Daily Summary + Ticket Analyzer (live dashboards)
- *   • Bill / Item / Category wise, Settlement, Complementary,
- *     Discounted, Cancel, Void, Staff Sales, Day Book and the
- *     Nepali-standard Sales Register (VAT book with BS dates)
+ *   • Bill / Item / Category / Order-Type wise, Settlement, Complementary,
+ *     Discounted, Cancel, Void, Reasons Analysis, Staff Sales, Day Book,
+ *     Z-Reading (server × day) and the Nepali-standard Sales Register
  *
- * All tabular reports come from GET /api/pos/reports?type=… and are
- * CSV-exportable. Money via fmt(), dates pre-formatted (BS dates arrive
- * as strings in the rows).
+ * Detail filters (user request — richer reports): every report slices by
+ * SERVER, ORDER TYPE and PAYMENT METHOD on top of date range + outlet.
+ * All tabular reports come from GET /api/pos/reports?type=… and export to
+ * CSV and Excel (the overview exports its full analytics payload). Money
+ * via fmt(), dates pre-formatted (BS dates arrive as strings in the rows).
  */
 
 import * as React from 'react'
@@ -19,9 +23,14 @@ import { toast } from 'sonner'
 import {
   Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
   CreditCard, BedDouble, NotebookPen, Download, BarChart3, Timer, Clock, Users,
-  Store, ChefHat, Search,
+  Store, ChefHat, Search, FileSpreadsheet, Utensils,
 } from 'lucide-react'
+import {
+  Area, Bar as RBar, BarChart, CartesianGrid, Cell, ComposedChart, Legend,
+  Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts'
 import { cn } from '@/lib/utils'
+import { exportToExcel } from '@/lib/export-excel'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -38,6 +47,7 @@ import {
   type BillWiseRow, type ItemWiseRow, type CategoryWiseRow, type SettlementRow,
   type ComplementaryRow, type DiscountedRow, type CancelRow, type VoidRow,
   type StaffSalesRow, type DayBookRow, type SalesRegisterRow,
+  type OrderTypeRow, type ReasonRow, type ZReadingRow, type OverviewTotals,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
@@ -64,15 +74,33 @@ const PAYMENT_META: Record<string, { label: string; icon: React.ElementType; col
   unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-slate-400' },
 }
 
+/** hex twins of PAYMENT_META colors — recharts / inline bar fills can't
+ *  consume Tailwind classes */
+const PAYMENT_HEX: Record<string, string> = {
+  cash: '#10b981', card: '#14b8a6', wallet_bank: '#06b6d4',
+  credit: '#f59e0b', room_charge: '#8b5cf6',
+}
+
+const CHART_COLORS = ['#f97316', '#10b981', '#14b8a6', '#8b5cf6', '#f59e0b', '#06b6d4', '#f43f5e', '#94a3b8']
+
 const TH = 'whitespace-nowrap px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 const THR = 'whitespace-nowrap px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 const TD = 'whitespace-nowrap px-3 py-2'
 const TDR = 'whitespace-nowrap px-3 py-2 text-right tabular-nums'
 const TF = 'sticky bottom-0 z-10 whitespace-nowrap bg-card px-3 py-2 text-right text-[11px] font-bold tabular-nums border-t border-border'
 
-function todayStr(): string {
-  const d = new Date()
+function isoStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function daysAgo(n: number): Date {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  return d
+}
+
+function todayStr(): string {
+  return isoStr(new Date())
 }
 
 export function ReportsView() {
@@ -80,24 +108,94 @@ export function ReportsView() {
   const pid = activeProperty?.id
   const terminal = useTerminalData(pid)
 
-  const [typeId, setTypeId] = React.useState<ReportTypeId>('daily')
-  const [from, setFrom] = React.useState(todayStr())
+  // Overview Dashboard is the landing report (user request — richer POS
+  // reports); its natural window is the last 7 days, so that's the default
+  // range too (a single-day trend chart is pointless).
+  const [typeId, setTypeId] = React.useState<ReportTypeId>('overview')
+  const [from, setFrom] = React.useState(isoStr(daysAgo(6)))
   const [to, setTo] = React.useState(todayStr())
   const [outletId, setOutletId] = React.useState('all')
+  // detail filters (user request): server / order type / payment method —
+  // applied to every report type on top of date range + outlet
+  const [server, setServer] = React.useState('all')
+  const [orderType, setOrderType] = React.useState('all')
+  const [paymentMethod, setPaymentMethod] = React.useState('all')
 
   const isDashboard = typeId === 'daily' || typeId === 'analyzer'
   // when a dashboard type is selected, park the report query on 'daily' so the
   // hook stays unconditional but disabled (useReportData skips type 'daily')
-  const reportQ = useReportData(pid, { type: isDashboard ? 'daily' : typeId, from, to, outletId })
+  const reportQ = useReportData(pid, {
+    type: isDashboard ? 'daily' : typeId,
+    from, to, outletId,
+    server, orderType, paymentMethod,
+  })
 
   const outlets = terminal.data?.outlets ?? []
   const activeType = ALL_REPORT_TYPES.find((t) => t.id === typeId)
+
+  // server roster from the last response — scoped to outlet+date BEFORE the
+  // server filter, so the dropdown options never collapse while filtering;
+  // the active selection is kept visible even if it fell out of scope
+  const serverOptions = React.useMemo(() => {
+    const list = reportQ.data?.meta.servers ?? []
+    return server !== 'all' && !list.includes(server) ? [...list, server] : list
+  }, [reportQ.data?.meta.servers, server])
 
   function exportCsv() {
     if (!reportQ.data) return
     const rows = reportCsv(typeId as ReportType, reportQ.data)
     downloadCsv(`pos-report-${typeId}-${from}-to-${to}.csv`, rows)
     toast.success(`${activeType?.label ?? 'Report'} exported — ${rows.length - 1} row(s)`)
+  }
+
+  /** Excel export (user request) — table types reuse the CSV builder;
+   *  the overview dumps its full analytics payload as sectioned sheets. */
+  async function exportExcel() {
+    if (!reportQ.data) return
+    const filename = `pos-report-${typeId}-${from}-to-${to}`
+    try {
+      if (typeId === 'overview') {
+        const t = reportQ.data.totals as unknown as OverviewTotals
+        const rows: (string | number | null)[][] = []
+        const section = (title: string, header: string[], data: (string | number | null)[][]) => {
+          rows.push([title], header, ...data, [])
+        }
+        section('KPIs', ['Metric', 'Value'], [
+          ['Gross sales', t.kpis.grossSales], ['Discounts', t.kpis.discounts],
+          ['Service charge', t.kpis.serviceCharge], ['VAT collected', t.kpis.vat],
+          ['Net revenue', t.kpis.netRevenue], ['Total collected', t.kpis.totalCollected],
+          ['Orders', t.kpis.orders], ['Average ticket', t.kpis.avgTicket],
+          ['Covers', t.kpis.covers], ['Items sold', t.kpis.itemsSold],
+        ])
+        section('Daily trend', ['Date', 'BS date', 'Revenue', 'Orders', 'Net'],
+          t.trend.map((r) => [r.date, r.bsDate, r.revenue, r.orders, r.net]))
+        section('Order types', ['Type', 'Orders', 'Revenue', 'Covers', 'Avg ticket'],
+          t.byOrderType.map((r) => [ORDER_TYPE_LABEL[r.orderType] ?? r.orderType, r.orders, r.revenue, r.covers, r.avgTicket]))
+        section('Payment mix', ['Method', 'Transactions', 'Amount'],
+          t.byPayment.map((r) => [PAYMENT_METHOD_MAP[r.method]?.label ?? r.method, r.count, r.amount]))
+        section('Categories', ['Category', 'Quantity', 'Revenue'],
+          t.byCategory.map((r) => [r.category, r.quantity, r.revenue]))
+        section('Outlets', ['Outlet', 'Orders', 'Revenue'],
+          t.byOutlet.map((r) => [r.outletName, r.orders, r.revenue]))
+        section('Top items', ['Item', 'Quantity', 'Revenue'],
+          t.topItems.map((r) => [r.name, r.quantity, r.revenue]))
+        await exportToExcel(['Section', 'Detail'], rows, filename, {
+          sheetName: 'Overview',
+          title: `POS Overview — ${from} → ${to}`,
+        })
+      } else {
+        const [headers, ...dataRows] = reportCsv(typeId as ReportType, reportQ.data)
+        await exportToExcel(
+          headers as string[],
+          dataRows as (string | number | null | undefined)[][],
+          filename,
+          { sheetName: (activeType?.label ?? 'Report').slice(0, 28) },
+        )
+      }
+      toast.success(`${activeType?.label ?? 'Report'} exported to Excel`)
+    } catch {
+      toast.error('Excel export failed — try again')
+    }
   }
 
   return (
@@ -160,15 +258,94 @@ export function ReportsView() {
           </SelectContent>
         </Select>
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="ml-auto gap-1.5"
-          onClick={exportCsv}
-          disabled={isDashboard || !reportQ.data || reportQ.data.rows.length === 0}
-        >
-          <Download className="size-3.5" /> Export CSV
-        </Button>
+        {/* detail filters (user request — richer reports): server / order
+            type / payment method + quick range chips; hidden on the two
+            dashboards that carry their own range semantics */}
+        {!isDashboard && (
+          <>
+            <Select value={server} onValueChange={setServer}>
+              <SelectTrigger className="h-8 w-[150px] text-xs">
+                <Users className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Server" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All servers</SelectItem>
+                {serverOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+              </SelectContent>
+            </Select>
+
+            <Select value={orderType} onValueChange={setOrderType}>
+              <SelectTrigger className="h-8 w-[150px] text-xs">
+                <Utensils className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Order type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All order types</SelectItem>
+                {Object.entries(ORDER_TYPE_LABEL).map(([v, label]) => (
+                  <SelectItem key={v} value={v}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+              <SelectTrigger className="h-8 w-[150px] text-xs">
+                <Wallet className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Payment" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All payments</SelectItem>
+                {(['cash', 'card', 'wallet_bank', 'credit', 'room_charge'] as const).map((m) => (
+                  <SelectItem key={m} value={m}>{PAYMENT_METHOD_MAP[m]?.label ?? m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* quick range chips — on the overview view the panel carries its
+                own chips next to the meta line, so these render only for the
+                table reports (no duplication) */}
+            {typeId !== 'overview' && (
+              <div className="flex gap-1.5">
+                {([['Today', 0], ['7d', 6], ['14d', 13], ['30d', 29]] as const).map(([label, back]) => {
+                  const f = isoStr(daysAgo(back))
+                  const t = todayStr()
+                  return (
+                    <button
+                      key={label}
+                      onClick={() => { setFrom(f); setTo(t) }}
+                      className={cn(
+                        'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                        from === f && to === t ? 'border-orange-400 bg-orange-500 text-white' : 'border-border text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="flex gap-1.5 lg:ml-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={exportCsv}
+            disabled={isDashboard || typeId === 'overview' || !reportQ.data || reportQ.data.rows.length === 0}
+          >
+            <Download className="size-3.5" /> CSV
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => void exportExcel()}
+            disabled={isDashboard || !reportQ.data || (typeId !== 'overview' && reportQ.data.rows.length === 0)}
+          >
+            <FileSpreadsheet className="size-3.5" /> Excel
+          </Button>
+        </div>
       </div>
 
       {/* ── content ── */}
@@ -179,6 +356,19 @@ export function ReportsView() {
       ) : typeId === 'analyzer' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           <AnalyzerPanel pid={pid} range={from === to ? 'today' : '7d'} rangeLabel={from === to ? 'today' : `last 7 days (${from} → ${to})`} />
+        </div>
+      ) : typeId === 'overview' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <OverviewPanel
+            data={reportQ.data}
+            isLoading={reportQ.isLoading}
+            isError={reportQ.isError}
+            error={reportQ.error}
+            onRetry={() => void reportQ.refetch()}
+            from={from}
+            to={to}
+            onRange={(f, t) => { setFrom(f); setTo(t) }}
+          />
         </div>
       ) : (
         <ReportTablePanel
@@ -560,6 +750,304 @@ function AnalyzerPanel({ pid, range, rangeLabel }: { pid: string | undefined; ra
   )
 }
 
+// ─── Overview Dashboard (range analytics with charts) ────────────
+
+/** labeled horizontal bar list — payment mix / categories / outlets */
+function StatBars({ rows, color = '#f97316' }: {
+  rows: { label: string; sub?: string; amount: number; color?: string }[]
+  color?: string
+}) {
+  const max = Math.max(...rows.map((r) => r.amount), 1)
+  const total = rows.reduce((s, r) => s + r.amount, 0) || 1
+  return (
+    <CardContent className="space-y-2.5">
+      {rows.map((r) => (
+        <div key={r.label}>
+          <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+            <span className="min-w-0 truncate font-medium">
+              {r.label} {r.sub && <span className="text-muted-foreground">· {r.sub}</span>}
+            </span>
+            <span className="shrink-0 font-semibold">
+              {fmt(r.amount)} <span className="font-normal text-muted-foreground">({Math.round((r.amount / total) * 100)}%)</span>
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <div className="h-full rounded-full" style={{ width: `${(r.amount / max) * 100}%`, background: r.color ?? color }} />
+          </div>
+        </div>
+      ))}
+      {rows.length === 0 && <Empty label="No data in this range" />}
+    </CardContent>
+  )
+}
+
+const TIP_STYLE = {
+  fontSize: 11,
+  borderRadius: 8,
+  border: '1px solid var(--border)',
+  background: 'var(--card)',
+  color: 'var(--card-foreground)',
+} as const
+
+function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onRange }: {
+  data: ReportResponse | undefined
+  isLoading: boolean
+  isError?: boolean
+  error?: unknown
+  onRetry?: () => void
+  from: string
+  to: string
+  onRange: (from: string, to: string) => void
+}) {
+  if (isError) {
+    return <ErrorState message={error instanceof Error ? error.message : undefined} onRetry={onRetry} retryLabel="Reload overview" />
+  }
+
+  // keepPreviousData guard (user-visible crash fix): the app-wide QueryClient
+  // keeps the previous query's data as placeholderData, so right after a
+  // report-type switch this panel briefly receives the OLD report's response
+  // (bill rows, order-type totals…). Validate the overview payload's shape
+  // and keep the skeleton until the real fetch lands — casting a foreign
+  // totals object crashed on `.trend.map`.
+  const t = data?.type === 'overview' ? data.totals as unknown as OverviewTotals : undefined
+  if (isLoading || !data || !t || !t.kpis || !Array.isArray(t.trend)) {
+    return (
+      <div className="space-y-3 pb-2">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[76px] rounded-2xl" />)}
+        </div>
+        <Skeleton className="h-64 rounded-2xl" />
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Skeleton className="h-56 rounded-2xl" />
+          <Skeleton className="h-56 rounded-2xl" />
+        </div>
+        <p className="text-center text-xs text-muted-foreground" role="status" aria-busy="true">
+          Crunching the range…
+        </p>
+      </div>
+    )
+  }
+
+  const k = t.kpis
+
+  const trendChart = t.trend.map((r) => ({
+    ...r,
+    label: new Date(`${r.date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+  }))
+  const pieData = t.byOrderType.map((r) => ({
+    name: ORDER_TYPE_LABEL[r.orderType] ?? r.orderType,
+    value: r.revenue,
+  }))
+  const kFmt = (v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))
+
+  return (
+    <div className="space-y-3 pb-2">
+      {/* range chips + meta */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex gap-1.5">
+          {([['Today', 0], ['7d', 6], ['14d', 13], ['30d', 29]] as const).map(([label, back]) => {
+            const f = isoStr(daysAgo(back))
+            const tt = todayStr()
+            return (
+              <button
+                key={label}
+                onClick={() => onRange(f, tt)}
+                className={cn(
+                  'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                  from === f && to === tt ? 'border-orange-400 bg-orange-500 text-white' : 'border-border text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+        <p className="ml-auto text-[11px] text-muted-foreground">
+          {from} → {to} · closed &amp; refunded orders · refunds negate the payment mix · generated {fmtDateTime(data.meta.generatedAt)}
+        </p>
+      </div>
+
+      {k.orders === 0 ? (
+        <EmptyState
+          icon={BarChart3}
+          title="No sales in this range"
+          description="Try a wider date range, another outlet, or clear the server / type / payment filters."
+        />
+      ) : (
+        <>
+          {/* KPI cards */}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Kpi icon={Wallet} label="Gross sales" value={fmt(k.grossSales)} accent="text-orange-600" />
+            <Kpi icon={BadgePercent} label="Discounts" value={fmt(k.discounts)} accent="text-rose-600" />
+            <Kpi icon={Percent} label="VAT collected" value={fmt(k.vat)} accent="text-teal-600" />
+            <Kpi icon={TrendingUp} label="Net revenue" value={fmt(k.netRevenue)} accent="text-emerald-600" />
+            <Kpi icon={Banknote} label="Total collected" value={fmt(k.totalCollected)} accent="text-amber-600" />
+            <Kpi icon={Receipt} label="Orders" value={String(k.orders)} accent="text-violet-600" />
+            <Kpi icon={BarChart3} label="Avg ticket" value={fmt(k.avgTicket)} accent="text-cyan-600" />
+            <Kpi icon={Users} label="Covers" value={String(k.covers)} accent="text-fuchsia-600" sub={`${k.itemsSold} items sold`} />
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            {/* revenue trend */}
+            <Card className="lg:col-span-2">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <TrendingUp className="size-4 text-muted-foreground" /> Revenue trend
+                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">daily revenue (area) with order count (line)</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={trendChart} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
+                      <YAxis yAxisId="rev" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={52} tickFormatter={kFmt} />
+                      <YAxis yAxisId="cnt" orientation="right" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={28} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={TIP_STYLE}
+                        formatter={(value, name) => [name === 'Revenue' && typeof value === 'number' ? fmt(value) : String(value), name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Area yAxisId="rev" type="monotone" dataKey="revenue" name="Revenue" stroke="#f97316" fill="#f97316" fillOpacity={0.12} strokeWidth={2} />
+                      <Line yAxisId="cnt" type="monotone" dataKey="orders" name="Orders" stroke="#14b8a6" strokeWidth={2} dot={false} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* order-type donut */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <Utensils className="size-4 text-muted-foreground" /> Order-type mix
+                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">share of revenue</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={pieData} dataKey="value" nameKey="name" innerRadius="52%" outerRadius="78%" paddingAngle={2} strokeWidth={0}>
+                        {pieData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={TIP_STYLE}
+                        formatter={(value, name) => [typeof value === 'number' ? fmt(value) : String(value), name]}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* hourly curve */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <Clock className="size-4 text-muted-foreground" /> Sales by hour
+                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">aggregated over the range</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={t.hourly} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="hour" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={1} tickFormatter={(h) => `${h}`} />
+                      <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={52} tickFormatter={kFmt} />
+                      <Tooltip
+                        contentStyle={TIP_STYLE}
+                        labelFormatter={(h) => `${h}:00 – ${h}:59`}
+                        formatter={(value, name) => [typeof value === 'number' ? fmt(value) : String(value), name]}
+                      />
+                      <RBar dataKey="revenue" name="Revenue" fill="#f97316" radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* payment mix */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <Wallet className="size-4 text-muted-foreground" /> Payment mix
+                </CardTitle>
+              </CardHeader>
+              <StatBars
+                rows={t.byPayment.map((p) => ({
+                  label: PAYMENT_META[p.method]?.label ?? p.method,
+                  sub: `${p.count} txn`,
+                  amount: p.amount,
+                  color: PAYMENT_HEX[p.method] ?? '#94a3b8',
+                }))}
+              />
+            </Card>
+
+            {/* categories */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <Store className="size-4 text-muted-foreground" /> Sales by category
+                </CardTitle>
+              </CardHeader>
+              <StatBars rows={t.byCategory.map((c, i) => ({
+                label: c.category,
+                sub: `×${c.quantity}`,
+                amount: c.revenue,
+                color: CHART_COLORS[i % CHART_COLORS.length],
+              }))} />
+            </Card>
+
+            {/* top items */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <ChefHat className="size-4 text-muted-foreground" /> Top sellers
+                  <span className="ml-1 text-[11px] font-normal text-muted-foreground">top 10</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5">
+                {t.topItems.map((it, i) => (
+                  <div key={it.name} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                    <span className={cn(
+                      'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                      i === 0 ? 'bg-orange-500 text-white' : 'bg-muted text-muted-foreground',
+                    )}>
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{it.name}</span>
+                    <span className="text-muted-foreground">×{it.quantity}</span>
+                    <span className="font-semibold">{fmt(it.revenue)}</span>
+                  </div>
+                ))}
+                {t.topItems.length === 0 && <Empty label="No items sold" />}
+              </CardContent>
+            </Card>
+
+            {/* outlets */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-1.5 text-sm">
+                  <Store className="size-4 text-muted-foreground" /> Revenue by outlet
+                </CardTitle>
+              </CardHeader>
+              <StatBars rows={t.byOutlet.map((o) => ({
+                label: o.outletName,
+                sub: `${o.orders} orders`,
+                amount: o.revenue,
+              }))} />
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 // ─── Tabular reports ──────────────────────────────────────────────
 
 function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outletName }: {
@@ -582,7 +1070,10 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
     )
   }
 
-  if (isLoading || !data) {
+  // keepPreviousData guard: on a type switch the query briefly carries the
+  // previous report's response (same reason as OverviewPanel's guard) — wait
+  // for the payload that matches this table instead of casting foreign rows.
+  if (isLoading || !data || data.type !== type) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         <Skeleton className="h-10 w-2/3 rounded-xl" />
@@ -742,6 +1233,74 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
                 <td className={TF} colSpan={2}>{rows.length} category(ies)</td>
                 <td className={TF}>{sum((r) => r.quantity)}</td>
                 <td className={TF}>{fmt(sum((r) => r.revenue))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'order-type': {
+      const rows = data.rows as OrderTypeRow[]
+      const sum = (fn: (r: OrderTypeRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Order Type</th>
+              <th className={THR}>Orders</th>
+              <th className={THR}>Covers</th>
+              <th className={THR}>Items</th>
+              <th className={THR}>Gross</th>
+              <th className={THR}>Disc</th>
+              <th className={THR}>Svc</th>
+              <th className={THR}>VAT</th>
+              <th className={THR}>Net</th>
+              <th className={THR}>Total</th>
+              <th className={THR}>Avg Ticket</th>
+              <th className={THR}>Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.orderType} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-medium'}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Utensils className="size-3.5 text-muted-foreground" />
+                    {ORDER_TYPE_LABEL[r.orderType] ?? r.orderType}
+                  </span>
+                </td>
+                <td className={TDR}>{r.orders}</td>
+                <td className={TDR}>{r.covers}</td>
+                <td className={TDR}>{r.items}</td>
+                <td className={TDR}>{fmt(r.gross)}</td>
+                <td className={TDR + ' text-rose-600'}>{r.discount > 0 ? `−${fmt(r.discount)}` : '—'}</td>
+                <td className={TDR}>{r.serviceCharge > 0 ? fmt(r.serviceCharge) : '—'}</td>
+                <td className={TDR}>{fmt(r.tax)}</td>
+                <td className={TDR}>{fmt(r.net)}</td>
+                <td className={TDR + ' font-semibold'}>{fmt(r.total)}</td>
+                <td className={TDR}>{fmt(r.avgTicket)}</td>
+                <td className={TDR + ' text-muted-foreground'}>{r.pctOfRevenue}%</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={12} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF}>{rows.length} type(s)</td>
+                <td className={TF}>{sum((r) => r.orders)}</td>
+                <td className={TF}>{sum((r) => r.covers)}</td>
+                <td className={TF}>{sum((r) => r.items)}</td>
+                <td className={TF}>{fmt(sum((r) => r.gross))}</td>
+                <td className={TF + ' text-rose-600'}>−{fmt(sum((r) => r.discount))}</td>
+                <td className={TF}>{fmt(sum((r) => r.serviceCharge))}</td>
+                <td className={TF}>{fmt(sum((r) => r.tax))}</td>
+                <td className={TF}>{fmt(sum((r) => r.net))}</td>
+                <td className={TF}>{fmt(sum((r) => r.total))}</td>
+                <td className={TF}>{fmt(sum((r) => r.total) / Math.max(1, sum((r) => r.orders)))}</td>
+                <td className={TF}>100%</td>
               </tr>
             </tfoot>
           )}
@@ -1012,6 +1571,63 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
       )
     }
 
+    case 'reasons': {
+      const rows = data.rows as ReasonRow[]
+      const totalCount = rows.reduce((s, r) => s + r.count, 0)
+      const totalAmount = rows.reduce((s, r) => s + r.amount, 0)
+      const KIND_STYLE: Record<string, string> = {
+        Discount: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+        Complimentary: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+        'Item Cancel': 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
+        'Order Cancel': 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+        Void: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+        Refund: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
+      }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Kind</th>
+              <th className={TH}>Reason</th>
+              <th className={THR}>Count</th>
+              <th className={THR}>Amount</th>
+              <th className={THR}>Avg</th>
+              <th className={THR}>% of Impact</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={`${r.kind}-${r.reason}-${i}`} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD}>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KIND_STYLE[r.kind] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    {r.kind}
+                  </span>
+                </td>
+                <td className={TD + ' max-w-[280px] truncate font-medium'}>{r.reason}</td>
+                <td className={TDR}>{r.count}</td>
+                <td className={TDR + ' font-semibold text-rose-600'}>{fmt(r.amount)}</td>
+                <td className={TDR + ' text-muted-foreground'}>{fmt(r.amount / Math.max(1, r.count))}</td>
+                <td className={TDR + ' text-muted-foreground'}>{totalAmount > 0 ? Math.round((r.amount / totalAmount) * 100) : 0}%</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={6} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={2}>{rows.length} reason(s)</td>
+                <td className={TF}>{totalCount}</td>
+                <td className={TF + ' text-rose-600'}>{fmt(totalAmount)}</td>
+                <td className={TF}>{fmt(totalAmount / Math.max(1, totalCount))}</td>
+                <td className={TF}>100%</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
     case 'staff-sales': {
       const rows = data.rows as StaffSalesRow[]
       const sum = (fn: (r: StaffSalesRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
@@ -1125,6 +1741,76 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
       )
     }
 
+    case 'z-reading': {
+      const rows = data.rows as ZReadingRow[]
+      const sum = (fn: (r: ZReadingRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date (AD)</th>
+              <th className={TH}>Date (BS)</th>
+              <th className={TH}>Server</th>
+              <th className={THR}>Orders</th>
+              <th className={THR}>Covers</th>
+              <th className={THR}>Gross</th>
+              <th className={THR}>Disc</th>
+              <th className={THR}>VAT</th>
+              <th className={THR}>Total</th>
+              <th className={THR + ' text-emerald-600 dark:text-emerald-400'}>Cash</th>
+              <th className={THR + ' text-teal-600 dark:text-teal-400'}>Card</th>
+              <th className={THR + ' text-cyan-600 dark:text-cyan-400'}>Wallet</th>
+              <th className={THR + ' text-amber-600 dark:text-amber-400'}>Credit</th>
+              <th className={THR + ' text-violet-600 dark:text-violet-400'}>Room</th>
+              <th className={THR + ' text-rose-600 dark:text-rose-400'}>Refunds</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.date}-${r.server}`} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' text-muted-foreground'}>{r.date}</td>
+                <td className={TD}>{r.bsDate}</td>
+                <td className={TD + ' font-medium'}>{r.server}</td>
+                <td className={TDR}>{r.orders}</td>
+                <td className={TDR}>{r.covers}</td>
+                <td className={TDR}>{fmt(r.gross)}</td>
+                <td className={TDR + ' text-rose-600'}>{r.discount > 0 ? `−${fmt(r.discount)}` : '—'}</td>
+                <td className={TDR}>{fmt(r.tax)}</td>
+                <td className={TDR + ' font-semibold'}>{fmt(r.total)}</td>
+                <td className={TDR + ' text-emerald-600 dark:text-emerald-400'}>{r.cash > 0 ? fmt(r.cash) : '—'}</td>
+                <td className={TDR + ' text-teal-600 dark:text-teal-400'}>{r.card > 0 ? fmt(r.card) : '—'}</td>
+                <td className={TDR + ' text-cyan-600 dark:text-cyan-400'}>{r.wallet_bank > 0 ? fmt(r.wallet_bank) : '—'}</td>
+                <td className={TDR + ' text-amber-600 dark:text-amber-400'}>{r.credit > 0 ? fmt(r.credit) : '—'}</td>
+                <td className={TDR + ' text-violet-600 dark:text-violet-400'}>{r.room_charge > 0 ? fmt(r.room_charge) : '—'}</td>
+                <td className={TDR + ' text-rose-600 dark:text-rose-400'}>{r.refunds > 0 ? `−${fmt(r.refunds)}` : '—'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={15} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={3}>{rows.length} shift(s)</td>
+                <td className={TF}>{sum((r) => r.orders)}</td>
+                <td className={TF}>{sum((r) => r.covers)}</td>
+                <td className={TF}>{fmt(sum((r) => r.gross))}</td>
+                <td className={TF + ' text-rose-600'}>−{fmt(sum((r) => r.discount))}</td>
+                <td className={TF}>{fmt(sum((r) => r.tax))}</td>
+                <td className={TF}>{fmt(sum((r) => r.total))}</td>
+                <td className={TF + ' text-emerald-600 dark:text-emerald-400'}>{fmt(sum((r) => r.cash))}</td>
+                <td className={TF + ' text-teal-600 dark:text-teal-400'}>{fmt(sum((r) => r.card))}</td>
+                <td className={TF + ' text-cyan-600 dark:text-cyan-400'}>{fmt(sum((r) => r.wallet_bank))}</td>
+                <td className={TF + ' text-amber-600 dark:text-amber-400'}>{fmt(sum((r) => r.credit))}</td>
+                <td className={TF + ' text-violet-600 dark:text-violet-400'}>{fmt(sum((r) => r.room_charge))}</td>
+                <td className={TF + ' text-rose-600 dark:text-rose-400'}>−{fmt(sum((r) => r.refunds))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
     case 'sales-register': {
       const rows = data.rows as SalesRegisterRow[]
       const sum = (fn: (r: SalesRegisterRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
@@ -1225,6 +1911,16 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
         ...rows.map((r) => [r.outletName, r.category, r.quantity, r.revenue]),
       ]
     }
+    case 'order-type': {
+      const rows = data.rows as OrderTypeRow[]
+      return [
+        ['Order Type', 'Orders', 'Covers', 'Items', 'Gross', 'Discount', 'Service Charge', 'VAT', 'Net', 'Total', 'Avg Ticket', '% Share'],
+        ...rows.map((r) => [
+          ORDER_TYPE_LABEL[r.orderType] ?? r.orderType, r.orders, r.covers, r.items,
+          r.gross, r.discount, r.serviceCharge, r.tax, r.net, r.total, r.avgTicket, `${r.pctOfRevenue}%`,
+        ]),
+      ]
+    }
     case 'settlement': {
       const rows = data.rows as SettlementRow[]
       return [
@@ -1263,6 +1959,13 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
         ...rows.map((r) => [fmtDateTime(r.voidedAt ?? r.createdAt), r.outletName, r.tableNumber, r.billNo, r.value, r.reason, r.serverName]),
       ]
     }
+    case 'reasons': {
+      const rows = data.rows as ReasonRow[]
+      return [
+        ['Kind', 'Reason', 'Count', 'Amount'],
+        ...rows.map((r) => [r.kind, r.reason, r.count, r.amount]),
+      ]
+    }
     case 'staff-sales': {
       const rows = data.rows as StaffSalesRow[]
       return [
@@ -1277,6 +1980,16 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
         ...rows.map((r) => [
           r.date, r.bsDate, r.orders, r.gross, r.discount, r.serviceCharge, r.tax, r.net,
           r.cash, r.card, r.wallet_bank, r.credit, r.room_charge,
+        ]),
+      ]
+    }
+    case 'z-reading': {
+      const rows = data.rows as ZReadingRow[]
+      return [
+        ['Date (AD)', 'Date (BS)', 'Server', 'Orders', 'Covers', 'Gross', 'Discount', 'VAT', 'Net', 'Total', 'Cash', 'Card', 'Wallet', 'Credit', 'Room', 'Refunds'],
+        ...rows.map((r) => [
+          r.date, r.bsDate, r.server, r.orders, r.covers, r.gross, r.discount, r.tax, r.net,
+          r.total, r.cash, r.card, r.wallet_bank, r.credit, r.room_charge, r.refunds,
         ]),
       ]
     }

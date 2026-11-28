@@ -12,11 +12,14 @@ import type {
   DayBookRow,
   DiscountedRow,
   ItemWiseRow,
+  OrderTypeRow,
+  ReasonRow,
   ReportMeta,
   SalesRegisterRow,
   SettlementRow,
   StaffSalesRow,
   VoidRow,
+  ZReadingRow,
 } from '@/components/modules/pos/pos-data'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -28,17 +31,33 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *     rows: […], totals: { … } }
  *
  * Report types:
+ *   overview        — chart dashboard over the range (trend, order-type
+ *                     mix, hourly curve, payment mix, categories, top items)
  *   bill-wise       — one row per settled bill (time asc)
  *   item-wise       — per menu item + outlet (net revenue desc)
  *   category-wise   — per category + outlet (revenue desc)
+ *   order-type      — dine-in / take-away / room-service… mix with covers
  *   settlement      — every PosPayment record with references (time asc)
  *   complementary   — comped bills / items with approval trail (date desc)
  *   discounted      — bills with discounts (date desc)
  *   cancel          — cancelled items + cancelled orders (date desc)
  *   void            — voided tickets (date desc)
+ *   reasons         — discount / comp / cancel / void / refund aggregated
+ *                     by reason (the "why did we lose money" report)
  *   staff-sales     — server performance (gross desc)
  *   day-book        — per-day totals with payment break-up (date desc)
+ *   z-reading       — server × day close (X/Z reading equivalent with the
+ *                     cash/card/wallet/credit/room drawer per shift)
  *   sales-register  — VAT register with Bikram Sambat dates (time asc)
+ *
+ * Detail filters (optional, apply to every type):
+ *   &server=…         exact serverName ('all' = no filter)
+ *   &orderType=…      dine_in | take_away | room_service | appointment | banquet
+ *   &paymentMethod=…  cash | card | wallet_bank | credit | room_charge —
+ *                     keeps settled orders holding ≥1 completed payment of
+ *                     that method; slices the payment-ledger reports directly
+ *   meta.servers carries the distinct server roster for the dropdown
+ *   (scoped to outlet+date only, so options never collapse while filtering).
  *
  * Shared definitions:
  *   • "settled orders" = status IN (closed, refunded) AND settledAt
@@ -51,8 +70,9 @@ import { withModuleResilience } from '@/lib/resilience/guard'
 const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
 const REPORT_TYPES = [
-  'bill-wise', 'item-wise', 'category-wise', 'settlement', 'complementary',
-  'discounted', 'cancel', 'void', 'staff-sales', 'day-book', 'sales-register',
+  'overview', 'bill-wise', 'item-wise', 'category-wise', 'order-type',
+  'settlement', 'complementary', 'discounted', 'cancel', 'void', 'reasons',
+  'staff-sales', 'day-book', 'z-reading', 'sales-register',
 ]
 
 function round2(n: number): number {
@@ -135,6 +155,14 @@ async function GETHandler(request: NextRequest) {
 
     const outletFilter = outletId !== 'all' ? { outletId } : {}
 
+    // ── detail filters (user request — richer POS reports): server, order
+    //    type and payment method slice EVERY report type. 'all' = no filter.
+    const serverFilter = searchParams.get('server') ?? 'all'
+    const orderTypeFilter = searchParams.get('orderType') ?? 'all'
+    const paymentMethodFilter = searchParams.get('paymentMethod') ?? 'all'
+
+    // settled-order scope shared by every order-based report — outlet + date
+    // range + (optionally) server / order-type
     const settledWhere: Record<string, unknown> = {
       propertyId,
       status: { in: ['closed', 'refunded'] },
@@ -143,15 +171,72 @@ async function GETHandler(request: NextRequest) {
         { settledAt: null, createdAt: { gte: fromStart, lt: toEnd } },
       ],
       ...outletFilter,
+      ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+      ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
     }
-    const fetchSettled = (): Promise<ReportOrder[]> =>
-      db.posOrder.findMany({
+
+    // server roster for the filter dropdown — scoped to outlet + date only
+    // (NOT the server/orderType/payment filters themselves) so the options
+    // never collapse while a filter is active
+    meta.servers = Array.from(new Set(
+      (await db.posOrder.findMany({
+        where: {
+          propertyId,
+          OR: [
+            { settledAt: { gte: fromStart, lt: toEnd } },
+            { settledAt: null, createdAt: { gte: fromStart, lt: toEnd } },
+          ],
+          ...outletFilter,
+        } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+        select: { serverName: true },
+      }))
+        .map((o) => o.serverName)
+        .filter((s): s is string => !!s),
+    )).sort((a, b) => a.localeCompare(b))
+
+    // payment-method filter — the set of order ids holding at least one
+    // completed payment of that method; order lists are post-filtered on it
+    const orderIdsWithMethod = async (): Promise<Set<string> | null> => {
+      if (paymentMethodFilter === 'all') return null
+      const pays = await db.posPayment.findMany({
+        where: {
+          propertyId,
+          method: paymentMethodFilter,
+          status: 'completed',
+          createdAt: { gte: fromStart, lt: toEnd },
+          ...(outletId !== 'all' ? { order: { outletId } } : {}),
+        } as Parameters<typeof db.posPayment.findMany>[0]['where'],
+        select: { orderId: true },
+      })
+      return new Set(pays.map((p) => p.orderId))
+    }
+
+    const fetchSettled = async (): Promise<ReportOrder[]> => {
+      const orders = await db.posOrder.findMany({
         where: settledWhere as Parameters<typeof db.posOrder.findMany>[0]['where'],
         include: {
           outlet: { select: { name: true } },
           items: { include: { menuItem: { select: { name: true, category: true } } } },
         },
       })
+      const methodIds = await orderIdsWithMethod()
+      return methodIds ? orders.filter((o) => methodIds.has(o.id)) : orders
+    }
+
+    // payments in range carrying the SAME outlet/server/orderType/method
+    // filters — powers settlement / day-book / overview / z-reading slices.
+    // (Refund rows stay visible; each consumer applies its own sign logic.)
+    const orderRelationFilter: Record<string, unknown> = {
+      ...(outletId !== 'all' ? { outletId } : {}),
+      ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+      ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
+    }
+    const paymentsWhere: Record<string, unknown> = {
+      propertyId,
+      createdAt: { gte: fromStart, lt: toEnd },
+      ...(paymentMethodFilter !== 'all' ? { method: paymentMethodFilter } : {}),
+      ...(Object.keys(orderRelationFilter).length > 0 ? { order: orderRelationFilter } : {}),
+    }
 
     // ── bill-wise ──
     if (type === 'bill-wise') {
@@ -284,11 +369,7 @@ async function GETHandler(request: NextRequest) {
     // ── settlement ──
     if (type === 'settlement') {
       const payments = await db.posPayment.findMany({
-        where: {
-          propertyId,
-          createdAt: { gte: fromStart, lt: toEnd },
-          ...(outletId !== 'all' ? { order: { outletId } } : {}),
-        } as Parameters<typeof db.posPayment.findMany>[0]['where'],
+        where: paymentsWhere as Parameters<typeof db.posPayment.findMany>[0]['where'],
         include: { order: { select: { billNo: true, outlet: { select: { name: true } } } } },
         orderBy: { createdAt: 'asc' },
         take: 1000,
@@ -418,6 +499,8 @@ async function GETHandler(request: NextRequest) {
               propertyId,
               createdAt: { gte: fromStart, lt: toEnd },
               ...outletFilter,
+              ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+              ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
             },
           } as Parameters<typeof db.orderItem.findMany>[0]['where'],
           include: {
@@ -431,6 +514,8 @@ async function GETHandler(request: NextRequest) {
             status: 'cancelled',
             cancelledAt: { gte: fromStart, lt: toEnd },
             ...outletFilter,
+            ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+            ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
           } as Parameters<typeof db.posOrder.findMany>[0]['where'],
           include: {
             outlet: { select: { name: true } },
@@ -493,6 +578,8 @@ async function GETHandler(request: NextRequest) {
           status: 'voided',
           voidedAt: { gte: fromStart, lt: toEnd },
           ...outletFilter,
+          ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+          ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
         } as Parameters<typeof db.posOrder.findMany>[0]['where'],
         include: {
           outlet: { select: { name: true } },
@@ -571,11 +658,7 @@ async function GETHandler(request: NextRequest) {
       const [orders, payments] = await Promise.all([
         fetchSettled(),
         db.posPayment.findMany({
-          where: {
-            propertyId,
-            createdAt: { gte: fromStart, lt: toEnd },
-            ...(outletId !== 'all' ? { order: { outletId } } : {}),
-          } as Parameters<typeof db.posPayment.findMany>[0]['where'],
+          where: paymentsWhere as Parameters<typeof db.posPayment.findMany>[0]['where'],
           select: { method: true, amount: true, status: true, createdAt: true },
         }),
       ])
@@ -635,6 +718,368 @@ async function GETHandler(request: NextRequest) {
             wallet_bank: round2(rows.reduce((s, r) => s + r.wallet_bank, 0)),
             credit: round2(rows.reduce((s, r) => s + r.credit, 0)),
             room_charge: round2(rows.reduce((s, r) => s + r.room_charge, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── overview (chart dashboard over the range) ──
+    if (type === 'overview') {
+      const [orders, payments] = await Promise.all([
+        fetchSettled(),
+        db.posPayment.findMany({
+          where: paymentsWhere as Parameters<typeof db.posPayment.findMany>[0]['where'],
+          select: { method: true, amount: true, status: true, createdAt: true },
+        }),
+      ])
+
+      const kpis = {
+        grossSales: 0, discounts: 0, serviceCharge: 0, vat: 0,
+        netRevenue: 0, totalCollected: 0, covers: 0, itemsSold: 0,
+      }
+      const trendMap = new Map<string, { revenue: number; orders: number; net: number }>()
+      const typeMap = new Map<string, { orders: number; revenue: number; covers: number }>()
+      const hourly = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0, orders: 0 }))
+      const catMap = new Map<string, { quantity: number; revenue: number }>()
+      const outletMap = new Map<string, { orders: number; revenue: number }>()
+      const itemMap = new Map<string, { quantity: number; revenue: number }>()
+
+      for (const o of orders) {
+        const t = o.settledAt ?? o.createdAt
+        kpis.grossSales += itemsValue(o, true)
+        kpis.discounts += o.discountAmount
+        kpis.serviceCharge += o.serviceCharge
+        kpis.vat += o.taxAmount
+        kpis.totalCollected += o.totalAmount
+        kpis.covers += o.guestCount
+
+        const dayKey = ymd(t)
+        const tr = trendMap.get(dayKey) ?? { revenue: 0, orders: 0, net: 0 }
+        tr.revenue += o.totalAmount; tr.orders += 1; tr.net += o.totalAmount - o.taxAmount
+        trendMap.set(dayKey, tr)
+
+        const ot = typeMap.get(o.orderType) ?? { orders: 0, revenue: 0, covers: 0 }
+        ot.orders += 1; ot.revenue += o.totalAmount; ot.covers += o.guestCount
+        typeMap.set(o.orderType, ot)
+
+        hourly[t.getHours()].revenue += o.totalAmount
+        hourly[t.getHours()].orders += 1
+
+        const outKey = o.outlet?.name ?? 'Outlet'
+        const om = outletMap.get(outKey) ?? { orders: 0, revenue: 0 }
+        om.orders += 1; om.revenue += o.totalAmount
+        outletMap.set(outKey, om)
+
+        for (const it of o.items) {
+          if (it.status === 'voided') continue
+          kpis.itemsSold += it.quantity
+          if (it.isComplimentary) continue
+          const cat = catMap.get(it.menuItem.category) ?? { quantity: 0, revenue: 0 }
+          cat.quantity += it.quantity; cat.revenue += it.unitPrice * it.quantity
+          catMap.set(it.menuItem.category, cat)
+          const im = itemMap.get(it.menuItem.name) ?? { quantity: 0, revenue: 0 }
+          im.quantity += it.quantity; im.revenue += it.unitPrice * it.quantity
+          itemMap.set(it.menuItem.name, im)
+        }
+      }
+
+      // zero-filled daily trend across the WHOLE range
+      const trend: { date: string; bsDate: string; revenue: number; orders: number; net: number }[] = []
+      for (let d = new Date(fromStart); d.getTime() < toEnd.getTime(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+        const key = ymd(d)
+        const tr = trendMap.get(key)
+        trend.push({
+          date: key,
+          bsDate: toBs(d),
+          revenue: round2(tr?.revenue ?? 0),
+          orders: tr?.orders ?? 0,
+          net: round2(tr?.net ?? 0),
+        })
+      }
+
+      const payMap = new Map<string, { count: number; amount: number }>()
+      for (const p of payments) {
+        if (p.status === 'unsettled') continue
+        const signed = p.status === 'refunded' ? -p.amount : p.amount
+        const cur = payMap.get(p.method) ?? { count: 0, amount: 0 }
+        cur.count += 1
+        cur.amount = round2(cur.amount + signed)
+        payMap.set(p.method, cur)
+      }
+
+      return NextResponse.json(
+        {
+          type, meta, rows: [],
+          totals: {
+            kpis: {
+              grossSales: round2(kpis.grossSales),
+              discounts: round2(kpis.discounts),
+              serviceCharge: round2(kpis.serviceCharge),
+              vat: round2(kpis.vat),
+              netRevenue: round2(kpis.totalCollected - kpis.vat),
+              totalCollected: round2(kpis.totalCollected),
+              orders: orders.length,
+              avgTicket: orders.length > 0 ? round2(kpis.totalCollected / orders.length) : 0,
+              covers: kpis.covers,
+              itemsSold: kpis.itemsSold,
+            },
+            trend,
+            byOrderType: Array.from(typeMap.entries())
+              .map(([orderType, v]) => ({
+                orderType,
+                orders: v.orders,
+                revenue: round2(v.revenue),
+                covers: v.covers,
+                avgTicket: v.orders > 0 ? round2(v.revenue / v.orders) : 0,
+              }))
+              .sort((a, b) => b.revenue - a.revenue),
+            hourly: hourly.map((h) => ({ ...h, revenue: round2(h.revenue) })),
+            byPayment: Array.from(payMap.entries())
+              .map(([method, v]) => ({ method, count: v.count, amount: round2(v.amount) }))
+              .sort((a, b) => b.amount - a.amount),
+            byCategory: Array.from(catMap.entries())
+              .map(([category, v]) => ({ category, quantity: v.quantity, revenue: round2(v.revenue) }))
+              .sort((a, b) => b.revenue - a.revenue),
+            byOutlet: Array.from(outletMap.entries())
+              .map(([outletName, v]) => ({ outletName, orders: v.orders, revenue: round2(v.revenue) }))
+              .sort((a, b) => b.revenue - a.revenue),
+            topItems: Array.from(itemMap.entries())
+              .map(([name, v]) => ({ name, quantity: v.quantity, revenue: round2(v.revenue) }))
+              .sort((a, b) => b.revenue - a.revenue)
+              .slice(0, 10),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── order-type (dine-in / take-away / room-service mix) ──
+    if (type === 'order-type') {
+      const orders = await fetchSettled()
+      const map = new Map<string, {
+        orders: number; covers: number; items: number
+        gross: number; discount: number; serviceCharge: number; tax: number; total: number
+      }>()
+      for (const o of orders) {
+        const cur = map.get(o.orderType) ?? {
+          orders: 0, covers: 0, items: 0, gross: 0, discount: 0, serviceCharge: 0, tax: 0, total: 0,
+        }
+        cur.orders += 1
+        cur.covers += o.guestCount
+        cur.items += o.items.filter((i) => i.status !== 'voided').reduce((s, i) => s + i.quantity, 0)
+        cur.gross += itemsValue(o, true)
+        cur.discount += o.discountAmount
+        cur.serviceCharge += o.serviceCharge
+        cur.tax += o.taxAmount
+        cur.total += o.totalAmount
+        map.set(o.orderType, cur)
+      }
+      const grand = orders.reduce((s, o) => s + o.totalAmount, 0)
+      const rows: OrderTypeRow[] = Array.from(map.entries())
+        .map(([orderType, v]) => ({
+          orderType,
+          orders: v.orders,
+          covers: v.covers,
+          items: v.items,
+          gross: round2(v.gross),
+          discount: round2(v.discount),
+          serviceCharge: round2(v.serviceCharge),
+          tax: round2(v.tax),
+          net: round2(v.total - v.tax),
+          total: round2(v.total),
+          avgTicket: v.orders > 0 ? round2(v.total / v.orders) : 0,
+          pctOfRevenue: grand > 0 ? round2((v.total / grand) * 100) : 0,
+        }))
+        .sort((a, b) => b.total - a.total)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            types: rows.length,
+            orders: rows.reduce((s, r) => s + r.orders, 0),
+            covers: rows.reduce((s, r) => s + r.covers, 0),
+            gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            serviceCharge: round2(rows.reduce((s, r) => s + r.serviceCharge, 0)),
+            tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
+            net: round2(rows.reduce((s, r) => s + r.net, 0)),
+            total: round2(rows.reduce((s, r) => s + r.total, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── reasons (discount / comp / cancel / void / refund by reason) ──
+    if (type === 'reasons') {
+      const [settled, cancelledOrders, voidedOrders, voidedItems] = await Promise.all([
+        fetchSettled(),
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: 'cancelled',
+            cancelledAt: { gte: fromStart, lt: toEnd },
+            ...outletFilter,
+            ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+            ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
+          } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+          include: { items: true },
+        }),
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: 'voided',
+            voidedAt: { gte: fromStart, lt: toEnd },
+            ...outletFilter,
+            ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+            ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
+          } as Parameters<typeof db.posOrder.findMany>[0]['where'],
+          include: { items: true },
+        }),
+        db.orderItem.findMany({
+          where: {
+            propertyId,
+            status: 'voided',
+            voidReason: { not: null },
+            order: {
+              propertyId,
+              createdAt: { gte: fromStart, lt: toEnd },
+              ...outletFilter,
+              ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+              ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
+            },
+          } as Parameters<typeof db.orderItem.findMany>[0]['where'],
+        }),
+      ])
+
+      const agg = new Map<string, { kind: string; reason: string; count: number; amount: number }>()
+      const bump = (kind: string, reason: string | null | undefined, amount: number) => {
+        const r = reason?.trim() || '—'
+        const key = `${kind}|${r}`
+        const cur = agg.get(key) ?? { kind, reason: r, count: 0, amount: 0 }
+        cur.count += 1
+        cur.amount = round2(cur.amount + amount)
+        agg.set(key, cur)
+      }
+      for (const o of settled) {
+        // discounts carry no reason field — aggregated under a single bucket
+        if (o.discountAmount > 0) bump('Discount', null, o.discountAmount)
+        if (o.isComplimentary || o.items.some((i) => i.isComplimentary)) {
+          const value = o.isComplimentary
+            ? o.items.filter((i) => i.status !== 'voided').reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+            : o.items.filter((i) => i.isComplimentary && i.status !== 'voided').reduce((s, i) => s + i.unitPrice * i.quantity, 0)
+          bump('Complimentary', o.compReason ?? o.items.find((i) => i.isComplimentary)?.compReason ?? null, value)
+        }
+        if (o.status === 'refunded') bump('Refund', o.refundReason, o.totalAmount)
+      }
+      for (const it of voidedItems) bump('Item Cancel', it.voidReason, round2(it.unitPrice * it.quantity))
+      for (const o of cancelledOrders) {
+        bump('Order Cancel', o.cancelReason, round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)))
+      }
+      for (const o of voidedOrders) {
+        bump('Void', o.voidReason, round2(o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0)))
+      }
+      const kindOrder = ['Discount', 'Complimentary', 'Item Cancel', 'Order Cancel', 'Void', 'Refund']
+      const rows: ReasonRow[] = Array.from(agg.values())
+        .sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || b.amount - a.amount)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            entries: rows.length,
+            count: rows.reduce((s, r) => s + r.count, 0),
+            amount: round2(rows.reduce((s, r) => s + r.amount, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── z-reading (server × day close — the X/Z reading equivalent) ──
+    if (type === 'z-reading') {
+      const [orders, payments] = await Promise.all([
+        fetchSettled(),
+        db.posPayment.findMany({
+          where: paymentsWhere as Parameters<typeof db.posPayment.findMany>[0]['where'],
+          select: { method: true, amount: true, status: true, createdAt: true, receivedBy: true },
+        }),
+      ])
+
+      // orders grouped by day × server
+      const ordMap = new Map<string, {
+        date: string; server: string; orders: number; covers: number
+        gross: number; discount: number; tax: number; total: number
+      }>()
+      for (const o of orders) {
+        const date = ymd(o.settledAt ?? o.createdAt)
+        const server = o.serverName ?? 'Unassigned'
+        const key = `${date}|${server}`
+        const cur = ordMap.get(key) ?? { date, server, orders: 0, covers: 0, gross: 0, discount: 0, tax: 0, total: 0 }
+        cur.orders += 1
+        cur.covers += o.guestCount
+        cur.gross += itemsValue(o, true)
+        cur.discount += o.discountAmount
+        cur.tax += o.taxAmount
+        cur.total += o.totalAmount
+        ordMap.set(key, cur)
+      }
+      // signed payments grouped by day × receiver (the drawer the cashier closed)
+      const payMap = new Map<string, { methods: Record<string, number>; refunds: number }>()
+      for (const p of payments) {
+        if (p.status === 'unsettled') continue
+        const key = `${ymd(p.createdAt)}|${p.receivedBy ?? 'Unassigned'}`
+        const cur = payMap.get(key) ?? { methods: { cash: 0, card: 0, wallet_bank: 0, credit: 0, room_charge: 0 }, refunds: 0 }
+        if (p.status === 'refunded') {
+          cur.refunds = round2(cur.refunds + p.amount)
+        } else {
+          cur.methods[p.method] = round2((cur.methods[p.method] ?? 0) + p.amount)
+        }
+        payMap.set(key, cur)
+      }
+      // union of both key spaces — a receiver with payments but no settled
+      // order rows still gets their drawer line
+      const rows: ZReadingRow[] = Array.from(new Set([...ordMap.keys(), ...payMap.keys()])).map((k) => {
+        const ord = ordMap.get(k)
+        const pays = payMap.get(k) ?? { methods: { cash: 0, card: 0, wallet_bank: 0, credit: 0, room_charge: 0 }, refunds: 0 }
+        const [date, server] = k.split('|')
+        return {
+          date,
+          bsDate: toBs(new Date(`${date}T00:00:00`)),
+          server: ord?.server ?? server,
+          orders: ord?.orders ?? 0,
+          covers: ord?.covers ?? 0,
+          gross: round2(ord?.gross ?? 0),
+          discount: round2(ord?.discount ?? 0),
+          tax: round2(ord?.tax ?? 0),
+          net: round2((ord?.total ?? 0) - (ord?.tax ?? 0)),
+          total: round2(ord?.total ?? 0),
+          cash: pays.methods.cash ?? 0,
+          card: pays.methods.card ?? 0,
+          wallet_bank: pays.methods.wallet_bank ?? 0,
+          credit: pays.methods.credit ?? 0,
+          room_charge: pays.methods.room_charge ?? 0,
+          refunds: pays.refunds,
+        }
+      }).sort((a, b) => b.date.localeCompare(a.date) || a.server.localeCompare(b.server))
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            shifts: rows.length,
+            orders: rows.reduce((s, r) => s + r.orders, 0),
+            covers: rows.reduce((s, r) => s + r.covers, 0),
+            gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+            discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
+            tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
+            net: round2(rows.reduce((s, r) => s + r.net, 0)),
+            total: round2(rows.reduce((s, r) => s + r.total, 0)),
+            cash: round2(rows.reduce((s, r) => s + r.cash, 0)),
+            card: round2(rows.reduce((s, r) => s + r.card, 0)),
+            wallet_bank: round2(rows.reduce((s, r) => s + r.wallet_bank, 0)),
+            credit: round2(rows.reduce((s, r) => s + r.credit, 0)),
+            room_charge: round2(rows.reduce((s, r) => s + r.room_charge, 0)),
+            refunds: round2(rows.reduce((s, r) => s + r.refunds, 0)),
           },
         },
         { headers: NO_STORE },

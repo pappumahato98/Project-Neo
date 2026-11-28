@@ -430,31 +430,39 @@ export interface AnalyzerData {
 // ─── Reports ──────────────────────────────────────────────────────
 
 export type ReportType =
-  | 'daily' // dashboard overview (uses /api/pos/daily-sales)
+  | 'overview' // chart dashboard over the range (uses /api/pos/reports?type=overview)
+  | 'daily' // single-day dashboard (uses /api/pos/daily-sales)
   | 'bill-wise'
   | 'item-wise'
   | 'category-wise'
+  | 'order-type'
   | 'settlement'
   | 'complementary'
   | 'discounted'
   | 'cancel'
   | 'void'
+  | 'reasons'
   | 'staff-sales'
   | 'day-book'
+  | 'z-reading'
   | 'sales-register'
 
 export const REPORT_TYPES: { id: ReportType; label: string; hint: string }[] = [
+  { id: 'overview', label: 'Overview Dashboard', hint: 'Range analytics — trend, order-type mix, hourly curve, payment mix, categories, top items' },
   { id: 'daily', label: 'Daily Summary', hint: 'Today at a glance — KPIs, outlets, payment mix, top items' },
   { id: 'bill-wise', label: 'Bill Wise', hint: 'Every bill with subtotal, discount, service charge, tax and total' },
   { id: 'item-wise', label: 'Item Wise', hint: 'Quantity and revenue per menu item' },
   { id: 'category-wise', label: 'Category Wise', hint: 'Sales grouped by menu category and outlet' },
+  { id: 'order-type', label: 'Order-Type Mix', hint: 'Dine-in / take-away / room-service performance with covers and share' },
   { id: 'settlement', label: 'Settlement Report', hint: 'Every payment record by method with references' },
   { id: 'complementary', label: 'Complementary', hint: 'Comped bills and items with approval trail' },
   { id: 'discounted', label: 'Discounted Bills', hint: 'Bills with discounts and their effect' },
   { id: 'cancel', label: 'Cancel Report', hint: 'Cancelled items and cancelled orders with reasons' },
   { id: 'void', label: 'Void Report', hint: 'Voided tickets with value and reason' },
+  { id: 'reasons', label: 'Reasons Analysis', hint: 'Discount / comp / cancel / void / refund aggregated by reason' },
   { id: 'staff-sales', label: 'Staff Sales', hint: 'Server performance — orders, guests, revenue' },
   { id: 'day-book', label: 'Day Book Summary', hint: 'Day-by-day totals with payment method break-up' },
+  { id: 'z-reading', label: 'Z-Reading (Server × Day)', hint: 'Shift close per server — sales plus the cash/card/wallet drawer' },
   { id: 'sales-register', label: 'Sales Register (Nepali Standard)', hint: 'VAT register with Bikram Sambat dates' },
 ]
 
@@ -465,6 +473,9 @@ export interface ReportMeta {
   bsFrom?: string
   bsTo?: string
   generatedAt: string
+  /** distinct server roster in the outlet+date scope — powers the server
+   *  filter dropdown (scoped BEFORE the server filter so options persist) */
+  servers?: string[]
 }
 
 export interface BillWiseRow {
@@ -608,6 +619,71 @@ export interface SalesRegisterRow {
   method: string
 }
 
+export interface OrderTypeRow {
+  orderType: string
+  orders: number
+  covers: number
+  items: number
+  gross: number
+  discount: number
+  serviceCharge: number
+  tax: number
+  net: number
+  total: number
+  avgTicket: number
+  pctOfRevenue: number
+}
+
+export interface ReasonRow {
+  kind: 'Discount' | 'Complimentary' | 'Item Cancel' | 'Order Cancel' | 'Void' | 'Refund' | string
+  reason: string
+  count: number
+  amount: number
+}
+
+export interface ZReadingRow {
+  date: string
+  bsDate: string
+  server: string
+  orders: number
+  covers: number
+  gross: number
+  discount: number
+  tax: number
+  net: number
+  total: number
+  cash: number
+  card: number
+  wallet_bank: number
+  credit: number
+  room_charge: number
+  refunds: number
+}
+
+/** Overview dashboard payload — carried on ReportResponse.totals when
+ *  type === 'overview' (rows stay empty; the whole report IS the aggregate). */
+export interface OverviewTotals {
+  kpis: {
+    grossSales: number
+    discounts: number
+    serviceCharge: number
+    vat: number
+    netRevenue: number
+    totalCollected: number
+    orders: number
+    avgTicket: number
+    covers: number
+    itemsSold: number
+  }
+  trend: { date: string; bsDate: string; revenue: number; orders: number; net: number }[]
+  byOrderType: { orderType: string; orders: number; revenue: number; covers: number; avgTicket: number }[]
+  hourly: { hour: number; revenue: number; orders: number }[]
+  byPayment: { method: string; count: number; amount: number }[]
+  byCategory: { category: string; quantity: number; revenue: number }[]
+  byOutlet: { outletName: string; orders: number; revenue: number }[]
+  topItems: { name: string; quantity: number; revenue: number }[]
+}
+
 export interface ReportResponse {
   type: ReportType
   meta: ReportMeta
@@ -615,15 +691,20 @@ export interface ReportResponse {
     | BillWiseRow[]
     | ItemWiseRow[]
     | CategoryWiseRow[]
+    | OrderTypeRow[]
     | SettlementRow[]
     | ComplementaryRow[]
     | DiscountedRow[]
     | CancelRow[]
     | VoidRow[]
+    | ReasonRow[]
     | StaffSalesRow[]
     | DayBookRow[]
+    | ZReadingRow[]
     | SalesRegisterRow[]
-  totals: Record<string, number>
+  /** per-type aggregates — Record<number> for table types, the full
+   *  OverviewTotals payload for type === 'overview' */
+  totals: Record<string, unknown>
 }
 
 // ─── Formatting ───────────────────────────────────────────────────
@@ -942,6 +1023,10 @@ export interface ReportFilters {
   from: string
   to: string
   outletId: string
+  /** detail filters (user request — richer reports) */
+  server: string
+  orderType: string
+  paymentMethod: string
 }
 
 export function useReportData(pid: string | undefined, filters: ReportFilters) {
@@ -950,6 +1035,9 @@ export function useReportData(pid: string | undefined, filters: ReportFilters) {
     from: filters.from,
     to: filters.to,
     outletId: filters.outletId,
+    server: filters.server,
+    orderType: filters.orderType,
+    paymentMethod: filters.paymentMethod,
   })
   return useQuery({
     queryKey: ['pos', pid, 'reports', filters],

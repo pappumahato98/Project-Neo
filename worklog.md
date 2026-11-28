@@ -1971,3 +1971,32 @@ E2E verified in browser (zero page errors, zero console errors):
 - `bun run lint` 0 errors (224 warnings unchanged); dev.log clean.
 
 **Shipped:** TerminalView.tsx (near-bottom detector + ticket-context render gate + draft table label).
+
+## Session 49 — POS reports made detailed: Overview dashboard, 4 new report types, server/type/payment filters, Excel export (Nov 28, "pos report are not more detailed there features function")
+
+**User complaint:** the POS reports were not detailed enough. Exploration confirmed the gaps: no charts anywhere in POS reports, filters limited to date+outlet, no order-type/reason/Z-reading reports, CSV-only export — and the live DB (20 dine-in orders, one day, 0 PosPayment rows, no discounts/comps/cancels) would have left any new dimension empty.
+
+**Foundation — data (Task 1, subagent):** `scripts/enrich-pos-history.ts` adds 154 orders over 14 days (4 outlets, 17 items, 6 servers, lunch/dinner windows) + 163 PosPayment rows (cash/card/wallet/credit/room_charge, splits, tenders/change, card details, refund mirror rows), with discounts, comps-with-reasons, cancels/voids-with-reasons, refunded orders, take-away/room-service/appointment types, and live open tickets. Idempotent (re-run guard >50 payments). Existing 20 orders untouched. Schema notes learned: field names are voidReason/cancelReason/refundReason; settlement report negates POSITIVE-amount status='refunded' rows; PosPayment.reservationId/folioId are plain strings.
+
+**Backend (`/api/pos/reports/route.ts`):**
+- New detail filters on EVERY type: `server` (exact serverName), `orderType`, `paymentMethod` (settled orders holding ≥1 completed payment of that method via an order-id set post-filter; payment-ledger reports slice directly). Cancel/void queries + payment queries carry the same filters via a merged `order` relation filter.
+- `meta.servers` — distinct server roster scoped to outlet+date only (never collapses while filtering) to power the dropdown.
+- 4 new types: **overview** (KPIs ×10, zero-filled daily trend w/ BS dates, byOrderType, 24-bucket hourly, byPayment signed, byCategory, byOutlet, topItems ×10), **order-type** (covers/items/gross→total/avg ticket/% share per type), **reasons** (discount/comp/item-cancel/order-cancel/void/refund aggregated by reason with counts+amounts; discounts bucket under '—' — no reason field exists), **z-reading** (server × day shift close: sales + the cash/card/wallet/credit/room drawer + refunds, union of order-group and payment-receiver-group keys).
+
+**Frontend (`pos-data.ts` + `ReportsView.tsx`):**
+- Overview Dashboard is the new LANDING report (default range: last 7 days): 8 KPI cards, recharts ComposedChart revenue trend (area + order-count line, dual axes), order-type donut, hourly BarChart, payment-mix/category/outlet StatBars, top-10 sellers — plus Today/7d/14d/30d chips.
+- Control bar: Server / Order-type / Payment selects + quick range chips (chips hidden on overview where the panel carries its own set — no duplication); Export buttons CSV + Excel (Excel via the shared `exportToExcel`, overview exports its full analytics payload as sectioned sheets).
+- New table cases: Order-Type Mix, Reasons Analysis (kind badges + avg + % of impact), Z-Reading (BS dates, method-colored drawer columns, refunds).
+- ReportResponse.totals widened to Record<string, unknown> (was unconsumed elsewhere).
+
+**Crash found & fixed during E2E:** switching report types crashed OverviewPanel (`t.trend.map` of undefined). Root cause: the app-wide QueryClient sets `placeholderData: (prev) => prev` — on a key change the hook briefly carries the PREVIOUS report's response, and the overview panel cast foreign totals blindly. Fix: shape guards in both panels (OverviewPanel validates `data.type === 'overview'` + kpis/trend arrays; ReportTablePanel waits for `data.type === type`) — skeleton until the real payload lands. Reproduced twice pre-fix, zero occurrences post-fix.
+
+**Verified (agent-browser, admin@meridian.com):**
+- Overview 14d: 148 orders, Rs 7,27,650 gross, all 6 servers in dropdown, 4 order types in donut (Dine-In 51.44% / Appointment 25.3% / Take-Away 13.28% / Room Service 9.99%), 3 recharts charts + StatBars render.
+- Filters: server=Ramesh → 6/18 orders today, Rs 28,900; paymentMethod=card → 4 orders Rs 11,401.70 (byPayment shows only card) — params flow end-to-end.
+- Z-Reading: 72 shift rows over 14d with BS dates (2083 Mangsir 12) + drawer columns + totals footer. Reasons: 11 aggregated rows (Discount 25×Rs 5,982.50, comp reasons, kitchen-mistake item cancels, void reasons…). Order-Type: 4 rows with covers/share.
+- Exports: Excel overview toast ✓; CSV order-type "4 row(s)" ✓. Type-switch pass (overview↔z-reading↔order-type↔reasons↔bill-wise) → 0 console errors.
+- Mobile 390×844: no horizontal overflow; single chip row; CSV/Excel inline (post-fix, VLM-flagged duplication + detached buttons fixed via conditional chips + `lg:ml-auto`).
+- Desktop 1440×900: 8 KPIs + 9 charts render. VLM audit clean (only pre-fix crash logs in console history). `bun run lint` 0 errors (224 warnings unchanged); dev.log clean.
+
+**Shipped:** scripts/enrich-pos-history.ts (new), route.ts, pos-data.ts, ReportsView.tsx.
