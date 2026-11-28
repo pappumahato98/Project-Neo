@@ -2,12 +2,26 @@
 # ═══════════════════════════════════════════════════════════════════════════
 # nginx-manager.sh — Manage the user-space nginx reverse proxy
 #
-# Usage: ./nginx-manager.sh {start|stop|restart|reload|status|test}
+# Usage: ./nginx-manager.sh {start|stop|restart|reload|status|test|deploy}
+#
+# deploy — re-copy the configs from the repo (nginx-sandbox.conf, snippets/,
+#          sandbox site) into ~/.local/nginx, test, and reload. Use after
+#          editing anything under nginx/.
 # ═══════════════════════════════════════════════════════════════════════════
 
 NGINX_BIN="/home/z/.local/nginx/sbin/nginx"
 NGINX_PID="/home/z/.local/nginx/logs/nginx.pid"
 NGINX_CONF="/home/z/.local/nginx/conf/nginx.conf"
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+NGINX_DIR="$PROJECT_DIR/nginx"
+
+deploy_configs() {
+    mkdir -p /home/z/.local/nginx/conf/snippets /home/z/.local/nginx/conf/sites-enabled
+    cp "$NGINX_DIR/nginx-sandbox.conf"                        "$NGINX_CONF"
+    cp "$NGINX_DIR"/snippets/*.conf                           /home/z/.local/nginx/conf/snippets/
+    cp "$NGINX_DIR/sites-available/meridian-pms-sandbox.conf" /home/z/.local/nginx/conf/sites-enabled/
+    echo "Configs deployed from $NGINX_DIR"
+}
 
 case "$1" in
     start)
@@ -49,6 +63,20 @@ case "$1" in
             echo "nginx is not running"
         fi
         ;;
+    deploy)
+        deploy_configs
+        if $NGINX_BIN -t; then
+            if [ -f "$NGINX_PID" ] && kill -0 "$(cat "$NGINX_PID")" 2>/dev/null; then
+                $NGINX_BIN -s reload
+                echo "nginx reloaded with the new configs"
+            else
+                echo "nginx is not running — start it with: $0 start"
+            fi
+        else
+            echo "Config test FAILED — not reloading. Fix the errors above."
+            exit 1
+        fi
+        ;;
     status)
         if [ -f "$NGINX_PID" ] && kill -0 "$(cat "$NGINX_PID")" 2>/dev/null; then
             echo "nginx is running (PID: $(cat "$NGINX_PID"))"
@@ -63,7 +91,7 @@ case "$1" in
         $NGINX_BIN -t
         ;;
     *)
-        echo "Usage: $0 {start|stop|restart|reload|status|test}"
+        echo "Usage: $0 {start|stop|restart|reload|status|test|deploy}"
         exit 1
         ;;
 esac

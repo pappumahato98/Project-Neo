@@ -4,56 +4,78 @@ Production-ready nginx configuration for the Meridian Hotel Property Management 
 
 ## User-Space Installation (Sandbox/Dev)
 
-nginx has been built from source and installed in user space for non-root environments:
+nginx is built from source and installed in user space for non-root
+environments. **Reproducible**: everything lives in this repo, so after a
+sandbox reset one command restores the whole proxy:
 
-- **Binary**: `/home/z/.local/nginx/sbin/nginx`
-- **Config**: `/home/z/.local/nginx/conf/nginx.conf`
-- **Logs**: `/home/z/.local/nginx/logs/`
-- **Version**: nginx/1.27.4
-- **Listen Port**: 8080 (non-root)
-- **Features**: PCRE2 (rewrite), zlib (gzip), no SSL
+```bash
+bash scripts/build-nginx-user.sh      # download+build if missing, deploy configs, test
+bash scripts/nginx-manager.sh start   # start on :8080
+```
+
+- **Binary**: `/home/z/.local/nginx/sbin/nginx` (nginx **1.30.8 stable**)
+- **Config**: `/home/z/.local/nginx/conf/nginx.conf` ← deployed from `nginx/nginx-sandbox.conf`
+- **Logs**: `/home/z/.local/nginx/logs/` (access.log uses the `main` format with upstream timings)
+- **Listen Port**: 8080 (non-root cannot bind <1024)
+- **Features**: SSL, HTTP/2, gzip_static, gunzip, stub_status, threads (PCRE2 + zlib + OpenSSL from system headers)
 
 ### Quick Commands
 
 ```bash
-# Start nginx
-/home/z/.local/nginx/sbin/nginx
+# Build / rebuild (idempotent; --force to rebuild the binary)
+bash scripts/build-nginx-user.sh [--force]
 
-# Stop nginx
-/home/z/.local/nginx/sbin/nginx -s stop
+# Manage
+bash scripts/nginx-manager.sh {start|stop|restart|reload|status|test|deploy}
 
-# Reload config (zero downtime)
-/home/z/.local/nginx/sbin/nginx -s reload
-
-# Test config syntax
-/home/z/.local/nginx/sbin/nginx -t
-
-# Or use the manager script
-bash /home/z/my-project/scripts/nginx-manager.sh {start|stop|restart|reload|status|test}
+# deploy = re-copy configs from the repo + test + reload
+# (use after editing anything under nginx/)
+bash scripts/nginx-manager.sh deploy
 ```
 
 ### Architecture (Sandbox)
 
 ```
 Client → nginx (:8080) → Next.js (:3000)
-                        → Realtime Service (:3004, Socket.io)
+                        → Realtime Service (:3004, Socket.io WebSocket)
 ```
 
-The Caddy gateway (:81) continues to operate independently. nginx on port 8080 provides an alternative reverse proxy path with additional features like gzip compression, upstream keepalive, and custom log formats.
+The Caddy gateway (:81) continues to operate independently — it is the path
+the Preview Panel uses. nginx on :8080 is the alternative reverse proxy with
+additional features (gzip compression, upstream keepalive, rate limiting,
+security headers, custom log formats) and the exact behavioral twin of the
+production VPS config (same zones, same routing, same snippets — only the
+port and include paths differ).
+
+**Verified working through :8080** (curl + browser E2E): app pages, API,
+`/health` alias, gzip, security headers, static-asset caching, hidden-file
+deny (`.env`/`.git` → 403), rate limiting (429 JSON beyond burst), and the
+**socket.io WebSocket upgrade** (`101 Switching Protocols`, JWT-authenticated
+subscribe, live broadcast → browser refetch). The notification hub (:3005)
+and report engine (:3006) need no routes — only the app calls them
+server-side.
 
 ## Directory Structure
 
 ```
 nginx/
-├── nginx.conf                              # Main nginx configuration
+├── nginx.conf                              # Main config (production, /etc/nginx)
+├── nginx-sandbox.conf                      # Main config (user-space twin, :8080)
 ├── sites-available/
 │   ├── meridian-pms.conf                   # HTTP site (port 80)
-│   └── meridian-pms-ssl.conf              # HTTPS site (port 443 + SSL)
-├── sites-enabled/                          # Symlinks to active sites
+│   ├── meridian-pms-ssl.conf              # HTTPS site (port 443 + SSL)
+│   └── meridian-pms-sandbox.conf          # Sandbox site (port 8080, conf-relative includes)
+├── sites-enabled/                          # Symlinks to active sites (production)
 ├── snippets/
 │   ├── security-headers.conf              # Reusable security headers
-│   └── proxy-params.conf                  # Reusable proxy parameters
+│   ├── proxy-params.conf                  # Proxy headers/timeouts/buffers (+ WS upgrade)
+│   └── websocket-params.conf              # Self-contained params for /socket.io/ (long-lived, unbuffered)
 └── README.md                              # This file
+
+scripts/
+├── build-nginx-user.sh                     # Reproducible sandbox build + config deploy
+├── nginx-manager.sh                        # start|stop|restart|reload|status|test|deploy
+└── setup-nginx.sh                          # Production (root) installer: apt nginx + configs + systemd
 ```
 
 ## Quick Start

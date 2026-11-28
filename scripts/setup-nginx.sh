@@ -132,10 +132,8 @@ echo -e "  ${GREEN}✓${RESET} Deployed nginx.conf → /etc/nginx/nginx.conf"
 
 # Deploy snippets
 mkdir -p /etc/nginx/snippets
-cp "$NGINX_DIR/snippets/security-headers.conf" /etc/nginx/snippets/security-headers.conf
-cp "$NGINX_DIR/snippets/proxy-params.conf" /etc/nginx/snippets/proxy-params.conf
-echo -e "  ${GREEN}✓${RESET} Deployed security-headers.conf → /etc/nginx/snippets/"
-echo -e "  ${GREEN}✓${RESET} Deployed proxy-params.conf → /etc/nginx/snippets/"
+cp "$NGINX_DIR"/snippets/*.conf /etc/nginx/snippets/
+echo -e "  ${GREEN}✓${RESET} Deployed snippets → /etc/nginx/snippets/ (security-headers, proxy-params, websocket-params)"
 
 # Deploy site configs
 cp "$NGINX_DIR/sites-available/meridian-pms.conf" /etc/nginx/sites-available/meridian-pms.conf
