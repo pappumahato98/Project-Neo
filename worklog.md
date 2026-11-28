@@ -1944,3 +1944,30 @@ E2E verified in browser (zero page errors, zero console errors):
 - `bun run lint` 0 errors (224 warnings unchanged).
 
 **Shipped:** TerminalView.tsx (scroll state + effect, conditional bar render with slide-in).
+
+## Session 48 — POS order bar: table-clicked gate + hide-at-bottom (Nov 28, "only show when clicked on table … scrolled the bottom and hide")
+
+**Clarification of Session 47:** scroll alone is not the trigger. The mobile order bar should mount ONLY once a ticket context is open — the canonical gesture being a **table click** — and then hide again when the page is **scrolled to the bottom**, where the Order Details panel already carries the full total and its own Confirm Payment row.
+
+**Fix (TerminalView.tsx):**
+- `orderBarShown` (scroll-threshold state) replaced by `barNearBottom` — a near-bottom detector with hysteresis: **hide once ≤ 72px** of document remain below the fold (≈ the bar's own flow height, right when the Order panel's Confirm Payment row is fully on screen), **show again past 140px**. rAF-throttled passive scroll listener + a resize re-check (rotation); `onScroll()` still runs once on mount to sync with restored scroll.
+- Bar render condition is now `(activeTable != null || activeOrder != null) && !barNearBottom`:
+  - `activeTable != null` — a table was clicked (empty table → draft with `tableNumber`; occupied table → its newest bill loaded, which also sets it) — the literal user gesture.
+  - `activeOrder != null` — a running TA/RS ticket card picked: the same "open a ticket" gesture, so those flows keep thumb-reach too.
+  - `resetTicket()` (New ticket / settlement) drops both → bar unmounts at any scroll position.
+- Draft label upgraded: a dine-in draft now reads "N items · **Table 5**" instead of the bare order-type label (matches `ticketTitle`'s "Table 12 · Walk-in" format for loaded bills).
+- Hysteresis band (72/140) is reinforced by the flow delta: hiding unmounts the bar (~89px incl. the container gap) so the scroll clamp lands deeper in hidden territory; showing mounts it below the fold so remaining jumps further into visible territory — neither transition can oscillate.
+- Comments updated (visibility rules block, bar render block, root-container padding note).
+
+**Verified (agent-browser, admin@meridian.com, 390×844):**
+- Fresh terminal at top: bar NOT in DOM ✓. Mid-page scroll (500px) with NO ticket: still NOT mounted — the Session 47 scroll-trigger is gone ✓.
+- Click T5 (empty table) at top: bar mounts immediately, label "0 items · Table 5", stuck at viewport bottom (bottom 844 = viewport), enter animation running ✓.
+- Scroll to bottom: bar unmounts; remaining 0; the Order panel's own Confirm Payment row fully on screen (783–823 in 0–844); last section ends 832 vs 844 → **12px flush inset, no dead band** (Session 46 result preserved) ✓.
+- Scroll back to 500px: bar re-mounts, stuck ✓. With T12's loaded bill: "4 items · Table 12 · Walk-in", "Rs 4,294", Confirm Payment enabled; bottom → hides again with panel button visible ✓.
+- Hysteresis: from-visible at remaining 106 → stays visible; from-hidden at remaining 106 (measured in the bar-less flow) → stays hidden; 73 → visible, 71 → hidden (precise boundary); 160 from hidden → mounts ✓. No flicker anywhere in the band.
+- "New ticket" while visible mid-scroll: bar unmounts instantly (no ticket context) ✓.
+- Desktop 1280×800: bar never mounts; locked shell not scrollable (scrollH == clientH), window.scrollY 0 ✓.
+- VLM audit of the new "bar at top after table click" state: bar pinned at bottom edge, cleanly rendered, readable, nothing broken (only flag = the known Next.js dev-tools badge false positive, Sessions 46/47).
+- `bun run lint` 0 errors (224 warnings unchanged); dev.log clean.
+
+**Shipped:** TerminalView.tsx (near-bottom detector + ticket-context render gate + draft table label).

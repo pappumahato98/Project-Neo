@@ -453,30 +453,44 @@ export function TerminalView({
 
   const orderSectionRef = React.useRef<HTMLElement | null>(null)
 
-  // ── mobile order bar — scroll-triggered visibility (user request) ──
-  // The bar appears ONLY once the user scrolls: at the top the workspace
-  // sits naturally and a floating bar just eats screen space below the
-  // content; scrolling into the menu/ticket is exactly when the total +
-  // Confirm Payment need to be within thumb reach again. Hysteresis
-  // (show > 40px, hide ≤ 12px) stops flicker around the threshold, and
-  // rAF throttling keeps the passive scroll listener cheap. <lg only —
-  // on ≥lg the document never scrolls (locked shell), so scrollY stays 0
-  // and the bar (lg:hidden) never mounts its visible state anyway.
-  const [orderBarShown, setOrderBarShown] = React.useState(false)
+  // ── mobile order bar — visibility rules (user request) ──
+  // The bar shows ONLY once a ticket context is open — the canonical
+  // gesture being a TABLE CLICK (empty table → draft, occupied table →
+  // its newest bill loaded; picking a running TA/RS ticket counts the
+  // same way). With no ticket there is nothing to pay, so the bar stays
+  // unmounted no matter how far the cashier scrolls. While a ticket IS
+  // open the bar rides the viewport bottom so the total + Confirm
+  // Payment stay within thumb reach — EXCEPT at the bottom of the page,
+  // where the Order Details panel already carries the full total and
+  // its own Confirm Payment row, so the compact bar is redundant;
+  // unmounting it there also ends the flow flush at the content (no
+  // dead band). Near-bottom detection uses hysteresis — hide once
+  // ≤ 72px of document remain below the fold (≈ the bar's own flow
+  // height, right when that Confirm Payment row is fully on screen),
+  // show again past 140px — a band wide enough that neither the flicker
+  // around the threshold nor the small scroll clamp the unmount causes
+  // can oscillate the state. rAF-throttled passive listeners, with a
+  // resize re-check for rotation. ≥lg never scrolls (locked shell): the
+  // remaining distance stays ≈0 → hidden state, and the bar is
+  // lg:hidden regardless.
+  const [barNearBottom, setBarNearBottom] = React.useState(false)
   React.useEffect(() => {
     let raf = 0
     const onScroll = () => {
       if (raf) return
       raf = requestAnimationFrame(() => {
         raf = 0
-        const y = window.scrollY
-        setOrderBarShown((shown) => (shown ? y > 12 : y > 40))
+        const doc = document.documentElement
+        const remaining = doc.scrollHeight - window.scrollY - window.innerHeight
+        setBarNearBottom((near) => (near ? remaining <= 140 : remaining <= 72))
       })
     }
     onScroll() // sync with restored scroll position on mount
     window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
     return () => {
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
       if (raf) cancelAnimationFrame(raf)
     }
   }, [])
@@ -2023,13 +2037,15 @@ export function TerminalView({
 
   return (
     <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
-      {/* NO bottom padding: the mobile order bar is the LAST child of this
-          container, so any padding below it is dead space at scroll end —
-          pb-16 here used to leave a ~76px gray band under the bar (the
-          sticky mechanism itself keeps the bar over the content while
-          scrolling; at scroll end the flow naturally ends AT the bar, and
-          the module wrapper's p-3 provides the page's bottom inset).
-          Desktop uses fixed layout, no padding either. */}
+      {/* NO bottom padding: the mobile order bar (when visible) is the
+          LAST child of this container, so any padding below it is dead
+          space at scroll end — pb-16 here used to leave a ~76px gray band
+          under the bar. The sticky mechanism keeps the bar over the
+          content while scrolling, and at scroll end the bar unmounts
+          anyway (bottom reached → the Order panel's own actions take
+          over), so the flow ends flush and the module wrapper's p-3
+          provides the page's bottom inset. Desktop uses fixed layout, no
+          padding either. */}
       {/* ══ THE WORKSPACE — three columns:
             left (Table / Customer Info tabs, fixed) · center (Order Line + Menu List)
             · right (Order Details, ≈35%). Mobile stacks Table-first. ══ */}
@@ -3822,12 +3838,16 @@ export function TerminalView({
         </section>
       </div>
 
-      {/* ── mobile order bar — scroll-triggered (user request): hidden at
-          the top of the page, slides in once the user scrolls so the
-          total + Confirm Payment stay within thumb reach while browsing
-          the menu/ticket. Unmounted (not faded) when hidden so it takes
-          NO space in the flow at all. ── */}
-      {orderBarShown && (
+      {/* ── mobile order bar (user request): mounts ONLY while a ticket
+          context is open — a table was clicked (draft on an empty table,
+          or its newest bill loaded) / a running TA/RS ticket picked —
+          putting the total + Confirm Payment within thumb reach while
+          the cashier browses. Unmounts again when scrolled to the bottom,
+          where the Order Details panel's own total + Confirm Payment row
+          take over (and the flow then ends flush at the content — no
+          dead band). Unmounted (not faded) when hidden so it takes NO
+          space in the flow at all. ── */}
+      {(activeTable != null || activeOrder != null) && !barNearBottom && (
         <div
           className="sticky bottom-0 z-20 -mx-3 pb-2 pt-2 animate-in fade-in slide-in-from-bottom-6 duration-300 lg:hidden"
           style={{ background: 'linear-gradient(to top, var(--background) 60%, transparent)' }}
@@ -3836,7 +3856,11 @@ export function TerminalView({
           <button className="min-w-0 flex-1 text-left" onClick={scrollToOrder} aria-label="View order details">
             <p className="truncate text-[11px] text-muted-foreground">
               {itemCount} item{itemCount === 1 ? '' : 's'}
-              {activeOrder ? ` · ${ticketTitle(activeOrder)}` : ` · ${ORDER_TYPE_LABEL[orderType]}`}
+              {activeOrder
+                ? ` · ${ticketTitle(activeOrder)}`
+                : activeTable != null
+                  ? ` · Table ${activeTable}`
+                  : ` · ${ORDER_TYPE_LABEL[orderType]}`}
             </p>
             <p className="text-[15px] font-extrabold tracking-tight text-foreground">{fmt(grandTotal)}</p>
           </button>
