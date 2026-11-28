@@ -1994,9 +1994,14 @@ export function TerminalView({
     : 13
 
   return (
-    <div className="flex flex-col gap-3 pb-16 lg:h-full lg:min-h-0 lg:pb-0">
-      {/* pb-16 on mobile keeps the last table cards clear of the sticky
-          order bar pinned to the module bottom; desktop uses fixed layout */}
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
+      {/* NO bottom padding: the mobile order bar is the LAST child of this
+          container, so any padding below it is dead space at scroll end —
+          pb-16 here used to leave a ~76px gray band under the bar (the
+          sticky mechanism itself keeps the bar over the content while
+          scrolling; at scroll end the flow naturally ends AT the bar, and
+          the module wrapper's p-3 provides the page's bottom inset).
+          Desktop uses fixed layout, no padding either. */}
       {/* ══ THE WORKSPACE — three columns:
             left (Table / Customer Info tabs, fixed) · center (Order Line + Menu List)
             · right (Order Details, ≈35%). Mobile stacks Table-first. ══ */}

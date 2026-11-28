@@ -1903,3 +1903,23 @@ E2E verified in browser (zero page errors, zero console errors):
 - `bun run lint` 0 errors (224 warnings, none from touched files); dev.log clean; no console/page errors.
 
 **Shipped:** globals.css + alert-dialog.tsx.
+
+## Session 46 — POS terminal footer dead-space fix (Nov 28, "fix the footer below space taken? reference the picture")
+
+**Reference picture:** mobile POS Terminal crop — below the order-summary footer card ("1 item · Table 3 · Walk-in / Rs 3,390 / Confirm Payment") sat a large empty gray band. No annotation marks in the image (red/orange pixels = the header's promo megaphone icon).
+
+**Root cause:** `TerminalView` root had `pb-16` (added in `4ae09ee` together with the sticky mobile order bar, comment claiming it "keeps the last table cards clear of the sticky order bar"). But the bar is the LAST CHILD of that very container — sticky, not fixed — so any container bottom padding lands BELOW the bar's natural position: at scroll end the bar unsticks 76px early and leaves a dead gray band (64px pb-16 + 12px module wrapper p-3; reproduced at 390×844: barBottom 768 vs viewport 844). The clearance rationale only applies to `position: fixed` overlay bars; a sticky last-child bar needs none — at scroll end the flow naturally ends AT the bar and the last content sits above it.
+
+**Fix (1 file):** dropped `pb-16 lg:pb-0` from the TerminalView root (desktop had pb-0 anyway); comment rewritten to document why the container must stay padding-free.
+
+**Verified (agent-browser, admin@meridian.com, 390×844):**
+- Scroll end: bar bottom 832 vs viewport 844 → **gap below bar 76px → 12px** (just the module p-3 page inset, matching side padding); inner card 20px above the bottom.
+- Content clearance preserved: last content ("Punch Order" row, bottom 734) fully above the bar (top 755) at scroll end — nothing hidden under the stuck bar.
+- Mid-scroll: bar still stuck at viewport bottom (844) ✓.
+- VLM before/after comparison: dead band gone, footer card/total/button fully visible. The "dark N circle overlapping the price" VLM flagged = `<nextjs-portal>` Next.js Dev Tools indicator (dev-only, not app UI; hit-test confirms the price `P` element intact underneath).
+- Desktop 1280×800: mobile bar hidden, `.app-shell-scroll` scrollH == clientH (744) — locked frame intact, no overflow/dead space.
+- `bun run lint` 0 errors (224 warnings unchanged); dev.log clean.
+
+**En route:** dev server had the stale-`@prisma/client` sandbox-reset condition again → `bunx prisma generate` + restart (worklog Session 44 remedy).
+
+**Shipped:** TerminalView.tsx (1 line of classes + comment).
