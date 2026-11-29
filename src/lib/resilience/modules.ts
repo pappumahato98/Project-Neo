@@ -134,7 +134,7 @@ export const RESILIENCE_MODULES: readonly ResilienceModule[] = [
     name: 'Point of Sale',
     kind: 'app',
     description: 'POS terminal, outlets, kitchen display, settlements & banquets',
-    apiPrefixes: ['/api/pos', '/api/outlets', '/api/banquet-orders', '/api/events'],
+    apiPrefixes: ['/api/pos', '/api/outlets', '/api/banquet-orders', '/api/banquet', '/api/events'],
     dbModel: 'posOrder',
     icon: 'utensils',
     accent: { icon: 'text-orange-600', chip: 'bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900', dot: 'bg-orange-500' },

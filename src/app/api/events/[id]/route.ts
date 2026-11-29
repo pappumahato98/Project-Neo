@@ -8,6 +8,7 @@ import { postEventsRevenue, postEventDeposit } from '@/lib/accounting/auto-post'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { normalizePhone, isValidPhone, isValidEmail } from '@/lib/validation'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { safeActivityLogCreate } from '@/lib/security/activity-log'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -173,6 +174,53 @@ async function PATCHHandler(
     }
 
     broadcastEvent('event:updated', event)
+
+    // ── audit trail (user request: logs with user & date-time) — classify
+    //    the PATCH into the operation the user actually performed so the
+    //    Banquet Activity Log report reads like a story: moves carry the
+    //    reason, deposits carry the amount, status changes carry both
+    //    statuses, everything else is a plain field edit ──
+    const actingUser = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+    if (data.lastMoveReason) {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'event_moved',
+        module: 'Events',
+        details: `“${event.name}” rescheduled to ${event.startDate.toLocaleDateString('en-GB')} — reason: ${data.lastMoveReason}`,
+        propertyId,
+      })
+    }
+    if (Number.isFinite(depositPayment) && depositPayment > 0) {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'deposit_paid',
+        module: 'Events',
+        details: `Rs ${depositPayment.toLocaleString('en-IN')} deposit received for “${event.name}” (${event.organizerName}) — collected ${event.depositPaid.toLocaleString('en-IN')} of ${event.depositAmount.toLocaleString('en-IN')}`,
+        propertyId,
+      })
+    }
+    if (body.status && existingEvent.status !== body.status) {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'event_status_changed',
+        module: 'Events',
+        details: `“${event.name}” status: ${existingEvent.status} → ${event.status}`,
+        propertyId,
+      })
+    } else if (!data.lastMoveReason && !(Number.isFinite(depositPayment) && depositPayment > 0)) {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'event_updated',
+        module: 'Events',
+        details: `“${event.name}” details edited${data.venue ? ` · venue ${data.venue}` : ''}${data.expectedPax !== undefined ? ` · ${data.expectedPax} pax` : ''}${data.totalRevenue !== undefined ? ` · Rs ${data.totalRevenue.toLocaleString('en-IN')}` : ''}`,
+        propertyId,
+      })
+    }
+
     return NextResponse.json(event, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Event PATCH error:', error)
@@ -200,6 +248,17 @@ async function DELETEHandler(
     }
     await db.event.delete({ where: { id } })
     broadcastEvent('event:deleted', { id })
+
+    // ── audit trail (user request: logs with user & date-time) ──
+    safeActivityLogCreate({
+      userId: auth.user.userId,
+      userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
+      action: 'event_deleted',
+      module: 'Events',
+      details: `“${existing.name}” (${existing.eventType}${existing.venue ? ` · ${existing.venue}` : ''} · ${existing.expectedPax} pax) deleted — organizer ${existing.organizerName}`,
+      propertyId,
+    })
+
     return NextResponse.json({ success: true }, { headers: clearCacheHeaders() })
   } catch (error) {
     console.error('Event DELETE error:', error)

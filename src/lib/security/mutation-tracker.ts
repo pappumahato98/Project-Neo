@@ -166,6 +166,11 @@ const SKIP_PREFIXES = [
   '/api/revenue', // the Revenue route self-logs a richer sync entry
                   // (user attribution + "synced to Operations, POS & Front
                   // Desk") — a generic tracker entry would duplicate it
+  '/api/events', // events + banquet-orders self-log rich entries
+                  // (event_created, event_status_changed, deposit_paid,
+                  // beo_saved…) with event context — the generic tracker
+                  // entry would duplicate every banquet write
+  '/api/banquet-orders',
 ]
 
 const SKIP_EXACT = new Set([

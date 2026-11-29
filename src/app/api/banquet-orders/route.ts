@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postEventsRevenue } from '@/lib/accounting/auto-post'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { safeActivityLogCreate } from '@/lib/security/activity-log'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -127,6 +128,17 @@ async function POSTHandler(request: NextRequest) {
 
     broadcastEvent('banquet_order:created', { eventId, ...orderData })
 
+    // ── audit trail (user request: logs with user & date-time) — BEO
+    //    sheet saves record WHO prepared WHAT and WHEN ──
+    safeActivityLogCreate({
+      userId: auth.user.userId,
+      userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
+      action: 'beo_saved',
+      module: 'Events',
+      details: `BEO sheet for “${eventName || event.name}” — ${items?.length ?? 0} line(s) · Rs ${(orderData.totalAmount ?? 0).toLocaleString('en-IN')} · status ${orderData.status}`,
+      propertyId,
+    })
+
     // Auto-post to accounting when banquet order is confirmed (fire-and-forget).
     // propertyId scopes the GL lookup AND lets findAccountByCode self-heal
     // (seed the chart of accounts) when a property has none yet — without
@@ -189,6 +201,32 @@ async function PATCHHandler(request: NextRequest) {
     })
 
     broadcastEvent('banquet_order:updated', { eventId, ...updatedNotes })
+
+    // ── audit trail (user request: logs with user & date-time) — status
+    //    changes are separated from item edits so the Activity Log reads
+    //    like the actual operation ──
+    const actingUser = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+    const hadItems = Array.isArray(items) && items.length > 0
+    const beoStatusChanged = status && existingNotes.status !== status
+    if (beoStatusChanged && !hadItems) {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'beo_status_changed',
+        module: 'Events',
+        details: `BEO for “${existing.name}” status: ${existingNotes.status ?? 'draft'} → ${status}`,
+        propertyId,
+      })
+    } else {
+      safeActivityLogCreate({
+        userId: auth.user.userId,
+        userName: actingUser,
+        action: 'beo_saved',
+        module: 'Events',
+        details: `BEO sheet for “${existing.name}” updated — ${updatedNotes.items?.length ?? 0} line(s) · Rs ${(totalAmount ?? 0).toLocaleString('en-IN')} · status ${updatedNotes.status ?? 'draft'}`,
+        propertyId,
+      })
+    }
 
     // Auto-post to accounting when banquet order is confirmed or in-progress (fire-and-forget)
     if (status === 'confirmed' || status === 'in_progress') {

@@ -2037,3 +2037,47 @@ E2E verified in browser (zero page errors, zero console errors):
 - Type-switch between reports → 0 console errors; `bun run lint` 0 errors (224 warnings unchanged); dev.log clean after the fix.
 
 **Shipped:** scripts/enrich-pos-activity.ts (new), api/pos/reports/route.ts, api/pos/route.ts, pos-data.ts, ReportsView.tsx.
+
+---
+
+## Session 50 — Full reporting suites for FrontDesk & Banquet + activity logs with user & date-time (Nov 29, "AS SAME SCENARIO FULL TYPE OF REPORTING PARTS IN FRONTDESK AND BANQUET… with logs details (user & date n time)")
+
+**Goal:** replicate the POS report-center scenario (Session 49) for the other two operational universes — Front Desk and Events & Banquet — same contract (`GET /api/<module>/reports?type=…` → `{ type, meta, rows, totals }`), same UX (type dropdown + date range + detail filters + quick-range chips + CSV/Excel), same BS-date discipline; plus explicit banquet audit logging so the new Activity Log reports read like a story (who booked/moved/collected, and when).
+
+**FrontDesk — `api/front-desk/reports/route.ts` (REWRITTEN from 209-line ad-hoc switch to the POS contract, 14 report types):**
+- `overview` — recharts dashboard on totals: KPIs (occupancy %, ADR, RevPAR, room + total revenue, collected, outstanding, arrivals/departures, new bookings, cxl/no-show), zero-filled daily trend (occupancy % line + revenue area), arrivals-vs-departures bars, payment mix (StatBars), source mix, room-type mix, status funnel. Occupancy = stays overlapping the day (checked_in + checked_out — actual, not future-projected); ADR = roomRevenue/occupiedRN; RevPAR = roomRevenue/(rooms×days).
+- `arrivals` (16 cols incl. bookedBy + bookedAt), `departures` (folio balance), `in-house` (nights stayed/remaining, balance), `occupancy` (per-day AD+BS dates, occupied, %, arrivals/departures, room revenue, ADR; avg % totals), `revenue` (per-day × 8 posting types: room/f_and_b/laundry/spa/phone/minibar/business_center/misc), `room-type` (reservations, RN, revenue, ADR, share bar), `source` (conversion: kept vs cancelled vs no-show, cancel rate), `guest-ledger` (open folios outstanding, last-activity), `payments` (settlement ledger — method chips, receivedBy avatar, AD+BS date-time), `folio-transactions` (postings — postedBy avatar, voided rows struck-through), `cancellations` (lost value), `room-moves` (moveType badge, from→to room, reason, changedByName), `activity-log` (module='Front Desk': the mutation tracker's auto entries + check_in seeds — user + AD/BS date-time, user/action filters, byAction chips).
+- Filters: `source` + `status` on reservation-scoped types (non-collapsing `meta.sources` roster); `user` + `action` on activity-log. No-store, withModuleResilience, awaitSchemaSync, from/to inclusive, round2 money, toBs() guarded.
+
+**FrontDesk — `front-desk/reports-data.ts` (NEW):** FDReportType union (14), FD_REPORT_TYPES catalog, FDReportMeta (+sources/users/actions), 13 row interfaces, FDOverviewTotals, label maps (source/status/reservation-type/payment-method/txn-type/move-type + FD_STATUS_TONE badges), fdFmt/fmtDate/fmtDateTime/downloadCsv helpers (module-local — no cross-module pos-data import), `useFrontDeskReportData` (['front-desk', pid, 'reports', filters], staleTime 30s).
+
+**FrontDesk — `front-desk/ReportsView.tsx` (REWRITTEN from 1345-line PDF-era tabs to the POS report center, ~1290 lines):** teal accent; control bar (type Select + hint, from/to, source+status selects on reservation-scoped types, user+action selects on activity-log, quick-range chips, CSV + Excel); OverviewPanel (keepPreviousData shape-guard, 8 Kpi cards, ComposedChart occupancy%+revenue, arrivals-vs-departures BarChart, status funnel list, 3 StatBars cards); ReportTablePanel (13 cases: sticky thead, tfoot sums, EmptyRow/ErrorState, BS sub-lines, avatar circles for receivedBy/postedBy/changedByName/user); reportCsv per type; Excel export (overview = sectioned payload: KPIs/trend/payments/sources/room types/status; tables reuse CSV builder).
+
+**Banquet — `api/banquet/reports/route.ts` (NEW route, 10 report types):**
+- `overview` (violet): KPIs (events, pax expected/actual, contracted revenue, deposits paid/pending, POS banquet sales, conversion %), events+revenue ComposedChart trend (zero-filled by start date), event-type donut, status funnel, venue StatBars, top-8 organizers.
+- `events` (register: organizer, phone, type, venue, start AD+BS/end, pax exp/act, status, revenue, deposit paid/due, BEO items+status, handler), `beo-items` (parses Event.notes BEO JSON → every service line + per-service chips), `venue-wise`, `type-wise` (share %), `status-wise` (funnel %), `pos-sales` (PosOrders with eventId — billNo, event name, status/payment badges, settledBy/server), `deposits` (ledger: contract value, required, collected, pending, collection % pill, balance-after-deposit), `handler-wise` (takenByName performance with avatar), `activity-log` (module='Events' explicit entries + module='POS' auto entries whose action contains 'banquet' — user/action filters, byAction chips).
+- Break-down dimension rule: each wise-report ignores its OWN dimension's filter but keeps the other's (status-wise ignores status, type-wise ignores eventType) so the grouped table can't collapse to one row.
+- Date semantics: events whose startDate ∈ [from, to] — banquets book ahead, client defaults to a ±30d window (chips: 30d ± / This month / 90d ±).
+
+**Banquet — `pos/banquet-report-data.ts` + `pos/BanquetReportsView.tsx` (NEW):** BQReportType (10), catalog, rows, BQOverviewTotals, BQ_EVENT_TYPE/BQ_STATUS labels+tones, BQ_POS_STATUS_LABEL, BQ_ACTION_META (8 explicit actions) + bqActionMeta fallback; the report center UI mirroring FD's (violet accent, status+eventType selects on event-scoped types, user+action on activity-log, bq CSV/Excel).
+
+**BanquetModule.tsx:** 4th tab **Reports** (BarChart3) added to Events / BEO / Calendar — mounted via BanquetReportsView.
+
+**Audit logging (the "logs details" ask) — explicit, story-grade entries:**
+- `api/events/route.ts` POST → `event_created` ("«name» — corporate · Grand Ballroom · 150 pax · Rs 2,50,000 · organizer Bikash Shrestha").
+- `api/events/[id]/route.ts` PATCH → classified: `event_moved` (reschedule + reason), `deposit_paid` (amount + collected-of-required), `event_status_changed` (old → new), else `event_updated` (edited fields); DELETE → `event_deleted` (full event context).
+- `api/banquet-orders/route.ts` POST → `beo_saved`; PATCH → `beo_status_changed` (status-only) vs `beo_saved` (items).
+- `mutation-tracker.ts` SKIP_PREFIXES += `/api/events`, `/api/banquet-orders` (self-logging, same pattern as /api/auth + /api/revenue — no duplicate auto-tracked rows).
+- `resilience/modules.ts`: POS module apiPrefixes += `/api/banquet` so the new route reports under Point of Sale telemetry.
+- FrontDesk activity-log rides the EXISTING mutation tracker (every /api/reservations|check-in|folio|rooms write already records user + timestamp under module 'Front Desk') — no new writers needed there.
+
+**E2E bug found & fixed:** overview 500 — `FolioPayment` field is `paymentMethod`, first draft used `method` in the select + groupBy (PrismaClientValidationError in dev.log). Fixed both spots.
+
+**Verified (agent-browser, admin@meridian.com, desktop 1280×800 + mobile 390×844):**
+- FD Reports: overview renders KPIs + trend + funnel + mixes (Direct/Phone/Walk-In sources; Deluxe Suite 64% share…); arrivals 14 rows × 16 cols ("14 arrival(s)" footer); payments 9 rows with chips + receivedBy; activity-log 14 actions (avatar + "29 Nov, 05:16 / 2083 Mangsir 13 BS" + action badge + module + IP); occupancy 7 days with Mangsir BS dates + "6% avg" footer.
+- Banquet: created live event "Meridian Annual Gala" (organizer quick-add CRM profile flow, Grand Ballroom, 150 pax, Rs 2,50,000, deposit Rs 50,000, handler Rajesh Sharma) → overview shows it across KPIs/trend/funnel/venue/organizer; events register row renders (14 cols); deposits ledger (Rs 50,000 pending, collection 0%→…); recorded Rs 50,000 deposit via row menu ("journal: DR Cash / CR AR" toast) → activity-log now 2 actions: **Event Created** + **Deposit Received** ("Rs 50,000 deposit received for «Meridian Annual Gala» (Bikash Shrestha) — collected 50,000 of 50,000") — both by R Rajesh Sharma with AD+BS timestamps.
+- Exports: Banquet Activity Log Excel → "Activity Log exported to Excel" toast, file `banquet-report-activity-log-…xlsx` in Downloads.
+- Mobile 390×844: scrollWidth 390 == viewport (no horizontal overflow).
+- `bunx tsc --noEmit` clean; `bun run lint` 0 errors (224 warnings — 4 pre-existing setState-in-effect in BanquetModule's older dialogs, rest untouched); dev.log clean after the paymentMethod fix (all /api/front-desk/reports + /api/banquet/reports 200).
+
+**Shipped:** api/front-desk/reports/route.ts (rewritten), api/banquet/reports/route.ts (new), api/events/route.ts + api/events/[id]/route.ts + api/banquet-orders/route.ts (audit logging), front-desk/reports-data.ts (new), front-desk/ReportsView.tsx (rewritten), pos/banquet-report-data.ts (new), pos/BanquetReportsView.tsx (new), pos/BanquetModule.tsx (Reports tab), lib/security/mutation-tracker.ts (skip list), lib/resilience/modules.ts (api prefix).

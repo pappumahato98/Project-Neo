@@ -8,6 +8,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { normalizePhone, isValidPhone, isValidEmail } from '@/lib/validation'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { safeActivityLogCreate } from '@/lib/security/activity-log'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -157,6 +158,19 @@ async function POSTHandler(request: NextRequest) {
     }), ['Event'])
 
     broadcastEvent('event:created', event)
+
+    // ── audit trail (user request: logs with user & date-time) — every
+    //    banquet event creation records WHO booked WHAT and WHEN; the
+    //    Banquet Activity Log report surfaces these entries ──
+    safeActivityLogCreate({
+      userId: auth.user.userId,
+      userName: `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email,
+      action: 'event_created',
+      module: 'Events',
+      details: `“${event.name}” — ${event.eventType}${event.venue ? ` · ${event.venue}` : ''} · ${event.expectedPax} pax · Rs ${event.totalRevenue.toLocaleString('en-IN')} · organizer ${event.organizerName}`,
+      propertyId,
+    })
+
     return NextResponse.json(event, { status: 201, headers: clearCacheHeaders() })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

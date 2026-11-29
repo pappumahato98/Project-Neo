@@ -48,7 +48,7 @@ import {
   ChevronLeft, ChevronRight, Send, Loader2, CheckCircle2, XCircle, PlayCircle,
   Building2, Wallet, ChefHat as KitchenIcon, ClipboardCheck, CalendarClock,
   MoreHorizontal, Eye, Copy, UserCheck, Phone, Mail, UserPlus, CalendarRange,
-  Clock, ShieldCheck, MoveRight,
+  Clock, ShieldCheck, MoveRight, BarChart3,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -82,6 +82,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
 import { usePropertyStore } from '@/lib/store'
+import { BanquetReportsView } from './BanquetReportsView'
 
 // ─── types ────────────────────────────────────────────────────────────
 
@@ -290,7 +291,7 @@ function useDebounced<T>(value: T, delay = 300): T {
 // ─── main module ──────────────────────────────────────────────────────
 
 export function BanquetModule() {
-  const [tab, setTab] = React.useState<'events' | 'beo' | 'calendar'>('events')
+  const [tab, setTab] = React.useState<'events' | 'beo' | 'calendar' | 'reports'>('events')
   // Cross-tab hand-off: "New BEO sheet" from an event row's three-dots menu
   // switches to the BEO tab and opens the editor pre-filled for that event.
   const [beoCreateFor, setBeoCreateFor] = React.useState<EventItem | null>(null)
@@ -307,7 +308,7 @@ export function BanquetModule() {
       {/* the module's own tabs (user request: shown at the top of the page;
           the redundant page-title band + module link strip + KPI cards were
           removed per user request — the tabs alone identify the page) */}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as 'events' | 'beo' | 'calendar')} className="flex min-h-0 flex-1 flex-col gap-0">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as 'events' | 'beo' | 'calendar' | 'reports')} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
           <TabsTrigger value="events" className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold">
             <CalendarDays className="size-4" /> Events
@@ -317,6 +318,9 @@ export function BanquetModule() {
           </TabsTrigger>
           <TabsTrigger value="calendar" className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold">
             <CalendarClock className="size-4" /> Calendar
+          </TabsTrigger>
+          <TabsTrigger value="reports" className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold">
+            <BarChart3 className="size-4" /> Reports
           </TabsTrigger>
         </TabsList>
 
@@ -331,6 +335,9 @@ export function BanquetModule() {
         </TabsContent>
         <TabsContent value="calendar" className="mt-0 min-h-0 flex-1">
           <CalendarTab />
+        </TabsContent>
+        <TabsContent value="reports" className="mt-0 min-h-0 flex-1">
+          <BanquetReportsView />
         </TabsContent>
       </Tabs>
     </div>
