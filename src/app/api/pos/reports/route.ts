@@ -13,6 +13,7 @@ import type {
   DayBookRow,
   DiscountedRow,
   ItemWiseRow,
+  KitchenRow,
   OrderTypeRow,
   ReasonRow,
   ReportMeta,
@@ -20,6 +21,7 @@ import type {
   SettlementRow,
   StaffSalesRow,
   VoidRow,
+  WastageRow,
   ZReadingRow,
 } from '@/components/modules/pos/pos-data'
 import { withModuleResilience } from '@/lib/resilience/guard'
@@ -43,6 +45,12 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   discounted      — bills with discounts (date desc)
  *   cancel          — cancelled items + cancelled orders (date desc)
  *   void            — voided tickets (date desc)
+ *   kitchen         — KOT analysis: every order that hit the kitchen
+ *                     (kotSeq > 0 or closed/served/ready) with items fired,
+ *                     value, cancelled KOTs and top production (date desc)
+ *   wastage         — kitchen & bar wastage sheet (WastageLog rows, date
+ *                     desc) with by-category / by-reason / by-outlet losses;
+ *                     entries are written via POST /api/pos/wastage
  *   reasons         — discount / comp / cancel / void / refund aggregated
  *                     by reason (the "why did we lose money" report)
  *   staff-sales     — server performance (gross desc)
@@ -78,7 +86,8 @@ const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
 const REPORT_TYPES = [
   'overview', 'bill-wise', 'item-wise', 'category-wise', 'order-type',
-  'settlement', 'complementary', 'discounted', 'cancel', 'void', 'reasons',
+  'settlement', 'complementary', 'discounted', 'cancel', 'void', 'kitchen',
+  'wastage', 'reasons',
   'staff-sales', 'day-book', 'z-reading', 'sales-register', 'activity-log',
 ]
 
@@ -638,6 +647,144 @@ async function GETHandler(request: NextRequest) {
           totals: {
             count: rows.length,
             value: round2(rows.reduce((s, r) => s + r.value, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── kitchen (KOT analysis — every order that hit the kitchen) ──
+    if (type === 'kitchen') {
+      // Scope: orders created in range that fired at least one KOT round
+      // (kotSeq > 0) OR reached a post-kitchen status — effectively every
+      // ticket the kitchen/bar actually handled. Voided tickets with a fired
+      // KOT stay visible (the kitchen still produced them).
+      const orders = await db.posOrder.findMany({
+        where: {
+          propertyId,
+          createdAt: { gte: fromStart, lt: toEnd },
+          OR: [
+            { kotSeq: { gt: 0 } },
+            { status: { in: ['closed', 'served', 'ready'] } },
+          ],
+          ...outletFilter,
+          ...(serverFilter !== 'all' ? { serverName: serverFilter } : {}),
+          ...(orderTypeFilter !== 'all' ? { orderType: orderTypeFilter } : {}),
+        },
+        include: {
+          outlet: { select: { name: true } },
+          items: { include: { menuItem: { select: { name: true, category: true } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 1000,
+      })
+      const rows: KitchenRow[] = orders.map((o) => {
+        const active = o.items.filter((i) => i.status !== 'voided')
+        const names = active.map((i) => i.menuItem.name)
+        const firedAt = o.kotPrintedAt ?? o.createdAt
+        return {
+          id: o.id,
+          kotRef: o.kotSeq > 0 ? `KOT-${o.id.slice(-5).toUpperCase()}-${o.kotSeq}` : null,
+          billNo: normBillNo(o.billNo),
+          outletName: o.outlet?.name ?? null,
+          orderType: o.orderType as KitchenRow['orderType'],
+          tableNumber: o.tableNumber,
+          serverName: o.serverName,
+          itemCount: active.reduce((s, i) => s + i.quantity, 0),
+          itemsPreview: `${names.slice(0, 3).join('…')}${names.length > 3 ? '…' : ''}`,
+          value: round2(active.reduce((s, i) => s + i.unitPrice * i.quantity, 0)),
+          firedAt: firedAt.toISOString(),
+          firedBs: toBs(firedAt),
+          settledAt: o.settledAt?.toISOString() ?? null,
+          status: o.status,
+          isCancelledKot: o.cancelKotNo != null,
+          cancelKotNo: o.cancelKotNo,
+        }
+      })
+      // top produced items across every ticket (the "Top Kitchen Production"
+      // list under the table)
+      const itemMap = new Map<string, { item: string; quantity: number; value: number }>()
+      for (const o of orders) {
+        for (const it of o.items) {
+          if (it.status === 'voided') continue
+          const cur = itemMap.get(it.menuItem.name) ?? { item: it.menuItem.name, quantity: 0, value: 0 }
+          cur.quantity += it.quantity
+          cur.value = round2(cur.value + it.unitPrice * it.quantity)
+          itemMap.set(it.menuItem.name, cur)
+        }
+      }
+      const totalItems = rows.reduce((s, r) => s + r.itemCount, 0)
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            orders: rows.length,
+            kots: orders.reduce((s, o) => s + o.kotSeq, 0),
+            totalItems,
+            totalValue: round2(rows.reduce((s, r) => s + r.value, 0)),
+            cancelledKots: rows.filter((r) => r.isCancelledKot).length,
+            voidedOrders: rows.filter((r) => r.status === 'voided').length,
+            avgItemsPerOrder: rows.length > 0 ? round2(totalItems / rows.length) : 0,
+            byItem: Array.from(itemMap.values())
+              .sort((a, b) => b.quantity - a.quantity || b.value - a.value)
+              .slice(0, 8),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── wastage (kitchen & bar wastage sheet) ──
+    if (type === 'wastage') {
+      const logs = await db.wastageLog.findMany({
+        where: {
+          propertyId,
+          createdAt: { gte: fromStart, lt: toEnd },
+          ...outletFilter,
+        },
+        include: { outlet: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 2000,
+      })
+      const rows: WastageRow[] = logs.map((w) => ({
+        id: w.id,
+        createdAt: w.createdAt.toISOString(),
+        bsDate: toBs(w.createdAt, 'YYYY MMMM DD'),
+        outletName: w.outlet?.name ?? 'Main Store',
+        itemName: w.itemName,
+        category: w.category,
+        quantity: w.quantity,
+        unit: w.unit,
+        unitCost: w.unitCost,
+        value: round2(w.value),
+        reason: w.reason,
+        recordedBy: w.recordedBy,
+        approvedBy: w.approvedBy,
+        notes: w.notes,
+      }))
+      const byCategory = new Map<string, { category: string; count: number; value: number }>()
+      const byReason = new Map<string, { reason: string; count: number; value: number }>()
+      const byOutlet = new Map<string, { outlet: string; count: number; value: number }>()
+      for (const r of rows) {
+        const cat = byCategory.get(r.category) ?? { category: r.category, count: 0, value: 0 }
+        cat.count += 1; cat.value = round2(cat.value + r.value)
+        byCategory.set(r.category, cat)
+        const rea = byReason.get(r.reason) ?? { reason: r.reason, count: 0, value: 0 }
+        rea.count += 1; rea.value = round2(rea.value + r.value)
+        byReason.set(r.reason, rea)
+        const out = byOutlet.get(r.outletName) ?? { outlet: r.outletName, count: 0, value: 0 }
+        out.count += 1; out.value = round2(out.value + r.value)
+        byOutlet.set(r.outletName, out)
+      }
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            entries: rows.length,
+            totalValue: round2(rows.reduce((s, r) => s + r.value, 0)),
+            byCategory: Array.from(byCategory.values()).sort((a, b) => b.value - a.value),
+            byReason: Array.from(byReason.values()).sort((a, b) => b.value - a.value),
+            byOutlet: Array.from(byOutlet.values()).sort((a, b) => b.value - a.value),
           },
         },
         { headers: NO_STORE },

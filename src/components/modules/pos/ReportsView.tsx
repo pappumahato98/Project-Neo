@@ -10,6 +10,11 @@
  *   • Bill / Item / Category / Order-Type wise, Settlement, Complementary,
  *     Discounted, Cancel, Void, Reasons Analysis, Staff Sales, Day Book,
  *     Z-Reading (server × day) and the Nepali-standard Sales Register
+ *   • Kitchen Report (KOT) — every ticket that hit the kitchen with items
+ *     fired, value, cancelled KOTs and top production
+ *   • Wastage Sheet — kitchen & bar write-offs by category / reason /
+ *     outlet, with a "Log Wastage" dialog that writes back via
+ *     POST /api/pos/wastage
  *   • Activity Log — the audit trail: every terminal action with WHO did it
  *     and WHEN (user + AD/BS date-time), filterable by user and action,
  *     with a per-action summary chip row
@@ -28,6 +33,7 @@ import {
   Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
   CreditCard, BedDouble, NotebookPen, Download, BarChart3, Timer, Clock, Users,
   Store, ChefHat, Search, FileSpreadsheet, Utensils, Activity, History,
+  Trash2, Loader2,
 } from 'lucide-react'
 import {
   Area, Bar as RBar, BarChart, CartesianGrid, Cell, ComposedChart, Legend,
@@ -40,19 +46,29 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { EmptyState, ErrorState } from '@/components/shared/states'
 import {
-  useTerminalData, useDailySales, useReportData, useAnalyzerData, downloadCsv, fmt,
+  useTerminalData, useDailySales, useReportData, useAnalyzerData, useWastageCreate,
+  downloadCsv, fmt,
   fmtDateTime, fmtTime, REPORT_TYPES, PAYMENT_METHOD_MAP, ORDER_TYPE_LABEL,
-  posActionMeta, type ReportType, type ReportResponse,
+  ORDER_STATUS_LABEL, WASTAGE_CATEGORY_META, WASTAGE_REASON_LABEL,
+  WASTAGE_UNIT_LABEL, KOT_STATUS_TONE, posActionMeta,
+  type ReportType, type ReportResponse,
   type BillWiseRow, type ItemWiseRow, type CategoryWiseRow, type SettlementRow,
   type ComplementaryRow, type DiscountedRow, type CancelRow, type VoidRow,
   type StaffSalesRow, type DayBookRow, type SalesRegisterRow,
   type OrderTypeRow, type ReasonRow, type ZReadingRow, type OverviewTotals,
-  type ActivityLogRow,
+  type ActivityLogRow, type KitchenRow, type KitchenTotals,
+  type WastageRow, type WastageTotals, type WastageLogPayload,
+  type PosOutlet,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
@@ -136,6 +152,11 @@ export function ReportsView() {
   const [paymentMethod, setPaymentMethod] = React.useState('all')
   const [activityUser, setActivityUser] = React.useState('all')
   const [activityAction, setActivityAction] = React.useState('all')
+
+  // Log Wastage dialog (wastage sheet only) — POST /api/pos/wastage;
+  // success invalidates the reports cache so the new row lands immediately
+  const [wastageOpen, setWastageOpen] = React.useState(false)
+  const wastageCreate = useWastageCreate(pid)
 
   const isDashboard = typeId === 'daily' || typeId === 'analyzer'
   // when a dashboard type is selected, park the report query on 'daily' so the
@@ -288,8 +309,11 @@ export function ReportsView() {
         {/* detail filters (user request — richer reports): server / order
             type / payment method + quick range chips; hidden on the two
             dashboards that carry their own range semantics. The activity-log
-            swaps the order-scoped trio for its audit axes: user + action. */}
-        {!isDashboard && typeId !== 'activity-log' && (
+            swaps the order-scoped trio for its audit axes: user + action. The
+            wastage sheet is not order-scoped (no server/type filters), and
+            the kitchen report is production-side (no payment filter — its
+            tickets are pre-settlement). */}
+        {!isDashboard && typeId !== 'activity-log' && typeId !== 'wastage' && (
           <>
             <Select value={server} onValueChange={setServer}>
               <SelectTrigger className="h-8 w-[150px] text-xs">
@@ -315,18 +339,20 @@ export function ReportsView() {
               </SelectContent>
             </Select>
 
-            <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-              <SelectTrigger className="h-8 w-[150px] text-xs">
-                <Wallet className="size-3.5 shrink-0 text-muted-foreground" />
-                <SelectValue placeholder="Payment" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All payments</SelectItem>
-                {(['cash', 'card', 'wallet_bank', 'credit', 'room_charge'] as const).map((m) => (
-                  <SelectItem key={m} value={m}>{PAYMENT_METHOD_MAP[m]?.label ?? m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {typeId !== 'kitchen' && (
+              <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                <SelectTrigger className="h-8 w-[150px] text-xs">
+                  <Wallet className="size-3.5 shrink-0 text-muted-foreground" />
+                  <SelectValue placeholder="Payment" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All payments</SelectItem>
+                  {(['cash', 'card', 'wallet_bank', 'credit', 'room_charge'] as const).map((m) => (
+                    <SelectItem key={m} value={m}>{PAYMENT_METHOD_MAP[m]?.label ?? m}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </>
         )}
 
@@ -383,6 +409,16 @@ export function ReportsView() {
         )}
 
         <div className="flex gap-1.5 lg:ml-auto">
+          {typeId === 'wastage' && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => setWastageOpen(true)}
+            >
+              <Trash2 className="size-3.5" /> Log Wastage
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -437,7 +473,261 @@ export function ReportsView() {
           outletName={outletId === 'all' ? 'All outlets' : outlets.find((o) => o.id === outletId)?.name ?? 'Outlet'}
         />
       )}
+
+      {/* Log Wastage — writes a WastageLog row via POST /api/pos/wastage */}
+      <LogWastageDialog
+        open={wastageOpen}
+        onOpenChange={setWastageOpen}
+        outlets={outlets}
+        busy={wastageCreate.isPending}
+        onSubmit={(payload) => {
+          wastageCreate.mutate(payload, {
+            onSuccess: (data) => {
+              toast.success(`Wastage logged — ${data.wastage.itemName} · ${fmt(data.wastage.value)}`)
+              setWastageOpen(false)
+            },
+            onError: (err) => {
+              toast.error(err instanceof Error ? err.message : 'Could not log wastage')
+            },
+          })
+        }}
+      />
     </div>
+  )
+}
+
+// ─── Log Wastage dialog (wastage sheet's write-back) ──────────────
+
+function LogWastageDialog({
+  open, onOpenChange, outlets, busy, onSubmit,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  outlets: PosOutlet[]
+  busy: boolean
+  onSubmit: (payload: WastageLogPayload) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Trash2 className="size-4 text-rose-600" /> Log wastage
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Records a kitchen / bar write-off on the wastage sheet. The loss value is
+            quantity × unit cost and you are recorded as the reporter.
+          </DialogDescription>
+        </DialogHeader>
+        {/* The form lives inside DialogContent — Radix unmounts the content on
+            close, so every open starts from fresh initial state (no reset
+            effect needed) while a failed submit keeps the typed values. */}
+        <LogWastageForm
+          outlets={outlets}
+          busy={busy}
+          onCancel={() => onOpenChange(false)}
+          onSubmit={onSubmit}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function LogWastageForm({
+  outlets, busy, onCancel, onSubmit,
+}: {
+  outlets: PosOutlet[]
+  busy: boolean
+  onCancel: () => void
+  onSubmit: (payload: WastageLogPayload) => void
+}) {
+  const [outletId, setOutletId] = React.useState('none')
+  const [itemName, setItemName] = React.useState('')
+  const [category, setCategory] = React.useState('food')
+  const [quantity, setQuantity] = React.useState('')
+  const [unit, setUnit] = React.useState('kg')
+  const [unitCost, setUnitCost] = React.useState('')
+  const [reason, setReason] = React.useState('spoilage')
+  const [approvedBy, setApprovedBy] = React.useState('')
+  const [notes, setNotes] = React.useState('')
+
+  const qty = Number(quantity)
+  const cost = Number(unitCost)
+  const loss = Number.isFinite(qty) && Number.isFinite(cost) && qty > 0 && cost >= 0 ? qty * cost : 0
+  const valid = itemName.trim().length > 0 && Number.isFinite(qty) && qty > 0 && Number.isFinite(cost) && cost >= 0
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!itemName.trim()) { toast.error('Item name is required'); return }
+    if (!Number.isFinite(qty) || qty <= 0) { toast.error('Quantity must be greater than zero'); return }
+    if (!Number.isFinite(cost) || cost < 0) { toast.error('A valid unit cost is required'); return }
+    onSubmit({
+      outletId: outletId !== 'none' ? outletId : undefined,
+      itemName: itemName.trim(),
+      category,
+      quantity: qty,
+      unit,
+      unitCost: cost,
+      reason,
+      approvedBy: approvedBy.trim() || undefined,
+      notes: notes.trim() || undefined,
+    })
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-outlet">Outlet / store</Label>
+          <Select value={outletId} onValueChange={setOutletId}>
+            <SelectTrigger id="wastage-outlet" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Main Store (no outlet)</SelectItem>
+              {outlets.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-category">Category</Label>
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger id="wastage-category" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(WASTAGE_CATEGORY_META).map(([v, meta]) => (
+                <SelectItem key={v} value={v}>{meta.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs" htmlFor="wastage-item">
+          Item name <span className="text-rose-500">*</span>
+        </Label>
+        <Input
+          id="wastage-item"
+          value={itemName}
+          onChange={(e) => setItemName(e.target.value)}
+          placeholder="e.g. Chicken Breast"
+          className="h-8 text-xs"
+          autoFocus
+        />
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-quantity">
+            Quantity <span className="text-rose-500">*</span>
+          </Label>
+          <Input
+            id="wastage-quantity"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder="2.5"
+            className="h-8 text-xs"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-unit">Unit</Label>
+          <Select value={unit} onValueChange={setUnit}>
+            <SelectTrigger id="wastage-unit" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(WASTAGE_UNIT_LABEL).map(([v, label]) => (
+                <SelectItem key={v} value={v}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-unit-cost">
+            Unit cost <span className="text-rose-500">*</span>
+          </Label>
+          <Input
+            id="wastage-unit-cost"
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            value={unitCost}
+            onChange={(e) => setUnitCost(e.target.value)}
+            placeholder="420"
+            className="h-8 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-reason">Reason</Label>
+          <Select value={reason} onValueChange={setReason}>
+            <SelectTrigger id="wastage-reason" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(WASTAGE_REASON_LABEL).map(([v, label]) => (
+                <SelectItem key={v} value={v}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label className="text-xs" htmlFor="wastage-approved">Approved by (optional)</Label>
+          <Input
+            id="wastage-approved"
+            value={approvedBy}
+            onChange={(e) => setApprovedBy(e.target.value)}
+            placeholder="e.g. Chef Rajesh"
+            className="h-8 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs" htmlFor="wastage-notes">Notes (optional)</Label>
+        <Textarea
+          id="wastage-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Circumstances — walk-in cooler failure, over-prepped for the banquet…"
+          rows={2}
+          className="text-xs"
+        />
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 dark:border-rose-900 dark:bg-rose-950/40">
+        <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300">Loss value</span>
+        <span className="text-xs font-bold tabular-nums text-rose-700 dark:text-rose-300">{fmt(loss)}</span>
+      </div>
+
+      <DialogFooter className="gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          size="sm"
+          className="gap-1.5 bg-rose-600 text-white hover:bg-rose-700"
+          disabled={busy || !valid}
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+          Log wastage
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }
 
@@ -1643,6 +1933,236 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
       )
     }
 
+    case 'kitchen': {
+      const rows = data.rows as KitchenRow[]
+      const totals = data.totals as unknown as KitchenTotals
+      const sum = (fn: (r: KitchenRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const header = (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-orange-300 bg-orange-500/10 px-2.5 py-1 text-[11px] font-bold text-orange-600">
+              {totals.orders} kitchen ticket{totals.orders === 1 ? '' : 's'}
+            </span>
+            <span className={chip}>{totals.kots} KOT round{totals.kots === 1 ? '' : 's'}</span>
+            <span className={chip}>{totals.totalItems} items · avg {totals.avgItemsPerOrder}/ticket</span>
+            {totals.cancelledKots > 0 && (
+              <span className={chip}><span className="font-bold text-rose-600">{totals.cancelledKots}</span>{' '}cancelled KOT{totals.cancelledKots === 1 ? '' : 's'}</span>
+            )}
+            {totals.voidedOrders > 0 && (
+              <span className={chip}><span className="font-bold text-rose-600">{totals.voidedOrders}</span>{' '}voided</span>
+            )}
+            <span className="ml-auto hidden text-[11px] font-semibold tabular-nums text-foreground sm:block">
+              {fmt(totals.totalValue)} produced
+            </span>
+          </div>
+          {metaBar}
+        </div>
+      )
+      return shell(
+        <>
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 z-10 bg-card">
+              <tr className="border-b">
+                <th className={TH}>KOT Ref</th>
+                <th className={TH}>Bill</th>
+                <th className={TH}>Outlet</th>
+                <th className={TH}>Type / Table</th>
+                <th className={TH}>Server</th>
+                <th className={THR}>Items</th>
+                <th className={TH}>Items Fired</th>
+                <th className={THR}>Value</th>
+                <th className={TH}>Fired At</th>
+                <th className={TH}>Settled</th>
+                <th className={TH}>Status</th>
+                <th className={TH}>Cancel KOT</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                  <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.kotRef ?? '—'}</td>
+                  <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.billNo ?? '—'}</td>
+                  <td className={TD}>{r.outletName ?? '—'}</td>
+                  <td className={TD + ' text-muted-foreground'}>
+                    {ORDER_TYPE_LABEL[r.orderType] ?? r.orderType}{r.tableNumber ? ` · T${r.tableNumber}` : ''}
+                  </td>
+                  <td className={TD + ' text-muted-foreground'}>{r.serverName ?? '—'}</td>
+                  <td className={TDR}>{r.itemCount || '—'}</td>
+                  <td className={TD + ' max-w-[260px] truncate text-muted-foreground'} title={r.itemsPreview}>
+                    {r.itemsPreview || '—'}
+                  </td>
+                  <td className={TDR + ' font-semibold'}>{fmt(r.value)}</td>
+                  <td className={TD}>
+                    <div className="tabular-nums">{fmtDateTime(r.firedAt)}</div>
+                    {r.firedBs && <div className="text-[10px] text-muted-foreground">{r.firedBs} BS</div>}
+                  </td>
+                  <td className={TD + ' text-muted-foreground tabular-nums'}>{r.settledAt ? fmtDateTime(r.settledAt) : '—'}</td>
+                  <td className={TD}><KotStatusBadge status={r.status} /></td>
+                  <td className={TD}>
+                    {r.cancelKotNo != null
+                      ? <Badge variant="outline" className="text-[10px] text-rose-600">#{r.cancelKotNo}</Badge>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && <EmptyRow colSpan={12} />}
+            </tbody>
+            {rows.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td className={TF} colSpan={5}>{rows.length} ticket(s) · {totals.kots} KOT round(s)</td>
+                  <td className={TF}>{sum((r) => r.itemCount)}</td>
+                  <td className={TF}>avg {totals.avgItemsPerOrder}</td>
+                  <td className={TF}>{fmt(sum((r) => r.value))}</td>
+                  <td className={TF} colSpan={2}></td>
+                  <td className={TF + ' text-rose-600'}>{totals.voidedOrders > 0 ? `${totals.voidedOrders} voided` : ''}</td>
+                  <td className={TF + ' text-rose-600'}>{totals.cancelledKots > 0 ? `${totals.cancelledKots} cancel KOT` : ''}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+          {/* Top Kitchen Production — the byItem aggregate under the table */}
+          {totals.byItem?.length > 0 && (
+            <div className="border-t border-border p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <ChefHat className="size-3.5" /> Top kitchen production
+              </p>
+              <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+                {totals.byItem.map((it, i) => (
+                  <div key={it.item} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                    <span className={cn(
+                      'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                      i === 0 ? 'bg-orange-500 text-white' : 'bg-muted text-muted-foreground',
+                    )}>
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium" title={it.item}>{it.item}</span>
+                    <span className="text-muted-foreground">×{it.quantity}</span>
+                    <span className="font-semibold">{fmt(it.value)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>,
+        header,
+      )
+    }
+
+    case 'wastage': {
+      const rows = data.rows as WastageRow[]
+      const totals = data.totals as unknown as WastageTotals
+      const sum = (fn: (r: WastageRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const mini = 'min-w-0 rounded-xl border border-border bg-card p-2.5'
+      // summary mini-tables above the sheet — by category / reason / outlet
+      const header = (
+        <div className="flex flex-col gap-2">
+          <div className="grid gap-2 lg:grid-cols-3">
+            <div className={mini}>
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Loss by category</p>
+              <div className="space-y-1">
+                {totals.byCategory.map((c) => (
+                  <div key={c.category} className="flex items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate">{WASTAGE_CATEGORY_META[c.category]?.label ?? c.category}</span>
+                    <span className="text-muted-foreground">×{c.count}</span>
+                    <span className="font-semibold tabular-nums text-rose-600">{fmt(c.value)}</span>
+                  </div>
+                ))}
+                {totals.byCategory.length === 0 && <p className="text-xs text-muted-foreground">No wastage recorded</p>}
+              </div>
+            </div>
+            <div className={mini}>
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Loss by reason</p>
+              <div className="space-y-1">
+                {totals.byReason.map((r) => (
+                  <div key={r.reason} className="flex items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate">{WASTAGE_REASON_LABEL[r.reason] ?? r.reason}</span>
+                    <span className="text-muted-foreground">×{r.count}</span>
+                    <span className="font-semibold tabular-nums text-rose-600">{fmt(r.value)}</span>
+                  </div>
+                ))}
+                {totals.byReason.length === 0 && <p className="text-xs text-muted-foreground">No wastage recorded</p>}
+              </div>
+            </div>
+            <div className={mini}>
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Loss by outlet</p>
+              <div className="space-y-1">
+                {totals.byOutlet.map((o) => (
+                  <div key={o.outlet} className="flex items-center gap-2 text-xs">
+                    <span className="min-w-0 flex-1 truncate">{o.outlet}</span>
+                    <span className="text-muted-foreground">×{o.count}</span>
+                    <span className="font-semibold tabular-nums text-rose-600">{fmt(o.value)}</span>
+                  </div>
+                ))}
+                {totals.byOutlet.length === 0 && <p className="text-xs text-muted-foreground">No wastage recorded</p>}
+              </div>
+            </div>
+          </div>
+          {metaBar}
+        </div>
+      )
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Logged At</th>
+              <th className={TH}>Outlet</th>
+              <th className={TH}>Item</th>
+              <th className={TH}>Category</th>
+              <th className={THR}>Qty</th>
+              <th className={THR}>Unit Cost</th>
+              <th className={THR}>Value</th>
+              <th className={TH}>Reason</th>
+              <th className={TH}>Recorded By</th>
+              <th className={TH}>Approved By</th>
+              <th className={TH}>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const cat = WASTAGE_CATEGORY_META[r.category]
+              return (
+                <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                  <td className={TD}>
+                    <div className="tabular-nums">{fmtDateTime(r.createdAt)}</div>
+                    {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                  </td>
+                  <td className={TD}>{r.outletName}</td>
+                  <td className={TD + ' font-medium'}>{r.itemName}</td>
+                  <td className={TD}>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', cat?.tone ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                      {cat?.label ?? r.category}
+                    </span>
+                  </td>
+                  <td className={TDR}>{r.quantity} {WASTAGE_UNIT_LABEL[r.unit] ?? r.unit}</td>
+                  <td className={TDR + ' text-muted-foreground'}>{fmt(r.unitCost)}</td>
+                  <td className={TDR + ' font-semibold text-rose-600'}>{fmt(r.value)}</td>
+                  <td className={TD + ' text-muted-foreground'}>{WASTAGE_REASON_LABEL[r.reason] ?? r.reason}</td>
+                  <td className={TD + ' text-muted-foreground'}>{r.recordedBy ?? '—'}</td>
+                  <td className={TD + ' text-muted-foreground'}>{r.approvedBy ?? '—'}</td>
+                  <td className={TD + ' max-w-[220px] truncate text-muted-foreground'} title={r.notes ?? undefined}>
+                    {r.notes ?? '—'}
+                  </td>
+                </tr>
+              )
+            })}
+            {rows.length === 0 && <EmptyRow colSpan={11} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={6}>{rows.length} entr{rows.length === 1 ? 'y' : 'ies'}</td>
+                <td className={TF + ' text-rose-600'}>{fmt(sum((r) => r.value))}</td>
+                <td className={TF} colSpan={4}></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        header,
+      )
+    }
+
     case 'reasons': {
       const rows = data.rows as ReasonRow[]
       const totalCount = rows.reduce((s, r) => s + r.count, 0)
@@ -2140,6 +2660,29 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
         ...rows.map((r) => [fmtDateTime(r.voidedAt ?? r.createdAt), r.outletName, r.tableNumber, r.billNo, r.value, r.reason, r.serverName]),
       ]
     }
+    case 'kitchen': {
+      const rows = data.rows as KitchenRow[]
+      return [
+        ['KOT Ref', 'Bill No', 'Outlet', 'Type', 'Table', 'Server', 'Items', 'Items Fired', 'Value', 'Fired At', 'Date (BS)', 'Settled At', 'Status', 'Cancelled KOT'],
+        ...rows.map((r) => [
+          r.kotRef, r.billNo, r.outletName, ORDER_TYPE_LABEL[r.orderType] ?? r.orderType, r.tableNumber,
+          r.serverName, r.itemCount, r.itemsPreview, r.value, fmtDateTime(r.firedAt), r.firedBs,
+          r.settledAt ? fmtDateTime(r.settledAt) : null, ORDER_STATUS_LABEL[r.status] ?? r.status,
+          r.cancelKotNo != null ? `#${r.cancelKotNo}` : null,
+        ]),
+      ]
+    }
+    case 'wastage': {
+      const rows = data.rows as WastageRow[]
+      return [
+        ['Logged At', 'Date (BS)', 'Outlet', 'Item', 'Category', 'Quantity', 'Unit', 'Unit Cost', 'Value', 'Reason', 'Recorded By', 'Approved By', 'Notes'],
+        ...rows.map((r) => [
+          fmtDateTime(r.createdAt), r.bsDate, r.outletName, r.itemName,
+          WASTAGE_CATEGORY_META[r.category]?.label ?? r.category, r.quantity, WASTAGE_UNIT_LABEL[r.unit] ?? r.unit,
+          r.unitCost, r.value, WASTAGE_REASON_LABEL[r.reason] ?? r.reason, r.recordedBy, r.approvedBy, r.notes,
+        ]),
+      ]
+    }
     case 'reasons': {
       const rows = data.rows as ReasonRow[]
       return [
@@ -2200,6 +2743,16 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', map[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
       {labels[status] ?? status}
+    </span>
+  )
+}
+
+/** Kitchen Report status badge — unlike StatusBadge it also tones the
+ *  pre-settlement kitchen statuses (open / in progress / ready / served). */
+function KotStatusBadge({ status }: { status: string }) {
+  return (
+    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KOT_STATUS_TONE[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+      {ORDER_STATUS_LABEL[status] ?? status}
     </span>
   )
 }

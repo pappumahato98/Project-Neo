@@ -42,26 +42,35 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { EmptyState, ErrorState } from '@/components/shared/states'
 import {
   useFrontDeskReportData, fdFmt, fdFmtDate, fdFmtDateTime, fdDownloadCsv,
-  FD_REPORT_TYPES, FD_SOURCE_LABEL, FD_STATUS_LABEL, FD_STATUS_TONE,
+  FD_REPORT_TYPES, FD_REPORT_GROUPS, FD_SOURCE_LABEL, FD_STATUS_LABEL, FD_STATUS_TONE,
   FD_PAYMENT_METHOD_LABEL, FD_TXN_TYPE_LABEL, FD_MOVE_TYPE_LABEL,
+  FD_CONCIERGE_CATEGORY_TONE, FD_CONCIERGE_STATUS_TONE,
   type FDReportType, type FDReportResponse, type FDOverviewTotals,
   type FDArrivalRow, type FDDepartureRow, type FDInHouseRow,
   type FDOccupancyRow, type FDRevenueRow, type FDRoomTypeRow,
   type FDSourceRow, type FDGuestLedgerRow, type FDPaymentRow,
   type FDFolioTxnRow, type FDCancellationRow, type FDRoomMoveRow,
-  type FDActivityLogRow,
+  type FDActivityLogRow, type FDCashierRow, type FDDayEndRow,
+  type FDFlashRoomTypeRow, type FDFlashTotals, type FDManagerRow,
+  type FDMaterialRow, type FDRoomGuestLedgerRow, type FDReservationsRow,
+  type FDDueBalanceRow, type FDDailyMovementRow, type FDConciergeRow,
 } from './reports-data'
 import { usePropertyStore } from '@/lib/store'
 
 /** reservation-scoped report types — they carry the source/status filters */
 const RESERVATION_SCOPED: Set<string> = new Set([
-  'arrivals', 'departures', 'in-house', 'cancellations', 'room-type', 'source',
+  'arrivals', 'departures', 'in-house', 'cancellations', 'room-type', 'source', 'reservations',
 ])
+
+/** report types that carry the USER audit filter (exact name) */
+const USER_SCOPED: Set<string> = new Set(['activity-log', 'cashier', 'concierge'])
+/** report types that carry the ACTION / category filter */
+const ACTION_SCOPED: Set<string> = new Set(['activity-log', 'concierge'])
 
 const FD_HEX = '#14b8a6' // front-desk accent (teal)
 const CHART_COLORS = ['#14b8a6', '#f97316', '#8b5cf6', '#f59e0b', '#06b6d4', '#f43f5e', '#10b981', '#94a3b8']
@@ -193,8 +202,13 @@ export function ReportsView() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {FD_REPORT_TYPES.map((t) => (
-                <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+              {FD_REPORT_GROUPS.map((g) => (
+                <SelectGroup key={g.group}>
+                  <SelectLabel className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{g.group}</SelectLabel>
+                  {g.types.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>
+                  ))}
+                </SelectGroup>
               ))}
             </SelectContent>
           </Select>
@@ -258,31 +272,31 @@ export function ReportsView() {
           </>
         )}
 
-        {/* activity-log audit axes: user + action */}
-        {typeId === 'activity-log' && (
-          <>
-            <Select value={activityUser} onValueChange={setActivityUser}>
-              <SelectTrigger className="h-8 w-[160px] text-xs">
-                <History className="size-3.5 shrink-0 text-muted-foreground" />
-                <SelectValue placeholder="User" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All users</SelectItem>
-                {userOptions.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-              </SelectContent>
-            </Select>
+        {/* audit axes: user (+ action) — activity-log, cashier, concierge */}
+        {USER_SCOPED.has(typeId) && (
+          <Select value={activityUser} onValueChange={setActivityUser}>
+            <SelectTrigger className="h-8 w-[160px] text-xs">
+              <History className="size-3.5 shrink-0 text-muted-foreground" />
+              <SelectValue placeholder="User" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All users</SelectItem>
+              {userOptions.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
 
-            <Select value={activityAction} onValueChange={setActivityAction}>
-              <SelectTrigger className="h-8 w-[170px] text-xs">
-                <Activity className="size-3.5 shrink-0 text-muted-foreground" />
-                <SelectValue placeholder="Action" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All actions</SelectItem>
-                {actionOptions.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </>
+        {ACTION_SCOPED.has(typeId) && (
+          <Select value={activityAction} onValueChange={setActivityAction}>
+            <SelectTrigger className="h-8 w-[170px] text-xs">
+              <Activity className="size-3.5 shrink-0 text-muted-foreground" />
+              <SelectValue placeholder="Action" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All {typeId === 'concierge' ? 'categories' : 'actions'}</SelectItem>
+              {actionOptions.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+            </SelectContent>
+          </Select>
         )}
 
         {/* quick range chips — the overview panel carries its own */}
@@ -1496,6 +1510,731 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       )
     }
 
+    case 'cashier': {
+      const rows = data.rows as FDCashierRow[]
+      const sum = (fn: (r: FDCashierRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals = data.totals as { shifts: number; variance: number }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Cashier</th>
+              <th className={THR}>Shifts</th>
+              <th className={THR}>Payments</th>
+              <th className={THR}>Cash</th>
+              <th className={THR}>Card</th>
+              <th className={THR}>Bank Transfer</th>
+              <th className={THR}>Cheque</th>
+              <th className={THR}>City Ledger</th>
+              <th className={THR}>Other</th>
+              <th className={THR}>Total Collected</th>
+              <th className={THR}>Variance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.cashier} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-[9px] uppercase">
+                      {r.cashier.slice(0, 1)}
+                    </span>
+                    <span className="font-medium">{r.cashier}</span>
+                  </span>
+                </td>
+                <td className={TDR}>{r.shifts > 0 ? r.shifts : '—'}</td>
+                <td className={TDR}>{r.payments}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.cash > 0 ? fdFmt(r.cash) : '—'}</td>
+                <td className={TDR + ' text-teal-600'}>{r.card > 0 ? fdFmt(r.card) : '—'}</td>
+                <td className={TDR + ' text-cyan-600'}>{r.bankTransfer > 0 ? fdFmt(r.bankTransfer) : '—'}</td>
+                <td className={TDR}>{r.cheque > 0 ? fdFmt(r.cheque) : '—'}</td>
+                <td className={TDR + ' text-amber-600'}>{r.cityLedger > 0 ? fdFmt(r.cityLedger) : '—'}</td>
+                <td className={TDR}>{r.other > 0 ? fdFmt(r.other) : '—'}</td>
+                <td className={TDR + ' font-semibold'}>{fdFmt(r.total)}</td>
+                <td className={TDR + (r.variance !== 0 ? ' font-semibold text-rose-600' : ' text-muted-foreground')}>
+                  {r.variance === 0 ? '—' : fdFmt(r.variance)}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={11} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF}>{rows.length} cashier(s) · {totals.shifts ?? sum((r) => r.shifts)} shift(s)</td>
+                <td className={TF}></td>
+                <td className={TF}>{sum((r) => r.payments)}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.cash))}</td>
+                <td className={TF + ' text-teal-600'}>{fdFmt(sum((r) => r.card))}</td>
+                <td className={TF + ' text-cyan-600'}>{fdFmt(sum((r) => r.bankTransfer))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.cheque))}</td>
+                <td className={TF + ' text-amber-600'}>{fdFmt(sum((r) => r.cityLedger))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.other))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.total))}</td>
+                <td className={TF + ' text-rose-600'}>{fdFmt(totals.variance ?? sum((r) => r.variance))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'day-end': {
+      const rows = data.rows as FDDayEndRow[]
+      const sum = (fn: (r: FDDayEndRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals = data.totals as { carryForward: number }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date (AD)</th>
+              <th className={TH}>Date (BS)</th>
+              <th className={THR}>Arrivals</th>
+              <th className={THR}>Departures</th>
+              <th className={THR}>Occupied</th>
+              <th className={THR}>Occ %</th>
+              <th className={THR + ' text-violet-600 dark:text-violet-400'}>Room Rev</th>
+              <th className={THR + ' text-orange-600 dark:text-orange-400'}>F&amp;B Rev</th>
+              <th className={THR}>Other Rev</th>
+              <th className={THR}>Payments</th>
+              <th className={THR}>Txns</th>
+              <th className={THR}>Brought Fwd</th>
+              <th className={THR}>Carry Fwd</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' text-muted-foreground'}>{r.date}</td>
+                <td className={TD}>{r.bsDate}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? r.arrivals : '—'}</td>
+                <td className={TDR + ' text-orange-600'}>{r.departures > 0 ? r.departures : '—'}</td>
+                <td className={TDR}>{r.occupied}</td>
+                <td className={TDR}>
+                  <span className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.occupancyPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : r.occupancyPct >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+                  )}>
+                    {r.occupancyPct}%
+                  </span>
+                </td>
+                <td className={TDR + ' text-violet-600 dark:text-violet-400'}>{r.roomRevenue > 0 ? fdFmt(r.roomRevenue) : '—'}</td>
+                <td className={TDR + ' text-orange-600 dark:text-orange-400'}>{r.fAndBRevenue > 0 ? fdFmt(r.fAndBRevenue) : '—'}</td>
+                <td className={TDR}>{r.otherRevenue > 0 ? fdFmt(r.otherRevenue) : '—'}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.paymentsTotal > 0 ? fdFmt(r.paymentsTotal) : '—'}</td>
+                <td className={TDR + ' text-muted-foreground'}>{r.paymentsCount > 0 ? r.paymentsCount : '—'}</td>
+                <td className={TDR + ' text-muted-foreground'}>{fdFmt(r.broughtForward)}</td>
+                <td className={TDR + (r.carryForward > 0 ? ' font-semibold text-rose-600' : ' text-muted-foreground')}>
+                  {fdFmt(r.carryForward)}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={13} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={2}>{rows.length} day(s)</td>
+                <td className={TF + ' text-emerald-600'}>{sum((r) => r.arrivals)}</td>
+                <td className={TF + ' text-orange-600'}>{sum((r) => r.departures)}</td>
+                <td className={TF}>{sum((r) => r.occupied)}</td>
+                <td className={TF}></td>
+                <td className={TF + ' text-violet-600 dark:text-violet-400'}>{fdFmt(sum((r) => r.roomRevenue))}</td>
+                <td className={TF + ' text-orange-600 dark:text-orange-400'}>{fdFmt(sum((r) => r.fAndBRevenue))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.otherRevenue))}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.paymentsTotal))}</td>
+                <td className={TF}>{sum((r) => r.paymentsCount)}</td>
+                <td className={TF}>ledger carry fwd</td>
+                <td className={TF + ' text-rose-600'}>{fdFmt(totals.carryForward ?? 0)}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'flash': {
+      const rows = data.rows as FDFlashRoomTypeRow[]
+      const sum = (fn: (r: FDFlashRoomTypeRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const t = data.totals as unknown as FDFlashTotals
+      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const header = (
+        <div className="flex flex-col gap-1.5">
+          {t?.kpis && (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Kpi icon={Percent} label="Occupancy" value={`${t.kpis.occupancyPct}%`} accent="text-teal-600" sub={`${t.kpis.occupied} of ${t.kpis.totalRooms} rooms`} />
+              <Kpi icon={BedDouble} label="ADR" value={fdFmt(t.kpis.adr)} accent="text-orange-600" sub="avg daily rate" />
+              <Kpi icon={TrendingUp} label="RevPAR" value={fdFmt(t.kpis.revpar)} accent="text-emerald-600" sub="per available room" />
+              <Kpi icon={Wallet} label="Room revenue" value={fdFmt(t.kpis.roomRevenue)} accent="text-violet-600" sub={`F&B ${fdFmt(t.kpis.fAndBRevenue)}`} />
+              <Kpi icon={Clock} label="In-house now" value={String(t.kpis.inHouseNow)} accent="text-cyan-600" sub={`${t.kpis.dueOutTomorrow} due out tomorrow`} />
+              <Kpi icon={PlaneLanding} label="Arrivals" value={String(t.kpis.arrivals)} accent="text-fuchsia-600" sub={`other rev ${fdFmt(t.kpis.otherRevenue)}`} />
+              <Kpi icon={PlaneTakeoff} label="Departures" value={String(t.kpis.departures)} accent="text-amber-600" />
+              <Kpi icon={Receipt} label="Collected" value={fdFmt(t.kpis.paymentsCollected)} accent="text-emerald-600" />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {Object.entries(t?.byMethod ?? {}).map(([m, amt]) => (
+              <span key={m} className={chip}>
+                <span className="font-bold text-foreground">{fdFmt(amt)}</span>{' '}{FD_PAYMENT_METHOD_LABEL[m] ?? m}
+              </span>
+            ))}
+          </div>
+          {metaBar}
+        </div>
+      )
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Room Type</th>
+              <th className={THR}>Rooms</th>
+              <th className={THR}>Occupied</th>
+              <th className={THR}>Occupancy %</th>
+              <th className={THR}>ADR</th>
+              <th className={THR}>Room Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.roomType} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-medium'}>{r.roomType}</td>
+                <td className={TDR}>{r.rooms}</td>
+                <td className={TDR}>{r.occupied}</td>
+                <td className={TDR}>
+                  <span className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.occupancyPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : r.occupancyPct >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+                  )}>
+                    {r.occupancyPct}%
+                  </span>
+                </td>
+                <td className={TDR}>{r.occupied > 0 ? fdFmt(r.adr) : '—'}</td>
+                <td className={TDR + ' font-semibold'}>{fdFmt(r.roomRevenue)}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={6} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF}>{rows.length} room type(s)</td>
+                <td className={TF}>{sum((r) => r.rooms)}</td>
+                <td className={TF}>{sum((r) => r.occupied)}</td>
+                <td className={TF}>{t?.kpis?.occupancyPct ?? 0}%</td>
+                <td className={TF}>{t?.kpis ? fdFmt(t.kpis.adr) : '—'}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.roomRevenue))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        header,
+      )
+    }
+
+    case 'manager': {
+      const rows = data.rows as FDManagerRow[]
+      const sum = (fn: (r: FDManagerRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals = data.totals as {
+        avgOccupancyPct: number; avgAdr: number; avgRevpar: number
+      }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date (AD)</th>
+              <th className={TH}>Date (BS)</th>
+              <th className={THR}>Rooms Sold</th>
+              <th className={THR}>Occ %</th>
+              <th className={THR}>ADR</th>
+              <th className={THR}>RevPAR</th>
+              <th className={THR + ' text-violet-600 dark:text-violet-400'}>Room Rev</th>
+              <th className={THR + ' text-orange-600 dark:text-orange-400'}>F&amp;B Rev</th>
+              <th className={THR}>Other Rev</th>
+              <th className={THR}>Total Rev</th>
+              <th className={THR}>Arr</th>
+              <th className={THR}>Dep</th>
+              <th className={THR}>No-Show</th>
+              <th className={THR}>Cxl</th>
+              <th className={THR}>Comps</th>
+              <th className={THR}>Comp Value</th>
+              <th className={THR}>Discounts</th>
+              <th className={THR}>Collected</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' text-muted-foreground'}>{r.date}</td>
+                <td className={TD}>{r.bsDate}</td>
+                <td className={TDR}>{r.roomsSold}</td>
+                <td className={TDR}>
+                  <span className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.occupancyPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : r.occupancyPct >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+                  )}>
+                    {r.occupancyPct}%
+                  </span>
+                </td>
+                <td className={TDR}>{r.roomsSold > 0 ? fdFmt(r.adr) : '—'}</td>
+                <td className={TDR}>{fdFmt(r.revpar)}</td>
+                <td className={TDR + ' text-violet-600 dark:text-violet-400'}>{r.roomRevenue > 0 ? fdFmt(r.roomRevenue) : '—'}</td>
+                <td className={TDR + ' text-orange-600 dark:text-orange-400'}>{r.fAndBRevenue > 0 ? fdFmt(r.fAndBRevenue) : '—'}</td>
+                <td className={TDR}>{r.otherRevenue > 0 ? fdFmt(r.otherRevenue) : '—'}</td>
+                <td className={TDR + ' font-semibold'}>{fdFmt(r.totalRevenue)}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? r.arrivals : '—'}</td>
+                <td className={TDR + ' text-orange-600'}>{r.departures > 0 ? r.departures : '—'}</td>
+                <td className={TDR + ' text-amber-600'}>{r.noShows > 0 ? r.noShows : '—'}</td>
+                <td className={TDR + ' text-rose-600'}>{r.cancellations > 0 ? r.cancellations : '—'}</td>
+                <td className={TDR}>{r.comps > 0 ? r.comps : '—'}</td>
+                <td className={TDR}>{r.compValue > 0 ? fdFmt(r.compValue) : '—'}</td>
+                <td className={TDR}>{r.discounts > 0 ? fdFmt(r.discounts) : '—'}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.paymentsCollected > 0 ? fdFmt(r.paymentsCollected) : '—'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={18} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={2}>{rows.length} day(s)</td>
+                <td className={TF}>{sum((r) => r.roomsSold)}</td>
+                <td className={TF}>{totals.avgOccupancyPct ?? 0}% avg</td>
+                <td className={TF}>{fdFmt(totals.avgAdr ?? 0)}</td>
+                <td className={TF}>{fdFmt(totals.avgRevpar ?? 0)}</td>
+                <td className={TF + ' text-violet-600 dark:text-violet-400'}>{fdFmt(sum((r) => r.roomRevenue))}</td>
+                <td className={TF + ' text-orange-600 dark:text-orange-400'}>{fdFmt(sum((r) => r.fAndBRevenue))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.otherRevenue))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.totalRevenue))}</td>
+                <td className={TF + ' text-emerald-600'}>{sum((r) => r.arrivals)}</td>
+                <td className={TF + ' text-orange-600'}>{sum((r) => r.departures)}</td>
+                <td className={TF + ' text-amber-600'}>{sum((r) => r.noShows)}</td>
+                <td className={TF + ' text-rose-600'}>{sum((r) => r.cancellations)}</td>
+                <td className={TF}>{sum((r) => r.comps)}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.compValue))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.discounts))}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.paymentsCollected))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'material': {
+      const rows = data.rows as FDMaterialRow[]
+      const sum = (fn: (r: FDMaterialRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals = data.totals as { lowStock: number }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Item</th>
+              <th className={TH}>Category</th>
+              <th className={TH}>Unit</th>
+              <th className={THR}>Opening</th>
+              <th className={THR}>Purchased</th>
+              <th className={THR}>Consumed</th>
+              <th className={THR}>Returned</th>
+              <th className={THR}>Adjusted</th>
+              <th className={THR}>Closing</th>
+              <th className={THR}>Unit Cost</th>
+              <th className={THR}>Consumption Value</th>
+              <th className={TH}>Last Movement</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-medium'}>
+                  {r.item}
+                  {r.lowStock && (
+                    <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                      Low
+                    </span>
+                  )}
+                </td>
+                <td className={TD + ' text-muted-foreground'}>{r.category}</td>
+                <td className={TD + ' text-muted-foreground'}>{r.unit}</td>
+                <td className={TDR}>{r.opening}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.purchased > 0 ? r.purchased : '—'}</td>
+                <td className={TDR}>{r.consumed > 0 ? r.consumed : '—'}</td>
+                <td className={TDR}>{r.returned > 0 ? r.returned : '—'}</td>
+                <td className={TDR}>{r.adjusted !== 0 ? r.adjusted : '—'}</td>
+                <td className={TDR + (r.lowStock ? ' font-semibold text-rose-600' : '')}>{r.closing}</td>
+                <td className={TDR}>{fdFmt(r.unitCost)}</td>
+                <td className={TDR + ' font-semibold'}>{fdFmt(r.consumptionValue)}</td>
+                <td className={TD}>
+                  <div className="tabular-nums text-muted-foreground">{fdFmtDateTime(r.lastMovementAt)}</div>
+                  {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={12} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={10}>{rows.length} item(s) · {totals.lowStock ?? rows.filter((r) => r.lowStock).length} low-stock</td>
+                <td className={TF}>{fdFmt(sum((r) => r.consumptionValue))}</td>
+                <td className={TF}></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'room-guest-ledger': {
+      const rows = data.rows as FDRoomGuestLedgerRow[]
+      const sum = (fn: (r: FDRoomGuestLedgerRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Room</th>
+              <th className={TH}>Guest</th>
+              <th className={TH}>Folio</th>
+              <th className={THR}>Nights</th>
+              <th className={THR}>Brought Fwd</th>
+              <th className={THR}>Charges</th>
+              <th className={THR}>Payments</th>
+              <th className={THR}>Carry Fwd</th>
+              <th className={TH}>Last Activity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-semibold'}>{r.roomNumber ?? '—'}</td>
+                <td className={TD + ' font-medium'}>{r.guestName}</td>
+                <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.folioNo}</td>
+                <td className={TDR}>{r.nights}</td>
+                <td className={TDR + ' text-muted-foreground'}>{fdFmt(r.broughtForward)}</td>
+                <td className={TDR}>{r.charges > 0 ? fdFmt(r.charges) : '—'}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.payments > 0 ? fdFmt(r.payments) : '—'}</td>
+                <td className={TDR + (r.carryForward > 0 ? ' font-semibold text-rose-600' : ' text-emerald-600')}>
+                  {r.carryForward > 0 ? fdFmt(r.carryForward) : 'Settled'}
+                </td>
+                <td className={TD}>
+                  <div className="tabular-nums text-muted-foreground">{fdFmtDateTime(r.lastTransactionAt)}</div>
+                  {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={9} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={3}>{rows.length} open folio(s)</td>
+                <td className={TF}></td>
+                <td className={TF + ' text-muted-foreground'}>{fdFmt(sum((r) => r.broughtForward))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.charges))}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.payments))}</td>
+                <td className={TF + ' text-rose-600'}>{fdFmt(sum((r) => r.carryForward))}</td>
+                <td className={TF}></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'reservations': {
+      const rows = data.rows as FDReservationsRow[]
+      const sum = (fn: (r: FDReservationsRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Conf No</th>
+              <th className={TH}>Res No</th>
+              <th className={TH}>Guest</th>
+              <th className={TH}>Booked At</th>
+              <th className={TH}>Booked By</th>
+              <th className={TH}>Check-In</th>
+              <th className={TH}>Check-Out</th>
+              <th className={THR}>Nights</th>
+              <th className={THR}>Pax</th>
+              <th className={TH}>Room Type</th>
+              <th className={THR}>Rate</th>
+              <th className={THR}>Total</th>
+              <th className={THR}>Paid</th>
+              <th className={TH}>Source</th>
+              <th className={TH}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
+                <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.reservationNumber ?? '—'}</td>
+                <td className={TD + ' font-medium'}>{r.guestName}</td>
+                <td className={TD}>
+                  <div className="tabular-nums text-muted-foreground">{fdFmtDateTime(r.bookedAt)}</div>
+                  {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                </td>
+                <td className={TD + ' text-muted-foreground'}>{r.bookedBy ?? '—'}</td>
+                <td className={TD + ' text-muted-foreground'}>{fdFmtDate(r.checkIn)}</td>
+                <td className={TD + ' text-muted-foreground'}>{fdFmtDate(r.checkOut)}</td>
+                <td className={TDR}>{r.nights}</td>
+                <td className={TDR}>{r.pax}</td>
+                <td className={TD + ' text-muted-foreground'}>{r.roomTypeName ?? '—'}</td>
+                <td className={TDR}>{fdFmt(r.roomRate)}</td>
+                <td className={TDR + ' font-semibold'}>{fdFmt(r.totalAmount)}</td>
+                <td className={TDR + (r.paidAmount > 0 ? ' text-emerald-600' : ' text-muted-foreground')}>{r.paidAmount > 0 ? fdFmt(r.paidAmount) : '—'}</td>
+                <td className={TD + ' text-muted-foreground'}>{r.source ? (FD_SOURCE_LABEL[r.source] ?? r.source) : '—'}</td>
+                <td className={TD}><StatusBadge status={r.status} /></td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={15} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={7}>{rows.length} booking(s) created</td>
+                <td className={TF}>{sum((r) => r.nights)}</td>
+                <td className={TF}>{sum((r) => r.pax)}</td>
+                <td className={TF} colSpan={2}></td>
+                <td className={TF}>{fdFmt(sum((r) => r.totalAmount))}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.paidAmount))}</td>
+                <td className={TF} colSpan={2}></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'due-balance': {
+      const rows = data.rows as FDDueBalanceRow[]
+      const sum = (fn: (r: FDDueBalanceRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals = data.totals as { overdue: number }
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Folio</th>
+              <th className={TH}>Guest</th>
+              <th className={TH}>Room</th>
+              <th className={TH}>Type</th>
+              <th className={TH}>Status</th>
+              <th className={THR}>Previous Due</th>
+              <th className={THR}>Charges</th>
+              <th className={THR}>Payments</th>
+              <th className={THR}>Current Due</th>
+              <th className={TH}>Last Payment</th>
+              <th className={THR}>Days Out</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.folioNo}</td>
+                <td className={TD + ' font-medium'}>{r.guestName}</td>
+                <td className={TD}>{r.roomNumber ?? '—'}</td>
+                <td className={TD + ' text-muted-foreground'}>{r.folioType}</td>
+                <td className={TD}>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.status === 'open' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    {r.status}
+                  </span>
+                </td>
+                <td className={TDR + ' text-muted-foreground'}>{fdFmt(r.previousDue)}</td>
+                <td className={TDR}>{r.charges > 0 ? fdFmt(r.charges) : '—'}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.payments > 0 ? fdFmt(r.payments) : '—'}</td>
+                <td className={TDR + (r.currentDue > 0 ? ' font-semibold text-rose-600' : ' text-emerald-600')}>{fdFmt(r.currentDue)}</td>
+                <td className={TD + ' text-muted-foreground'}>{fdFmtDate(r.lastPaymentAt)}</td>
+                <td className={TDR + (r.daysOutstanding > 30 ? ' font-semibold text-rose-600' : ' text-muted-foreground')}>
+                  {r.daysOutstanding > 30 ? `${r.daysOutstanding}d ⚠` : `${r.daysOutstanding}d`}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={11} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={5}>
+                  {rows.length} folio(s) · {totals.overdue ?? rows.filter((r) => r.daysOutstanding > 30).length} overdue &gt; 30d
+                </td>
+                <td className={TF + ' text-muted-foreground'}>{fdFmt(sum((r) => r.previousDue))}</td>
+                <td className={TF}>{fdFmt(sum((r) => r.charges))}</td>
+                <td className={TF + ' text-emerald-600'}>{fdFmt(sum((r) => r.payments))}</td>
+                <td className={TF + ' text-rose-600'}>{fdFmt(sum((r) => r.currentDue))}</td>
+                <td className={TF}></td>
+                <td className={TF}></td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'daily-movement': {
+      const rows = data.rows as FDDailyMovementRow[]
+      const sum = (fn: (r: FDDailyMovementRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date (AD)</th>
+              <th className={TH}>Date (BS)</th>
+              <th className={THR}>Arrivals</th>
+              <th className={THR}>Arr Pax</th>
+              <th className={THR}>Departures</th>
+              <th className={THR}>Dep Pax</th>
+              <th className={THR}>Occupied</th>
+              <th className={THR}>Occ %</th>
+              <th className={THR}>Stayovers</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD + ' text-muted-foreground'}>{r.date}</td>
+                <td className={TD}>{r.bsDate}</td>
+                <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? `+${r.arrivals}` : '—'}</td>
+                <td className={TDR}>{r.arrivalPax > 0 ? r.arrivalPax : '—'}</td>
+                <td className={TDR + ' text-orange-600'}>{r.departures > 0 ? `−${r.departures}` : '—'}</td>
+                <td className={TDR}>{r.departurePax > 0 ? r.departurePax : '—'}</td>
+                <td className={TDR}>{r.occupied}</td>
+                <td className={TDR}>
+                  <span className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.occupancyPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : r.occupancyPct >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+                  )}>
+                    {r.occupancyPct}%
+                  </span>
+                </td>
+                <td className={TDR}>{r.stayovers > 0 ? r.stayovers : '—'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={9} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={2}>{rows.length} day(s)</td>
+                <td className={TF + ' text-emerald-600'}>{sum((r) => r.arrivals)}</td>
+                <td className={TF}>{sum((r) => r.arrivalPax)}</td>
+                <td className={TF + ' text-orange-600'}>{sum((r) => r.departures)}</td>
+                <td className={TF}>{sum((r) => r.departurePax)}</td>
+                <td className={TF}>{sum((r) => r.occupied)}</td>
+                <td className={TF}></td>
+                <td className={TF}>{sum((r) => r.stayovers)}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        metaBar,
+      )
+    }
+
+    case 'concierge': {
+      const rows = data.rows as FDConciergeRow[]
+      const totals = data.totals as { total: number; byCategory: Record<string, number>; value: number }
+      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const header = (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-teal-300 bg-teal-500/10 px-2.5 py-1 text-[11px] font-bold text-teal-600">
+              {totals.total ?? rows.length} entr{(totals.total ?? 0) === 1 ? 'y' : 'ies'}
+            </span>
+            {Object.entries(totals.byCategory ?? {}).map(([c, n]) => (
+              <span key={c} className={chip}>
+                <span className="font-bold text-foreground">{n}</span>{' '}{c}
+              </span>
+            ))}
+            {(totals.value ?? 0) > 0 && (
+              <span className={chip}>
+                <span className="font-bold text-foreground">{fdFmt(totals.value ?? 0)}</span>{' '}room service value
+              </span>
+            )}
+          </div>
+          {metaBar}
+        </div>
+      )
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date &amp; Time</th>
+              <th className={TH}>Category</th>
+              <th className={TH}>Detail</th>
+              <th className={TH}>Room</th>
+              <th className={TH}>Guest</th>
+              <th className={TH}>Handled By</th>
+              <th className={TH}>Status</th>
+              <th className={THR}>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <td className={TD}>
+                  <div className="font-medium tabular-nums">{fdFmtDateTime(r.dateTime)}</div>
+                  {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                </td>
+                <td className={TD}>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    FD_CONCIERGE_CATEGORY_TONE[r.category] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    {r.category}
+                  </span>
+                </td>
+                <td className={TD + ' max-w-[240px] truncate'} title={r.detail}>{r.detail}</td>
+                <td className={TD + ' font-semibold'}>{r.room ?? '—'}</td>
+                <td className={TD + ' font-medium'}>{r.guest ?? '—'}</td>
+                <td className={TD}>
+                  {r.handledBy ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-[9px] uppercase">
+                        {r.handledBy.slice(0, 1)}
+                      </span>
+                      {r.handledBy}
+                    </span>
+                  ) : '—'}
+                </td>
+                <td className={TD}>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    FD_CONCIERGE_STATUS_TONE[r.status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    {r.status}
+                  </span>
+                </td>
+                <td className={TDR + (r.value > 0 ? ' font-semibold' : ' text-muted-foreground')}>{r.value > 0 ? fdFmt(r.value) : '—'}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={8} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={7}>{rows.length} concierge entr{rows.length === 1 ? 'y' : 'ies'}</td>
+                <td className={TF}>{fdFmt(rows.reduce((s, r) => s + r.value, 0))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        header,
+      )
+    }
+
     default:
       return shell(
         <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground">
@@ -1627,6 +2366,129 @@ function reportCsv(type: FDReportType, data: FDReportResponse): (string | number
       return [
         ['Date & Time (AD)', 'Date (BS)', 'User', 'Action', 'Details', 'Module', 'IP'],
         ...rows.map((r) => [fdFmtDateTime(r.createdAt), r.bsDate, r.userName, r.action, r.details, r.module, r.ipAddress]),
+      ]
+    }
+    case 'cashier': {
+      const rows = data.rows as FDCashierRow[]
+      return [
+        ['Cashier', 'Shifts', 'Payments', 'Cash', 'Card', 'Bank Transfer', 'Cheque', 'City Ledger', 'Other', 'Total Collected', 'Variance'],
+        ...rows.map((r) => [
+          r.cashier, r.shifts, r.payments, r.cash, r.card, r.bankTransfer,
+          r.cheque, r.cityLedger, r.other, r.total, r.variance,
+        ]),
+      ]
+    }
+    case 'day-end': {
+      const rows = data.rows as FDDayEndRow[]
+      return [
+        ['Date (AD)', 'Date (BS)', 'Arrivals', 'Departures', 'Occupied', 'Occupancy %', 'Room Revenue', 'F&B Revenue', 'Other Revenue', 'Payments', 'Payment Txns', 'Brought Forward', 'Carry Forward'],
+        ...rows.map((r) => [
+          r.date, r.bsDate, r.arrivals, r.departures, r.occupied, r.occupancyPct,
+          r.roomRevenue, r.fAndBRevenue, r.otherRevenue, r.paymentsTotal, r.paymentsCount,
+          r.broughtForward, r.carryForward,
+        ]),
+      ]
+    }
+    case 'flash': {
+      const rows = data.rows as FDFlashRoomTypeRow[]
+      const t = data.totals as unknown as FDFlashTotals
+      return [
+        ['Room Type', 'Rooms', 'Occupied', 'Occupancy %', 'ADR', 'Room Revenue'],
+        ...rows.map((r) => [r.roomType, r.rooms, r.occupied, r.occupancyPct, r.adr, r.roomRevenue]),
+        [],
+        ['Flash KPIs', 'Value'],
+        ...(t?.kpis ? [
+          ['Total rooms', t.kpis.totalRooms] as (string | number)[],
+          ['Occupied', t.kpis.occupied],
+          ['Occupancy %', t.kpis.occupancyPct],
+          ['ADR', t.kpis.adr],
+          ['RevPAR', t.kpis.revpar],
+          ['Room revenue', t.kpis.roomRevenue],
+          ['F&B revenue', t.kpis.fAndBRevenue],
+          ['Other revenue', t.kpis.otherRevenue],
+          ['Arrivals', t.kpis.arrivals],
+          ['Departures', t.kpis.departures],
+          ['In-house now', t.kpis.inHouseNow],
+          ['Due out tomorrow', t.kpis.dueOutTomorrow],
+          ['Payments collected', t.kpis.paymentsCollected],
+          ...Object.entries(t.byMethod ?? {}).map(([m, amt]) => [`Collected — ${FD_PAYMENT_METHOD_LABEL[m] ?? m}`, amt] as (string | number)[]),
+        ] : []),
+      ]
+    }
+    case 'manager': {
+      const rows = data.rows as FDManagerRow[]
+      return [
+        ['Date (AD)', 'Date (BS)', 'Rooms Sold', 'Occupancy %', 'ADR', 'RevPAR', 'Room Revenue', 'F&B Revenue', 'Other Revenue', 'Total Revenue', 'Arrivals', 'Departures', 'No-Shows', 'Cancellations', 'Comps', 'Comp Value', 'Discounts', 'Collected'],
+        ...rows.map((r) => [
+          r.date, r.bsDate, r.roomsSold, r.occupancyPct, r.adr, r.revpar,
+          r.roomRevenue, r.fAndBRevenue, r.otherRevenue, r.totalRevenue,
+          r.arrivals, r.departures, r.noShows, r.cancellations,
+          r.comps, r.compValue, r.discounts, r.paymentsCollected,
+        ]),
+      ]
+    }
+    case 'material': {
+      const rows = data.rows as FDMaterialRow[]
+      return [
+        ['Item', 'Category', 'Unit', 'Opening', 'Purchased', 'Consumed', 'Returned', 'Adjusted', 'Closing', 'Unit Cost', 'Consumption Value', 'Last Movement (AD)', 'Last Movement (BS)', 'Low Stock'],
+        ...rows.map((r) => [
+          r.item, r.category, r.unit, r.opening, r.purchased, r.consumed,
+          r.returned, r.adjusted, r.closing, r.unitCost, r.consumptionValue,
+          fdFmtDateTime(r.lastMovementAt), r.bsDate, r.lowStock ? 'Yes' : 'No',
+        ]),
+      ]
+    }
+    case 'room-guest-ledger': {
+      const rows = data.rows as FDRoomGuestLedgerRow[]
+      return [
+        ['Room', 'Guest', 'Folio', 'Nights', 'Brought Forward', 'Charges', 'Payments', 'Carry Forward', 'Last Activity (AD)', 'Last Activity (BS)'],
+        ...rows.map((r) => [
+          r.roomNumber, r.guestName, r.folioNo, r.nights, r.broughtForward,
+          r.charges, r.payments, r.carryForward, fdFmtDateTime(r.lastTransactionAt), r.bsDate,
+        ]),
+      ]
+    }
+    case 'reservations': {
+      const rows = data.rows as FDReservationsRow[]
+      return [
+        ['Conf No', 'Res No', 'Guest', 'Booked At', 'Booked By', 'Check-In', 'Check-Out', 'Nights', 'Pax', 'Room Type', 'Rate', 'Total', 'Paid', 'Source', 'Status'],
+        ...rows.map((r) => [
+          r.confirmationNo, r.reservationNumber, r.guestName, fdFmtDateTime(r.bookedAt), r.bookedBy,
+          fdFmtDate(r.checkIn), fdFmtDate(r.checkOut), r.nights, r.pax, r.roomTypeName,
+          r.roomRate, r.totalAmount, r.paidAmount,
+          r.source ? (FD_SOURCE_LABEL[r.source] ?? r.source) : '', r.status,
+        ]),
+      ]
+    }
+    case 'due-balance': {
+      const rows = data.rows as FDDueBalanceRow[]
+      return [
+        ['Folio', 'Guest', 'Room', 'Type', 'Status', 'Previous Due', 'Charges', 'Payments', 'Current Due', 'Last Payment', 'Days Outstanding'],
+        ...rows.map((r) => [
+          r.folioNo, r.guestName, r.roomNumber, r.folioType, r.status,
+          r.previousDue, r.charges, r.payments, r.currentDue,
+          fdFmtDate(r.lastPaymentAt), r.daysOutstanding,
+        ]),
+      ]
+    }
+    case 'daily-movement': {
+      const rows = data.rows as FDDailyMovementRow[]
+      return [
+        ['Date (AD)', 'Date (BS)', 'Arrivals', 'Arrival Pax', 'Departures', 'Departure Pax', 'Occupied', 'Occupancy %', 'Stayovers'],
+        ...rows.map((r) => [
+          r.date, r.bsDate, r.arrivals, r.arrivalPax, r.departures,
+          r.departurePax, r.occupied, r.occupancyPct, r.stayovers,
+        ]),
+      ]
+    }
+    case 'concierge': {
+      const rows = data.rows as FDConciergeRow[]
+      return [
+        ['Date & Time (AD)', 'Date (BS)', 'Category', 'Detail', 'Room', 'Guest', 'Handled By', 'Status', 'Value'],
+        ...rows.map((r) => [
+          fdFmtDateTime(r.dateTime), r.bsDate, r.category, r.detail, r.room,
+          r.guest, r.handledBy, r.status, r.value,
+        ]),
       ]
     }
     default:

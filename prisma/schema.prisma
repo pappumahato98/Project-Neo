@@ -131,6 +131,7 @@ model Property {
   posCompanies           PosCompany[]
   posDeliveryPersons    PosDeliveryPerson[]
   posActivities          PosActivity[]
+  wastageLogs            WastageLog[]
   posSetting             PosSetting?
   taxConfigurations      TaxConfiguration[]
   hkTasks                HkTask[]
@@ -555,6 +556,7 @@ model Outlet {
   tables            PosTable[]
   posReservations   PosReservation[]
   taxConfigurations TaxConfiguration[]
+  wastageLogs       WastageLog[]
   propertyId        String             @default("prop-001")
   property          Property           @relation(fields: [propertyId], references: [id])
 
@@ -887,6 +889,37 @@ model PosActivity {
 
   @@index([orderId])
   @@index([action])
+  @@index([propertyId, createdAt])
+}
+
+// ─── KITCHEN / OUTLET WASTAGE LOG ─────────────────────────────
+// The kitchen & bar wastage sheet — every write-off (spoilage, expiry,
+// over-production, prep error…) is logged with WHO recorded it and WHEN,
+// powering the POS Wastage Report (user + date & time audit).
+model WastageLog {
+  id         String    @id @default(cuid())
+  outletId   String?
+  itemName   String
+  category   String    @default("food") // food, beverage, bakery, produce, dairy, meat, other
+  quantity   Float
+  unit       String    @default("kg") // kg, litre, piece, pack, gram
+  unitCost   Float     @default(0)
+  value      Float     @default(0) // quantity × unitCost — the total loss
+  reason     String    @default("spoilage") // spoilage, expired, over_production, preparation_error, guest_complaint, dropped, equipment_failure, portion_control
+  recordedBy String? // user name who logged the wastage
+  approvedBy String? // who approved the write-off (chef / manager)
+  notes      String?
+  createdAt  DateTime  @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  outlet     Outlet?  @relation(fields: [outletId], references: [id])
+
+  @@index([propertyId])
+  @@index([outletId])
+  @@index([category])
+  @@index([reason])
+  @@index([createdAt])
   @@index([propertyId, createdAt])
 }
 

@@ -1,11 +1,12 @@
 'use client'
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { ClipboardCheck, ShieldCheck, PackageOpen, GitBranch } from 'lucide-react'
+import { BarChart3, ClipboardCheck, ShieldCheck, PackageOpen, GitBranch } from 'lucide-react'
 import { TaskBoardView } from './TaskBoardView'
 import { WorkflowView } from './WorkflowView'
 import { InspectionView } from './InspectionView'
 import { LostFoundView } from './LostFoundView'
+import { ReportsView } from './ReportsView'
 import { useNavigationStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 
@@ -14,6 +15,7 @@ const HOUSEKEEPING_TABS = [
   { id: 'workflow', label: 'Work Flow', icon: GitBranch },
   { id: 'inspection', label: 'Inspections', icon: ShieldCheck },
   { id: 'lost-found', label: 'Lost & Found', icon: PackageOpen },
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
 ]
 
 export function HousekeepingModule() {
@@ -21,6 +23,7 @@ export function HousekeepingModule() {
   const activeTab = activeSubModule === 'workflow' ? 'workflow'
     : activeSubModule === 'inspection' ? 'inspection'
     : activeSubModule === 'lost-found' ? 'lost-found'
+    : activeSubModule === 'reports' ? 'reports'
     : 'tasks'
 
   return (
@@ -39,7 +42,7 @@ export function HousekeepingModule() {
         onValueChange={(v) => navigateTo('housekeeping', v)}
         className="flex-1"
       >
-        <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-grid h-9 sm:h-10">
+        <TabsList className="grid w-full grid-cols-5 sm:w-auto sm:inline-grid h-9 sm:h-10">
           {HOUSEKEEPING_TABS.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 sm:gap-2">
               <tab.icon className="h-4 w-4 sm:h-4 sm:w-4" />
@@ -59,6 +62,9 @@ export function HousekeepingModule() {
         </TabsContent>
         <TabsContent value="lost-found" forceMount className={cn("mt-2", activeTab !== 'lost-found' && 'hidden')}>
           <LostFoundView />
+        </TabsContent>
+        <TabsContent value="reports" forceMount className={cn("mt-2", activeTab !== 'reports' && 'hidden')}>
+          <ReportsView />
         </TabsContent>
       </Tabs>
     </div>

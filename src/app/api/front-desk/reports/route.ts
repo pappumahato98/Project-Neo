@@ -18,6 +18,17 @@ import type {
   FDCancellationRow,
   FDRoomMoveRow,
   FDActivityLogRow,
+  FDCashierRow,
+  FDDayEndRow,
+  FDFlashRoomTypeRow,
+  FDFlashTotals,
+  FDManagerRow,
+  FDMaterialRow,
+  FDRoomGuestLedgerRow,
+  FDReservationsRow,
+  FDDueBalanceRow,
+  FDDailyMovementRow,
+  FDConciergeRow,
 } from '@/components/modules/front-desk/reports-data'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -48,11 +59,32 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *                        WHO did WHAT and WHEN (user + AD/BS date-time),
  *                        filterable by user and action
  *
+ * Front Office reports extension:
+ *   cashier            — per-cashier collections by method + shift variance
+ *                        (user filter = exact cashier name)
+ *   day-end            — nightly close-out: movement, revenue, payments and
+ *                        the running ledger brought / carry forward per day
+ *   flash              — single-day snapshot: KPI payload on totals + one
+ *                        row per room type (in-house occupancy / ADR)
+ *   manager            — GM daily summary (rooms sold, ADR / RevPAR,
+ *                        revenue mix, arrivals, departures, comps, discounts)
+ *   material           — inventory items with in-range stock movement
+ *                        (opening / purchased / consumed / closing + value)
+ *   room-guest-ledger  — open folios day-ended (brought forward → charges /
+ *                        payments → carry forward)
+ *   reservations       — booking production: reservations CREATED in range
+ *                        (source/status filters apply)
+ *   due-balance        — folios with outstanding balance + ageing
+ *   daily-movement     — per-day arrivals / departures with pax and stayovers
+ *   concierge          — unified concierge-desk activity (wake-up calls,
+ *                        lost & found, room service) with WHO + WHEN
+ *                        (user + action/category filters)
+ *
  * Detail filters (optional):
  *   &source=…  reservation-scoped reports — exact source ('all' = no filter)
  *   &status=…  reservation-scoped reports — exact reservation status
- *   &user=…    activity-log only — exact ActivityLog.userName
- *   &action=…  activity-log only — exact ActivityLog.action
+ *   &user=…    activity-log / cashier / concierge — exact user / cashier name
+ *   &action=…  activity-log / concierge — exact action / concierge category
  *   meta.sources / meta.users / meta.actions carry the distinct rosters
  *   (scoped to the date range only, so dropdown options never collapse).
  */
@@ -63,6 +95,9 @@ const REPORT_TYPES = [
   'overview', 'arrivals', 'departures', 'in-house', 'occupancy', 'revenue',
   'room-type', 'source', 'guest-ledger', 'payments', 'folio-transactions',
   'cancellations', 'room-moves', 'activity-log',
+  // Front Office reports extension
+  'cashier', 'day-end', 'flash', 'manager', 'material', 'room-guest-ledger',
+  'reservations', 'due-balance', 'daily-movement', 'concierge',
 ]
 
 const TXN_TYPES = ['room', 'f_and_b', 'laundry', 'spa', 'phone', 'minibar', 'business_center', 'miscellaneous'] as const
@@ -907,6 +942,782 @@ async function GETHandler(request: NextRequest) {
           firstAt: times.length > 0 ? new Date(times[0]).toISOString() : null,
           lastAt: times.length > 0 ? new Date(times[times.length - 1]).toISOString() : null,
           byAction,
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // CASHIER — per-cashier collections by method + shift variance
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'cashier') {
+      const [payments, shifts] = await Promise.all([
+        db.folioPayment.findMany({
+          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { receivedBy: true, paymentMethod: true, amount: true },
+          take: 4000,
+        }),
+        db.cashierShift.findMany({
+          where: { propertyId, startDate: { gte: fromStart, lt: toEnd } },
+          select: { cashierName: true, variance: true },
+          take: 1000,
+        }),
+      ])
+      // cashier roster scoped to the range only (BEFORE the user filter)
+      meta.users = Array.from(new Set([
+        ...payments.map((p) => p.receivedBy).filter((n): n is string => !!n),
+        ...shifts.map((s) => s.cashierName),
+      ])).sort((a, b) => a.localeCompare(b))
+
+      const paymentsIn = activityUserFilter !== 'all'
+        ? payments.filter((p) => p.receivedBy === activityUserFilter)
+        : payments
+      const shiftsIn = activityUserFilter !== 'all'
+        ? shifts.filter((s) => s.cashierName === activityUserFilter)
+        : shifts
+
+      const map = new Map<string, {
+        payments: number; cash: number; card: number; bankTransfer: number
+        cheque: number; cityLedger: number; other: number; total: number
+        shifts: number; variance: number
+      }>()
+      const bucket = (name: string) => {
+        let e = map.get(name)
+        if (!e) {
+          e = { payments: 0, cash: 0, card: 0, bankTransfer: 0, cheque: 0, cityLedger: 0, other: 0, total: 0, shifts: 0, variance: 0 }
+          map.set(name, e)
+        }
+        return e
+      }
+      for (const p of paymentsIn) {
+        const e = bucket(p.receivedBy ?? 'Unattributed')
+        e.payments += 1
+        if (p.paymentMethod === 'cash') e.cash += p.amount
+        else if (p.paymentMethod === 'card') e.card += p.amount
+        else if (p.paymentMethod === 'bank_transfer') e.bankTransfer += p.amount
+        else if (p.paymentMethod === 'cheque') e.cheque += p.amount
+        else if (p.paymentMethod === 'city_ledger') e.cityLedger += p.amount
+        else e.other += p.amount // voucher + gift_card + foreign_currency
+        e.total += p.amount
+      }
+      for (const s of shiftsIn) {
+        const e = bucket(s.cashierName)
+        e.shifts += 1
+        e.variance += s.variance ?? 0
+      }
+      const rows: FDCashierRow[] = Array.from(map.entries())
+        .map(([cashier, v]) => ({
+          cashier,
+          payments: v.payments,
+          cash: round2(v.cash),
+          card: round2(v.card),
+          bankTransfer: round2(v.bankTransfer),
+          cheque: round2(v.cheque),
+          cityLedger: round2(v.cityLedger),
+          other: round2(v.other),
+          total: round2(v.total),
+          shifts: v.shifts,
+          variance: round2(v.variance),
+        }))
+        .sort((a, b) => b.total - a.total)
+      const sum = (fn: (r: FDCashierRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          cashiers: rows.length,
+          payments: sum((r) => r.payments),
+          cash: round2(sum((r) => r.cash)),
+          card: round2(sum((r) => r.card)),
+          bankTransfer: round2(sum((r) => r.bankTransfer)),
+          cheque: round2(sum((r) => r.cheque)),
+          cityLedger: round2(sum((r) => r.cityLedger)),
+          other: round2(sum((r) => r.other)),
+          total: round2(sum((r) => r.total)),
+          shifts: sum((r) => r.shifts),
+          variance: round2(sum((r) => r.variance)),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // DAY END — nightly close-out with running ledger balance
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'day-end') {
+      const [totalRooms, stays, arrivalsAll, departuresAll, txns, payments, openingCharges, openingPayments] = await Promise.all([
+        db.room.count({ where: { propertyId } }),
+        // stays overlapping the range (the actual occupancy)
+        db.reservation.findMany({
+          where: { propertyId, status: { in: ['checked_in', 'checked_out'] }, checkIn: { lt: toEnd }, checkOut: { gt: fromStart } },
+          select: { checkIn: true, checkOut: true },
+        }),
+        // arrivals: any status, stay starts in range
+        db.reservation.findMany({
+          where: { propertyId, checkIn: { gte: fromStart, lt: toEnd } },
+          select: { checkIn: true },
+        }),
+        // departures: expected / actual check-outs in range
+        db.reservation.findMany({
+          where: { propertyId, checkOut: { gte: fromStart, lt: toEnd }, status: { in: ['confirmed', 'checked_in', 'checked_out'] } },
+          select: { checkOut: true },
+        }),
+        db.folioTransaction.findMany({
+          where: { propertyId, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { transactionType: true, totalAmount: true, createdAt: true },
+          take: 4000,
+        }),
+        db.folioPayment.findMany({
+          where: { propertyId, status: 'completed', createdAt: { gte: fromStart, lt: toEnd } },
+          select: { amount: true, createdAt: true },
+          take: 4000,
+        }),
+        // ledger outstanding carried INTO the range — full history before fromStart
+        db.folioTransaction.aggregate({
+          where: { propertyId, isVoided: false, createdAt: { lt: fromStart } },
+          _sum: { totalAmount: true },
+        }),
+        db.folioPayment.aggregate({
+          where: { propertyId, createdAt: { lt: fromStart } },
+          _sum: { amount: true },
+        }),
+      ])
+      let running = (openingCharges._sum.totalAmount ?? 0) - (openingPayments._sum.amount ?? 0)
+      const rows: FDDayEndRow[] = []
+      for (let i = 0; i < days; i++) {
+        const day = new Date(fromStart.getTime() + i * DAY_MS)
+        const nextDay = new Date(day.getTime() + DAY_MS)
+        const dayTxns = txns.filter((t) => t.createdAt >= day && t.createdAt < nextDay)
+        const roomRevenue = dayTxns.filter((t) => t.transactionType === 'room').reduce((s, t) => s + t.totalAmount, 0)
+        const fAndBRevenue = dayTxns.filter((t) => t.transactionType === 'f_and_b').reduce((s, t) => s + t.totalAmount, 0)
+        const otherRevenue = dayTxns
+          .filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b')
+          .reduce((s, t) => s + t.totalAmount, 0)
+        const dayPayments = payments.filter((p) => p.createdAt >= day && p.createdAt < nextDay)
+        const paymentsTotal = dayPayments.reduce((s, p) => s + p.amount, 0)
+        const charges = roomRevenue + fAndBRevenue + otherRevenue
+        const broughtForward = running
+        const carryForward = broughtForward + charges - paymentsTotal
+        running = carryForward
+        const occupied = stays.filter((s) => s.checkIn < nextDay && s.checkOut > day).length
+        rows.push({
+          date: ymd(day),
+          bsDate: toBs(day),
+          arrivals: arrivalsAll.filter((r) => r.checkIn >= day && r.checkIn < nextDay).length,
+          departures: departuresAll.filter((r) => r.checkOut >= day && r.checkOut < nextDay).length,
+          occupied,
+          occupancyPct: totalRooms > 0 ? Math.round((occupied / totalRooms) * 100) : 0,
+          roomRevenue: round2(roomRevenue),
+          fAndBRevenue: round2(fAndBRevenue),
+          otherRevenue: round2(otherRevenue),
+          paymentsTotal: round2(paymentsTotal),
+          paymentsCount: dayPayments.length,
+          broughtForward: round2(broughtForward),
+          carryForward: round2(carryForward),
+        })
+      }
+      const sum = (fn: (r: FDDayEndRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          days: rows.length,
+          arrivals: sum((r) => r.arrivals),
+          departures: sum((r) => r.departures),
+          roomRevenue: round2(sum((r) => r.roomRevenue)),
+          fAndBRevenue: round2(sum((r) => r.fAndBRevenue)),
+          otherRevenue: round2(sum((r) => r.otherRevenue)),
+          paymentsTotal: round2(sum((r) => r.paymentsTotal)),
+          paymentsCount: sum((r) => r.paymentsCount),
+          openingBalance: rows.length > 0 ? rows[0].broughtForward : 0,
+          carryForward: rows.length > 0 ? rows[rows.length - 1].carryForward : 0,
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // FLASH — single-day snapshot (KPIs on totals + room-type rows)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'flash') {
+      const [roomTypes, rooms, stays, fAndBTxns, otherTxns, arrivalsAll, departuresAll, inHouseNow, dueOutTomorrow, payments] = await Promise.all([
+        db.roomType.findMany({ where: { propertyId }, select: { id: true, name: true } }),
+        db.room.findMany({ where: { propertyId }, select: { typeId: true } }),
+        // in-house stays overlapping the range
+        db.reservation.findMany({
+          where: { propertyId, status: 'checked_in', checkIn: { lt: toEnd }, checkOut: { gt: fromStart } },
+          select: { roomTypeId: true, roomRate: true, checkIn: true, checkOut: true },
+        }),
+        db.folioTransaction.findMany({
+          where: { propertyId, isVoided: false, transactionType: 'f_and_b', createdAt: { gte: fromStart, lt: toEnd } },
+          select: { totalAmount: true },
+        }),
+        db.folioTransaction.findMany({
+          where: { propertyId, isVoided: false, createdAt: { gte: fromStart, lt: toEnd }, transactionType: { notIn: ['room', 'f_and_b'] } },
+          select: { totalAmount: true },
+        }),
+        db.reservation.count({ where: { propertyId, checkIn: { gte: fromStart, lt: toEnd } } }),
+        db.reservation.count({ where: { propertyId, checkOut: { gte: fromStart, lt: toEnd } } }),
+        db.reservation.count({ where: { propertyId, status: 'checked_in' } }),
+        db.reservation.count({
+          where: { propertyId, status: 'checked_in', checkOut: { gte: toEnd, lt: new Date(toEnd.getTime() + DAY_MS) } },
+        }),
+        db.folioPayment.findMany({
+          where: { propertyId, status: 'completed', createdAt: { gte: fromStart, lt: toEnd } },
+          select: { paymentMethod: true, amount: true },
+        }),
+      ])
+      // nights of each stay that fall inside the range (roomRate × nights)
+      const nightsInRange = (ci: Date, co: Date): number => {
+        const start = Math.max(ci.getTime(), fromStart.getTime())
+        const end = Math.min(co.getTime(), toEnd.getTime())
+        return Math.max(0, Math.round((end - start) / DAY_MS))
+      }
+      const roomsByType = new Map<string, number>()
+      for (const rm of rooms) roomsByType.set(rm.typeId, (roomsByType.get(rm.typeId) ?? 0) + 1)
+      const nameById = new Map(roomTypes.map((rt) => [rt.id, rt.name]))
+      const map = new Map<string, { rooms: number; occupied: number; roomRevenue: number }>()
+      for (const rt of roomTypes) map.set(rt.id, { rooms: roomsByType.get(rt.id) ?? 0, occupied: 0, roomRevenue: 0 })
+      for (const s of stays) {
+        const key = s.roomTypeId ?? 'unassigned'
+        let e = map.get(key)
+        if (!e) {
+          e = { rooms: 0, occupied: 0, roomRevenue: 0 }
+          map.set(key, e)
+        }
+        e.occupied += 1
+        e.roomRevenue += s.roomRate * nightsInRange(s.checkIn, s.checkOut)
+      }
+      const rows: FDFlashRoomTypeRow[] = Array.from(map.entries())
+        .map(([id, v]) => ({
+          roomType: nameById.get(id) ?? 'Unassigned',
+          rooms: v.rooms,
+          occupied: v.occupied,
+          occupancyPct: v.rooms > 0 ? Math.round((v.occupied / v.rooms) * 100) : 0,
+          adr: v.occupied > 0 ? round2(v.roomRevenue / v.occupied) : 0,
+          roomRevenue: round2(v.roomRevenue),
+        }))
+        .sort((a, b) => b.roomRevenue - a.roomRevenue)
+      const totalRooms = rooms.length
+      const occupied = stays.length
+      const roomRevenue = rows.reduce((s, r) => s + r.roomRevenue, 0)
+      const fAndBRevenue = fAndBTxns.reduce((s, t) => s + t.totalAmount, 0)
+      const otherRevenue = otherTxns.reduce((s, t) => s + t.totalAmount, 0)
+      const paymentsCollected = payments.reduce((s, p) => s + p.amount, 0)
+      const byMethod: Record<string, number> = {}
+      for (const p of payments) byMethod[p.paymentMethod] = round2((byMethod[p.paymentMethod] ?? 0) + p.amount)
+      const totals: FDFlashTotals = {
+        kpis: {
+          totalRooms,
+          occupied,
+          occupancyPct: totalRooms > 0 ? Math.round((occupied / totalRooms) * 100) : 0,
+          adr: occupied > 0 ? round2(roomRevenue / occupied) : 0,
+          revpar: totalRooms > 0 ? round2(roomRevenue / totalRooms) : 0,
+          roomRevenue: round2(roomRevenue),
+          fAndBRevenue: round2(fAndBRevenue),
+          otherRevenue: round2(otherRevenue),
+          arrivals: arrivalsAll,
+          departures: departuresAll,
+          inHouseNow,
+          dueOutTomorrow,
+          paymentsCollected: round2(paymentsCollected),
+        },
+        byMethod,
+      }
+      return NextResponse.json({ type, meta, rows, totals }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // MANAGER — GM daily summary
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'manager') {
+      const [totalRooms, stays, arrivalsAll, txns, payments, posOrders] = await Promise.all([
+        db.room.count({ where: { propertyId } }),
+        db.reservation.findMany({
+          where: { propertyId, status: { in: ['checked_in', 'checked_out'] }, checkIn: { lt: toEnd }, checkOut: { gt: fromStart } },
+          select: { checkIn: true, checkOut: true },
+        }),
+        // every stay starting in range — split by status in JS (arrivals /
+        // no-shows / cancellations share one query)
+        db.reservation.findMany({
+          where: { propertyId, checkIn: { gte: fromStart, lt: toEnd } },
+          select: { checkIn: true, status: true },
+        }),
+        db.folioTransaction.findMany({
+          where: { propertyId, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { transactionType: true, totalAmount: true, createdAt: true },
+          take: 4000,
+        }),
+        db.folioPayment.findMany({
+          where: { propertyId, status: 'completed', createdAt: { gte: fromStart, lt: toEnd } },
+          select: { amount: true, createdAt: true },
+          take: 4000,
+        }),
+        // comps + discounted orders in range
+        db.posOrder.findMany({
+          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd }, OR: [{ isComplimentary: true }, { discountAmount: { gt: 0 } }] },
+          select: { isComplimentary: true, discountAmount: true, totalAmount: true, createdAt: true },
+          take: 2000,
+        }),
+      ])
+      const rows: FDManagerRow[] = []
+      for (let i = 0; i < days; i++) {
+        const day = new Date(fromStart.getTime() + i * DAY_MS)
+        const nextDay = new Date(day.getTime() + DAY_MS)
+        const dayTxns = txns.filter((t) => t.createdAt >= day && t.createdAt < nextDay)
+        const roomRevenue = dayTxns.filter((t) => t.transactionType === 'room').reduce((s, t) => s + t.totalAmount, 0)
+        const fAndBRevenue = dayTxns.filter((t) => t.transactionType === 'f_and_b').reduce((s, t) => s + t.totalAmount, 0)
+        const otherRevenue = dayTxns
+          .filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b')
+          .reduce((s, t) => s + t.totalAmount, 0)
+        const roomsSold = stays.filter((s) => s.checkIn < nextDay && s.checkOut > day).length
+        const dayStarts = arrivalsAll.filter((r) => r.checkIn >= day && r.checkIn < nextDay)
+        const dayOrders = posOrders.filter((o) => o.createdAt >= day && o.createdAt < nextDay)
+        const dayComps = dayOrders.filter((o) => o.isComplimentary)
+        rows.push({
+          date: ymd(day),
+          bsDate: toBs(day),
+          roomsSold,
+          occupancyPct: totalRooms > 0 ? Math.round((roomsSold / totalRooms) * 100) : 0,
+          adr: roomsSold > 0 ? round2(roomRevenue / roomsSold) : 0,
+          revpar: totalRooms > 0 ? round2(roomRevenue / totalRooms) : 0,
+          roomRevenue: round2(roomRevenue),
+          fAndBRevenue: round2(fAndBRevenue),
+          otherRevenue: round2(otherRevenue),
+          totalRevenue: round2(roomRevenue + fAndBRevenue + otherRevenue),
+          arrivals: dayStarts.filter((r) => r.status !== 'cancelled' && r.status !== 'no_show').length,
+          departures: stays.filter((r) => r.checkOut >= day && r.checkOut < nextDay).length,
+          noShows: dayStarts.filter((r) => r.status === 'no_show').length,
+          cancellations: dayStarts.filter((r) => r.status === 'cancelled').length,
+          comps: dayComps.length,
+          compValue: round2(dayComps.reduce((s, o) => s + o.totalAmount, 0)),
+          discounts: round2(dayOrders.filter((o) => o.discountAmount > 0).reduce((s, o) => s + o.discountAmount, 0)),
+          paymentsCollected: round2(payments
+            .filter((p) => p.createdAt >= day && p.createdAt < nextDay)
+            .reduce((s, p) => s + p.amount, 0)),
+        })
+      }
+      const sum = (fn: (r: FDManagerRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          days: rows.length,
+          roomsSold: sum((r) => r.roomsSold),
+          avgOccupancyPct: rows.length > 0 ? Math.round(sum((r) => r.occupancyPct) / rows.length) : 0,
+          avgAdr: rows.length > 0 ? round2(sum((r) => r.adr) / rows.length) : 0,
+          avgRevpar: rows.length > 0 ? round2(sum((r) => r.revpar) / rows.length) : 0,
+          roomRevenue: round2(sum((r) => r.roomRevenue)),
+          fAndBRevenue: round2(sum((r) => r.fAndBRevenue)),
+          otherRevenue: round2(sum((r) => r.otherRevenue)),
+          totalRevenue: round2(sum((r) => r.totalRevenue)),
+          arrivals: sum((r) => r.arrivals),
+          departures: sum((r) => r.departures),
+          noShows: sum((r) => r.noShows),
+          cancellations: sum((r) => r.cancellations),
+          comps: sum((r) => r.comps),
+          compValue: round2(sum((r) => r.compValue)),
+          discounts: round2(sum((r) => r.discounts)),
+          paymentsCollected: round2(sum((r) => r.paymentsCollected)),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // MATERIAL — inventory items with in-range stock movement
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'material') {
+      const [movements, items] = await Promise.all([
+        db.stockMovement.findMany({
+          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { inventoryItemId: true, type: true, quantity: true, createdAt: true },
+          take: 4000,
+        }),
+        db.inventoryItem.findMany({
+          where: { propertyId },
+          select: { id: true, name: true, category: true, unit: true, currentStock: true, unitCost: true, reorderPoint: true },
+        }),
+      ])
+      const itemById = new Map(items.map((i) => [i.id, i]))
+      const byItem = new Map<string, {
+        net: number; purchased: number; consumed: number
+        returned: number; adjusted: number; lastAt: Date | null
+      }>()
+      for (const m of movements) {
+        let e = byItem.get(m.inventoryItemId)
+        if (!e) {
+          e = { net: 0, purchased: 0, consumed: 0, returned: 0, adjusted: 0, lastAt: null }
+          byItem.set(m.inventoryItemId, e)
+        }
+        e.net += m.quantity
+        if (m.type === 'purchase') e.purchased += m.quantity
+        // consumed = negative sales + negative adjustments (stock that went out)
+        if ((m.type === 'sale' || m.type === 'adjustment') && m.quantity < 0) e.consumed += Math.abs(m.quantity)
+        if (m.type === 'return') e.returned += m.quantity
+        if (m.type === 'adjustment') e.adjusted += m.quantity
+        if (!e.lastAt || m.createdAt > e.lastAt) e.lastAt = m.createdAt
+      }
+      const rows: FDMaterialRow[] = Array.from(byItem.entries())
+        .map(([itemId, v]) => {
+          const item = itemById.get(itemId)
+          const closing = item?.currentStock ?? 0
+          const unitCost = item?.unitCost ?? 0
+          return {
+            id: itemId,
+            item: item?.name ?? 'Unknown item',
+            category: item?.category ?? '—',
+            unit: item?.unit ?? '—',
+            opening: round2(closing - v.net),
+            purchased: round2(v.purchased),
+            consumed: round2(v.consumed),
+            returned: round2(v.returned),
+            adjusted: round2(v.adjusted),
+            closing: round2(closing),
+            unitCost: round2(unitCost),
+            consumptionValue: round2(v.consumed * unitCost),
+            lastMovementAt: v.lastAt ? v.lastAt.toISOString() : null,
+            bsDate: v.lastAt ? toBs(v.lastAt) : null,
+            lowStock: closing < (item?.reorderPoint ?? 0),
+          }
+        })
+        .sort((a, b) => b.consumptionValue - a.consumptionValue)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          items: rows.length,
+          consumptionValue: round2(rows.reduce((s, r) => s + r.consumptionValue, 0)),
+          lowStock: rows.filter((r) => r.lowStock).length,
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // ROOM GUEST LEDGER — open folios day-ended (brought / carry fwd)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'room-guest-ledger') {
+      const folios = await db.folio.findMany({
+        where: { propertyId, status: 'open' },
+        include: {
+          guest: { select: { firstName: true, lastName: true } },
+          reservation: { select: { checkIn: true, checkOut: true, room: { select: { number: true } } } },
+        },
+        orderBy: { balance: 'desc' },
+        take: 500,
+      })
+      const folioIds = folios.map((f) => f.id)
+      const [txns, pays] = await Promise.all([
+        db.folioTransaction.findMany({
+          where: { propertyId, folioId: { in: folioIds }, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { folioId: true, totalAmount: true, createdAt: true },
+          take: 4000,
+        }),
+        db.folioPayment.findMany({
+          where: { propertyId, folioId: { in: folioIds }, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { folioId: true, amount: true },
+          take: 4000,
+        }),
+      ])
+      const chargesByFolio = new Map<string, number>()
+      const lastTxnByFolio = new Map<string, Date>()
+      for (const t of txns) {
+        chargesByFolio.set(t.folioId, (chargesByFolio.get(t.folioId) ?? 0) + t.totalAmount)
+        const prev = lastTxnByFolio.get(t.folioId)
+        if (!prev || t.createdAt > prev) lastTxnByFolio.set(t.folioId, t.createdAt)
+      }
+      const paymentsByFolio = new Map<string, number>()
+      for (const p of pays) paymentsByFolio.set(p.folioId, (paymentsByFolio.get(p.folioId) ?? 0) + p.amount)
+      const rows: FDRoomGuestLedgerRow[] = folios.map((f) => {
+        const charges = chargesByFolio.get(f.id) ?? 0
+        const payments = paymentsByFolio.get(f.id) ?? 0
+        const lastTxn = lastTxnByFolio.get(f.id) ?? null
+        return {
+          id: f.id,
+          folioNo: f.id.slice(-8).toUpperCase(),
+          roomNumber: f.reservation?.room?.number ?? null,
+          guestName: f.guest ? `${f.guest.firstName} ${f.guest.lastName}`.trim() : '—',
+          nights: f.reservation ? nightsBetween(f.reservation.checkIn, f.reservation.checkOut) : 0,
+          // balance before the range's activity (folio balance walked back)
+          broughtForward: round2(f.balance - (charges - payments)),
+          charges: round2(charges),
+          payments: round2(payments),
+          carryForward: round2(f.balance),
+          lastTransactionAt: lastTxn ? lastTxn.toISOString() : null,
+          bsDate: lastTxn ? toBs(lastTxn) : null,
+        }
+      })
+      const sum = (fn: (r: FDRoomGuestLedgerRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          folios: rows.length,
+          broughtForward: round2(sum((r) => r.broughtForward)),
+          charges: round2(sum((r) => r.charges)),
+          payments: round2(sum((r) => r.payments)),
+          carryForward: round2(sum((r) => r.carryForward)),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // RESERVATIONS — booking production (CREATED in range)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'reservations') {
+      const [rosterRows, reservations] = await Promise.all([
+        // source roster scoped to BOOKING time (before the source filter)
+        db.reservation.findMany({
+          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { source: true },
+          take: 4000,
+        }),
+        db.reservation.findMany({
+          where: {
+            propertyId,
+            createdAt: { gte: fromStart, lt: toEnd },
+            ...(sourceFilter !== 'all' ? { source: sourceFilter } : {}),
+            ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+          },
+          include: {
+            guest: { select: { firstName: true, lastName: true } },
+            roomType: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 2000,
+        }),
+      ])
+      meta.sources = Array.from(new Set(
+        rosterRows.map((r) => r.source).filter((s): s is string => !!s),
+      )).sort((a, b) => a.localeCompare(b))
+      const rows: FDReservationsRow[] = reservations.map((r) => ({
+        id: r.id,
+        confirmationNo: r.confirmationNo,
+        reservationNumber: r.reservationNumber,
+        guestName: r.guest ? `${r.guest.firstName} ${r.guest.lastName}`.trim() : 'Walk-in',
+        bookedAt: r.createdAt.toISOString(),
+        bsDate: toBs(r.createdAt),
+        bookedBy: r.bookedBy,
+        checkIn: r.checkIn.toISOString(),
+        checkOut: r.checkOut.toISOString(),
+        nights: nightsBetween(r.checkIn, r.checkOut),
+        pax: r.adults + r.children,
+        roomTypeName: r.roomType?.name ?? null,
+        roomRate: round2(r.roomRate),
+        totalAmount: round2(r.totalAmount),
+        paidAmount: round2(r.paidAmount),
+        source: r.source,
+        status: r.status,
+      }))
+      const sum = (fn: (r: FDReservationsRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          reservations: rows.length,
+          nights: sum((r) => r.nights),
+          pax: sum((r) => r.pax),
+          totalAmount: round2(sum((r) => r.totalAmount)),
+          paidAmount: round2(sum((r) => r.paidAmount)),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // DUE BALANCE — folios with outstanding balance + ageing
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'due-balance') {
+      const folios = await db.folio.findMany({
+        where: {
+          propertyId,
+          OR: [
+            { status: 'open', balance: { not: 0 } },
+            { status: 'closed', balance: { gt: 0 } },
+          ],
+        },
+        include: {
+          guest: { select: { firstName: true, lastName: true } },
+          reservation: { select: { room: { select: { number: true } } } },
+          payments: { select: { amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+        },
+        orderBy: { balance: 'desc' },
+        take: 500,
+      })
+      const folioIds = folios.map((f) => f.id)
+      const txns = await db.folioTransaction.findMany({
+        where: { propertyId, folioId: { in: folioIds }, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
+        select: { folioId: true, totalAmount: true },
+        take: 4000,
+      })
+      const chargesByFolio = new Map<string, number>()
+      for (const t of txns) chargesByFolio.set(t.folioId, (chargesByFolio.get(t.folioId) ?? 0) + t.totalAmount)
+      const now = Date.now()
+      const rows: FDDueBalanceRow[] = folios.map((f) => {
+        const charges = chargesByFolio.get(f.id) ?? 0
+        const payments = f.payments
+          .filter((p) => p.createdAt >= fromStart && p.createdAt < toEnd)
+          .reduce((s, p) => s + p.amount, 0)
+        const lastPayment = f.payments.length > 0 ? f.payments[f.payments.length - 1] : null
+        const anchor = lastPayment ? lastPayment.createdAt : f.createdAt
+        return {
+          id: f.id,
+          folioNo: f.id.slice(-8).toUpperCase(),
+          guestName: f.guest ? `${f.guest.firstName} ${f.guest.lastName}`.trim() : '—',
+          roomNumber: f.reservation?.room?.number ?? null,
+          folioType: f.folioType,
+          status: f.status,
+          previousDue: round2(f.balance - (charges - payments)),
+          charges: round2(charges),
+          payments: round2(payments),
+          currentDue: round2(f.balance),
+          lastPaymentAt: lastPayment ? lastPayment.createdAt.toISOString() : null,
+          daysOutstanding: Math.max(0, Math.floor((now - anchor.getTime()) / DAY_MS)),
+        }
+      })
+      const sum = (fn: (r: FDDueBalanceRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          folios: rows.length,
+          previousDue: round2(sum((r) => r.previousDue)),
+          currentDue: round2(sum((r) => r.currentDue)),
+          overdue: rows.filter((r) => r.daysOutstanding > 30).length,
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // DAILY MOVEMENT — arrivals & departures with pax and stayovers
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'daily-movement') {
+      const [totalRooms, stays, arrivalsAll] = await Promise.all([
+        db.room.count({ where: { propertyId } }),
+        db.reservation.findMany({
+          where: { propertyId, status: { in: ['checked_in', 'checked_out'] }, checkIn: { lt: toEnd }, checkOut: { gt: fromStart } },
+          select: { checkIn: true, checkOut: true, adults: true, children: true },
+        }),
+        db.reservation.findMany({
+          where: { propertyId, checkIn: { gte: fromStart, lt: toEnd }, status: { notIn: ['cancelled', 'no_show'] } },
+          select: { checkIn: true, adults: true, children: true },
+        }),
+      ])
+      const rows: FDDailyMovementRow[] = []
+      for (let i = 0; i < days; i++) {
+        const day = new Date(fromStart.getTime() + i * DAY_MS)
+        const nextDay = new Date(day.getTime() + DAY_MS)
+        const dayArrivals = arrivalsAll.filter((r) => r.checkIn >= day && r.checkIn < nextDay)
+        const dayDepartures = stays.filter((r) => r.checkOut >= day && r.checkOut < nextDay)
+        const occupied = stays.filter((s) => s.checkIn < nextDay && s.checkOut > day).length
+        rows.push({
+          date: ymd(day),
+          bsDate: toBs(day),
+          arrivals: dayArrivals.length,
+          arrivalPax: dayArrivals.reduce((s, r) => s + r.adults + r.children, 0),
+          departures: dayDepartures.length,
+          departurePax: dayDepartures.reduce((s, r) => s + r.adults + r.children, 0),
+          occupied,
+          occupancyPct: totalRooms > 0 ? Math.round((occupied / totalRooms) * 100) : 0,
+          stayovers: Math.max(0, occupied - dayArrivals.length),
+        })
+      }
+      const sum = (fn: (r: FDDailyMovementRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          days: rows.length,
+          arrivals: sum((r) => r.arrivals),
+          arrivalPax: sum((r) => r.arrivalPax),
+          departures: sum((r) => r.departures),
+          departurePax: sum((r) => r.departurePax),
+          stayovers: sum((r) => r.stayovers),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // CONCIERGE — unified concierge-desk activity (WHO + WHEN)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'concierge') {
+      const [calls, lostFound, roomService] = await Promise.all([
+        db.wakeUpCall.findMany({
+          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { id: true, roomNumber: true, guestName: true, scheduledTime: true, status: true, createdAt: true },
+          take: 2000,
+        }),
+        // LostFound stores roomId without a Prisma relation — numbers are
+        // resolved with a follow-up room lookup below
+        db.lostFound.findMany({
+          where: { propertyId, foundDate: { gte: fromStart, lt: toEnd } },
+          select: { id: true, itemName: true, foundBy: true, foundDate: true, status: true, roomId: true },
+          take: 1000,
+        }),
+        db.posOrder.findMany({
+          where: { propertyId, orderType: 'room_service', createdAt: { gte: fromStart, lt: toEnd } },
+          include: {
+            items: { select: { id: true } },
+            reservation: { select: { room: { select: { number: true } } } },
+          },
+          take: 2000,
+        }),
+      ])
+      const lostFoundRoomIds = Array.from(new Set(
+        lostFound.map((l) => l.roomId).filter((id): id is string => !!id),
+      ))
+      const lostFoundRooms = await db.room.findMany({
+        where: { id: { in: lostFoundRoomIds } },
+        select: { id: true, number: true },
+      })
+      const roomNumberById = new Map(lostFoundRooms.map((r) => [r.id, r.number]))
+      const rows: FDConciergeRow[] = []
+      for (const c of calls) {
+        rows.push({
+          id: `wuc-${c.id}`,
+          category: 'Wake-up Call',
+          detail: `Scheduled ${c.scheduledTime}`,
+          room: c.roomNumber,
+          guest: c.guestName,
+          handledBy: null,
+          dateTime: c.createdAt.toISOString(),
+          bsDate: toBs(c.createdAt),
+          status: c.status,
+          value: 0,
+        })
+      }
+      for (const l of lostFound) {
+        rows.push({
+          id: `lf-${l.id}`,
+          category: 'Lost & Found',
+          detail: l.itemName,
+          room: l.roomId ? (roomNumberById.get(l.roomId) ?? null) : null,
+          guest: null,
+          handledBy: l.foundBy,
+          dateTime: l.foundDate.toISOString(),
+          bsDate: toBs(l.foundDate),
+          status: l.status,
+          value: 0,
+        })
+      }
+      for (const o of roomService) {
+        rows.push({
+          id: `rs-${o.id}`,
+          category: 'Room Service',
+          detail: `${o.items.length} item${o.items.length === 1 ? '' : 's'}`,
+          room: o.reservation?.room?.number ?? null,
+          guest: o.guestName,
+          handledBy: o.serverName,
+          dateTime: o.createdAt.toISOString(),
+          bsDate: toBs(o.createdAt),
+          status: o.status,
+          value: round2(o.totalAmount),
+        })
+      }
+      rows.sort((a, b) => (a.dateTime < b.dateTime ? 1 : a.dateTime > b.dateTime ? -1 : 0))
+      // rosters scoped BEFORE the user/action filters so options persist
+      meta.users = Array.from(new Set(
+        rows.map((r) => r.handledBy).filter((u): u is string => !!u),
+      )).sort((a, b) => a.localeCompare(b))
+      meta.actions = Array.from(new Set(rows.map((r) => r.category))).sort((a, b) => a.localeCompare(b))
+      const filtered = rows.filter((r) =>
+        (activityUserFilter === 'all' || r.handledBy === activityUserFilter)
+        && (activityActionFilter === 'all' || r.category === activityActionFilter))
+      const byCategory: Record<string, number> = {}
+      for (const r of filtered) byCategory[r.category] = (byCategory[r.category] ?? 0) + 1
+      return NextResponse.json({
+        type, meta, rows: filtered,
+        totals: {
+          total: filtered.length,
+          byCategory,
+          value: round2(filtered.reduce((s, r) => s + r.value, 0)),
         },
       }, { headers: NO_STORE })
     }

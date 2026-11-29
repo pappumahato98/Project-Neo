@@ -3,12 +3,13 @@
 import { useEffect, useRef } from 'react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { MoonStar, CalendarClock, Banknote, ArrowRightLeft, Activity } from 'lucide-react'
+import { MoonStar, CalendarClock, Banknote, ArrowRightLeft, Activity, FileBarChart } from 'lucide-react'
 import { NightAuditView } from './NightAuditView'
 import { DayCloseView } from './DayCloseView'
 import { CashierView } from './CashierView'
 import { ShiftHandoverView } from './ShiftHandoverView'
 import { UserActivityView } from './UserActivityView'
+import { NightAuditReportsView } from './NightAuditReportsView'
 
 const subTabs = [
   { id: 'night-audit', label: 'Night Audit', icon: MoonStar },
@@ -16,6 +17,7 @@ const subTabs = [
   { id: 'cashier', label: 'Cashier Shifts', icon: Banknote },
   { id: 'shift-handover', label: 'Shift Handover', icon: ArrowRightLeft },
   { id: 'user-activity', label: 'User Activity', icon: Activity },
+  { id: 'reports', label: 'Reports', icon: FileBarChart },
 ] as const
 
 const SUB_MODULE_MAP: Record<string, React.ComponentType> = {
@@ -24,6 +26,7 @@ const SUB_MODULE_MAP: Record<string, React.ComponentType> = {
   'cashier': CashierView,
   'shift-handover': ShiftHandoverView,
   'user-activity': UserActivityView,
+  'reports': NightAuditReportsView,
 }
 
 export default function OperationsModule() {
@@ -48,7 +51,7 @@ export default function OperationsModule() {
           <div className="hidden sm:flex flex-col gap-0.5 mb-2">
             <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Operations</h1>
             <p className="text-xs text-muted-foreground">
-              Night audit, day close, cashier shifts &amp; shift handover management
+              Night audit, day close, cashier shifts, shift handover &amp; night-audit reports
             </p>
           </div>
           <Tabs
@@ -58,7 +61,7 @@ export default function OperationsModule() {
           >
             <TabsList className="w-full sm:w-auto overflow-x-auto flex-nowrap max-w-full">
               {subTabs.map((tab) => (
-                <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 text-xs sm:text-sm whitespace-nowrap shrink-0">
+                <TabsTrigger key={tab.id} value={tab.id} className="gap-1.5 text-xs sm:text-sm whitespace-nowrap shrink-0 px-2.5 sm:px-3">
                   <tab.icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   <span className="hidden sm:inline">{tab.label}</span>
                   <span className="sm:hidden">{tab.label.split(' ')[0]}</span>

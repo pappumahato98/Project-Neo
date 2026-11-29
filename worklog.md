@@ -2081,3 +2081,43 @@ E2E verified in browser (zero page errors, zero console errors):
 - `bunx tsc --noEmit` clean; `bun run lint` 0 errors (224 warnings — 4 pre-existing setState-in-effect in BanquetModule's older dialogs, rest untouched); dev.log clean after the paymentMethod fix (all /api/front-desk/reports + /api/banquet/reports 200).
 
 **Shipped:** api/front-desk/reports/route.ts (rewritten), api/banquet/reports/route.ts (new), api/events/route.ts + api/events/[id]/route.ts + api/banquet-orders/route.ts (audit logging), front-desk/reports-data.ts (new), front-desk/ReportsView.tsx (rewritten), pos/banquet-report-data.ts (new), pos/BanquetReportsView.tsx (new), pos/BanquetModule.tsx (Reports tab), lib/security/mutation-tracker.ts (skip list), lib/resilience/modules.ts (api prefix).
+
+## Session 50 — Departmental reporting suite: 19 new report types across Front Office / Night Audit / POS / Housekeeping (Nov 29, "implement the reporting parts — front office, night audit, POS, housekeeping")
+
+**Prisma — `WastageLog` model (NEW):** kitchen/bar wastage sheet (outletId, itemName, category food/beverage/bakery/produce/dairy/meat, quantity, unit, unitCost, value, reason spoilage/expired/over_production/preparation_error/guest_complaint/dropped/equipment_failure/portion_control, recordedBy, approvedBy, notes, createdAt) + Property/Outlet relations + 5 indexes; `bun run db:push`.
+
+**Demo data restored & extended (sandbox DB was empty after restore):** base seed (22 users, 81 rooms, 25 reservations, 4 outlets) + supplemental /api/seed (7 occupied, 25 hk tasks, 5 night audits, 15 inventory items, 4 events, 3 wake-up calls, 4 lost&found) + NEW `db/seed-wastage.mjs` (33 wastage rows / 30 days / 2 outlets) + NEW `db/seed-report-data.mjs` (11 POS settlements with split-method PosPayments, 20 cashier shifts morning/evening/night with floats+variance, 73 stock movements purchase/sale/adjustment, 13 extra folio payments across cashiers/methods). Task D additionally seeded 18 minibar postings + backfilled HkTask.completedTime (12 tasks).
+
+**Front Office — 10 new report types on `/api/front-desk/reports` + `reports-data.ts` + `ReportsView.tsx` (24 types total, grouped dropdown: Analytics / Front Office / Ledgers & Dues / Lists / Audit):**
+- `flash` — Flash Report: 8 KPI cards (occupancy, ADR/RevPAR, revenue mix, arrivals, due-out tomorrow) + per-room-type occupancy/ADR table.
+- `manager` — Manager Report: per-day stats — rooms sold, occ%, ADR, RevPAR, room/F&B/other revenue, tax, arrivals/departures/no-shows/cancellations/stayovers, comps+discounts (PosOrder), payments collected.
+- `day-end` — Day End Report: nightly close-out — arrivals/departures/occupied/occ%, revenue by type, payments, ledger **brought forward / carry forward** chained day-to-day (full-history balance computation).
+- `daily-movement` — Daily Arrival & Departure: per-day arrivals/pax, departures/pax, occupied, stayovers, occ%.
+- `reservations` — Reservations (Booking Production): created-in-range register — bookedAt AD+BS, bookedBy, stay dates, source, status (source/status filters, booking-time source roster).
+- `cashier` — Cashier Report: per-cashier collections by method (cash/card/bank/cheque/city-ledger/other) + shift count + variance; cashier (user) filter with non-collapsing roster.
+- `room-guest-ledger` — Room Guest Ledger: per occupied/open folio — brought forward, charges, payments, carry forward (= balance), last transaction.
+- `due-balance` — Due Balance Report: previous due with ledger — prevDue, charges, payments, currentDue, ageing ⚠ 30d+.
+- `material` — Material Report: per inventory item — opening (current − net range movement), purchased, consumed, returned, adjusted, closing, unitCost, consumptionValue, low-stock flags.
+- `concierge` — Concierge Report: unified wake-up calls + lost & found + room-service orders — category, detail, room, guest, handledBy (WHO), dateTime (WHEN), value; user+category filters.
+
+**Night Audit — NEW `/api/night-audit/reports` + `night-audit-reports-data.ts` + `NightAuditReportsView.tsx` + Operations "Reports" tab (amber):**
+- `manager` — per business date occupancy/ADR/RevPAR/revenue/tax/movements/payments + audit status & auditBy; totals.runs = audit-run trail (who closed each date, when, duration).
+- `forecast` — Daily Forecast: 14 days on-the-books after `to` — rooms OTB, expected room revenue, pax, expected arrivals/departures, occ%.
+- `sales-recap` — Daily Sales Recapitulation: all revenue centers (Rooms, each POS outlet, Minibar/Laundry/Spa/Phone/Business Center/Misc) — gross/discount/tax/net/share + category chips.
+- `cashier` — per-cashier union (FolioPayment + PosPayment + CashierShift): folio method split, POS method split, total collected, refunds, variance; user filter.
+
+**POS — 2 new report types on `/api/pos/reports` + NEW `/api/pos/wastage` API:**
+- `kitchen` — Kitchen Report (KOT): orders that hit the kitchen — KOT ref, bill, outlet, table, server, items fired + preview, value, firedAt AD+BS, settledAt, status, cancelled-KOT badge; totals + top-8 kitchen production items.
+- `wastage` — Wastage Sheet: 33-row wastage ledger — loggedAt AD+BS, outlet, item, category, qty/unit/cost, value, reason, recordedBy, approvedBy; loss-by-category/reason/outlet mini-cards.
+- `POST /api/pos/wastage` — log write-offs (enum validation, outlet check, value=qty×cost, recordedBy=auth user, ActivityLog `wastage_logged` module POS) + **Log Wastage dialog** in ReportsView (live loss preview, query invalidation).
+
+**Housekeeping — NEW `/api/housekeeping/reports` + `reports-data.ts` + `ReportsView.tsx` + Housekeeping "Reports" tab (emerald):**
+- `occupancy` — Room Occupancy census: 81 rooms × status/floor/type/guest/nights/departure/last-cleaned (by whom + when)/pending tasks/VIP; 6-card census strip; status filter.
+- `minibar` — Minibar Sales: every minibar posting — room, guest, qty, amounts, **postedBy** (user & date-time emphasis), voided struck-through; top-rooms + by-postedBy summaries; user filter.
+- `attendant` — Attendant Productivity: per-attendant tasks/completed/completion%/on-time vs late/failed/rooms covered/inspections/avg per day/last activity; user filter.
+
+**Sidebar/nav:** `lib/navigation.ts` operations→reports child registered (Task B).
+
+**Verified:** all 24 FD + 4 NA + 3 HK + 19 POS report APIs return live rows via curl (30-day range); agent-browser E2E — FD day-end (BF/CF cols), flash (KPI cards + room-type table), cashier (user filter + "exported — 5 row(s)" toast); NA manager (17-col day book + Bikash Gurung/Ramesh Karki audit-run trail), sales-recap (8 centers); POS kitchen (KOT ref/server/fired-at), wastage (Log Wastage dialog → POST → live row appears → "Wastage logged" toast); HK occupancy (census strip, 3 cleaned today), minibar (top rooms + posted-by), attendant (completion %). Zero console errors; mobile 390×844 renders; `bun run lint` 0 errors (224 pre-existing warnings, none in new files); dev.log clean after all edits (transient mid-edit errors resolved).
+
+**Shipped:** prisma/schema.prisma (WastageLog), db/seed-wastage.mjs + db/seed-report-data.mjs (new), api/front-desk/reports/route.ts + front-desk/reports-data.ts + front-desk/ReportsView.tsx (10 types), api/night-audit/reports/route.ts + operations/night-audit-reports-data.ts + operations/NightAuditReportsView.tsx + operations/OperationsModule.tsx + lib/navigation.ts (4 types + tab), api/pos/reports/route.ts + api/pos/wastage/route.ts + pos/pos-data.ts + pos/ReportsView.tsx (2 types + logging), api/housekeeping/reports/route.ts + housekeeping/reports-data.ts + housekeeping/ReportsView.tsx + housekeeping/HousekeepingModule.tsx (3 types + tab).

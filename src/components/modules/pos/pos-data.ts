@@ -441,6 +441,8 @@ export type ReportType =
   | 'discounted'
   | 'cancel'
   | 'void'
+  | 'kitchen'
+  | 'wastage'
   | 'reasons'
   | 'staff-sales'
   | 'day-book'
@@ -460,6 +462,8 @@ export const REPORT_TYPES: { id: ReportType; label: string; hint: string }[] = [
   { id: 'discounted', label: 'Discounted Bills', hint: 'Bills with discounts and their effect' },
   { id: 'cancel', label: 'Cancel Report', hint: 'Cancelled items and cancelled orders with reasons' },
   { id: 'void', label: 'Void Report', hint: 'Voided tickets with value and reason' },
+  { id: 'kitchen', label: 'Kitchen Report (KOT)', hint: 'KOT analysis — every ticket that hit the kitchen: items fired, value, cancelled KOTs and top production' },
+  { id: 'wastage', label: 'Wastage Sheet', hint: 'Kitchen & bar wastage — losses by category, reason and outlet; log new entries right from the sheet' },
   { id: 'reasons', label: 'Reasons Analysis', hint: 'Discount / comp / cancel / void / refund aggregated by reason' },
   { id: 'activity-log', label: 'Activity Log', hint: 'Audit trail — every terminal action with user, date & time; filter by user and action' },
   { id: 'staff-sales', label: 'Staff Sales', hint: 'Server performance — orders, guests, revenue' },
@@ -593,6 +597,78 @@ export interface VoidRow {
   value: number
   reason: string | null
   serverName: string | null
+}
+
+/** One kitchen ticket — the Kitchen Report (KOT analysis) row. An order that
+ *  hit the kitchen: kotSeq > 0 or a post-kitchen status (closed/served/ready).
+ *  firedAt = kotPrintedAt ?? createdAt (pre-formatted BS date in firedBs). */
+export interface KitchenRow {
+  id: string
+  /** KOT-XXXXX-N — null when no KOT round was ever fired (kotSeq = 0) */
+  kotRef: string | null
+  billNo: string | null
+  outletName: string | null
+  orderType: PosOrderType
+  tableNumber: number | null
+  serverName: string | null
+  /** Σ quantity over non-voided items */
+  itemCount: number
+  /** first 3 non-voided item names, '…'-joined (compact KOT preview) */
+  itemsPreview: string
+  /** Σ unitPrice × quantity over non-voided items */
+  value: number
+  firedAt: string
+  firedBs: string
+  settledAt: string | null
+  status: string
+  isCancelledKot: boolean
+  cancelKotNo: number | null
+}
+
+/** Kitchen Report aggregates — carried on ReportResponse.totals when
+ *  type === 'kitchen'. byItem powers the "Top Kitchen Production" list. */
+export interface KitchenTotals {
+  orders: number
+  /** Σ kotSeq — KOT rounds actually fired */
+  kots: number
+  totalItems: number
+  totalValue: number
+  cancelledKots: number
+  voidedOrders: number
+  avgItemsPerOrder: number
+  byItem: { item: string; quantity: number; value: number }[]
+}
+
+/** One WastageLog entry — the Wastage Sheet row (kitchen & bar write-offs).
+ *  bsDate arrives pre-formatted from the server. */
+export interface WastageRow {
+  id: string
+  createdAt: string
+  bsDate: string
+  /** outlet name, or 'Main Store' for store-level (outlet-less) entries */
+  outletName: string
+  itemName: string
+  category: string
+  quantity: number
+  unit: string
+  unitCost: number
+  /** quantity × unitCost — the total loss */
+  value: number
+  reason: string
+  recordedBy: string | null
+  approvedBy: string | null
+  notes: string | null
+}
+
+/** Wastage Sheet aggregates — carried on ReportResponse.totals when
+ *  type === 'wastage'; byCategory / byReason / byOutlet power the summary
+ *  mini-tables above the sheet. */
+export interface WastageTotals {
+  entries: number
+  totalValue: number
+  byCategory: { category: string; count: number; value: number }[]
+  byReason: { reason: string; count: number; value: number }[]
+  byOutlet: { outlet: string; count: number; value: number }[]
 }
 
 export interface StaffSalesRow {
@@ -771,6 +847,8 @@ export interface ReportResponse {
     | DiscountedRow[]
     | CancelRow[]
     | VoidRow[]
+    | KitchenRow[]
+    | WastageRow[]
     | ReasonRow[]
     | StaffSalesRow[]
     | DayBookRow[]
@@ -849,6 +927,53 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   paid_split: 'Paid · Split',
   room_charge: 'Charged to Room',
   complimentary: 'Complimentary',
+}
+
+/** Wastage category vocabulary (WastageLog.category) — label + badge tone,
+ *  mirroring the POS_ACTION_META pattern. */
+export const WASTAGE_CATEGORY_META: Record<string, { label: string; tone: string }> = {
+  food: { label: 'Food', tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  beverage: { label: 'Beverage', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+  bakery: { label: 'Bakery', tone: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300' },
+  produce: { label: 'Produce', tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
+  dairy: { label: 'Dairy', tone: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
+  meat: { label: 'Meat', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+  other: { label: 'Other', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+}
+
+/** Wastage reason vocabulary (WastageLog.reason) — display labels. */
+export const WASTAGE_REASON_LABEL: Record<string, string> = {
+  spoilage: 'Spoilage',
+  expired: 'Expired',
+  over_production: 'Over Production',
+  preparation_error: 'Preparation Error',
+  guest_complaint: 'Guest Complaint',
+  dropped: 'Dropped',
+  equipment_failure: 'Equipment Failure',
+  portion_control: 'Portion Control',
+}
+
+/** Wastage unit vocabulary (WastageLog.unit) — short display forms. */
+export const WASTAGE_UNIT_LABEL: Record<string, string> = {
+  kg: 'kg',
+  litre: 'L',
+  piece: 'pc',
+  pack: 'pack',
+  gram: 'g',
+}
+
+/** Kitchen Report status badges — same tone system as StatusBadge but with
+ *  tones for the pre-settlement kitchen statuses (open / in_progress /
+ *  ready / served) too. Text comes from ORDER_STATUS_LABEL. */
+export const KOT_STATUS_TONE: Record<string, string> = {
+  open: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  in_progress: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  ready: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+  served: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
+  closed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  refunded: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
+  voided: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+  cancelled: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
 }
 
 // ─── Ticket math (client-side preview; server recomputes authoritatively) ──
@@ -1268,6 +1393,56 @@ export function useSettingsAction(pid: string | undefined) {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+    },
+  })
+}
+
+/** A wastage entry as returned by POST /api/pos/wastage (raw WastageLog row). */
+export interface WastageEntry {
+  id: string
+  outletId: string | null
+  itemName: string
+  category: string
+  quantity: number
+  unit: string
+  unitCost: number
+  value: number
+  reason: string
+  recordedBy: string | null
+  approvedBy: string | null
+  notes: string | null
+  createdAt: string
+}
+
+/** POST /api/pos/wastage body — value is computed server-side. */
+export interface WastageLogPayload {
+  outletId?: string
+  itemName: string
+  category: string
+  quantity: number
+  unit: string
+  unitCost: number
+  reason: string
+  approvedBy?: string
+  notes?: string
+}
+
+/**
+ * Log a kitchen/bar wastage entry — POST /api/pos/wastage. The authenticated
+ * user becomes recordedBy (server-side). On success the reports cache is
+ * invalidated so the Wastage Sheet shows the new row immediately.
+ */
+export function useWastageCreate(pid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: WastageLogPayload) =>
+      apiFetch<{ wastage: WastageEntry }>('/api/pos/wastage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'reports'] })
     },
   })
 }
