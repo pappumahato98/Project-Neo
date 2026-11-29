@@ -446,6 +446,7 @@ export type ReportType =
   | 'day-book'
   | 'z-reading'
   | 'sales-register'
+  | 'activity-log'
 
 export const REPORT_TYPES: { id: ReportType; label: string; hint: string }[] = [
   { id: 'overview', label: 'Overview Dashboard', hint: 'Range analytics — trend, order-type mix, hourly curve, payment mix, categories, top items' },
@@ -460,6 +461,7 @@ export const REPORT_TYPES: { id: ReportType; label: string; hint: string }[] = [
   { id: 'cancel', label: 'Cancel Report', hint: 'Cancelled items and cancelled orders with reasons' },
   { id: 'void', label: 'Void Report', hint: 'Voided tickets with value and reason' },
   { id: 'reasons', label: 'Reasons Analysis', hint: 'Discount / comp / cancel / void / refund aggregated by reason' },
+  { id: 'activity-log', label: 'Activity Log', hint: 'Audit trail — every terminal action with user, date & time; filter by user and action' },
   { id: 'staff-sales', label: 'Staff Sales', hint: 'Server performance — orders, guests, revenue' },
   { id: 'day-book', label: 'Day Book Summary', hint: 'Day-by-day totals with payment method break-up' },
   { id: 'z-reading', label: 'Z-Reading (Server × Day)', hint: 'Shift close per server — sales plus the cash/card/wallet drawer' },
@@ -476,6 +478,10 @@ export interface ReportMeta {
   /** distinct server roster in the outlet+date scope — powers the server
    *  filter dropdown (scoped BEFORE the server filter so options persist) */
   servers?: string[]
+  /** activity-log only — distinct userName roster + action vocabulary in
+   *  the outlet+date scope (scoped BEFORE those filters so options persist) */
+  users?: string[]
+  actions?: string[]
 }
 
 export interface BillWiseRow {
@@ -495,6 +501,14 @@ export interface BillWiseRow {
   serviceCharge: number
   tax: number
   total: number
+  /** non-voided item quantity count */
+  itemCount: number
+  /** completed PosPayment methods on the bill (split = several) */
+  paymentMethods: string[]
+  /** who ran the settlement (PosOrder.settledBy) */
+  settledBy: string | null
+  /** open → settle wall-clock minutes */
+  durationMin: number | null
 }
 
 export interface ItemWiseRow {
@@ -660,6 +674,66 @@ export interface ZReadingRow {
   refunds: number
 }
 
+/** One PosActivity audit row — WHO did WHAT and WHEN (the Activity Log
+ *  report). bsDate arrives pre-formatted from the server. */
+export interface ActivityLogRow {
+  id: string
+  createdAt: string
+  bsDate: string
+  userName: string | null
+  action: string
+  details: string | null
+  billNo: string | null
+  tableNumber: number | null
+  orderType: string | null
+  outletName: string | null
+}
+
+/** Activity Log badge vocabulary — label + tone per PosActivity action,
+ *  mirroring the live logActivity call sites in /api/pos/route.ts.
+ *  Tone classes follow the StatusBadge pattern (light 100/700 + dark 950/300). */
+export const POS_ACTION_META: Record<string, { label: string; tone: string }> = {
+  order_opened: { label: 'Order Opened', tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
+  kot_issued: { label: 'KOT Issued', tone: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300' },
+  kot_cancelled: { label: 'KOT Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+  item_cancelled: { label: 'Item Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+  item_renamed: { label: 'Item Renamed', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  comp_applied: { label: 'Comp Applied', tone: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
+  discount_applied: { label: 'Discount Applied', tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  bill_printed: { label: 'Bill Printed', tone: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' },
+  bill_reprinted: { label: 'Bill Reprinted', tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  settled: { label: 'Settled', tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
+  resettle: { label: 'Resettled', tone: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' },
+  unsettled: { label: 'Unsettled', tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  room_charge: { label: 'Room Charge', tone: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
+  order_split: { label: 'Order Split', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+  order_merged: { label: 'Order Merged', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+  tables_merged: { label: 'Tables Merged', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+  table_transferred: { label: 'Table Transferred', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+  order_cancelled: { label: 'Order Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+  order_voided: { label: 'Order Voided', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
+  order_refunded: { label: 'Refunded', tone: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300' },
+  guest_updated: { label: 'Guest Updated', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  order_updated: { label: 'Order Updated', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  waiter_added: { label: 'Waiter Added', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
+  delivery_person_added: { label: 'Delivery Added', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
+  company_created: { label: 'Company Created', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
+  reservation_created: { label: 'Reservation Created', tone: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' },
+  reservation_seated: { label: 'Reservation Seated', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
+}
+
+/** Label/tone lookup with graceful fallbacks: known action → meta;
+ *  reservation_* prefix → Reservation; anything else → title-cased action. */
+export function posActionMeta(action: string): { label: string; tone: string } {
+  if (POS_ACTION_META[action]) return POS_ACTION_META[action]
+  if (action.startsWith('reservation_'))
+    return { label: `Reservation ${action.replace('reservation_', '').replace(/^\w/, (c) => c.toUpperCase())}`, tone: POS_ACTION_META.reservation_created.tone }
+  return {
+    label: action.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()),
+    tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  }
+}
+
 /** Overview dashboard payload — carried on ReportResponse.totals when
  *  type === 'overview' (rows stay empty; the whole report IS the aggregate). */
 export interface OverviewTotals {
@@ -702,6 +776,7 @@ export interface ReportResponse {
     | DayBookRow[]
     | ZReadingRow[]
     | SalesRegisterRow[]
+    | ActivityLogRow[]
   /** per-type aggregates — Record<number> for table types, the full
    *  OverviewTotals payload for type === 'overview' */
   totals: Record<string, unknown>
@@ -1027,6 +1102,9 @@ export interface ReportFilters {
   server: string
   orderType: string
   paymentMethod: string
+  /** activity-log audit filters — consumed only by type 'activity-log' */
+  user: string
+  action: string
 }
 
 export function useReportData(pid: string | undefined, filters: ReportFilters) {
@@ -1038,6 +1116,8 @@ export function useReportData(pid: string | undefined, filters: ReportFilters) {
     server: filters.server,
     orderType: filters.orderType,
     paymentMethod: filters.paymentMethod,
+    user: filters.user,
+    action: filters.action,
   })
   return useQuery({
     queryKey: ['pos', pid, 'reports', filters],

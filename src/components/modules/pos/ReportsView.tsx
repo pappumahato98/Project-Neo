@@ -10,9 +10,13 @@
  *   • Bill / Item / Category / Order-Type wise, Settlement, Complementary,
  *     Discounted, Cancel, Void, Reasons Analysis, Staff Sales, Day Book,
  *     Z-Reading (server × day) and the Nepali-standard Sales Register
+ *   • Activity Log — the audit trail: every terminal action with WHO did it
+ *     and WHEN (user + AD/BS date-time), filterable by user and action,
+ *     with a per-action summary chip row
  *
  * Detail filters (user request — richer reports): every report slices by
- * SERVER, ORDER TYPE and PAYMENT METHOD on top of date range + outlet.
+ * SERVER, ORDER TYPE and PAYMENT METHOD on top of date range + outlet; the
+ * Activity Log swaps those for USER and ACTION filters (its audit axes).
  * All tabular reports come from GET /api/pos/reports?type=… and export to
  * CSV and Excel (the overview exports its full analytics payload). Money
  * via fmt(), dates pre-formatted (BS dates arrive as strings in the rows).
@@ -23,7 +27,7 @@ import { toast } from 'sonner'
 import {
   Wallet, TrendingUp, Receipt, Percent, BadgePercent, CalendarDays, Banknote,
   CreditCard, BedDouble, NotebookPen, Download, BarChart3, Timer, Clock, Users,
-  Store, ChefHat, Search, FileSpreadsheet, Utensils,
+  Store, ChefHat, Search, FileSpreadsheet, Utensils, Activity, History,
 } from 'lucide-react'
 import {
   Area, Bar as RBar, BarChart, CartesianGrid, Cell, ComposedChart, Legend,
@@ -43,11 +47,12 @@ import { EmptyState, ErrorState } from '@/components/shared/states'
 import {
   useTerminalData, useDailySales, useReportData, useAnalyzerData, downloadCsv, fmt,
   fmtDateTime, fmtTime, REPORT_TYPES, PAYMENT_METHOD_MAP, ORDER_TYPE_LABEL,
-  type ReportType, type ReportResponse,
+  posActionMeta, type ReportType, type ReportResponse,
   type BillWiseRow, type ItemWiseRow, type CategoryWiseRow, type SettlementRow,
   type ComplementaryRow, type DiscountedRow, type CancelRow, type VoidRow,
   type StaffSalesRow, type DayBookRow, type SalesRegisterRow,
   type OrderTypeRow, type ReasonRow, type ZReadingRow, type OverviewTotals,
+  type ActivityLogRow,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
 
@@ -103,6 +108,14 @@ function todayStr(): string {
   return isoStr(new Date())
 }
 
+/** minutes → "42m" / "1h 05m" — the bill-wise Duration column */
+function fmtDuration(min: number): string {
+  if (min < 60) return `${min}m`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`
+}
+
 export function ReportsView() {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
@@ -116,10 +129,13 @@ export function ReportsView() {
   const [to, setTo] = React.useState(todayStr())
   const [outletId, setOutletId] = React.useState('all')
   // detail filters (user request): server / order type / payment method —
-  // applied to every report type on top of date range + outlet
+  // applied to every report type on top of date range + outlet; the
+  // activity-log swaps them for its own audit axes (user / action)
   const [server, setServer] = React.useState('all')
   const [orderType, setOrderType] = React.useState('all')
   const [paymentMethod, setPaymentMethod] = React.useState('all')
+  const [activityUser, setActivityUser] = React.useState('all')
+  const [activityAction, setActivityAction] = React.useState('all')
 
   const isDashboard = typeId === 'daily' || typeId === 'analyzer'
   // when a dashboard type is selected, park the report query on 'daily' so the
@@ -128,6 +144,7 @@ export function ReportsView() {
     type: isDashboard ? 'daily' : typeId,
     from, to, outletId,
     server, orderType, paymentMethod,
+    user: activityUser, action: activityAction,
   })
 
   const outlets = terminal.data?.outlets ?? []
@@ -140,6 +157,16 @@ export function ReportsView() {
     const list = reportQ.data?.meta.servers ?? []
     return server !== 'all' && !list.includes(server) ? [...list, server] : list
   }, [reportQ.data?.meta.servers, server])
+
+  // activity-log rosters — same non-collapsing treatment for users/actions
+  const userOptions = React.useMemo(() => {
+    const list = reportQ.data?.meta.users ?? []
+    return activityUser !== 'all' && !list.includes(activityUser) ? [...list, activityUser] : list
+  }, [reportQ.data?.meta.users, activityUser])
+  const actionOptions = React.useMemo(() => {
+    const list = reportQ.data?.meta.actions ?? []
+    return activityAction !== 'all' && !list.includes(activityAction) ? [...list, activityAction] : list
+  }, [reportQ.data?.meta.actions, activityAction])
 
   function exportCsv() {
     if (!reportQ.data) return
@@ -260,8 +287,9 @@ export function ReportsView() {
 
         {/* detail filters (user request — richer reports): server / order
             type / payment method + quick range chips; hidden on the two
-            dashboards that carry their own range semantics */}
-        {!isDashboard && (
+            dashboards that carry their own range semantics. The activity-log
+            swaps the order-scoped trio for its audit axes: user + action. */}
+        {!isDashboard && typeId !== 'activity-log' && (
           <>
             <Select value={server} onValueChange={setServer}>
               <SelectTrigger className="h-8 w-[150px] text-xs">
@@ -299,31 +327,59 @@ export function ReportsView() {
                 ))}
               </SelectContent>
             </Select>
-
-            {/* quick range chips — on the overview view the panel carries its
-                own chips next to the meta line, so these render only for the
-                table reports (no duplication) */}
-            {typeId !== 'overview' && (
-              <div className="flex gap-1.5">
-                {([['Today', 0], ['7d', 6], ['14d', 13], ['30d', 29]] as const).map(([label, back]) => {
-                  const f = isoStr(daysAgo(back))
-                  const t = todayStr()
-                  return (
-                    <button
-                      key={label}
-                      onClick={() => { setFrom(f); setTo(t) }}
-                      className={cn(
-                        'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
-                        from === f && to === t ? 'border-orange-400 bg-orange-500 text-white' : 'border-border text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
           </>
+        )}
+
+        {typeId === 'activity-log' && (
+          <>
+            <Select value={activityUser} onValueChange={setActivityUser}>
+              <SelectTrigger className="h-8 w-[150px] text-xs">
+                <History className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="User" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All users</SelectItem>
+                {userOptions.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+              </SelectContent>
+            </Select>
+
+            <Select value={activityAction} onValueChange={setActivityAction}>
+              <SelectTrigger className="h-8 w-[170px] text-xs">
+                <Activity className="size-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Action" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All actions</SelectItem>
+                {actionOptions.map((a) => (
+                  <SelectItem key={a} value={a}>{posActionMeta(a).label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        )}
+
+        {/* quick range chips — on the overview view the panel carries its
+            own chips next to the meta line, so these render only for the
+            table reports (no duplication) */}
+        {!isDashboard && typeId !== 'overview' && (
+          <div className="flex gap-1.5">
+            {([['Today', 0], ['7d', 6], ['14d', 13], ['30d', 29]] as const).map(([label, back]) => {
+              const f = isoStr(daysAgo(back))
+              const t = todayStr()
+              return (
+                <button
+                  key={label}
+                  onClick={() => { setFrom(f); setTo(t) }}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    from === f && to === t ? 'border-orange-400 bg-orange-500 text-white' : 'border-border text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
         )}
 
         <div className="flex gap-1.5 lg:ml-auto">
@@ -1101,6 +1157,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
     case 'bill-wise': {
       const rows = data.rows as BillWiseRow[]
       const sum = (fn: (r: BillWiseRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const avgDuration = (data.totals.avgDuration as number) ?? 0
       return shell(
         <table className="w-full text-xs">
           <thead className="sticky top-0 z-10 bg-card">
@@ -1112,6 +1169,10 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
               <th className={TH}>Guest</th>
               <th className={TH}>Server</th>
               <th className={TH}>Status</th>
+              <th className={THR}>Items</th>
+              <th className={TH}>Payment</th>
+              <th className={TH}>Settled By</th>
+              <th className={THR}>Duration</th>
               <th className={THR}>Subtotal</th>
               <th className={THR}>Disc</th>
               <th className={THR}>Svc</th>
@@ -1131,6 +1192,14 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
                 <td className={TD}>{r.guestName ?? '—'}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.serverName ?? '—'}</td>
                 <td className={TD}><StatusBadge status={r.status} /></td>
+                <td className={TDR}>{r.itemCount || '—'}</td>
+                <td className={TD + ' text-muted-foreground'}>
+                  {r.paymentMethods.length > 0
+                    ? r.paymentMethods.map((m) => PAYMENT_METHOD_MAP[m]?.label ?? m).join(' + ')
+                    : '—'}
+                </td>
+                <td className={TD + ' text-muted-foreground'}>{r.settledBy ?? '—'}</td>
+                <td className={TDR + ' text-muted-foreground'}>{r.durationMin != null ? fmtDuration(r.durationMin) : '—'}</td>
                 <td className={TDR}>{fmt(r.subtotal)}</td>
                 <td className={TDR + ' text-rose-600'}>{r.discount > 0 ? `−${fmt(r.discount)}` : '—'}</td>
                 <td className={TDR}>{r.serviceCharge > 0 ? fmt(r.serviceCharge) : '—'}</td>
@@ -1138,12 +1207,15 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
                 <td className={TDR + ' font-semibold'}>{fmt(r.total)}</td>
               </tr>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={12} />}
+            {rows.length === 0 && <EmptyRow colSpan={16} />}
           </tbody>
           {rows.length > 0 && (
             <tfoot>
               <tr>
                 <td className={TF} colSpan={7}>{rows.length} bill(s)</td>
+                <td className={TF}>{sum((r) => r.itemCount)}</td>
+                <td className={TF} colSpan={2}></td>
+                <td className={TF}>{avgDuration > 0 ? `avg ${fmtDuration(avgDuration)}` : ''}</td>
                 <td className={TF}>{fmt(sum((r) => r.subtotal))}</td>
                 <td className={TF + ' text-rose-600'}>−{fmt(sum((r) => r.discount))}</td>
                 <td className={TF}>{fmt(sum((r) => r.serviceCharge))}</td>
@@ -1811,6 +1883,103 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
       )
     }
 
+    case 'activity-log': {
+      const rows = data.rows as ActivityLogRow[]
+      const totals = data.totals as {
+        total: number; users: number; firstAt: string | null; lastAt: string | null
+        byAction: Record<string, number>
+      }
+      // summary chips — total + users + the audit-relevant action counts
+      // (only actions that actually occurred in range)
+      const chipActions = [
+        'order_opened', 'kot_issued', 'settled', 'item_cancelled', 'order_cancelled',
+        'order_voided', 'order_refunded', 'comp_applied', 'discount_applied',
+        'bill_reprinted', 'table_transferred', 'guest_updated',
+      ].filter((a) => (totals.byAction?.[a] ?? 0) > 0)
+      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const header = (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-orange-300 bg-orange-500/10 px-2.5 py-1 text-[11px] font-bold text-orange-600">
+              {totals.total} action{totals.total === 1 ? '' : 's'}
+            </span>
+            <span className={chip}>{totals.users} user{totals.users === 1 ? '' : 's'}</span>
+            {chipActions.map((a) => (
+              <span key={a} className={chip}>
+                <span className="font-bold text-foreground">{totals.byAction[a]}</span>{' '}{posActionMeta(a).label}
+              </span>
+            ))}
+            {totals.firstAt && (
+              <span className="ml-auto hidden text-[11px] text-muted-foreground sm:block">
+                {fmtDateTime(totals.firstAt)} → {fmtDateTime(totals.lastAt)}
+              </span>
+            )}
+          </div>
+          {metaBar}
+        </div>
+      )
+      return shell(
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr className="border-b">
+              <th className={TH}>Date & Time</th>
+              <th className={TH}>User</th>
+              <th className={TH}>Action</th>
+              <th className={TH}>Details</th>
+              <th className={TH}>Ref</th>
+              <th className={TH}>Outlet</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const meta = posActionMeta(r.action)
+              return (
+                <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                  <td className={TD}>
+                    <div className="font-medium tabular-nums">{fmtDateTime(r.createdAt)}</div>
+                    {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
+                  </td>
+                  <td className={TD}>
+                    {r.userName ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-[9px] uppercase">
+                          {r.userName.slice(0, 1)}
+                        </span>
+                        {r.userName}
+                      </span>
+                    ) : '—'}
+                  </td>
+                  <td className={TD}>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', meta.tone)}>
+                      {meta.label}
+                    </span>
+                  </td>
+                  <td className={TD + ' max-w-[340px]'}>
+                    <span className="block truncate text-muted-foreground" title={r.details ?? undefined}>
+                      {r.details ?? '—'}
+                    </span>
+                  </td>
+                  <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>
+                    {r.billNo ?? (r.tableNumber != null ? `T${r.tableNumber}` : '—')}
+                  </td>
+                  <td className={TD + ' text-muted-foreground'}>{r.outletName ?? '—'}</td>
+                </tr>
+              )
+            })}
+            {rows.length === 0 && <EmptyRow colSpan={6} />}
+          </tbody>
+          {rows.length > 0 && (
+            <tfoot>
+              <tr>
+                <td className={TF} colSpan={6}>{rows.length} logged action{rows.length === 1 ? '' : 's'}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>,
+        header,
+      )
+    }
+
     case 'sales-register': {
       const rows = data.rows as SalesRegisterRow[]
       const sum = (fn: (r: SalesRegisterRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
@@ -1890,10 +2059,22 @@ function reportCsv(type: ReportType, data: ReportResponse): (string | number | n
     case 'bill-wise': {
       const rows = data.rows as BillWiseRow[]
       return [
-        ['Bill No', 'Date', 'Outlet', 'Type', 'Table', 'Guest', 'Server', 'Status', 'Subtotal', 'Discount', 'Service Charge', 'VAT', 'Total'],
+        ['Bill No', 'Date', 'Outlet', 'Type', 'Table', 'Guest', 'Server', 'Status', 'Items', 'Payment', 'Settled By', 'Duration (min)', 'Subtotal', 'Discount', 'Service Charge', 'VAT', 'Total'],
         ...rows.map((r) => [
           r.billNo, fmtDateTime(r.settledAt ?? r.createdAt), r.outletName, r.orderType, r.tableNumber,
-          r.guestName, r.serverName, r.status, r.subtotal, r.discount, r.serviceCharge, r.tax, r.total,
+          r.guestName, r.serverName, r.status, r.itemCount,
+          r.paymentMethods.map((m) => PAYMENT_METHOD_MAP[m]?.label ?? m).join(' + '),
+          r.settledBy, r.durationMin, r.subtotal, r.discount, r.serviceCharge, r.tax, r.total,
+        ]),
+      ]
+    }
+    case 'activity-log': {
+      const rows = data.rows as ActivityLogRow[]
+      return [
+        ['Date & Time (AD)', 'Date (BS)', 'User', 'Action', 'Details', 'Bill No', 'Table', 'Outlet'],
+        ...rows.map((r) => [
+          fmtDateTime(r.createdAt), r.bsDate, r.userName, posActionMeta(r.action).label,
+          r.details, r.billNo, r.tableNumber != null ? `T${r.tableNumber}` : '', r.outletName,
         ]),
       ]
     }

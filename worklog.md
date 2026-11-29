@@ -2000,3 +2000,40 @@ E2E verified in browser (zero page errors, zero console errors):
 - Desktop 1440×900: 8 KPIs + 9 charts render. VLM audit clean (only pre-fix crash logs in console history). `bun run lint` 0 errors (224 warnings unchanged); dev.log clean.
 
 **Shipped:** scripts/enrich-pos-history.ts (new), route.ts, pos-data.ts, ReportsView.tsx.
+
+## Session 50 — POS Activity Log report (user + date/time audit trail) + bill-wise refinement + live discount auditing (Nov 29, "add more refined feature functions, and also with logs details (user & date n time)")
+
+**User request:** more refined report functions AND logs with details — user & date n time. The `PosActivity` model (written by ~40 `logActivity` call sites in the POS mutation route) was completely EMPTY — the enrichment seeds bypassed it, so the audit dimension existed in code but had zero data and zero report surface.
+
+**Sandbox reset en route (full DB wipe):** ALL tables were 0 rows (AuthUser, Property, PosOrder, PosPayment, PosActivity…). Recovery: `node prisma/seed.js` (base: 22 users, 4 outlets, 17 items, 81 rooms) → `bun scripts/restore-pos-seed.ts` (20 demo orders) → `bun scripts/enrich-pos-history.ts` (148 orders/14d + 154 payments) → `bun scripts/enrich-pos-activity.ts` (new, below). Plus the stale-`@prisma/client` condition on the RUNNING server (login POST 500) → `bunx prisma generate` + kill next-server (dev-wrapper auto-restarted it; Session 44 remedy).
+
+**Data — `scripts/enrich-pos-activity.ts` (new, 322 lines):** generates a realistic audit timeline for every order in the last 14 days (188 orders: 140 closed, 13 voided, 6 cancelled, 4 refunded, 25 live) using the EXACT live action strings/details formats from the POS route (kot_issued not kot_printed, "KOT #n · N items · Waiter: X", "Comped by X — reason", …). Server actions carry order.serverName; comps/voids/cancels/discounts/unsettles carry 'Manager' (supervisor approvals); terminal-wide rows (waiter_added/company_created/reservation_*) carry 'Admin' with orderId null. Terminal events land exactly on their anchors (settledAt/cancelledAt/voidedAt/refundedAt with documented fallbacks); mid-life events clamp between createdAt and the anchor. Result: **793 rows** — kot_issued 193, order_opened 188, bill_printed 144, settled 144, item_cancelled 38, guest_updated 31, discount_applied 15, order_voided 13, comp_applied 7, order_cancelled 6, order_refunded 4 + 10 terminal-wide. Idempotent (>50 rows guard, --force duplicates).
+
+**Backend — `/api/pos/reports/route.ts`:**
+- New type **`activity-log`**: rows = every PosActivity in range (desc, take 2000) with userName, action, details, bsDate, billNo/table/outlet context, orderType. totals = { total, users, firstAt, lastAt, byAction counts }. meta.users + meta.actions rosters scoped to outlet+date only (never the user/action filters → dropdowns never collapse).
+- New filters `&user=` / `&action=` (activity-log only).
+- **CRITICAL gotcha found in E2E:** `PosActivity.orderId` is a PLAIN STRING — no `order` relation. First implementation used `include: { order: … }` + `order: { outletId }` → PrismaClientValidationError 500 (dev.log trace). Fixed by the two-query pattern: fetch activities, collect orderIds, resolve bill/table/outlet context + outlet-scope membership in a second posOrder query (same shape as `orderIdsWithMethod`). Outlet filter = that outlet's order-id set; terminal-wide rows (orderId null) appear only unfiltered — predictable audit semantics.
+- **Bill-wise enrichment** (the "more refined" part): +4 columns — itemCount, paymentMethods (completed PosPayments, split = "Cash + Card"), settledBy, durationMin (settledAt−createdAt) — plus totals.items + totals.avgDuration; footer shows items sum + "avg 39m".
+
+**Backend — `/api/pos/route.ts` audit-gap fixes:** `apply_discount` logged NOTHING before. Now all three discount paths write a dedicated `discount_applied` activity row: (1) apply_discount action, (2) first punch (send_to_kitchen with staged discountAmount), (3) round punch; update_order adds a dedicated row when discountAmount > 0 (the generic order_updated row keeps its "· discount N/cleared" mention).
+
+**Frontend (`pos-data.ts` + `ReportsView.tsx`):**
+- REPORT_TYPES + 'Activity Log' (after Reasons Analysis). ActivityLogRow type; ReportMeta + users/actions; ReportFilters + user/action (sent by useReportData on every call).
+- POS_ACTION_META — 27 actions with label + StatusBadge-pattern tone classes (emerald opens/settles, orange KOT, rose cancels/voids, violet comps/room-charge, amber discounts/reprints, cyan table ops, zinc admin, fuchsia refunds); `posActionMeta()` fallback: reservation_* prefix → "Reservation X", else title-cased.
+- Control bar: activity-log swaps the server/orderType/payment selects for **User** (History icon) + **Action** (Activity icon) selects; quick-range chips shared.
+- Activity Log table: Date & Time (fmtDateTime + "2083 Mangsir 13 BS" sub-line), User with initial-avatar circle, color-coded action badge, truncated Details (title tooltip), Ref (billNo else T{n}), Outlet. Sticky footer "N logged actions".
+- Summary chip row above the table: bold total + users + per-action counts (only actions that occurred, curated order), first→last span on sm+.
+- Bill-wise table: 12 → 16 columns (Items, Payment, Settled By, Duration), fmtDuration ("43m"/"1h 05m"), footer avg duration.
+- CSV: bill-wise extended headers; activity-log builder (AD+BS date, user, action label, details, refs). Excel generic path works for both.
+
+**Verified (agent-browser, admin@meridian.com, desktop 1440×900 + mobile 390×844):**
+- Activity Log 7d: 437 rows render; chips "437 actions | 8 users | 110 Order Opened | 114 KOT Issued | 72 Settled | 19 Item Cancelled | 4 Order Cancelled | 9 Order Voided | 1 Refunded | 2 Comp Applied | 9 Discount Applied | 20 Guest Updated"; table rows show BS dates, avatars, badges, bill refs, outlets.
+- User filter = Manager → 38 rows all Manager; Action filter = Item Cancelled → 15 rows (combined with Manager) — params flow end-to-end (network log: user=Manager&action=item_cancelled 200).
+- Bill-wise 7d: 16 headers; row "INV-20261123-001 · Take-Away · 1 item · Cash · Admin · 43m"; footer "72 bill(s) | 403 | avg 39m".
+- Exports: CSV "Activity Log exported — 437 row(s)" toast ✓; Excel toast ✓.
+- **Live audit pipeline E2E:** terminal T1 → 2 items → Rs 50 discount staged → waiter Hari Bahadur → Punch Order → PosActivity gained THREE live rows with the real session user: `Rajesh Sharma | discount_applied | Discount Rs 50 applied` + order_opened + kot_issued; switching to Activity Log · Today shows them (156 actions / 8 users; "29 Nov, 04:32 · R Rajesh Sharma · KOT Issued · KOT #1 · 2 items · Waiter: Hari Bahadur · T1 · The Terrace Restaurant").
+- Mobile 390×844: no horizontal overflow (scrollW 390 == clientW 390), chips wrap, table scrolls in-container.
+- VLM audits (desktop + mobile): chips/columns/badges/filters all confirmed; only flags = natural scroll-fold row, the known Next.js dev-tools "N" badge false positive (Sessions 46–48), and the pre-existing `→` date separator — no new defects.
+- Type-switch between reports → 0 console errors; `bun run lint` 0 errors (224 warnings unchanged); dev.log clean after the fix.
+
+**Shipped:** scripts/enrich-pos-activity.ts (new), api/pos/reports/route.ts, api/pos/route.ts, pos-data.ts, ReportsView.tsx.

@@ -944,6 +944,9 @@ async function handlePosPost(request: NextRequest) {
       const punchDiscount = Math.max(0, Number(body.discountAmount ?? 0))
       if (punchDiscount > 0) {
         await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(punchDiscount) } })
+        // audit trail — the discount must show in the Activity Log (user +
+        // date/time) even though it rode along with the punch
+        await logActivity(propertyId, orderId, 'discount_applied', `Discount Rs ${round2(punchDiscount)} applied`, postedBy)
       }
       // ── KOT round — every "send to kitchen" bumps the round counter so
       // this round's kitchen ticket gets a NEW KOT number. A different
@@ -1027,6 +1030,7 @@ async function handlePosPost(request: NextRequest) {
       const punchDiscount = Math.max(0, Number(body.discountAmount ?? 0))
       if (punchDiscount > 0) {
         await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(punchDiscount) } })
+        await logActivity(propertyId, orderId, 'discount_applied', `Discount Rs ${round2(punchDiscount)} applied`, postedBy)
       }
       // ── new round, new KOT — a freshly picked waiter takes over the
       // ticket (their name prints on this round's kitchen ticket); the
@@ -1127,6 +1131,12 @@ async function handlePosPost(request: NextRequest) {
         )
       } else if (Object.keys(patch).length > 0) {
         await db.posOrder.update({ where: { id: orderId }, data: patch as Parameters<typeof db.posOrder.update>[0]['data'] })
+        // dedicated discount audit row when a discount was staged (> 0) —
+        // the generic order_updated row below also mentions it, but the
+        // Activity Log's Discount Applied chip/filter counts dedicated rows
+        if (hasDiscount && discountAmount > 0) {
+          await logActivity(propertyId, orderId, 'discount_applied', `Discount Rs ${round2(discountAmount)} applied`, postedBy)
+        }
         await logActivity(
           propertyId,
           orderId,
@@ -1234,6 +1244,9 @@ async function handlePosPost(request: NextRequest) {
       if (!order) return bad('Order not found', 404)
       if (isTerminal(order.status)) return bad('Order is already settled')
       await db.posOrder.update({ where: { id: orderId }, data: { discountAmount: round2(discountAmount) } })
+      // audit trail — discounts are a supervisor action, they must show up in
+      // the Activity Log report (user + date/time), like comps and voids do
+      await logActivity(propertyId, orderId, 'discount_applied', `Discount Rs ${round2(discountAmount)} applied${order.discountAmount > 0 && discountAmount === 0 ? ' — removed' : ''}`, postedBy)
       const updated = await recomputeOrder(orderId)
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
     }

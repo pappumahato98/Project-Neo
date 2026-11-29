@@ -5,6 +5,7 @@ import { db, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { normBillNo } from '@/lib/pos-shared'
 import type {
+  ActivityLogRow,
   BillWiseRow,
   CancelRow,
   CategoryWiseRow,
@@ -49,6 +50,9 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   z-reading       — server × day close (X/Z reading equivalent with the
  *                     cash/card/wallet/credit/room drawer per shift)
  *   sales-register  — VAT register with Bikram Sambat dates (time asc)
+ *   activity-log    — audit trail: every PosActivity row with WHO did WHAT
+ *                     and WHEN (user + AD/BS date-time), filterable by user
+ *                     and action; carries an action-count summary
  *
  * Detail filters (optional, apply to every type):
  *   &server=…         exact serverName ('all' = no filter)
@@ -56,8 +60,11 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   &paymentMethod=…  cash | card | wallet_bank | credit | room_charge —
  *                     keeps settled orders holding ≥1 completed payment of
  *                     that method; slices the payment-ledger reports directly
+ *   &user=…           activity-log only — exact PosActivity.userName
+ *   &action=…         activity-log only — exact PosActivity.action
  *   meta.servers carries the distinct server roster for the dropdown
- *   (scoped to outlet+date only, so options never collapse while filtering).
+ *   (scoped to outlet+date only, so options never collapse while filtering);
+ *   meta.users / meta.actions do the same for the activity-log filters.
  *
  * Shared definitions:
  *   • "settled orders" = status IN (closed, refunded) AND settledAt
@@ -72,7 +79,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' } as const
 const REPORT_TYPES = [
   'overview', 'bill-wise', 'item-wise', 'category-wise', 'order-type',
   'settlement', 'complementary', 'discounted', 'cancel', 'void', 'reasons',
-  'staff-sales', 'day-book', 'z-reading', 'sales-register',
+  'staff-sales', 'day-book', 'z-reading', 'sales-register', 'activity-log',
 ]
 
 function round2(n: number): number {
@@ -157,9 +164,12 @@ async function GETHandler(request: NextRequest) {
 
     // ── detail filters (user request — richer POS reports): server, order
     //    type and payment method slice EVERY report type. 'all' = no filter.
+    //    user/action are the activity-log's own slices (audit dimension).
     const serverFilter = searchParams.get('server') ?? 'all'
     const orderTypeFilter = searchParams.get('orderType') ?? 'all'
     const paymentMethodFilter = searchParams.get('paymentMethod') ?? 'all'
+    const activityUserFilter = searchParams.get('user') ?? 'all'
+    const activityActionFilter = searchParams.get('action') ?? 'all'
 
     // settled-order scope shared by every order-based report — outlet + date
     // range + (optionally) server / order-type
@@ -241,6 +251,20 @@ async function GETHandler(request: NextRequest) {
     // ── bill-wise ──
     if (type === 'bill-wise') {
       const orders = (await fetchSettled()).sort((a, b) => settleTime(a) - settleTime(b))
+      // completed payments per order — powers the Payment column (split
+      // settlements show every method, e.g. "cash + card")
+      const paysByOrder = new Map<string, string[]>()
+      if (orders.length > 0) {
+        const pays = await db.posPayment.findMany({
+          where: { propertyId, orderId: { in: orders.map((o) => o.id) }, status: 'completed' },
+          select: { orderId: true, method: true },
+        })
+        for (const p of pays) {
+          const list = paysByOrder.get(p.orderId) ?? []
+          if (!list.includes(p.method)) list.push(p.method)
+          paysByOrder.set(p.orderId, list)
+        }
+      }
       const rows: BillWiseRow[] = orders.map((o) => ({
         id: o.id,
         billNo: normBillNo(o.billNo),
@@ -258,18 +282,27 @@ async function GETHandler(request: NextRequest) {
         serviceCharge: o.serviceCharge,
         tax: o.taxAmount,
         total: o.totalAmount,
+        itemCount: o.items.filter((i) => i.status !== 'voided').reduce((s, i) => s + i.quantity, 0),
+        paymentMethods: paysByOrder.get(o.id) ?? [],
+        settledBy: o.settledBy,
+        durationMin: o.settledAt
+          ? Math.max(0, Math.round((o.settledAt.getTime() - o.createdAt.getTime()) / 60_000))
+          : null,
       }))
+      const durations = rows.map((r) => r.durationMin).filter((d): d is number => d != null)
       return NextResponse.json(
         {
           type, meta, rows,
           totals: {
             bills: rows.length,
+            items: rows.reduce((s, r) => s + r.itemCount, 0),
             gross: round2(rows.reduce((s, r) => s + r.subtotal, 0)),
             discount: round2(rows.reduce((s, r) => s + r.discount, 0)),
             serviceCharge: round2(rows.reduce((s, r) => s + r.serviceCharge, 0)),
             tax: round2(rows.reduce((s, r) => s + r.tax, 0)),
             net: round2(rows.reduce((s, r) => s + r.total - r.tax, 0)),
             total: round2(rows.reduce((s, r) => s + r.total, 0)),
+            avgDuration: durations.length > 0 ? Math.round(durations.reduce((s, d) => s + d, 0) / durations.length) : 0,
           },
         },
         { headers: NO_STORE },
@@ -1080,6 +1113,100 @@ async function GETHandler(request: NextRequest) {
             credit: round2(rows.reduce((s, r) => s + r.credit, 0)),
             room_charge: round2(rows.reduce((s, r) => s + r.room_charge, 0)),
             refunds: round2(rows.reduce((s, r) => s + r.refunds, 0)),
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── activity-log (audit trail — user, action, date & time) ──
+    if (type === 'activity-log') {
+      // PosActivity.orderId is a PLAIN STRING (no Prisma relation), so the
+      // order/bill/outlet context is resolved with a second query over the
+      // referenced ids — same pattern as orderIdsWithMethod. Outlet scoping
+      // = the set of that outlet's order ids; terminal-wide rows (orderId
+      // null — waiter/company/reservation admin actions) only appear with
+      // the outlet filter off, keeping semantics predictable.
+      let outletOrderIds: Set<string> | null = null
+      if (outletId !== 'all') {
+        const outletOrders = await db.posOrder.findMany({
+          where: { propertyId, outletId },
+          select: { id: true },
+        })
+        outletOrderIds = new Set(outletOrders.map((o) => o.id))
+      }
+      const inOutletScope = (orderId: string | null): boolean =>
+        outletOrderIds == null ? true : orderId != null && outletOrderIds.has(orderId)
+
+      const fetchActivities = (withDetailFilters: boolean) =>
+        db.posActivity.findMany({
+          where: {
+            propertyId,
+            createdAt: { gte: fromStart, lt: toEnd },
+            ...(withDetailFilters && activityUserFilter !== 'all' ? { userName: activityUserFilter } : {}),
+            ...(withDetailFilters && activityActionFilter !== 'all' ? { action: activityActionFilter } : {}),
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+      // two reads: the FILTERED rows (the report) + the outlet+date scope
+      // (rosters + byAction chips — never the user/action filters, so the
+      // dropdown options never collapse while filtering)
+      const [filteredRaw, scopeRaw] = await Promise.all([fetchActivities(true), fetchActivities(false)])
+      const activities = filteredRaw.filter((a) => inOutletScope(a.orderId)).slice(0, 2000)
+      const scoped = scopeRaw.filter((a) => inOutletScope(a.orderId))
+
+      // order context (bill no / table / outlet) for every referenced order
+      const orderIds = Array.from(new Set(
+        scoped.map((a) => a.orderId).filter((id): id is string => !!id),
+      ))
+      const orderCtx = new Map<string, { billNo: string | null; tableNumber: number | null; orderType: string; outletName: string | null }>()
+      if (orderIds.length > 0) {
+        const ctxOrders = await db.posOrder.findMany({
+          where: { id: { in: orderIds } },
+          select: {
+            id: true, billNo: true, tableNumber: true, orderType: true,
+            outlet: { select: { name: true } },
+          },
+        })
+        for (const o of ctxOrders) {
+          orderCtx.set(o.id, {
+            billNo: o.billNo, tableNumber: o.tableNumber, orderType: o.orderType,
+            outletName: o.outlet?.name ?? null,
+          })
+        }
+      }
+
+      meta.users = Array.from(new Set(
+        scoped.map((a) => a.userName).filter((u): u is string => !!u),
+      )).sort((a, b) => a.localeCompare(b))
+      meta.actions = Array.from(new Set(scoped.map((a) => a.action))).sort((a, b) => a.localeCompare(b))
+      const rows: ActivityLogRow[] = activities.map((a) => {
+        const ctx = a.orderId != null ? orderCtx.get(a.orderId) : undefined
+        return {
+          id: a.id,
+          createdAt: a.createdAt.toISOString(),
+          bsDate: toBs(a.createdAt, 'YYYY MMMM DD'),
+          userName: a.userName,
+          action: a.action,
+          details: a.details,
+          billNo: ctx?.billNo ? normBillNo(ctx.billNo) : null,
+          tableNumber: ctx?.tableNumber ?? null,
+          orderType: ctx?.orderType ?? null,
+          outletName: ctx?.outletName ?? null,
+        }
+      })
+      const byAction: Record<string, number> = {}
+      for (const a of scoped) byAction[a.action] = (byAction[a.action] ?? 0) + 1
+      const times = activities.map((a) => a.createdAt.getTime())
+      return NextResponse.json(
+        {
+          type, meta, rows,
+          totals: {
+            total: rows.length,
+            users: meta.users.length,
+            firstAt: times.length > 0 ? new Date(Math.min(...times)).toISOString() : null,
+            lastAt: times.length > 0 ? new Date(Math.max(...times)).toISOString() : null,
+            byAction,
           },
         },
         { headers: NO_STORE },
