@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Package, PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard, ChefHat } from 'lucide-react'
+import { Package, PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard, ChefHat, FileBarChart } from 'lucide-react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { StockView } from './StockView'
@@ -11,6 +11,7 @@ import { StockAdjustmentsView } from './StockAdjustmentsView'
 import { PurchaseOrdersView } from './PurchaseOrdersView'
 import { InventoryDashboardView } from './InventoryDashboardView'
 import { RecipeView } from './RecipeView'
+import { InventoryReportsView } from './ReportsView'
 
 const SUB_TABS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -20,6 +21,7 @@ const SUB_TABS = [
   { id: 'adjustments', label: 'Stock Adjustments', icon: ArrowUpDown },
   { id: 'purchase-orders', label: 'Purchase Orders', icon: FileText },
   { id: 'recipes', label: 'Recipes / BOM', icon: ChefHat },
+  { id: 'reports', label: 'Reports', icon: FileBarChart },
 ] as const
 
 export default function InventoryModule() {
@@ -36,7 +38,7 @@ export default function InventoryModule() {
           </div>
           <div>
             <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Inventory Management</h1>
-            <p className="text-xs text-muted-foreground">Track stock levels, vendors, requisitions &amp; adjustments</p>
+            <p className="text-xs text-muted-foreground">Track stock levels, vendors, requisitions, adjustments &amp; material reports</p>
           </div>
         </div>
       </div>
@@ -61,6 +63,7 @@ export default function InventoryModule() {
           {currentTab === 'adjustments' && <StockAdjustmentsView />}
           {currentTab === 'purchase-orders' && <PurchaseOrdersView />}
           {currentTab === 'recipes' && <RecipeView />}
+          {currentTab === 'reports' && <InventoryReportsView />}
         </div>
       </Tabs>
     </div>

@@ -2138,3 +2138,33 @@ E2E verified in browser (zero page errors, zero console errors):
 - Mobile 390×844: scrollWidth == clientWidth (no overflow); zero page errors; console only benign recharts resize warnings (hidden-tab mounts); `bun run lint` 0 errors / 224 pre-existing warnings.
 
 **Shipped (this pass):** data-only (seeds + folio balance repair in db/custom.db) + worklog. Code unchanged from bafc88e. Pushed bafc88e to origin/main.
+
+## Session 51 — Report relocations: Day End → Operations, Material → Inventory, Forecast + Sales Recap → Front Desk (Nov 30, "day end report relocate Operation Modules, Material Report relocate Inventory modules, daily forecast and daily sales capitulation relocate frontdesk module")
+
+**Goal:** re-home four report types between modules per user request — the Day End report moves from the Front Desk report center to the Operations "Reports" tab, the Material Report moves from Front Desk to a NEW Inventory "Reports" tab, and the Daily Forecast + Daily Sales Recapitulation move from the Night-Audit center back to the Front Desk report center. Every move keeps the exact envelope contract (`{ type, meta, rows, totals }`), BS dates, filters, CSV/Excel export and the report-center UX — only the home module changes.
+
+**Day End → Operations (Night Audit reports):**
+- `api/night-audit/reports/route.ts` — REPORT_TYPES now `manager | day-end | cashier`; the FD day-end handler moved in verbatim (full-history ledger outstanding via pre-range FolioTransaction/FolioPayment aggregates, per-day movement/revenue/payments, chained B/F → C/F); `FORECAST_DAYS / MINOR_CENTERS / OUTLET_CATEGORY` constants removed (forecast/sales-recap owned), `FOLIO_OTHER_METHODS` kept (cashier).
+- `operations/night-audit-reports-data.ts` — `NADayEndRow` + `NADayEndTotals` replace `NAForecastRow/NASalesRecapRow` (+ their totals interfaces); `NAReportType` union + catalog + `NAReportResponse.rows` union updated.
+- `operations/NightAuditReportsView.tsx` — day-end table case (13 cols, occ% pill, amber-tinted revenue columns, "ledger carry fwd" footer via `NADayEndTotals`) + CSV case; forecast/sales-recap cases + `TrendingUp` import removed.
+
+**Material → Inventory (new Inventory report center):**
+- NEW `api/inventory/reports/route.ts` — GET `?type=material` (roster: REPORT_TYPES `['material']`); the FD material handler moved in verbatim (stockMovement × inventoryItem walk: opening = closing − net, consumed = negative sales+adjustments, low-stock vs reorderPoint, last-movement AD+BS).
+- NEW `inventory/reports-data.ts` — `IVReportType`, `IV_REPORT_TYPES`, `IVMaterialRow`, `IVMaterialTotals`, `IVReportMeta`, `ivFmt/ivFmtDateTime/ivDownloadCsv` (module-local, no cross-module imports), `useInventoryReportData` (`['inventory', pid, 'reports', filters]` → `/api/inventory/reports`).
+- NEW `inventory/ReportsView.tsx` — cyan-accent report center (type select + hint, from/to, Today/7d/14d/30d chips, CSV + Excel, `w-full` material table identical to the original FD one: 12 cols, Low badge, BS-dated last movement, "N item(s) · M low-stock" footer).
+- `InventoryModule.tsx` — 8th tab **Reports** (FileBarChart); `lib/navigation.ts` — inventory children += `{ id: 'reports', label: 'Reports' }`.
+
+**Forecast + Sales Recap → Front Desk:**
+- `api/front-desk/reports/route.ts` — REPORT_TYPES swap (`day-end`+`material` out, `forecast`+`sales-recap` in); the two night-audit handlers moved in verbatim (14-day OTB horizon off `to`; Rooms + POS-outlet + minor-operating center rollup with share % + byCategory) with `FDForecastRow/FDSalesRecapRow/FDSalesRecapTotals` types; `FORECAST_DAYS/MINOR_CENTERS/OUTLET_CATEGORY` constants added.
+- `front-desk/reports-data.ts` — `FDForecastRow`, `FDSalesRecapRow`, `FDForecastTotals`, `FDCategoryTotals`, `FDSalesRecapTotals` added; catalog re-grouped (both live in **Analytics**, after Source/Channel Mix); `FDDayEndRow/FDMaterialRow` + their catalog entries removed.
+- `front-desk/ReportsView.tsx` — forecast table case (teal on-the-books banner, 9 cols) + sales-recap table case (8 cols, teal share bars, byCategory chip row) + both CSV cases; day-end/material table + CSV cases removed.
+
+**Environment recovery (sandbox re-imaged again):** `bunx prisma generate` + clean dev-server restart (EADDRINUSE from stacked boot chains → kill port 3000 + one daemonized start), then re-ran the demo-data chain: `POST /api/seed`, `db/seed-wastage.mjs` (36 rows), `db/seed-report-data.mjs` (8 POS settlements, 20 cashier shifts, 77 stock movements, 12 folio payments) + folio balance repair (12 folios recomputed = Σ non-voided txns − Σ payments).
+
+**Verified (agent-browser, admin@meridian.com, desktop 1280×800 + mobile 390×844):**
+- API matrix via curl: NA `day-end` 30 rows / B/F 0 → C/F Rs 2,50,590.19; NA `forecast` + `sales-recap` → 400 "Unknown report type" (moved out); FD `forecast` 14 rows / 58 OTB / Rs 7,72,500; FD `sales-recap` 7 centers / 3 categories; FD `day-end` + `material` → 400 (moved out); inventory `material` 15 rows / Rs 66,267.80 consumption / 0 low-stock.
+- UI: Operations Reports dropdown = Manager + **Day End** + Cashier (day-end renders 8 rows w/ BS dates + ledger carry-fwd footer); FD dropdown (24 grouped options) — **Daily Forecast (14d)** + **Daily Sales Recapitulation** in Analytics, Day End + Material gone; forecast renders 14 rows + teal OTB banner, sales-recap 7 centers w/ share bars + category chips; Inventory module has the new **Reports** tab (Material Report, 15 rows, Bed Sheets (King) 160.34→200, Rs 16,116 consumption, AD+BS last movement).
+- Inventory CSV export toast "Material Report exported — 15 row(s)"; zero console/page errors; mobile 390×844: scrollWidth == clientWidth on all three relocated reports (table scrolls in-container, same as every report center — scroll-to-right verified reachable with last column + footer visible via VLM).
+- `bunx tsc --noEmit` clean; `bun run lint` 0 errors / 224 pre-existing warnings; dev.log clean (all /api/front-desk/reports + /api/night-audit/reports + /api/inventory/reports 200).
+
+**Shipped:** api/night-audit/reports/route.ts + operations/night-audit-reports-data.ts + operations/NightAuditReportsView.tsx (day-end in, forecast/sales-recap out), api/front-desk/reports/route.ts + front-desk/reports-data.ts + front-desk/ReportsView.tsx (forecast/sales-recap in, day-end/material out), api/inventory/reports/route.ts + inventory/reports-data.ts + inventory/ReportsView.tsx (new report center), inventory/InventoryModule.tsx + lib/navigation.ts (Reports tab).

@@ -9,10 +9,9 @@
  *     RevPAR, revenue split, arrivals / departures, no-shows /
  *     cancellations, payments collected and the audit-run status, plus the
  *     audit-run trail (WHO closed each business date and WHEN)
- *   • Daily Forecast — on-the-books rooms, revenue, pax and expected
- *     arrivals / departures for the 14 days after the "to" date
- *   • Daily Sales Recapitulation — every revenue center (rooms, POS
- *     outlets, minor operating) with gross / discount / tax / net + share
+ *   • Day End Report — nightly close-out (relocated here from Front Desk —
+ *     user request): movement, revenue by type, payments and the ledger
+ *     brought / carry forward chained day-to-day (BS dates)
  *   • Cashier Report — per cashier: shifts, folio & POS collections by
  *     method, refunds and shift variance (filterable by cashier)
  *
@@ -24,7 +23,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   CalendarDays, Download, FileBarChart, FileSpreadsheet, History, Receipt,
-  TrendingUp, UserCog,
+  UserCog,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
@@ -40,7 +39,7 @@ import {
   useNightAuditReportData, naFmt, naFmtDate, naFmtDateTime, naFmtDay, naDownloadCsv,
   NA_REPORT_TYPES, NA_AUDIT_STATUS_LABEL, NA_AUDIT_STATUS_TONE,
   type NAReportType, type NAReportResponse, type NAManagerRow, type NAManagerTotals,
-  type NAAuditRun, type NAForecastRow, type NASalesRecapRow, type NASalesRecapTotals,
+  type NAAuditRun, type NADayEndRow, type NADayEndTotals,
   type NACashierRow,
 } from './night-audit-reports-data'
 import { usePropertyStore } from '@/lib/store'
@@ -401,34 +400,30 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
     }
 
     // ══════════════════════════════════════════════════════════════
-    // FORECAST — on-the-books for the 14 days after "to"
+    // DAY END — nightly close-out with the running ledger balance
+    // (relocated here from the Front Desk report center — user request)
     // ══════════════════════════════════════════════════════════════
-    case 'forecast': {
-      const rows = data.rows as NAForecastRow[]
-      const totals = data.totals as { avgOccupancyPct: number; roomsOnBooks: number; expectedRoomRevenue: number; expectedPax: number; upcomingArrivals: number; departuresExpected: number }
-      const sum = (fn: (r: NAForecastRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
-      const noteBar = (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
-            <TrendingUp className="size-3.5" />
-            On-the-books forecast — starts the day after “{data.meta.to}” and covers the next 14 days
-          </p>
-          {metaBar}
-        </div>
-      )
+    case 'day-end': {
+      const rows = data.rows as NADayEndRow[]
+      const totals = data.totals as unknown as NADayEndTotals
+      const sum = (fn: (r: NADayEndRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
       return shell(
-        <table className="w-full min-w-[880px] text-xs">
+        <table className="w-full text-xs">
           <thead className="sticky top-0 z-10 bg-card">
             <tr className="border-b">
               <th className={TH}>Date (AD)</th>
               <th className={TH}>Date (BS)</th>
-              <th className={THR}>Rooms OTB</th>
-              <th className={THR}>Room Nights</th>
-              <th className={THR}>Exp. Room Rev</th>
-              <th className={THR}>Exp. Pax</th>
-              <th className={THR}>Arrivals Exp.</th>
-              <th className={THR}>Departures Exp.</th>
+              <th className={THR}>Arrivals</th>
+              <th className={THR}>Departures</th>
+              <th className={THR}>Occupied</th>
               <th className={THR}>Occ %</th>
+              <th className={THR + ' text-violet-600 dark:text-violet-400'}>Room Rev</th>
+              <th className={THR + ' text-orange-600 dark:text-orange-400'}>F&amp;B Rev</th>
+              <th className={THR}>Other Rev</th>
+              <th className={THR}>Payments</th>
+              <th className={THR}>Txns</th>
+              <th className={THR}>Brought Fwd</th>
+              <th className={THR}>Carry Fwd</th>
             </tr>
           </thead>
           <tbody>
@@ -436,110 +431,52 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
               <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{naFmtDay(r.date)}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.bsDate || '—'}</td>
-                <td className={TDR + ' font-semibold'}>{r.roomsOnBooks}</td>
-                <td className={TDR}>{r.roomNights}</td>
-                <td className={TDR}>{money(r.expectedRoomRevenue)}</td>
-                <td className={TDR}>{r.expectedPax}</td>
-                <td className={TDR + (r.arrivalsExpected > 0 ? ' font-semibold' : ' text-muted-foreground')}>{r.arrivalsExpected}</td>
-                <td className={TDR + ' text-muted-foreground'}>{r.departuresExpected}</td>
-                <td className={TDR + (r.occupancyPct >= 80 ? ' font-semibold text-emerald-600' : '')}>{r.occupancyPct}%</td>
+                <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? r.arrivals : '—'}</td>
+                <td className={TDR + ' text-orange-600'}>{r.departures > 0 ? r.departures : '—'}</td>
+                <td className={TDR}>{r.occupied}</td>
+                <td className={TDR}>
+                  <span className={cn(
+                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                    r.occupancyPct >= 80 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : r.occupancyPct >= 50 ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+                  )}>
+                    {r.occupancyPct}%
+                  </span>
+                </td>
+                <td className={TDR + ' text-violet-600 dark:text-violet-400'}>{money(r.roomRevenue)}</td>
+                <td className={TDR + ' text-orange-600 dark:text-orange-400'}>{money(r.fAndBRevenue)}</td>
+                <td className={TDR}>{money(r.otherRevenue)}</td>
+                <td className={TDR + ' text-emerald-600'}>{money(r.paymentsTotal)}</td>
+                <td className={TDR + ' text-muted-foreground'}>{r.paymentsCount > 0 ? r.paymentsCount : '—'}</td>
+                <td className={TDR + ' text-muted-foreground'}>{naFmt(r.broughtForward)}</td>
+                <td className={TDR + (r.carryForward > 0 ? ' font-semibold text-rose-600' : ' text-muted-foreground')}>
+                  {naFmt(r.carryForward)}
+                </td>
               </tr>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={9} />}
+            {rows.length === 0 && <EmptyRow colSpan={13} />}
           </tbody>
           {rows.length > 0 && (
             <tfoot>
               <tr>
                 <td className={TF + ' text-left'} colSpan={2}>{rows.length} day(s)</td>
-                <td className={TF}>{totals.roomsOnBooks}</td>
-                <td className={TF}>{sum((r) => r.roomNights)}</td>
-                <td className={TF}>{naFmt(totals.expectedRoomRevenue)}</td>
-                <td className={TF}>{totals.expectedPax}</td>
-                <td className={TF}>{totals.upcomingArrivals}</td>
-                <td className={TF}>{totals.departuresExpected}</td>
-                <td className={TF}>{totals.avgOccupancyPct}%</td>
+                <td className={TF + ' text-emerald-600'}>{sum((r) => r.arrivals)}</td>
+                <td className={TF + ' text-orange-600'}>{sum((r) => r.departures)}</td>
+                <td className={TF}>{sum((r) => r.occupied)}</td>
+                <td className={TF}></td>
+                <td className={TF + ' text-violet-600 dark:text-violet-400'}>{naFmt(sum((r) => r.roomRevenue))}</td>
+                <td className={TF + ' text-orange-600 dark:text-orange-400'}>{naFmt(sum((r) => r.fAndBRevenue))}</td>
+                <td className={TF}>{naFmt(sum((r) => r.otherRevenue))}</td>
+                <td className={TF + ' text-emerald-600'}>{naFmt(totals.paymentsTotal)}</td>
+                <td className={TF}>{totals.paymentsCount}</td>
+                <td className={TF}>ledger carry fwd</td>
+                <td className={TF + ' text-rose-600'}>{naFmt(totals.carryForward ?? 0)}</td>
               </tr>
             </tfoot>
           )}
         </table>,
-        noteBar,
-      )
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    // SALES RECAP — every revenue center
-    // ══════════════════════════════════════════════════════════════
-    case 'sales-recap': {
-      const rows = data.rows as NASalesRecapRow[]
-      const totals = data.totals as unknown as NASalesRecapTotals
-      return shell(
-        <table className="w-full min-w-[860px] text-xs">
-          <thead className="sticky top-0 z-10 bg-card">
-            <tr className="border-b">
-              <th className={TH}>Revenue Center</th>
-              <th className={TH}>Category</th>
-              <th className={THR}>Txns</th>
-              <th className={THR}>Gross</th>
-              <th className={THR}>Discount</th>
-              <th className={THR}>Tax</th>
-              <th className={THR}>Net</th>
-              <th className={THR}>Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.center} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
-                <td className={TD + ' font-medium'}>{r.center}</td>
-                <td className={TD + ' text-muted-foreground'}>{r.category}</td>
-                <td className={TDR}>{r.transactions}</td>
-                <td className={TDR}>{money(r.gross)}</td>
-                <td className={TDR + (r.discount > 0 ? ' text-rose-600' : ' text-muted-foreground')}>{money(r.discount)}</td>
-                <td className={TDR + ' text-muted-foreground'}>{money(r.tax)}</td>
-                <td className={TDR + ' font-semibold'}>{naFmt(r.net)}</td>
-                <td className={TDR}>
-                  <span className="inline-flex items-center justify-end gap-1.5">
-                    <span className="h-1.5 w-10 overflow-hidden rounded-full bg-muted">
-                      <span
-                        className="block h-full rounded-full"
-                        style={{ width: `${Math.min(100, Math.max(0, r.sharePct))}%`, background: NA_HEX }}
-                      />
-                    </span>
-                    {r.sharePct}%
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={8} />}
-          </tbody>
-          {rows.length > 0 && (
-            <tfoot>
-              <tr>
-                <td className={TF + ' text-left'} colSpan={2}>{rows.length} center(s)</td>
-                <td className={TF}>{totals.transactions}</td>
-                <td className={TF}>{naFmt(totals.gross)}</td>
-                <td className={TF + ' text-rose-600'}>{naFmt(totals.discount)}</td>
-                <td className={TF}>{naFmt(totals.tax)}</td>
-                <td className={TF}>{naFmt(totals.net)}</td>
-                <td className={TF}>100%</td>
-              </tr>
-            </tfoot>
-          )}
-        </table>,
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {(totals.byCategory ?? []).map((c) => (
-              <span
-                key={c.category}
-                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
-              >
-                {c.category}
-                <span className="font-bold tabular-nums">{naFmt(c.net)}</span>
-                <span className="text-amber-600/70 dark:text-amber-400/70">· {c.transactions} txn</span>
-              </span>
-            ))}
-          </div>
-          {metaBar}
-        </div>,
+        metaBar,
       )
     }
 
@@ -719,7 +656,7 @@ function EmptyRow({ colSpan }: { colSpan: number }) {
   )
 }
 
-// ─── CSV export (all four types) ──────────────────────────────────
+// ─── CSV export (all report types) ────────────────────────────────
 
 function reportCsv(type: NAReportType, data: NAReportResponse): (string | number | null | undefined)[][] {
   switch (type) {
@@ -735,22 +672,14 @@ function reportCsv(type: NAReportType, data: NAReportResponse): (string | number
         ]),
       ]
     }
-    case 'forecast': {
-      const rows = data.rows as NAForecastRow[]
+    case 'day-end': {
+      const rows = data.rows as NADayEndRow[]
       return [
-        ['Date', 'BS Date', 'Rooms On Books', 'Room Nights', 'Expected Room Revenue', 'Expected Pax', 'Arrivals Expected', 'Departures Expected', 'Occupancy %'],
+        ['Date', 'BS Date', 'Arrivals', 'Departures', 'Occupied', 'Occupancy %', 'Room Revenue', 'F&B Revenue', 'Other Revenue', 'Payments', 'Payment Txns', 'Brought Forward', 'Carry Forward'],
         ...rows.map((r) => [
-          r.date, r.bsDate, r.roomsOnBooks, r.roomNights, r.expectedRoomRevenue,
-          r.expectedPax, r.arrivalsExpected, r.departuresExpected, r.occupancyPct,
-        ]),
-      ]
-    }
-    case 'sales-recap': {
-      const rows = data.rows as NASalesRecapRow[]
-      return [
-        ['Revenue Center', 'Category', 'Transactions', 'Gross', 'Discount', 'Tax', 'Net', 'Share %'],
-        ...rows.map((r) => [
-          r.center, r.category, r.transactions, r.gross, r.discount, r.tax, r.net, r.sharePct,
+          r.date, r.bsDate, r.arrivals, r.departures, r.occupied, r.occupancyPct,
+          r.roomRevenue, r.fAndBRevenue, r.otherRevenue, r.paymentsTotal, r.paymentsCount,
+          r.broughtForward, r.carryForward,
         ]),
       ]
     }

@@ -14,12 +14,10 @@
  *                ADR / RevPAR, revenue split, arrivals / departures,
  *                no-shows / cancellations, payments collected and the
  *                audit-run status (who closed the day and when)
- *   forecast   — Daily Forecast: on-the-books rooms, revenue, pax and
- *                expected arrivals / departures for the 14 days AFTER the
- *                "to" date
- *   sales-recap— Daily Sales Recapitulation: every revenue center (rooms,
- *                POS outlets, minor operating) with gross / discount / tax /
- *                net and revenue share
+ *   day-end    — Day End Report (relocated here from Front Desk — user
+ *                request): nightly close-out — arrivals, departures,
+ *                occupancy, revenue by type, payments and the ledger
+ *                brought / carry forward chained day-to-day
  *   cashier    — Night Audit Cashier Report: per cashier — shifts, folio and
  *                POS collections by method, refunds and shift variance
  */
@@ -29,7 +27,7 @@ import { apiFetch } from '@/lib/api'
 
 // ─── Report catalog ────────────────────────────────────────────────
 
-export type NAReportType = 'manager' | 'forecast' | 'sales-recap' | 'cashier'
+export type NAReportType = 'manager' | 'day-end' | 'cashier'
 
 export const NA_REPORT_TYPES: { id: NAReportType; label: string; hint: string }[] = [
   {
@@ -38,14 +36,9 @@ export const NA_REPORT_TYPES: { id: NAReportType; label: string; hint: string }[
     hint: 'Per business date — occupancy, ADR / RevPAR, revenue, arrivals / departures, payments and who closed the audit',
   },
   {
-    id: 'forecast',
-    label: 'Daily Forecast (14d)',
-    hint: 'On-the-books rooms, revenue, pax and expected arrivals / departures — the 14 days after the "to" date',
-  },
-  {
-    id: 'sales-recap',
-    label: 'Daily Sales Recapitulation',
-    hint: 'All revenue centers — rooms, POS outlets and minor operating — gross / discount / tax / net with share',
+    id: 'day-end',
+    label: 'Day End Report',
+    hint: 'Nightly close-out — arrivals, departures, occupancy, revenue by type, payments and the ledger brought / carry forward per day (BS dates)',
   },
   {
     id: 'cashier',
@@ -91,29 +84,22 @@ export interface NAManagerRow {
   auditBy: string | null
 }
 
-/** One future-date row of the Daily Forecast (on-the-books). */
-export interface NAForecastRow {
+/** One per-day row of the Day End Report — movement, revenue by type,
+ *  payments and the running ledger brought / carry forward. */
+export interface NADayEndRow {
   date: string
   bsDate: string
-  roomsOnBooks: number
-  roomNights: number
-  expectedRoomRevenue: number
-  expectedPax: number
-  arrivalsExpected: number
-  departuresExpected: number
+  arrivals: number
+  departures: number
+  occupied: number
   occupancyPct: number
-}
-
-/** One revenue-center row of the Daily Sales Recapitulation. */
-export interface NASalesRecapRow {
-  center: string
-  category: string
-  transactions: number
-  gross: number
-  discount: number
-  tax: number
-  net: number
-  sharePct: number
+  roomRevenue: number
+  fAndBRevenue: number
+  otherRevenue: number
+  paymentsTotal: number
+  paymentsCount: number
+  broughtForward: number
+  carryForward: number
 }
 
 /** One cashier row of the Night Audit Cashier Report (folio + POS mix). */
@@ -141,7 +127,7 @@ export interface NACashierRow {
 export interface NAReportResponse {
   type: NAReportType
   meta: NAMeta
-  rows: NAManagerRow[] | NAForecastRow[] | NASalesRecapRow[] | NACashierRow[]
+  rows: NAManagerRow[] | NADayEndRow[] | NACashierRow[]
   totals: Record<string, unknown>
 }
 
@@ -178,35 +164,18 @@ export interface NAManagerTotals {
   runs: NAAuditRun[]
 }
 
-export interface NAForecastTotals {
+/** Day End totals — range sums + the ledger opening / carry-forward. */
+export interface NADayEndTotals {
   days: number
-  totalRooms: number
-  roomsOnBooks: number
-  roomNights: number
-  expectedRoomRevenue: number
-  expectedPax: number
-  avgOccupancyPct: number
-  upcomingArrivals: number
-  departuresExpected: number
-}
-
-export interface NACategoryTotals {
-  category: string
-  transactions: number
-  gross: number
-  discount: number
-  tax: number
-  net: number
-}
-
-export interface NASalesRecapTotals {
-  centers: number
-  transactions: number
-  gross: number
-  discount: number
-  tax: number
-  net: number
-  byCategory: NACategoryTotals[]
+  arrivals: number
+  departures: number
+  roomRevenue: number
+  fAndBRevenue: number
+  otherRevenue: number
+  paymentsTotal: number
+  paymentsCount: number
+  openingBalance: number
+  carryForward: number
 }
 
 export interface NACashierTotals {

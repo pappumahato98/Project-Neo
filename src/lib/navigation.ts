@@ -237,6 +237,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'adjustments', label: 'Stock Adjustments' },
       { id: 'purchase-orders', label: 'Purchase Orders' },
       { id: 'recipes', label: 'Recipes / BOM' },
+      { id: 'reports', label: 'Reports' },
     ],
   },
   {

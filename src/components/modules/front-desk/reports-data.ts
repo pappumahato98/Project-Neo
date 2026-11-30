@@ -15,6 +15,12 @@
  *   source performance, guest ledger outstanding, payment settlements,
  *   folio postings (who posted what and when), cancellations & no-shows,
  *   room moves and the Activity Log audit trail (user + date & time).
+ *
+ * Night-audit relocations (user request): the Daily Forecast (14 days
+ * on-the-books after the "to" date) and the Daily Sales Recapitulation
+ * (every revenue center with gross / discount / tax / net + share) now
+ * live in the Front Desk report center. The Day End report moved to the
+ * Operations / Night-Audit center and the Material report to Inventory.
  */
 
 import { useQuery } from '@tanstack/react-query'
@@ -39,15 +45,16 @@ export type FDReportType =
   | 'activity-log'
   // ── Front Office reports extension ──
   | 'cashier'
-  | 'day-end'
   | 'flash'
   | 'manager'
-  | 'material'
   | 'room-guest-ledger'
   | 'reservations'
   | 'due-balance'
   | 'daily-movement'
   | 'concierge'
+  // ── relocated from Night Audit (user request) ──
+  | 'forecast'
+  | 'sales-recap'
 
 /** Catalog entry — `group` drives the grouped report-type dropdown
  *  (Analytics / Front Office / Ledgers & Dues / Lists / Audit). */
@@ -67,8 +74,9 @@ export const FD_REPORT_TYPES: FDReportCatalogEntry[] = [
   { id: 'revenue', label: 'Revenue Analysis', hint: 'Day-by-day revenue by posting type — room, F&B, laundry, spa, minibar…', group: 'Analytics' },
   { id: 'room-type', label: 'Room-Type Performance', hint: 'Reservations, room nights, revenue and ADR per room type', group: 'Analytics' },
   { id: 'source', label: 'Source / Channel Mix', hint: 'Bookings and revenue per source with cancellation conversion', group: 'Analytics' },
+  { id: 'forecast', label: 'Daily Forecast (14d)', hint: 'On-the-books rooms, revenue, pax and expected arrivals / departures — the 14 days after the "to" date', group: 'Analytics' },
+  { id: 'sales-recap', label: 'Daily Sales Recapitulation', hint: 'All revenue centers — rooms, POS outlets and minor operating — gross / discount / tax / net with share', group: 'Analytics' },
   // ── Front Office ──
-  { id: 'day-end', label: 'Day End Report', hint: 'Nightly close-out — arrivals, departures, occupancy, revenue by type, payments and the ledger brought / carry forward per day (BS dates)', group: 'Front Office' },
   { id: 'daily-movement', label: 'Daily Arrival & Departure', hint: 'Per-day arrivals and departures with pax, occupied rooms, occupancy % and stayovers', group: 'Front Office' },
   { id: 'arrivals', label: 'Arrivals List', hint: 'Every reservation checking in over the range — guest, room, nights, rate, source', group: 'Front Office' },
   { id: 'departures', label: 'Departures List', hint: 'Check-outs over the range with folio balance and payment status', group: 'Front Office' },
@@ -83,7 +91,6 @@ export const FD_REPORT_TYPES: FDReportCatalogEntry[] = [
   { id: 'payments', label: 'Payment Settlements', hint: 'Every folio payment — method, reference, received by, date & time', group: 'Ledgers & Dues' },
   { id: 'folio-transactions', label: 'Folio Postings', hint: 'Every folio charge with who posted it and when (posted by + date & time)', group: 'Ledgers & Dues' },
   // ── Lists ──
-  { id: 'material', label: 'Material Report', hint: 'Inventory items with stock movement — opening / purchased / consumed / closing, consumption value and low-stock flags', group: 'Lists' },
   { id: 'concierge', label: 'Concierge Report', hint: 'Unified concierge-desk activity — wake-up calls, lost & found and room service with who handled it and when; filter by user and category', group: 'Lists' },
   // ── Audit ──
   { id: 'cancellations', label: 'Cancellations & No-Shows', hint: 'Lost business — cancelled and no-show reservations with value', group: 'Audit' },
@@ -328,24 +335,6 @@ export interface FDCashierRow {
   variance: number
 }
 
-/** Day End Report — one row per day: movement, revenue by type, payments
- *  and the running ledger brought / carry forward. */
-export interface FDDayEndRow {
-  date: string
-  bsDate: string
-  arrivals: number
-  departures: number
-  occupied: number
-  occupancyPct: number
-  roomRevenue: number
-  fAndBRevenue: number
-  otherRevenue: number
-  paymentsTotal: number
-  paymentsCount: number
-  broughtForward: number
-  carryForward: number
-}
-
 /** Flash Report — one row per room type (in-house occupancy + rate). */
 export interface FDFlashRoomTypeRow {
   roomType: string
@@ -376,25 +365,6 @@ export interface FDManagerRow {
   compValue: number
   discounts: number
   paymentsCollected: number
-}
-
-/** Material Report — one row per inventory item moved in range. */
-export interface FDMaterialRow {
-  id: string
-  item: string
-  category: string
-  unit: string
-  opening: number
-  purchased: number
-  consumed: number
-  returned: number
-  adjusted: number
-  closing: number
-  unitCost: number
-  consumptionValue: number
-  lastMovementAt: string | null
-  bsDate: string | null
-  lowStock: boolean
 }
 
 /** Room Guest Ledger — one row per open folio with the day-end ledger
@@ -479,6 +449,33 @@ export interface FDConciergeRow {
   value: number
 }
 
+/** Daily Forecast (relocated from Night Audit — user request) — one
+ *  future-date row of the on-the-books forecast. */
+export interface FDForecastRow {
+  date: string
+  bsDate: string
+  roomsOnBooks: number
+  roomNights: number
+  expectedRoomRevenue: number
+  expectedPax: number
+  arrivalsExpected: number
+  departuresExpected: number
+  occupancyPct: number
+}
+
+/** Daily Sales Recapitulation (relocated from Night Audit — user
+ *  request) — one revenue-center row. */
+export interface FDSalesRecapRow {
+  center: string
+  category: string
+  transactions: number
+  gross: number
+  discount: number
+  tax: number
+  net: number
+  sharePct: number
+}
+
 export interface FDReportResponse {
   type: FDReportType
   meta: FDReportMeta
@@ -497,15 +494,15 @@ export interface FDReportResponse {
     | FDRoomMoveRow[]
     | FDActivityLogRow[]
     | FDCashierRow[]
-    | FDDayEndRow[]
     | FDFlashRoomTypeRow[]
     | FDManagerRow[]
-    | FDMaterialRow[]
     | FDRoomGuestLedgerRow[]
     | FDReservationsRow[]
     | FDDueBalanceRow[]
     | FDDailyMovementRow[]
     | FDConciergeRow[]
+    | FDForecastRow[]
+    | FDSalesRecapRow[]
   totals: Record<string, unknown>
 }
 
@@ -554,6 +551,41 @@ export interface FDOverviewTotals {
   bySource: { source: string; reservations: number; revenue: number }[]
   byRoomType: { roomType: string; roomNights: number; revenue: number }[]
   byStatus: { status: string; count: number }[]
+}
+
+/** Daily Forecast totals — carried on totals when type === 'forecast'. */
+export interface FDForecastTotals {
+  days: number
+  totalRooms: number
+  roomsOnBooks: number
+  roomNights: number
+  expectedRoomRevenue: number
+  expectedPax: number
+  avgOccupancyPct: number
+  upcomingArrivals: number
+  departuresExpected: number
+}
+
+/** Daily Sales Recapitulation — one category rollup line. */
+export interface FDCategoryTotals {
+  category: string
+  transactions: number
+  gross: number
+  discount: number
+  tax: number
+  net: number
+}
+
+/** Daily Sales Recapitulation totals — carried on totals when
+ *  type === 'sales-recap'. */
+export interface FDSalesRecapTotals {
+  centers: number
+  transactions: number
+  gross: number
+  discount: number
+  tax: number
+  net: number
+  byCategory: FDCategoryTotals[]
 }
 
 // ─── Label maps ────────────────────────────────────────────────────

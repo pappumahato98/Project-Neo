@@ -19,11 +19,12 @@ import type {
   FDRoomMoveRow,
   FDActivityLogRow,
   FDCashierRow,
-  FDDayEndRow,
   FDFlashRoomTypeRow,
   FDFlashTotals,
   FDManagerRow,
-  FDMaterialRow,
+  FDForecastRow,
+  FDSalesRecapRow,
+  FDSalesRecapTotals,
   FDRoomGuestLedgerRow,
   FDReservationsRow,
   FDDueBalanceRow,
@@ -62,14 +63,10 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  * Front Office reports extension:
  *   cashier            — per-cashier collections by method + shift variance
  *                        (user filter = exact cashier name)
- *   day-end            — nightly close-out: movement, revenue, payments and
- *                        the running ledger brought / carry forward per day
  *   flash              — single-day snapshot: KPI payload on totals + one
  *                        row per room type (in-house occupancy / ADR)
  *   manager            — GM daily summary (rooms sold, ADR / RevPAR,
  *                        revenue mix, arrivals, departures, comps, discounts)
- *   material           — inventory items with in-range stock movement
- *                        (opening / purchased / consumed / closing + value)
  *   room-guest-ledger  — open folios day-ended (brought forward → charges /
  *                        payments → carry forward)
  *   reservations       — booking production: reservations CREATED in range
@@ -79,6 +76,18 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   concierge          — unified concierge-desk activity (wake-up calls,
  *                        lost & found, room service) with WHO + WHEN
  *                        (user + action/category filters)
+ *
+ * Relocated from Night Audit (user request):
+ *   forecast           — Daily Forecast: on-the-books rooms, expected revenue,
+ *                        pax and expected arrivals / departures for the 14
+ *                        days after the "to" date
+ *   sales-recap        — Daily Sales Recapitulation: every revenue center
+ *                        (Rooms, POS outlets, minor operating) with gross /
+ *                        discount / tax / net and revenue share;
+ *                        totals.byCategory rolls it up
+ *
+ * (The Day End report moved to /api/night-audit/reports and the Material
+ *  report to /api/inventory/reports — same envelope contract.)
  *
  * Detail filters (optional):
  *   &source=…  reservation-scoped reports — exact source ('all' = no filter)
@@ -96,11 +105,38 @@ const REPORT_TYPES = [
   'room-type', 'source', 'guest-ledger', 'payments', 'folio-transactions',
   'cancellations', 'room-moves', 'activity-log',
   // Front Office reports extension
-  'cashier', 'day-end', 'flash', 'manager', 'material', 'room-guest-ledger',
+  'cashier', 'flash', 'manager', 'room-guest-ledger',
   'reservations', 'due-balance', 'daily-movement', 'concierge',
+  // Relocated from Night Audit (user request)
+  'forecast', 'sales-recap',
 ]
 
 const TXN_TYPES = ['room', 'f_and_b', 'laundry', 'spa', 'phone', 'minibar', 'business_center', 'miscellaneous'] as const
+
+/** forecast horizon — the 14 days after the "to" date */
+const FORECAST_DAYS = 14
+
+/** minor operating revenue centers (folio posting types, display order) */
+const MINOR_CENTERS: { type: string; center: string }[] = [
+  { type: 'minibar', center: 'Minibar' },
+  { type: 'laundry', center: 'Laundry' },
+  { type: 'spa', center: 'Spa' },
+  { type: 'phone', center: 'Phone' },
+  { type: 'business_center', center: 'Business Center' },
+  { type: 'miscellaneous', center: 'Miscellaneous' },
+]
+
+/** POS outlet type → sales-recap category */
+const OUTLET_CATEGORY: Record<string, string> = {
+  restaurant: 'Food & Beverage',
+  bar: 'Food & Beverage',
+  cafe: 'Food & Beverage',
+  bakery: 'Food & Beverage',
+  spa: 'Minor Operating',
+  laundry: 'Minor Operating',
+  business_center: 'Minor Operating',
+  gift_shop: 'Retail',
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -1039,99 +1075,6 @@ async function GETHandler(request: NextRequest) {
     }
 
     // ══════════════════════════════════════════════════════════════
-    // DAY END — nightly close-out with running ledger balance
-    // ══════════════════════════════════════════════════════════════
-    if (type === 'day-end') {
-      const [totalRooms, stays, arrivalsAll, departuresAll, txns, payments, openingCharges, openingPayments] = await Promise.all([
-        db.room.count({ where: { propertyId } }),
-        // stays overlapping the range (the actual occupancy)
-        db.reservation.findMany({
-          where: { propertyId, status: { in: ['checked_in', 'checked_out'] }, checkIn: { lt: toEnd }, checkOut: { gt: fromStart } },
-          select: { checkIn: true, checkOut: true },
-        }),
-        // arrivals: any status, stay starts in range
-        db.reservation.findMany({
-          where: { propertyId, checkIn: { gte: fromStart, lt: toEnd } },
-          select: { checkIn: true },
-        }),
-        // departures: expected / actual check-outs in range
-        db.reservation.findMany({
-          where: { propertyId, checkOut: { gte: fromStart, lt: toEnd }, status: { in: ['confirmed', 'checked_in', 'checked_out'] } },
-          select: { checkOut: true },
-        }),
-        db.folioTransaction.findMany({
-          where: { propertyId, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
-          select: { transactionType: true, totalAmount: true, createdAt: true },
-          take: 4000,
-        }),
-        db.folioPayment.findMany({
-          where: { propertyId, status: 'completed', createdAt: { gte: fromStart, lt: toEnd } },
-          select: { amount: true, createdAt: true },
-          take: 4000,
-        }),
-        // ledger outstanding carried INTO the range — full history before fromStart
-        db.folioTransaction.aggregate({
-          where: { propertyId, isVoided: false, createdAt: { lt: fromStart } },
-          _sum: { totalAmount: true },
-        }),
-        db.folioPayment.aggregate({
-          where: { propertyId, createdAt: { lt: fromStart } },
-          _sum: { amount: true },
-        }),
-      ])
-      let running = (openingCharges._sum.totalAmount ?? 0) - (openingPayments._sum.amount ?? 0)
-      const rows: FDDayEndRow[] = []
-      for (let i = 0; i < days; i++) {
-        const day = new Date(fromStart.getTime() + i * DAY_MS)
-        const nextDay = new Date(day.getTime() + DAY_MS)
-        const dayTxns = txns.filter((t) => t.createdAt >= day && t.createdAt < nextDay)
-        const roomRevenue = dayTxns.filter((t) => t.transactionType === 'room').reduce((s, t) => s + t.totalAmount, 0)
-        const fAndBRevenue = dayTxns.filter((t) => t.transactionType === 'f_and_b').reduce((s, t) => s + t.totalAmount, 0)
-        const otherRevenue = dayTxns
-          .filter((t) => t.transactionType !== 'room' && t.transactionType !== 'f_and_b')
-          .reduce((s, t) => s + t.totalAmount, 0)
-        const dayPayments = payments.filter((p) => p.createdAt >= day && p.createdAt < nextDay)
-        const paymentsTotal = dayPayments.reduce((s, p) => s + p.amount, 0)
-        const charges = roomRevenue + fAndBRevenue + otherRevenue
-        const broughtForward = running
-        const carryForward = broughtForward + charges - paymentsTotal
-        running = carryForward
-        const occupied = stays.filter((s) => s.checkIn < nextDay && s.checkOut > day).length
-        rows.push({
-          date: ymd(day),
-          bsDate: toBs(day),
-          arrivals: arrivalsAll.filter((r) => r.checkIn >= day && r.checkIn < nextDay).length,
-          departures: departuresAll.filter((r) => r.checkOut >= day && r.checkOut < nextDay).length,
-          occupied,
-          occupancyPct: totalRooms > 0 ? Math.round((occupied / totalRooms) * 100) : 0,
-          roomRevenue: round2(roomRevenue),
-          fAndBRevenue: round2(fAndBRevenue),
-          otherRevenue: round2(otherRevenue),
-          paymentsTotal: round2(paymentsTotal),
-          paymentsCount: dayPayments.length,
-          broughtForward: round2(broughtForward),
-          carryForward: round2(carryForward),
-        })
-      }
-      const sum = (fn: (r: FDDayEndRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
-      return NextResponse.json({
-        type, meta, rows,
-        totals: {
-          days: rows.length,
-          arrivals: sum((r) => r.arrivals),
-          departures: sum((r) => r.departures),
-          roomRevenue: round2(sum((r) => r.roomRevenue)),
-          fAndBRevenue: round2(sum((r) => r.fAndBRevenue)),
-          otherRevenue: round2(sum((r) => r.otherRevenue)),
-          paymentsTotal: round2(sum((r) => r.paymentsTotal)),
-          paymentsCount: sum((r) => r.paymentsCount),
-          openingBalance: rows.length > 0 ? rows[0].broughtForward : 0,
-          carryForward: rows.length > 0 ? rows[rows.length - 1].carryForward : 0,
-        },
-      }, { headers: NO_STORE })
-    }
-
-    // ══════════════════════════════════════════════════════════════
     // FLASH — single-day snapshot (KPIs on totals + room-type rows)
     // ══════════════════════════════════════════════════════════════
     if (type === 'flash') {
@@ -1313,74 +1256,6 @@ async function GETHandler(request: NextRequest) {
           compValue: round2(sum((r) => r.compValue)),
           discounts: round2(sum((r) => r.discounts)),
           paymentsCollected: round2(sum((r) => r.paymentsCollected)),
-        },
-      }, { headers: NO_STORE })
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    // MATERIAL — inventory items with in-range stock movement
-    // ══════════════════════════════════════════════════════════════
-    if (type === 'material') {
-      const [movements, items] = await Promise.all([
-        db.stockMovement.findMany({
-          where: { propertyId, createdAt: { gte: fromStart, lt: toEnd } },
-          select: { inventoryItemId: true, type: true, quantity: true, createdAt: true },
-          take: 4000,
-        }),
-        db.inventoryItem.findMany({
-          where: { propertyId },
-          select: { id: true, name: true, category: true, unit: true, currentStock: true, unitCost: true, reorderPoint: true },
-        }),
-      ])
-      const itemById = new Map(items.map((i) => [i.id, i]))
-      const byItem = new Map<string, {
-        net: number; purchased: number; consumed: number
-        returned: number; adjusted: number; lastAt: Date | null
-      }>()
-      for (const m of movements) {
-        let e = byItem.get(m.inventoryItemId)
-        if (!e) {
-          e = { net: 0, purchased: 0, consumed: 0, returned: 0, adjusted: 0, lastAt: null }
-          byItem.set(m.inventoryItemId, e)
-        }
-        e.net += m.quantity
-        if (m.type === 'purchase') e.purchased += m.quantity
-        // consumed = negative sales + negative adjustments (stock that went out)
-        if ((m.type === 'sale' || m.type === 'adjustment') && m.quantity < 0) e.consumed += Math.abs(m.quantity)
-        if (m.type === 'return') e.returned += m.quantity
-        if (m.type === 'adjustment') e.adjusted += m.quantity
-        if (!e.lastAt || m.createdAt > e.lastAt) e.lastAt = m.createdAt
-      }
-      const rows: FDMaterialRow[] = Array.from(byItem.entries())
-        .map(([itemId, v]) => {
-          const item = itemById.get(itemId)
-          const closing = item?.currentStock ?? 0
-          const unitCost = item?.unitCost ?? 0
-          return {
-            id: itemId,
-            item: item?.name ?? 'Unknown item',
-            category: item?.category ?? '—',
-            unit: item?.unit ?? '—',
-            opening: round2(closing - v.net),
-            purchased: round2(v.purchased),
-            consumed: round2(v.consumed),
-            returned: round2(v.returned),
-            adjusted: round2(v.adjusted),
-            closing: round2(closing),
-            unitCost: round2(unitCost),
-            consumptionValue: round2(v.consumed * unitCost),
-            lastMovementAt: v.lastAt ? v.lastAt.toISOString() : null,
-            bsDate: v.lastAt ? toBs(v.lastAt) : null,
-            lowStock: closing < (item?.reorderPoint ?? 0),
-          }
-        })
-        .sort((a, b) => b.consumptionValue - a.consumptionValue)
-      return NextResponse.json({
-        type, meta, rows,
-        totals: {
-          items: rows.length,
-          consumptionValue: round2(rows.reduce((s, r) => s + r.consumptionValue, 0)),
-          lowStock: rows.filter((r) => r.lowStock).length,
         },
       }, { headers: NO_STORE })
     }
@@ -1720,6 +1595,190 @@ async function GETHandler(request: NextRequest) {
           value: round2(filtered.reduce((s, r) => s + r.value, 0)),
         },
       }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // FORECAST — on-the-books for the 14 days after "to"
+    // (relocated here from the Night Audit report center — user request)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'forecast') {
+      // exclusive end of the last forecast day (toEnd + 14 days)
+      const horizon = new Date(toEnd.getTime() + FORECAST_DAYS * DAY_MS)
+      const [totalRooms, onBooks] = await Promise.all([
+        db.room.count({ where: { propertyId } }),
+        // confirmed / tentative / checked-in stays still on the books past "to"
+        db.reservation.findMany({
+          where: {
+            propertyId,
+            status: { in: ['confirmed', 'tentative', 'checked_in'] },
+            checkIn: { lt: horizon },
+            checkOut: { gt: toEnd },
+          },
+          select: { checkIn: true, checkOut: true, roomRate: true, adults: true, children: true },
+        }),
+      ])
+
+      const rows: FDForecastRow[] = []
+      for (let i = 0; i < FORECAST_DAYS; i++) {
+        const day = new Date(toEnd.getTime() + i * DAY_MS)
+        const nextDay = new Date(day.getTime() + DAY_MS)
+        const staying = onBooks.filter((r) => r.checkIn < nextDay && r.checkOut > day)
+        const roomsOnBooks = staying.length
+        rows.push({
+          date: ymd(day),
+          bsDate: toBs(day),
+          roomsOnBooks,
+          roomNights: roomsOnBooks,
+          expectedRoomRevenue: round2(staying.reduce((s, r) => s + r.roomRate, 0)),
+          expectedPax: staying.reduce((s, r) => s + r.adults + r.children, 0),
+          arrivalsExpected: onBooks.filter((r) => r.checkIn >= day && r.checkIn < nextDay).length,
+          departuresExpected: onBooks.filter((r) => r.checkOut >= day && r.checkOut < nextDay).length,
+          occupancyPct: totalRooms > 0 ? Math.round((roomsOnBooks / totalRooms) * 100) : 0,
+        })
+      }
+
+      const sum = (fn: (r: FDForecastRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const roomsSum = sum((r) => r.roomsOnBooks)
+      return NextResponse.json({
+        type, meta, rows,
+        totals: {
+          days: rows.length,
+          totalRooms,
+          roomsOnBooks: roomsSum,
+          roomNights: sum((r) => r.roomNights),
+          expectedRoomRevenue: round2(sum((r) => r.expectedRoomRevenue)),
+          expectedPax: sum((r) => r.expectedPax),
+          avgOccupancyPct: totalRooms * rows.length > 0
+            ? Math.round((roomsSum / (totalRooms * rows.length)) * 100)
+            : 0,
+          upcomingArrivals: sum((r) => r.arrivalsExpected),
+          departuresExpected: sum((r) => r.departuresExpected),
+        },
+      }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // SALES RECAP — all revenue centers, gross / discount / tax / net
+    // (relocated here from the Night Audit report center — user request)
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'sales-recap') {
+      const [txns, posOrders] = await Promise.all([
+        db.folioTransaction.findMany({
+          where: { propertyId, isVoided: false, createdAt: { gte: fromStart, lt: toEnd } },
+          select: { transactionType: true, amount: true, taxAmount: true, totalAmount: true },
+        }),
+        // settled POS orders (settledAt, falling back to createdAt for legacy rows)
+        db.posOrder.findMany({
+          where: {
+            propertyId,
+            status: { in: ['closed', 'refunded'] },
+            OR: [
+              { settledAt: { gte: fromStart, lt: toEnd } },
+              { settledAt: null, createdAt: { gte: fromStart, lt: toEnd } },
+            ],
+          },
+          select: {
+            totalAmount: true, taxAmount: true, discountAmount: true,
+            settledAt: true, createdAt: true,
+            outlet: { select: { name: true, type: true } },
+          },
+        }),
+      ])
+
+      // ── Rooms ──
+      const roomTxns = txns.filter((t) => t.transactionType === 'room')
+      const roomRow: FDSalesRecapRow | null = roomTxns.length > 0
+        ? {
+            center: 'Rooms',
+            category: 'Rooms',
+            transactions: roomTxns.length,
+            gross: round2(roomTxns.reduce((s, t) => s + t.amount, 0)),
+            discount: 0,
+            tax: round2(roomTxns.reduce((s, t) => s + t.taxAmount, 0)),
+            net: round2(roomTxns.reduce((s, t) => s + t.totalAmount, 0)),
+            sharePct: 0,
+          }
+        : null
+
+      // ── POS outlets ──
+      const byOutlet = new Map<string, { category: string; transactions: number; gross: number; discount: number; tax: number }>()
+      for (const o of posOrders) {
+        const center = o.outlet?.name ?? 'POS Sales'
+        const category = OUTLET_CATEGORY[o.outlet?.type ?? ''] ?? 'Food & Beverage'
+        const e = byOutlet.get(center) ?? { category, transactions: 0, gross: 0, discount: 0, tax: 0 }
+        e.transactions += 1
+        e.gross += o.totalAmount
+        e.discount += o.discountAmount
+        e.tax += o.taxAmount
+        byOutlet.set(center, e)
+      }
+      const outletRows: FDSalesRecapRow[] = Array.from(byOutlet.entries())
+        .map(([center, v]) => ({
+          center,
+          category: v.category,
+          transactions: v.transactions,
+          gross: round2(v.gross),
+          discount: round2(v.discount),
+          tax: round2(v.tax),
+          net: round2(v.gross - v.discount),
+          sharePct: 0,
+        }))
+        .sort((a, b) => b.net - a.net)
+
+      // ── minor operating centers (folio postings) ──
+      const minorRows: FDSalesRecapRow[] = []
+      for (const m of MINOR_CENTERS) {
+        const list = txns.filter((t) => t.transactionType === m.type)
+        if (list.length === 0) continue
+        minorRows.push({
+          center: m.center,
+          category: 'Minor Operating',
+          transactions: list.length,
+          gross: round2(list.reduce((s, t) => s + t.amount, 0)),
+          discount: 0,
+          tax: round2(list.reduce((s, t) => s + t.taxAmount, 0)),
+          net: round2(list.reduce((s, t) => s + t.totalAmount, 0)),
+          sharePct: 0,
+        })
+      }
+
+      const rows = [...(roomRow ? [roomRow] : []), ...outletRows, ...minorRows]
+      const netSum = rows.reduce((s, r) => s + r.net, 0)
+      for (const r of rows) r.sharePct = netSum > 0 ? Math.round((r.net / netSum) * 100) : 0
+
+      // category rollup
+      const catMap = new Map<string, { transactions: number; gross: number; discount: number; tax: number; net: number }>()
+      for (const r of rows) {
+        const e = catMap.get(r.category) ?? { transactions: 0, gross: 0, discount: 0, tax: 0, net: 0 }
+        e.transactions += r.transactions
+        e.gross += r.gross
+        e.discount += r.discount
+        e.tax += r.tax
+        e.net += r.net
+        catMap.set(r.category, e)
+      }
+      const byCategory = Array.from(catMap.entries())
+        .map(([category, v]) => ({
+          category,
+          transactions: v.transactions,
+          gross: round2(v.gross),
+          discount: round2(v.discount),
+          tax: round2(v.tax),
+          net: round2(v.net),
+        }))
+        .sort((a, b) => b.net - a.net)
+
+      const sum = (fn: (r: FDSalesRecapRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
+      const totals: FDSalesRecapTotals = {
+        centers: rows.length,
+        transactions: sum((r) => r.transactions),
+        gross: round2(sum((r) => r.gross)),
+        discount: round2(sum((r) => r.discount)),
+        tax: round2(sum((r) => r.tax)),
+        net: round2(netSum),
+        byCategory,
+      }
+      return NextResponse.json({ type, meta, rows, totals }, { headers: NO_STORE })
     }
 
     return bad('Unknown report type')
