@@ -48,6 +48,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'email-management', label: 'Email & Notifications' },
       { id: 'database-management', label: 'Database' },
       { id: 'import-export', label: 'Import / Export' },
+      { id: 'data-management', label: 'Data Management' },
       { id: 'feature-flags', label: 'Feature Flags' },
       { id: 'api-keys', label: 'API Keys' },
       { id: 'secrets-management', label: 'Secrets' },

@@ -40,6 +40,7 @@ const FLAG = '__meridianSessionExpiredPending'
 export function SessionExpiredDialog() {
   const [open, setOpen] = React.useState(false)
   const [seconds, setSeconds] = React.useState(REDIRECT_SECONDS)
+  const [reason, setReason] = React.useState<string | null>(null)
   const redirecting = React.useRef(false)
 
   const goToLogin = React.useCallback(() => {
@@ -60,7 +61,15 @@ export function SessionExpiredDialog() {
 
   // Listen for the expiry event
   React.useEffect(() => {
-    const onExpired = () => {
+    const onExpired = (event: Event) => {
+      // Prefer the explicit event detail; fall back to the reason api.ts
+      // stashed on window before dispatching (dedup path).
+      const detail = (event as CustomEvent<{ reason?: string }>).detail
+      const w = window as unknown as Record<string, unknown>
+      const stashed = typeof w.__meridianSessionExpiredReason === 'string'
+        ? (w.__meridianSessionExpiredReason as string)
+        : null
+      setReason(detail?.reason ?? stashed)
       setOpen(true)
       setSeconds(REDIRECT_SECONDS)
     }
@@ -109,8 +118,12 @@ export function SessionExpiredDialog() {
           </div>
           <DialogTitle>Session expired</DialogTitle>
           <DialogDescription>
-            For your security, we signed you out after a period of inactivity.
-            Any unsaved changes are still on this page — sign in again to continue where you left off.
+            {reason
+              ? <>{reason} For your security, we signed you out. Sign in again to continue where you left off — any unsaved changes are still on this page.</>
+              : <>
+                For your security, we signed you out after a period of inactivity.
+                Any unsaved changes are still on this page — sign in again to continue where you left off.
+              </>}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex-col gap-2 sm:flex-col">
@@ -129,12 +142,17 @@ export function SessionExpiredDialog() {
 
 /**
  * Dispatch helper used by lib/api.ts — fires the global event once.
+ * `reason` (optional) surfaces the precise expiry cause — e.g. "Your
+ * session expired after 30 minutes of inactivity" — in the dialog body.
  * Exported here so tests / other code paths can trigger the same UI.
  */
-export function notifySessionExpired() {
+export function notifySessionExpired(reason?: string) {
   if (typeof window === 'undefined') return
   const w = window as unknown as Record<string, unknown>
+  if (reason) {
+    w.__meridianSessionExpiredReason = reason
+  }
   if (w[FLAG]) return
   w[FLAG] = true
-  window.dispatchEvent(new CustomEvent(EVENT))
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { reason } }))
 }

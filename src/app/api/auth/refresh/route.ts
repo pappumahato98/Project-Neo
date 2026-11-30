@@ -12,6 +12,11 @@ import { generateCsrfToken, validateCsrf, validateOrigin } from '@/lib/auth/csrf
 import { rotateRefreshToken } from '@/lib/auth/rotation'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
+import {
+  isSessionExpiredByInactivity,
+  expireSessionForInactivity,
+  SESSION_EXPIRED_CODE,
+} from '@/lib/security/session-timeout'
 import { isDatabaseError, errorSummary } from '@/lib/auth/fallback-users'
 
 // ─── POST /api/auth/refresh ─────────────────────────
@@ -102,6 +107,33 @@ export async function POST(req: NextRequest) {
       })
       return NextResponse.json(
         { error: 'Invalid or expired session' },
+        { status: 401, headers: { 'Set-Cookie': getClearRefreshCookie() } },
+      )
+    }
+
+    // ── System-wide inactivity policy (server-enforced) ──────────────
+    // A token refresh is NOT user activity — it must never extend an
+    // idle session. If the user has been quiet past the admin-configured
+    // timeout, the whole session dies here: refresh tokens revoked, the
+    // silent-refresh path in lib/api.ts gets a hard 401 and the global
+    // Session Expired dialog takes over.
+    const idleVerdict = await isSessionExpiredByInactivity(tokenRecord.userId)
+    if (idleVerdict.expired) {
+      await expireSessionForInactivity(
+        {
+          userId: tokenRecord.userId,
+          email: tokenRecord.user.email,
+          firstName: tokenRecord.user.firstName,
+          lastName: tokenRecord.user.lastName,
+        },
+        req,
+        idleVerdict.minutes,
+      )
+      return NextResponse.json(
+        {
+          error: `Your session expired after ${idleVerdict.minutes} minutes of inactivity. Please log in again.`,
+          code: SESSION_EXPIRED_CODE,
+        },
         { status: 401, headers: { 'Set-Cookie': getClearRefreshCookie() } },
       )
     }

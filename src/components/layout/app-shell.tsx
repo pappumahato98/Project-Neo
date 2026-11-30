@@ -11,6 +11,7 @@ import { NetworkStatusManager } from '@/components/shared/network-status-manager
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
+import { useUrlPathSync } from '@/hooks/use-url-path-sync'
 import { useModuleSyncRealtime } from '@/hooks/use-module-sync-realtime'
 import { useModuleStatus, useSystemHealthAnnouncer } from '@/hooks/use-system-health'
 import { ModuleDownCard } from '@/components/shared/resilience/module-down-card'
@@ -257,6 +258,10 @@ export function AppShell() {
 
   // Auto-logout timer — tracks idle time and auto-logouts based on settings
   useAutoLogout()
+
+  // URL path sync — every module visit updates the address bar
+  // (/front-desk/reports, /pos/terminal…) and deep links restore the view
+  useUrlPathSync()
 
   // Cross-module realtime sync — pushes Revenue changes (and user-wise
   // activity records) into every open module view instantly via the

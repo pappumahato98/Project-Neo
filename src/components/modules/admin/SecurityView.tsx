@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -58,6 +59,14 @@ interface InactiveUser {
   lastName: string
   role: string
   lastLoginAt: string | null
+}
+
+/** System-wide session inactivity policy (admin-configured, server-enforced). */
+interface SessionPolicyInfo {
+  minutes: number
+  isDefault: boolean
+  updatedAt: string | null
+  updatedBy: string | null
 }
 
 const TOP_12_IDEAS = [
@@ -223,6 +232,46 @@ export function SecurityView() {
       return res
     },
   })
+
+  // ── System-wide session inactivity policy (server-enforced) ──
+  const { data: sessionPolicy, isLoading: policyLoading } = useQuery<SessionPolicyInfo>({
+    queryKey: ['admin', 'system', 'session-policy'],
+    queryFn: async () => {
+      const res = await apiFetch<{ sessionPolicy: SessionPolicyInfo }>('/api/admin/system')
+      return res.sessionPolicy
+    },
+    retry: 1,
+  })
+
+  const [timeoutInput, setTimeoutInput] = useState('')
+
+  const setTimeoutMutation = useMutation({
+    mutationFn: async (minutes: number) =>
+      apiFetch<{ success: boolean; message?: string; sessionPolicy: SessionPolicyInfo }>(
+        '/api/admin/system',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'set-session-timeout', minutes }),
+        },
+      ),
+    onSuccess: (data) => {
+      toast.success(data.message ?? 'Session timeout updated')
+      setTimeoutInput('')
+      queryClient.invalidateQueries({ queryKey: ['admin', 'system', 'session-policy'] })
+      queryClient.invalidateQueries({ queryKey: ['session-policy'] })
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update session timeout'),
+  })
+
+  const handleSaveTimeout = () => {
+    const parsed = parseInt(timeoutInput, 10)
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1440) {
+      toast.error('Enter minutes between 0 (never) and 1440')
+      return
+    }
+    setTimeoutMutation.mutate(parsed)
+  }
 
   // Mutations for real backend operations
   const terminateMutation = useMutation({
@@ -658,6 +707,81 @@ export function SecurityView() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
+          {/* Session Timeout (Inactivity) — system-wide, server-enforced policy */}
+          <Card className="border-primary/30">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <LogOut className="size-4 text-primary" />
+                Session Timeout (Inactivity) — System-Wide Policy
+                {policyLoading ? (
+                  <Skeleton className="ml-1 h-5 w-14" />
+                ) : sessionPolicy ? (
+                  <Badge variant={sessionPolicy.minutes === 0 ? 'secondary' : 'default'} className="ml-1">
+                    {sessionPolicy.minutes === 0 ? 'Never expires' : `${sessionPolicy.minutes} min`}
+                  </Badge>
+                ) : null}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Decide how many minutes of inactivity expire a session — applied to every user on every
+                authenticated request, enforced by the server (idle sessions are revoked and rejected with
+                a hard 401; the silent token-refresh path cannot resurrect them).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-40 space-y-1.5">
+                  <Label htmlFor="session-timeout-input" className="text-xs text-muted-foreground">
+                    Timeout (minutes · 0 = never)
+                  </Label>
+                  <Input
+                    id="session-timeout-input"
+                    type="number"
+                    min={0}
+                    max={1440}
+                    placeholder={sessionPolicy ? String(sessionPolicy.minutes) : '30'}
+                    value={timeoutInput}
+                    onChange={(e) => setTimeoutInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && timeoutInput !== '') handleSaveTimeout()
+                    }}
+                    disabled={setTimeoutMutation.isPending}
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  onClick={handleSaveTimeout}
+                  disabled={setTimeoutMutation.isPending || timeoutInput === ''}
+                >
+                  {setTimeoutMutation.isPending ? 'Saving…' : 'Apply Policy'}
+                </Button>
+                {sessionPolicy?.minutes !== 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setTimeoutMutation.mutate(0)}
+                    disabled={setTimeoutMutation.isPending}
+                  >
+                    Disable (never expire)
+                  </Button>
+                )}
+                <div className="ml-auto text-right text-[11px] leading-tight text-muted-foreground">
+                  {sessionPolicy?.updatedAt ? (
+                    <>
+                      Last set {new Date(sessionPolicy.updatedAt).toLocaleString()}
+                      {sessionPolicy.updatedBy ? <> by <span className="font-medium text-foreground">{sessionPolicy.updatedBy}</span></> : null}
+                    </>
+                  ) : sessionPolicy?.isDefault ? (
+                    <>Default policy (30 minutes) — not yet customized</>
+                  ) : null}
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                0 disables inactivity expiry · range 1–1440 minutes · changes apply system-wide within a
+                minute and are recorded in the audit trail (who changed what &amp; when).
+              </p>
+            </CardContent>
+          </Card>
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader className="pb-2">
@@ -671,7 +795,7 @@ export function SecurityView() {
                   {[
                     { label: 'Minimum Password Length', value: '8 characters', ok: true },
                     { label: 'Bcrypt Hash Cost Factor', value: '12 rounds', ok: true },
-                    { label: 'Session Token Expiry', value: '7 days', ok: true },
+                    { label: 'Session Token Expiry', value: sessionPolicy ? (sessionPolicy.minutes === 0 ? 'Inactivity: never' : `${sessionPolicy.minutes} min inactivity`) : '7 days', ok: true },
                     { label: 'Password Reset Invalidation', value: 'All active sessions', ok: true },
                     { label: 'Brute Force Lockout', value: simulateThreat ? 'TRIGGERED (5 failed attempts)' : '5 failed attempts threshold', ok: !simulateThreat },
                   ].map((policy) => (

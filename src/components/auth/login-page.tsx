@@ -298,10 +298,14 @@ export function LoginPage() {
   // every success path (direct login, 503/schema retry, 2FA verify) and
   // bounces already-authenticated visitors off the login route. A hard
   // navigation is intentional: the auth store is localStorage-persisted, so
-  // "/" rehydrates straight into the app shell.
+  // "/" rehydrates straight into the app shell. The CURRENT path is kept
+  // when it's a module deep link (/pos/reports…) — the app shell's URL sync
+  // restores that view right after login; only /login and the bare root
+  // reset to the default view.
   React.useEffect(() => {
     if (!isAuthenticated) return
-    window.location.assign('/')
+    const p = window.location.pathname
+    window.location.assign(p && p !== '/' && p !== '/login' ? p : '/')
   }, [isAuthenticated])
 
   // Load remembered email on mount

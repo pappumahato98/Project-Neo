@@ -11,6 +11,7 @@ import { BackupRestoreView } from './BackupRestoreView'
 import { EmailManagementView } from './EmailManagementView'
 import { DatabaseManagementView } from './DatabaseManagementView'
 import { ImportExportView } from './ImportExportView'
+import { DataManagementView } from './DataManagementView'
 import { FeatureFlagsView } from './FeatureFlagsView'
 import { ApiKeysView } from './ApiKeysView'
 import { SecretsManagementView } from './SecretsManagementView'
@@ -45,6 +46,8 @@ export default function AdminModule() {
       return <DatabaseManagementView />
     case 'import-export':
       return <ImportExportView />
+    case 'data-management':
+      return <DataManagementView />
     case 'feature-flags':
       return <FeatureFlagsView />
     case 'api-keys':

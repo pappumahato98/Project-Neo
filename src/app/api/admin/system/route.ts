@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { afterMutation, getOrSet, invalidateAllCache, getCacheStats } from '@/lib/cache'
 import { requireAuth } from '@/lib/security/auth-helpers'
+import {
+  getSessionTimeoutInfo,
+  setSessionTimeoutMinutes,
+  SESSION_TIMEOUT_MAX,
+} from '@/lib/security/session-timeout'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -85,7 +90,11 @@ async function GETHandler(request: NextRequest) {
       }
     }, 30000) // Short TTL for health data
 
-    return cachedJson(data, request, { tier: 'short' })
+    // Session policy is read OUTSIDE the cache so an admin change is
+    // visible immediately in the Security view.
+    const sessionPolicy = await getSessionTimeoutInfo().catch(() => null)
+
+    return cachedJson({ ...data, sessionPolicy }, request, { tier: 'short' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()
     console.error('Admin System GET error:', error)
@@ -96,7 +105,7 @@ async function GETHandler(request: NextRequest) {
 
 // ─── POST /api/admin/system ───────────────────────────────────
 // System actions based on `action` field. Admin only.
-// Actions: clear-cache, backup-db, optimize-db
+// Actions: clear-cache, backup-db, optimize-db, set-session-timeout
 export const POST = withModuleResilience(POSTHandler)
 
 async function POSTHandler(request: NextRequest) {
@@ -192,8 +201,50 @@ async function POSTHandler(request: NextRequest) {
         )
       }
 
+      case 'set-session-timeout': {
+        // System-wide session inactivity timeout (minutes). 0 = never.
+        const minutes = Number(body.minutes)
+        if (!Number.isFinite(minutes) || minutes < 0 || minutes > SESSION_TIMEOUT_MAX) {
+          return cachedError(
+            `minutes must be a number between 0 (never) and ${SESSION_TIMEOUT_MAX}`,
+            400,
+          )
+        }
+        const previous = await getSessionTimeoutInfo()
+        const name = `${auth.user.firstName} ${auth.user.lastName}`.trim() || auth.user.email
+        const policy = await setSessionTimeoutMinutes(minutes, {
+          userId: auth.user.userId,
+          name,
+        })
+
+        // Audit trail — who changed the policy and when
+        await db.activityLog.create({
+          data: {
+            userId: auth.user.userId,
+            userName: name,
+            action: 'security_set_session_timeout',
+            module: 'Admin',
+            details:
+              `Set session inactivity timeout to ${minutes === 0 ? 'never expire' : `${minutes} minute(s)`}` +
+              ` (was ${previous.isDefault ? 'default 30' : previous.minutes === 0 ? 'never' : `${previous.minutes} minute(s)`})`,
+          },
+        }).catch(() => {})
+
+        return NextResponse.json(
+          {
+            success: true,
+            message:
+              minutes === 0
+                ? 'Session inactivity timeout disabled — sessions never expire on inactivity'
+                : `Session inactivity timeout set to ${minutes} minute(s) — enforced server-wide`,
+            sessionPolicy: policy,
+          },
+          { headers: clearCacheHeaders() },
+        )
+      }
+
       default:
-        return cachedError(`Unknown action: ${action}. Valid actions: clear-cache, backup-db, optimize-db`, 400)
+        return cachedError(`Unknown action: ${action}. Valid actions: clear-cache, backup-db, optimize-db, set-session-timeout`, 400)
     }
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

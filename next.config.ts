@@ -66,14 +66,29 @@ const nextConfig: NextConfig = {
   //   NEXT_PUBLIC_API_URL = https://meridian-pms.onrender.com
   //
   // On Render (monolith), leave unset — API routes serve directly.
+  //
+  // ─── SPA deep-link fallback ────────────────────────────────────
+  // The app shell lives at "/" and switches modules client-side; the
+  // useUrlPathSync hook gives every module view its own path
+  // (/front-desk/reports, /pos/terminal…). These rewrites are afterFiles
+  // (default phase) — they only apply to paths that match NO filesystem
+  // route (pages, /api/*, statics), so the deep links serve the "/" shell
+  // instead of 404ing.
   async rewrites() {
-    if (!API_URL) return []
+    const spaFallback = [
+      {
+        source: '/((?!api/).*)',
+        destination: '/',
+      },
+    ]
+    if (!API_URL) return spaFallback
     const base = API_URL.replace(/\/$/, '')
     return [
       {
         source: '/api/:path*',
         destination: `${base}/api/:path*`,
       },
+      ...spaFallback,
     ]
   },
   allowedDevOrigins: [

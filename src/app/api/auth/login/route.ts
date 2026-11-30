@@ -13,6 +13,7 @@ import {
 import { generateCsrfToken } from '@/lib/auth/csrf'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
+import { touchSessionActivity } from '@/lib/security/session-timeout'
 import { findFallbackUser, isDatabaseError, errorSummary } from '@/lib/auth/fallback-users'
 
 // ─── POST /api/auth/login ──────────────────────────────────────
@@ -295,6 +296,9 @@ export async function POST(req: NextRequest) {
         // Continue without refresh token — user can still use access token
       }
       db.authUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {})
+      // Start the system-wide inactivity clock at sign-in — the admin's
+      // session policy counts from the last login, not server boot.
+      touchSessionActivity(user.id)
     }
 
     // Audit log

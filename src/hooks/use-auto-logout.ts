@@ -1,12 +1,23 @@
 'use client'
 
 import { useEffect, useRef, useCallback } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { apiFetch } from '@/lib/api'
 import { useAuthStore, useSettingsStore } from '@/lib/store'
 
+/** System-wide session policy served by the backend (source of truth). */
+interface SessionPolicy {
+  /** minutes of inactivity before the server revokes the session; 0 = never */
+  timeoutMinutes: number
+  /** minutes before expiry the client shows its warning */
+  warningMinutes: number
+  enforcedBy: 'server'
+}
+
 /**
- * Maps the autoLogout setting value to milliseconds.
- * Returns null for 'never'.
+ * Maps the per-user (Settings → session) autoLogout preference to ms —
+ * used as a FALLBACK when the system policy can't be fetched.
  */
 function autoLogoutToMs(setting: string): number | null {
   switch (setting) {
@@ -19,8 +30,8 @@ function autoLogoutToMs(setting: string): number | null {
   }
 }
 
-/** How long before expiry to show the warning toast (1 minute) */
-const WARNING_BEFORE_MS = 60_000
+/** Minimum warning window regardless of policy size (5s for tiny timeouts). */
+const MIN_WARNING_MS = 5_000
 
 /** Activity events that reset the idle timer */
 const ACTIVITY_EVENTS = [
@@ -34,16 +45,42 @@ const ACTIVITY_EVENTS = [
 ] as const
 
 /**
- * useAutoLogout — tracks user activity and auto-logouts when idle time
- * exceeds the configured timeout from the Settings store.
+ * useAutoLogout — system-wide idle session handling.
  *
- * - Shows a warning toast 1 minute before auto-logout
- * - On timeout: calls /api/auth/logout, clears auth store, shows toast
- * - Exposes `lastActivityAt` for UI display
+ * The SERVER is the source of truth: every authenticated request is checked
+ * against the admin-configured inactivity policy (Admin Panel → Security →
+ * Session Timeout) and stale sessions are revoked + rejected there. This
+ * client timer mirrors the policy so the user SEES it coming:
+ *
+ *  - warning toast N minutes before expiry ("Session will expire in N
+ *    minutes due to inactivity — stay active to keep working")
+ *  - on timeout: calls /api/auth/logout, clears auth store and raises the
+ *    global Session Expired dialog
+ *  - any 401 SESSION_EXPIRED_INACTIVITY from the server drives the same
+ *    dialog through lib/api.ts — backend-enforced either way
  */
 export function useAutoLogout() {
   const { isAuthenticated, logout } = useAuthStore()
   const { settings } = useSettingsStore()
+
+  // System-wide policy (server-configured by the admin) — wins over the
+  // local user preference whenever it can be read.
+  const { data: policy } = useQuery({
+    queryKey: ['session-policy'],
+    queryFn: () => apiFetch<SessionPolicy>('/api/config/session-policy'),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+    retry: 1,
+  })
+
+  // Effective timeout: system policy (0 = never) → user preference → 30min
+  const systemMs = policy && policy.timeoutMinutes > 0
+    ? policy.timeoutMinutes * 60 * 1000
+    : policy?.timeoutMinutes === 0 ? null : undefined
+  const timeoutMs = systemMs !== undefined ? systemMs : autoLogoutToMs(settings.autoLogout)
+  const warningMs = policy?.warningMinutes
+    ? Math.max(policy.warningMinutes * 60 * 1000, MIN_WARNING_MS)
+    : MIN_WARNING_MS
 
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -69,7 +106,9 @@ export function useAutoLogout() {
     // explains the sign-out and redirects to login with a countdown,
     // replacing the old silent page swap.
     import('@/components/shared/states/session-expired')
-      .then(({ notifySessionExpired }) => notifySessionExpired())
+      .then(({ notifySessionExpired }) => notifySessionExpired(
+        'Your session expired due to inactivity. Please log in again to continue.',
+      ))
       .catch(() => {
         toast.info('You have been signed out due to inactivity')
       })
@@ -90,16 +129,17 @@ export function useAutoLogout() {
     // Update last activity
     lastActivityAtRef.current = new Date()
 
-    const timeoutMs = autoLogoutToMs(settings.autoLogout)
-    if (timeoutMs === null) return // 'never' — no timers needed
+    if (timeoutMs === null) return // disabled — no timers needed
 
-    // Set warning timer (timeout - 1 minute)
-    const warningDelay = Math.max(timeoutMs - WARNING_BEFORE_MS, 0)
+    // Set warning timer (timeout − warning window)
+    const warningDelay = Math.max(timeoutMs - warningMs, 0)
     if (warningDelay > 0) {
       warningTimerRef.current = setTimeout(() => {
         warningShownRef.current = true
-        toast.warning('Session will expire in 1 minute due to inactivity', {
-          duration: WARNING_BEFORE_MS, // keep the toast visible until logout
+        const warnMin = Math.max(1, Math.round(warningMs / 60_000))
+        toast.warning(`Session will expire in ${warnMin} minute${warnMin > 1 ? 's' : ''} due to inactivity`, {
+          description: 'Stay active to keep working — the session is enforced server-wide.',
+          duration: warningMs, // keep the toast visible until logout
         })
       }, warningDelay)
     }
@@ -108,7 +148,7 @@ export function useAutoLogout() {
     idleTimerRef.current = setTimeout(() => {
       performLogout()
     }, timeoutMs)
-  }, [settings.autoLogout, performLogout])
+  }, [timeoutMs, warningMs, performLogout])
 
   useEffect(() => {
     // Only run when authenticated
@@ -120,8 +160,7 @@ export function useAutoLogout() {
       return
     }
 
-    const timeoutMs = autoLogoutToMs(settings.autoLogout)
-    if (timeoutMs === null) return // 'never'
+    if (timeoutMs === null) return // disabled
 
     // Initialize timers
     resetTimers()
@@ -149,7 +188,7 @@ export function useAutoLogout() {
         window.removeEventListener(event, handleActivity)
       }
     }
-  }, [isAuthenticated, settings.autoLogout, resetTimers])
+  }, [isAuthenticated, timeoutMs, warningMs, resetTimers])
 
   /** Get the last activity timestamp (call in event handlers, not during render) */
   const getLastActivityAt = useCallback(() => lastActivityAtRef.current, [])
@@ -157,10 +196,12 @@ export function useAutoLogout() {
   return {
     /** Getter for the last user activity timestamp (avoid accessing during render) */
     getLastActivityAt,
-    /** Whether auto-logout is currently enabled (not 'never') */
-    isAutoLogoutEnabled: autoLogoutToMs(settings.autoLogout) !== null,
-    /** The configured timeout in ms (null if 'never') */
-    timeoutMs: autoLogoutToMs(settings.autoLogout),
+    /** Whether auto-logout is currently enabled (policy ≠ never) */
+    isAutoLogoutEnabled: timeoutMs !== null,
+    /** The effective timeout in ms (null if never) */
+    timeoutMs,
+    /** The system-wide policy from the server (null while loading) */
+    sessionPolicy: policy ?? null,
   }
 }
 

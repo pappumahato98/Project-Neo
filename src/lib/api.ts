@@ -238,6 +238,15 @@ export async function apiFetch<T = unknown>(
 
   // Handle 401 — try silent refresh, then logout
   if (res.status === 401 && typeof window !== 'undefined') {
+    // Capture the server's expiry reason up-front (e.g. "Your session
+    // expired after 30 minutes of inactivity") — the Session Expired
+    // dialog shows it instead of the generic signed-out message.
+    let expiryReason: string | null = null
+    try {
+      const body = await res.clone().json().catch(() => null)
+      if (body && typeof body.error === 'string') expiryReason = body.error
+    } catch { /* body unreadable — generic reason */ }
+
     // Don't try to refresh the refresh endpoint itself
     if (url.includes('/auth/refresh')) {
       forceLogout()
@@ -269,7 +278,9 @@ export async function apiFetch<T = unknown>(
     // Session expired — let the global dialog claim a secure re-sign-in.
     // If no dialog is mounted (login page, error boundary…), fall back
     // to the legacy silent logout so the app never stays stuck.
-    const claimed = announceSessionExpired('Your session expired or was signed out on another device.')
+    const claimed = announceSessionExpired(
+      expiryReason ?? 'Your session expired or was signed out on another device.',
+    )
     if (!claimed) {
       // Clear auth state without hard redirect — let the UI handle the transition
       try {

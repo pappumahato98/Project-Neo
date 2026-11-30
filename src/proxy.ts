@@ -65,6 +65,10 @@ const PUBLIC_API_ROUTES = [
   '/api/ping',
   '/api/health',
   '/api/config/realtime',
+  // Session policy descriptor (timeout minutes) — needed by the client
+  // idle-countdown UI. Public by design: it exposes only the numeric
+  // policy, and the server enforces it regardless of what clients know.
+  '/api/config/session-policy',
   // Seed carries its own auth: internal-secret for boot-time ?seed=true and
   // an empty-DB bootstrap check (admin token required once users exist).
   // Listing it here is REQUIRED for first-boot — otherwise the edge gate

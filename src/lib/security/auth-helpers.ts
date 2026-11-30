@@ -6,6 +6,12 @@ import { rateLimit, RATE_LIMITS } from './rate-limiter'
 import { getStore, getStoreSync, authCacheKey, PUBSUB_CHANNELS, type StoreEvent, type SessionInvalidateEvent } from '@/lib/redis'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { trackUserMutation } from './mutation-tracker'
+import {
+  isSessionExpiredByInactivity,
+  expireSessionForInactivity,
+  touchSessionActivity,
+  sessionExpiredResponse,
+} from './session-timeout'
 
 export type AuthUser = {
   userId: string
@@ -127,6 +133,29 @@ function checkL1Cache(cacheKey: string): AuthUser | null {
   return null
 }
 
+// ─── System-wide session inactivity policy (server-enforced) ─────────────
+
+/**
+ * Apply the admin-configured inactivity policy to a user on the request
+ * hot path: reject (and fully revoke) sessions idle past the timeout,
+ * otherwise touch the user's activity clock. Runs on EVERY authenticated
+ * request — L1 cache hit or not — so an idle session dies server-side even
+ * while its access token is still cryptographically valid.
+ */
+async function enforceSessionActivity(
+  req: NextRequest,
+  user: AuthUser,
+): Promise<NextResponse | null> {
+  const verdict = await isSessionExpiredByInactivity(user.userId)
+  if (verdict.expired) {
+    await expireSessionForInactivity(user, req, verdict.minutes)
+    invalidateLocalAuthCache(user.userId)
+    return sessionExpiredResponse(verdict.minutes)
+  }
+  touchSessionActivity(user.userId)
+  return null
+}
+
 export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextResponse> {
   // Ensure pub/sub listener is set up (non-blocking)
   ensurePubSubListener().catch(() => {})
@@ -145,7 +174,11 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
 
   // L1: Local in-memory cache (SYNCHRONOUS, ~1μs)
   const l1Hit = checkL1Cache(cacheKey)
-  if (l1Hit) return l1Hit
+  if (l1Hit) {
+    const activityErr = await enforceSessionActivity(req, l1Hit)
+    if (activityErr) return activityErr
+    return l1Hit
+  }
 
   // L2: Redis / distributed cache (only if distributed store)
   const syncStore = getStoreSync()
@@ -161,6 +194,8 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
           const parsed: { user: AuthUser; expiresAt: number } = JSON.parse(redisCached)
           if (parsed.expiresAt > Date.now()) {
             _localAuthCache.set(cacheKey, parsed)
+            const activityErr = await enforceSessionActivity(req, parsed.user)
+            if (activityErr) return activityErr
             return parsed.user
           }
         }
@@ -184,6 +219,11 @@ export async function getAuthSession(req: NextRequest): Promise<AuthUser | NextR
     userId: payload.sub, email: payload.email, role: payload.role,
     firstName: payload.firstName, lastName: payload.lastName,
   }
+
+  // System-wide inactivity policy — server-side source of truth.
+  // Reject + revoke idle sessions before the token is cached as valid.
+  const activityErr = await enforceSessionActivity(req, user)
+  if (activityErr) return activityErr
 
   const cacheEntry = { user, expiresAt: Date.now() + AUTH_TTL }
   _localAuthCache.set(cacheKey, cacheEntry)
