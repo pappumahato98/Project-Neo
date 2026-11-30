@@ -24,6 +24,8 @@
     "db:switch-status": "node scripts/switch-db.js status",
     "vercel-build": "prisma generate && next build",
     "db:superadmin": "node db/create-superadmin.mjs",
+    "db:snapshot": "bun scripts/snapshot-db.mjs --source cli",
+    "db:restore-drill": "bun scripts/restore-drill.mjs",
     "recover": "bash scripts/recover-sandbox.sh",
     "test:security": "bun test tests/security/",
     "security:scan": "bash scripts/security-scan.sh"

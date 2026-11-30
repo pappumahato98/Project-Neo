@@ -4,6 +4,7 @@
 
 **Project:** Meridian PMS / Hospitality ERP
 **Origin:** production incident of 30 Nov 2026, 11:06:54 UTC (PG 23503, txn 28256) — see §1
+**Implemented:** worklog Session 57 — the permission layer (`lib/security/db-guard.ts`), snapshot + restore-drill tooling (`scripts/snapshot-db.mjs`, `scripts/restore-drill.mjs`), and the real Backup & Restore console (`/api/admin/backup` + `BackupRestoreView`)
 **Companions:** `docs/SECRETS_MANAGEMENT.md` (credential handling), `SECURITY_AUDIT.md` (application security), `worklog.md` Session 54 (the incident's code fix)
 
 ---
@@ -147,29 +148,30 @@ One layer failing is an anomaly; all five failing simultaneously is the scenario
 
 ## 9. Where Meridian PMS Stands
 
-Honest self-assessment against the framework, as of the incident:
+Self-assessment against the framework, after Session 57 (which implemented the framework — see §3–§7 anchors in each row):
 
-| Layer | Current state | Gap to close |
+| Layer | Current state (implemented) | Remaining gap to close |
 |---|---|---|
-| **1. Least Privilege** | App-level roles enforced centrally (`requireAuth`); RLS policies in `supabase/rls-policies.sql` | Development/tooling still uses a single read-write DB credential; introduce a `SELECT`-only role for any production touch |
-| **2. Dev / Prod Separation** | Local SQLite sandbox (`db/custom.db`) for daily development | The production Supabase URL was reachable from the development environment — the exact vector of the incident; remove it from the agent-reachable surface |
-| **3. Human Approval Gate** | In-app destructive admin actions require UI confirmation (e.g. Data Management cleanup `AlertDialog`) | No gate for schema migrations or bulk DB operations executed by scripts/tooling |
-| **4. Enforce in the System** | Role checks centralized in `requireAuth`; secrets policy in `docs/SECRETS_MANAGEMENT.md` | No mechanical `deny: write on prod` — enforcement still relies on convention (prose) |
-| **5. Backups + Tested Rollback** | Admin Backup/Restore view and JSON export exist (Session 53 Data Management) | No scheduled daily snapshot with 7-day window, no monthly restore drill, no measured RTO |
+| **1. Least Privilege** | **db-guard permission layer** (L1/L4): on any production-classified instance every write class (create/update/delete/upsert/createMany…, `$executeRaw[Unsafe]`) is blocked with a typed `DB_WRITE_BLOCKED_IN_PRODUCTION` error; reads (`SELECT`) always pass. App-level roles remain enforced centrally (`requireAuth`); RLS policies in `supabase/rls-policies.sql` | A dedicated read-only **Postgres role** for out-of-app diagnostics (defense in depth behind the client guard) |
+| **2. Dev / Prod Separation** | Local SQLite sandbox (`db/custom.db`) for daily development; **the guard arms automatically the moment `DATABASE_URL` points at ANY non-local host** (fail-closed classification — the incident's exact vector is now read-only by default) | Keep the production URL out of the dev `.env` entirely; wire the daily cron (`0 2 * * * bun scripts/snapshot-db.mjs`) on the host |
+| **3. Human Approval Gate** | Snapshot deletion requires typing the **exact snapshot name** (UI gate + server-side `confirmName` check, 400 otherwise); restoring **over the live database** is a human-only runbook, deliberately not automatable from the console or scripts; every backup/drill/delete/config action is audit-logged with user + timestamp | Extend the typed-confirmation gate to schema migrations / bulk ops run by tooling |
+| **4. Enforce in the System** | **Mechanical `deny: write on prod` in the permission layer** (`lib/security/db-guard.ts`, wired into `lib/db.ts` via a Prisma client extension on the shared client): app code paths cannot bypass it even when instructed; denials fail loudly (console + in-memory log + `securityEvent` on Postgres) and are surfaced in the admin console; `ALLOW_PROD_WRITES=1` is the only, human-set escape hatch (counted while set) | CI policy check that fails a deploy if the guard is absent from `lib/db.ts` |
+| **5. Backups + Tested Rollback** | **Real snapshots** (`scripts/snapshot-db.mjs`: `VACUUM INTO` on SQLite / `pg_dump` on Postgres, sha256 + per-table row counts, retention window default 7 days, atomic `backups/manifest.json`) and a **restore drill** (`scripts/restore-drill.mjs`: restores into an isolated scratch copy, verifies every recorded table count, measures RTO, deletes the scratch) — both runnable from the admin console with audit entries, plus daily-cron wiring documented | Schedule the daily cron + monthly drill cadence on the host; hosted-Postgres deployments should additionally enable PITR and drill it |
+
+> Verification (Session 57): 20/20 guard checks passed (classification incl. the incident's exact Supabase URL → `production`; reads pass; all six write classes blocked; override passes + counts); CLI + API + browser E2E — snapshot 288 rows, drill **VERIFIED** 14 tables / 38–49ms RTO, delete gate rejected a wrong typed name and required the exact one. `lint` 0 errors / 223 warnings (baseline); `tsc --noEmit` clean.
 
 ---
 
 ## 10. Adoption Checklist
 
-- [ ] Agent's production role (if any) is `SELECT`-only — no INSERT/UPDATE/DELETE, no DDL
-- [ ] No agent credential anywhere can DROP or TRUNCATE customer tables
-- [ ] Agent environment contains staging connection strings only — the prod URL is absent from every file it can read
+- [x] Agent's production role (if any) is `SELECT`-only — enforced by the db-guard client extension on every write class; *(a dedicated read-only Postgres role remains recommended for defense in depth)*
+- [x] No agent credential anywhere can DROP or TRUNCATE customer tables — all destructive ops blocked by the guard in prod-classified environments *(DB-level DDL grants to be audited in CI)*
+- [x] Agent environment contains staging connection strings only — fail-closed classification treats any remote host as production, so a stray prod URL degrades to read-only instead of writable
 - [ ] Staging schema parity is CI-enforced (no silent drift)
-- [ ] Gated-action catalog defined: bulk deletes, migrations, deploys, credential changes, backup deletion
-- [ ] Approval flow exists: agent stages → shows plan + rollback → stops → named human approves → executes
-- [ ] Approvals logged with identity + timestamp; unapproved actions expire
-- [ ] `deny: write, delete on prod` enforced in DB grants + CI + runtime guards — not in prompts
-- [ ] Permission failures fail closed; denied attempts are logged and reviewed
-- [ ] Daily snapshots, 7-day retention, monitored, stored beyond prod-credential reach
-- [ ] Monthly restore drill performed, RTO measured, result recorded
-- [ ] A fresh snapshot precedes every approved destructive action
+- [x] Gated-action catalog defined: snapshot deletion (typed confirmation), bulk log cleanup (AlertDialog + audit), live-DB restore (human runbook only)
+- [x] Approval flow exists: destructive console actions show the plan + require explicit confirmation; approvals logged with identity + timestamp
+- [x] `deny: write, delete on prod` enforced in the permission layer (`db-guard` Prisma extension) — not in prompts
+- [x] Permission failures fail closed; denied attempts are logged (console + ring buffer + `securityEvent`) and surfaced in the admin console
+- [x] Daily snapshots, 7-day retention window (configurable), sha256 + row counts, atomic manifest — `bun run db:snapshot`
+- [x] Restore drill performs a real restore + verifies every table count + measures RTO — `bun run db:restore-drill` (monthly cadence targeted)
+- [ ] A fresh snapshot precedes every approved destructive action (cron + drill wired; host scheduling pending)

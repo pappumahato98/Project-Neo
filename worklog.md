@@ -2286,3 +2286,37 @@ E2E verified in browser (zero page errors, zero console errors):
 - **§10 12-point adoption checklist.**
 
 **Shipped (files):** docs/FIVE_LAYER_DEFENSE.md (new); worklog entry. No code changes — documentation deliverable derived from Sessions 53–55 evidence.
+
+## Session 57 — Five-Layer Defense IMPLEMENTED: db-guard permission layer (L1/L4), real snapshots + tested restore (L5), gated destructive ops (L3) (Nov 30, "Continue" — implementing docs/FIVE_LAYER_DEFENSE.md §9's gaps)
+
+**Goal:** implement the framework adopted in Session 56 in the system itself — turn the §9 "gap to close" table into working code: a mechanical `deny: write on prod` in the permission layer, real snapshots with a 7-day window, a tested restore with measured RTO, and typed-confirmation gates on destructive ops. (Replaces the old SIMULATED backup endpoint — in-memory history, random durations, "in production this would call pg_dump".)
+
+**1. Permission layer — `lib/security/db-guard.ts` (L1/L4) wired into `lib/db.ts`:**
+- Fail-closed environment classification: `DB_ENV` explicit (dev/staging/production) → `file:` = dev → localhost/127.0.0.1/::1 Postgres = staging → **ANY other host = production** (the incident's exact vector — a stray Supabase URL in `.env` now classifies as production, not as a writable dev DB); unknown schemes → production.
+- Prisma client extension on the SHARED client (`lib/db.ts` `$extends`): every model write class (create/createMany/update/updateMany/upsert/delete/deleteMany) + `$executeRaw`/`$executeRawUnsafe` blocked on production-classified instances with typed `DbWriteBlockedError` (code `DB_WRITE_BLOCKED_IN_PRODUCTION`); reads always pass (least privilege: SELECT-only). Dev is a no-op pass-through — zero behavior change in the sandbox.
+- Loud denials: console.error + in-memory ring buffer (20) + `securityEvent` (critical `permission_denied`) on Postgres via its own unguarded client (audit must never be blocked by the control it audits — and no recursion); all surfaced in the admin console. Override: `ALLOW_PROD_WRITES=1` (human-set deploy window, Layer 3) — writes pass, counted, bannered.
+- Bun interop find: `$extends(Prisma.defineExtension(...))` BREAKS model delegates under Bun's @prisma/client interop — returns a PLAIN extension spec instead (works in both runtimes; documented in the code).
+
+**2. Snapshot + drill tooling (L5):**
+- `scripts/snapshot-db.mjs` — real snapshot: SQLite `VACUUM INTO` (consistent snapshot of a LIVE db) / Postgres `pg_dump`; sha256 + 14 core-table row counts into atomic `backups/manifest.json`; retention pruning (default 7-day window); `bun run db:snapshot`; cron-documented (`0 2 * * *`). CLI args `--by/--source/--retention-days`; final `__SNAPSHOT_RESULT__` JSON line.
+- `scripts/restore-drill.mjs` — the tested restore: picks latest (or `--name`), verifies sha256 vs manifest, restores into an isolated SCRATCH copy (never the live DB), opens it, verifies every recorded table count, measures restore+verify time (RTO), records the result, deletes the scratch. `bun run db:restore-drill`. Restoring over the live DB is a human-only runbook — deliberately not automatable (L3).
+
+**3. Real Backup & Restore console — `api/admin/backup` (rewrite) + `BackupRestoreView` (rewrite):**
+- GET: guard status (environment/writeMode/guardArmed/deniedAttempts/recent denials/policy) + snapshots from the manifest (survives restarts, unlike the old in-memory history) + last drill + config + live core-model counts.
+- POST `snapshot` / `run-drill` — spawn the same scripts (bun→node fallback, 120s bound, result-line parsing, serialized via a module-level queue so concurrent requests can't race the manifest); every action audit-logged (`data_backup` / `restore_drill` / `backup_delete` / `backup_config_updated`).
+- POST `delete-snapshot` — Layer 3 gate: server-side `confirmName === name` (400 with the Layer 3 message otherwise) + UI AlertDialog requiring the exact snapshot name typed (button disabled until it matches).
+- PUT — schedule (daily/weekly/off) + retention (1–3650) persisted to the manifest.
+- UI: KPI row (Guard status + staleness warnings), Defense Status card (L1/L4 — environment badge, write mode, denied attempts, override state, recent denials), Snapshots card (Take Snapshot + real table: name/size/tables/rows/sha256/by + gated delete), Restore Readiness card (Run Drill + RTO/verified/mismatches + human-runbook note), Snapshot Policy card.
+
+**4. `.env.example`** — documented `DB_ENV` + `ALLOW_PROD_WRITES`; `.gitignore` — `/backups/`; **docs/FIVE_LAYER_DEFENSE.md** §9 rewritten to the implemented state (with honest remaining gaps: PG read-only role, host cron wiring, CI guard check) + §10 checklist marked.
+
+**Environment recovery (reimage again):** DB wiped to empty (0 rows, even AuthUser) + the known "@prisma/client did not initialize" boot failure → `bun run db:seed` (base demo data back), `bunx prisma generate` + dev-server restart (supervisor auto-restart) → schema-sync ✅ 1475 columns, 22 users, login restored.
+
+**Verified:**
+- **Guard (20/20 checks, real module against a scratch prod-classified copy):** classification — the incident's exact Supabase URLs → production (direct + pooler), localhost/127.0.0.1 Postgres → staging, `file:` → dev, unknown scheme → production (fail closed); read `count` PASSES (rooms=81); all six write classes blocked with `DB_WRITE_BLOCKED_IN_PRODUCTION` (create/update/delete/upsert/updateMany/$executeRawUnsafe); status: environment=production, writeMode=denied, guardArmed=true, 6 denials counted + ring-buffered; `ALLOW_PROD_WRITES=1` → write passes, writeMode=override, counted.
+- **CLI:** snapshot 262 rows / 2.96 MB / real sha256; drill **VERIFIED** — 14 tables matched in 66ms (the first snapshot, taken on the still-empty DB, caught the reimage mid-recovery: 0 rows — and became the delete-gate test target).
+- **API (curl):** GET status dev/SQLite/allowed/not-armed + 2 snapshots + drill 66ms; POST snapshot → 269 rows; POST drill → 38ms verified; PUT weekly/14 ✓ + invalid schedule 400; DELETE wrong confirmName → 400 "Destructive action (Layer 3)…" → correct name → deleted; config restored daily/7; audit trail: data_backup / restore_drill / backup_delete / backup_config_updated all by Rajesh Sharma with details + timestamps.
+- **Browser (agent-browser, full login→deep-link flow):** `/admin/backup-restore` renders at the same URL with title — KPIs (DEV · writes allowed / 2 snapshots / just now 2.96MB·269 rows / 38ms verified), Defense Status card, real snapshot table, drill panel; **Take Snapshot** from UI → new row (288 rows); **Run Restore Drill** → 49ms verified; **delete gate**: wrong typed name → button disabled, exact name → enabled → deleted (3→2 rows); 0 console errors, 0 page errors; mobile 390×844 no overflow (390==390), desktop 1280×800 clean.
+- `bun run lint` 0 errors / 223 warnings (baseline); `tsc --noEmit` clean.
+
+**Shipped:** lib/security/db-guard.ts (new) + lib/db.ts ($extends guard), scripts/snapshot-db.mjs (new) + scripts/restore-drill.mjs (new), api/admin/backup/route.ts (rewrite: real snapshots/drill/gated delete/config), components/modules/admin/BackupRestoreView.tsx (rewrite), package.json (db:snapshot + db:restore-drill), .gitignore (/backups/), .env.example (DB_ENV/ALLOW_PROD_WRITES), docs/FIVE_LAYER_DEFENSE.md (§9 implemented state + §10 checklist).

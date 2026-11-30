@@ -145,3 +145,6 @@ mini-services/*/node_modules/
 # build command predates scripts/render-build.sh. After editing any service
 # TypeScript, recompile and commit the updated output:
 #   node_modules/.bin/tsc -p mini-services/tsconfig.build.json
+
+# ─── Five-Layer Defense: snapshot vault (manifest + snapshot files) ─────
+/backups/

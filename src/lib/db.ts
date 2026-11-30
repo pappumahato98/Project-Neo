@@ -24,6 +24,7 @@
 
 import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
+import { createDbGuardExtension } from '@/lib/security/db-guard'
 
 // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
 // The dev-wrapper.js handles env override before the server starts.
@@ -170,7 +171,7 @@ function getDb(): PrismaClient {
     )
   }
 
-  _db = new PrismaClient({
+  const baseClient = new PrismaClient({
     datasources: {
       db: {
         url: getRuntimeDbUrl(url),
@@ -178,6 +179,13 @@ function getDb(): PrismaClient {
     },
     log: ['error'] as const,
   })
+
+  // ── Five-Layer Defense (L1/L4): the permission layer ──────────────
+  // Every model write + raw execute goes through the db-guard. In dev it
+  // is a no-op; the moment this process is pointed at a remote (non-local)
+  // database, writes are denied in the system — enforced here, where the
+  // agent cannot bypass them. See docs/FIVE_LAYER_DEFENSE.md.
+  _db = baseClient.$extends(createDbGuardExtension()) as unknown as PrismaClient
 
   // Note: directUrl is configured in prisma/schema.prisma as env("DATABASE_DIRECT_URL")
   // Prisma reads it automatically at generate time and runtime.
