@@ -77,21 +77,23 @@ export function SessionExpiredDialog() {
     return () => window.removeEventListener(EVENT, onExpired)
   }, [])
 
-  // Countdown while open
+  // Countdown while open. The interval ONLY decrements state — the redirect
+  // lives in the effect below. (goToLogin mutates the global auth store;
+  // calling it from inside the setSeconds UPDATER ran that mutation during
+  // React's render phase and produced "Cannot update a component while
+  // rendering a different component" console errors.)
   React.useEffect(() => {
     if (!open) return
     const id = window.setInterval(() => {
-      setSeconds((s) => {
-        if (s <= 1) {
-          window.clearInterval(id)
-          goToLogin()
-          return 0
-        }
-        return s - 1
-      })
+      setSeconds((s) => (s <= 1 ? 0 : s - 1))
     }, 1000)
     return () => window.clearInterval(id)
-  }, [open, goToLogin])
+  }, [open])
+
+  // Redirect once the countdown runs out
+  React.useEffect(() => {
+    if (open && seconds <= 0) goToLogin()
+  }, [open, seconds, goToLogin])
 
   // Re-arm the dedupe flag when closed without redirecting (edge case)
   React.useEffect(() => {

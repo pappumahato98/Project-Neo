@@ -129,25 +129,61 @@ async function ensureCsrfToken(): Promise<string | null> {
   return null
 }
 
+/** Read the __meridian_csrf cookie directly (source of truth across rotations). */
+function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined') return null
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
+    return m ? m[1] : null
+  } catch {
+    return null
+  }
+}
+
+/** Issue the refresh request itself (kept tiny so the retry path is identical). */
+function postRefresh(csrf: string | null): Promise<Response> {
+  const headers: Record<string, string> = {}
+  if (csrf) headers['X-CSRF-Token'] = csrf
+  return fetch('/api/auth/refresh', {
+    method: 'POST',
+    credentials: 'same-origin', // Ensure cookies are sent
+    headers,
+  })
+}
+
 /**
  * Attempt to refresh the access token using the refresh token cookie.
  * Returns true if refresh succeeded, false otherwise.
+ *
+ * SINGLE-FLIGHT AND SHARED: the module-level `_refreshPromise` dedupes ALL
+ * callers (401-storm recovery, providers' boot restore, …) so at most ONE
+ * refresh is in flight at any moment. This matters because every refresh
+ * ROTATES both the refresh cookie and the CSRF cookie server-side — two
+ * concurrent refreshes rotate under each other and the loser (stale CSRF
+ * header vs just-rotated cookie) gets a false 403 that used to kill LIVE
+ * sessions with the Session Expired dialog. providers.tsx routes its
+ * boot refresh through THIS function for the same reason.
  */
-async function tryRefreshToken(): Promise<boolean> {
+export async function tryRefreshToken(): Promise<boolean> {
   if (_refreshPromise) return _refreshPromise
 
   _refreshPromise = (async () => {
     try {
       // Ensure we have a CSRF token before attempting refresh
-      const csrf = await ensureCsrfToken()
-      const headers: Record<string, string> = {}
-      if (csrf) headers['X-CSRF-Token'] = csrf
+      let csrf = await ensureCsrfToken()
+      let res = await postRefresh(csrf)
 
-      const res = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'same-origin', // Ensure cookies are sent
-        headers,
-      })
+      // CSRF-rotation race heal: a 403 here is almost always a stale
+      // in-memory CSRF header racing a just-rotated cookie. The cookie is
+      // the source of truth — if it differs from what we sent, retry ONCE
+      // with the fresh value before giving up on the session.
+      if (res.status === 403) {
+        const freshFromCookie = readCsrfCookie()
+        if (freshFromCookie && freshFromCookie !== csrf) {
+          csrf = freshFromCookie
+          res = await postRefresh(csrf)
+        }
+      }
 
       if (!res.ok) return false
 
@@ -173,6 +209,30 @@ async function tryRefreshToken(): Promise<boolean> {
   })()
 
   return _refreshPromise
+}
+
+/** Read the persisted property id from the zustand localStorage key.
+ * Fallback for the boot window before the property store hydrates — keeps
+ * header-required routes (e.g. /api/notifications) from 400ing on the very
+ * first poll after a reload. */
+function readPersistedPropertyId(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = localStorage.getItem('meridian-property')
+    if (!raw) return null
+    const id = JSON.parse(raw)?.state?.activeProperty?.id
+    return typeof id === 'string' ? id : null
+  } catch {
+    return null
+  }
+}
+
+/** Resolve the x-property-id header value: live property store first, then
+ * the persisted value. Some routes require the header, so the boot window
+ * before the property store hydrates must not send requests without it. */
+function resolveHeaderPropertyId(): string | null {
+  const propertyId = _getPropertyId ? _getPropertyId() : null
+  return propertyId ?? readPersistedPropertyId()
 }
 
 export async function apiFetch<T = unknown>(
@@ -212,12 +272,24 @@ export async function apiFetch<T = unknown>(
         }
       } catch {}
     }
-    options.headers = {
-      ...options.headers,
-      Authorization: `Bearer ${token}`,
-      ...(csrfValue ? { 'X-CSRF-Token': csrfValue } : {}),
-      ...(!!_getUserId ? { 'x-user-id': _getUserId() ?? '' } : {}),
-      ...(!!_getPropertyId && _getPropertyId() ? { 'x-property-id': _getPropertyId()! } : {}),
+    // x-property-id is attached even when the access token is still missing
+    // (cold-boot window before the silent refresh lands): header-required
+    // routes would otherwise 400 and their retry would come back as a
+    // confusing error on a perfectly healthy session.
+    const headerPropertyId = resolveHeaderPropertyId()
+    if (token) {
+      options.headers = {
+        ...options.headers,
+        Authorization: `Bearer ${token}`,
+        ...(csrfValue ? { 'X-CSRF-Token': csrfValue } : {}),
+        ...(!!_getUserId ? { 'x-user-id': _getUserId() ?? '' } : {}),
+        ...(headerPropertyId ? { 'x-property-id': headerPropertyId } : {}),
+      }
+    } else if (headerPropertyId) {
+      options.headers = {
+        ...options.headers,
+        'x-property-id': headerPropertyId,
+      }
     }
   }
 
@@ -254,6 +326,13 @@ export async function apiFetch<T = unknown>(
     }
 
     const refreshed = await tryRefreshToken()
+    // True when the retried request came back with a NORMAL server response
+    // (400 validation, 403 permission, 500…). That is NOT a session problem
+    // — the refresh worked and the server answered — so it must flow into the
+    // standard error handling below, NOT the Session Expired announcement
+    // (a transient 400 on a retry used to pop "Session expired" dialogs on
+    // perfectly live sessions).
+    let retryAnswered = false
     if (refreshed) {
       // Retry the original request with new token + CSRF. Re-read the token
       // through the SAME fallback chain as the main path: on a cold page
@@ -270,40 +349,49 @@ export async function apiFetch<T = unknown>(
       }
       if (newToken) {
         const newCsrf = _getCsrfToken ? _getCsrfToken() : null
+        const retryPropertyId = resolveHeaderPropertyId()
         options.headers = {
           ...options.headers,
           Authorization: `Bearer ${newToken}`,
           ...(newCsrf ? { 'X-CSRF-Token': newCsrf } : {}),
+          ...(retryPropertyId ? { 'x-property-id': retryPropertyId } : {}),
         }
       }
       try {
         res = await fetch(url, options)
         if (res.ok) return res.json() as Promise<T>
+        if (res.status !== 401) retryAnswered = true
       } catch {
-        // Retry failed
+        // Retry failed to send — a network error is not a session problem
+        // either; surface it like the top-level fetch failure does.
+        throw new Error('Server unavailable. Please try again.')
       }
     }
-
-    // Session expired — let the global dialog claim a secure re-sign-in.
-    // If no dialog is mounted (login page, error boundary…), fall back
-    // to the legacy silent logout so the app never stays stuck.
-    const claimed = announceSessionExpired(
-      expiryReason ?? 'Your session expired or was signed out on another device.',
-    )
-    if (!claimed) {
-      // Clear auth state without hard redirect — let the UI handle the transition
-      try {
-        const { useAuthStore } = await import('@/lib/store')
-        const store = useAuthStore.getState()
-        if (store.isAuthenticated) store.logout()
-        const { setAccessToken, setCsrfToken } = await import('@/lib/supabase/client')
-        setAccessToken(null)
-        setCsrfToken(null)
-      } catch {
-        // Import failed
+    if (retryAnswered) {
+      // The retried request received a normal (non-401) server response —
+      // fall through to the shared !res.ok handling below.
+    } else {
+      // Session expired — let the global dialog claim a secure re-sign-in.
+      // If no dialog is mounted (login page, error boundary…), fall back
+      // to the legacy silent logout so the app never stays stuck.
+      const claimed = announceSessionExpired(
+        expiryReason ?? 'Your session expired or was signed out on another device.',
+      )
+      if (!claimed) {
+        // Clear auth state without hard redirect — let the UI handle the transition
+        try {
+          const { useAuthStore } = await import('@/lib/store')
+          const store = useAuthStore.getState()
+          if (store.isAuthenticated) store.logout()
+          const { setAccessToken, setCsrfToken } = await import('@/lib/supabase/client')
+          setAccessToken(null)
+          setCsrfToken(null)
+        } catch {
+          // Import failed
+        }
       }
+      throw new Error('Session expired. Please log in again.')
     }
-    throw new Error('Session expired. Please log in again.')
   }
 
   if (!res.ok) {

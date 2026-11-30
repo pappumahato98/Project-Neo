@@ -8,13 +8,14 @@ import {
   getClearRefreshCookie,
   parseCookies,
 } from '@/lib/auth/token'
-import { generateCsrfToken, validateCsrf, validateOrigin } from '@/lib/auth/csrf'
+import { generateCsrfToken, validateCsrf, validateOrigin, getCurrentCsrfToken } from '@/lib/auth/csrf'
 import { rotateRefreshToken } from '@/lib/auth/rotation'
 import { logSecurityEvent } from '@/lib/security/audit'
 import { getClientIp, getClientUA, checkRateLimit } from '@/lib/security/auth-helpers'
 import {
   isSessionExpiredByInactivity,
   expireSessionForInactivity,
+  markSessionExpiredByInactivity,
   SESSION_EXPIRED_CODE,
 } from '@/lib/security/session-timeout'
 import { isDatabaseError, errorSummary } from '@/lib/auth/fallback-users'
@@ -119,16 +120,21 @@ export async function POST(req: NextRequest) {
     // Session Expired dialog takes over.
     const idleVerdict = await isSessionExpiredByInactivity(tokenRecord.userId)
     if (idleVerdict.expired) {
-      await expireSessionForInactivity(
-        {
-          userId: tokenRecord.userId,
-          email: tokenRecord.user.email,
-          firstName: tokenRecord.user.firstName,
-          lastName: tokenRecord.user.lastName,
-        },
-        req,
-        idleVerdict.minutes,
-      )
+      // Full revocation + audit on the FIRST expiry only; a live sticky
+      // marker (session already expired milliseconds ago on another
+      // request) is a plain 401 — the refresh token is already revoked.
+      if (markSessionExpiredByInactivity(tokenRecord.userId)) {
+        await expireSessionForInactivity(
+          {
+            userId: tokenRecord.userId,
+            email: tokenRecord.user.email,
+            firstName: tokenRecord.user.firstName,
+            lastName: tokenRecord.user.lastName,
+          },
+          req,
+          idleVerdict.minutes,
+        )
+      }
       return NextResponse.json(
         {
           error: `Your session expired after ${idleVerdict.minutes} minutes of inactivity. Please log in again.`,
@@ -156,10 +162,13 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    // 7. Generate new access token + CSRF
+    // 7. Generate new access token + CSRF (rotating the CSRF cookie —
+    //    the previous token stays valid for a short grace window via
+    //    __meridian_csrf_prev so racing in-flight refreshes heal instead
+    //    of false-403ing this live session)
     const user = tokenRecord.user
     const accessToken = await signAccessToken(user)
-    const csrf = generateCsrfToken()
+    const csrf = generateCsrfToken(getCurrentCsrfToken(req))
 
     // Build response with cookies
     const cookieOptions = getRefreshCookieOptions()
@@ -191,6 +200,9 @@ export async function POST(req: NextRequest) {
 
     response.headers.append('Set-Cookie', refreshCookie)
     response.headers.append('Set-Cookie', csrf.setCookieHeader)
+    if (csrf.prevCookieHeader) {
+      response.headers.append('Set-Cookie', csrf.prevCookieHeader)
+    }
 
     return response
   } catch (error: unknown) {

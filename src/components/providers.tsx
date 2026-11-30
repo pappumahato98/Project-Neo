@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ThemeProvider } from 'next-themes'
 import { useSettingsStore, useAuthStore, usePropertyStore } from '@/lib/store'
-import { initAuthFetch } from '@/lib/api'
+import { initAuthFetch, tryRefreshToken } from '@/lib/api'
 import { setAccessToken, getAccessToken, setCsrfToken, getCsrfToken } from '@/lib/supabase/client'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
 import { GlobalErrorBoundary } from '@/components/error-boundary'
@@ -103,37 +103,22 @@ export function Providers({ children }: { children: React.ReactNode }) {
       usePropertyStore.getState().syncFromBackend(userRole, userEmail)
     }
 
-    // Silent background refresh — validates the session without blocking UI
+    // Silent background refresh — validates the session without blocking UI.
+    // Routes through the SHARED single-flight refresh in lib/api.ts: the
+    // boot restore and any 401-storm recovery must never issue CONCURRENT
+    // refreshes — each refresh rotates the refresh cookie AND the CSRF
+    // cookie server-side, and two racing refreshes rotate under each other
+    // (the loser's stale CSRF header vs the just-rotated cookie = 403),
+    // which used to kill LIVE sessions with a false Session Expired dialog.
     const silentRefresh = async () => {
       try {
-        // Get CSRF token — try in-memory first, then cookie
-        let csrfForRefresh = getCsrfToken()
-        if (!csrfForRefresh) {
-          const cookieMatch = document.cookie.match(/(?:^|;\s*)__meridian_csrf=([^;]+)/)
-          if (cookieMatch) csrfForRefresh = cookieMatch[1]
-        }
-
-        const headers: Record<string, string> = {}
-        if (csrfForRefresh) {
-          headers['X-CSRF-Token'] = csrfForRefresh
-        }
-
-        const res = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers,
-        })
-
-        if (res.ok) {
-          const data = await res.json()
-          if (data?.accessToken) {
-            setAccessToken(data.accessToken)
-            if (data.csrfToken) setCsrfToken(data.csrfToken)
-            if (data.user) {
-              useAuthStore.getState().login(data.user, data.accessToken)
-              // Sync properties after refresh and update role-based switching
-              usePropertyStore.getState().syncFromBackend(data.user.role, data.user.email)
-            }
+        const refreshed = await tryRefreshToken()
+        if (refreshed) {
+          // tryRefreshToken applied the access/CSRF tokens and logged the
+          // user into the auth store — sync the property store to match.
+          const user = useAuthStore.getState().user
+          if (user) {
+            usePropertyStore.getState().syncFromBackend(user.role, user.email)
           }
         } else {
           // Refresh failed — clear persisted state silently (no redirect)

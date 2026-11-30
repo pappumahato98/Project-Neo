@@ -221,14 +221,56 @@ export async function setSessionTimeoutMinutes(
 /** userId → last activity timestamp (ms). Touched by authenticated requests. */
 const _lastActivity = new Map<string, number>()
 
+/**
+ * userId → timestamp of the inactivity expiry (ms). STICKY until the user
+ * signs in again.
+ *
+ * Why sticky: expiring a session revokes its refresh tokens, but the access
+ * token is a self-contained JWT that stays cryptographically valid for the
+ * rest of its TTL. Without this marker, the very NEXT request with that
+ * access token finds no clock entry ("unknown clock — seed it"), re-seeds
+ * the activity clock and sails through — resurrecting the revoked session
+ * for up to ACCESS_TOKEN_TTL (observed in production verification: session
+ * expired + revoked at T, module_view logged successfully at T+100ms).
+ * With the marker, every request from an inactivity-expired session keeps
+ * getting 401 SESSION_EXPIRED_INACTIVITY until the user logs in again
+ * (login re-seeds the clock and clears the marker).
+ */
+const _inactivityExpiredAt = new Map<string, number>()
+
+/** How long an expiry marker stays authoritative. The access token is dead
+ * long before this; the bound just keeps memory tidy across weeks. */
+const EXPIRY_MARKER_TTL_MS = 24 * 60 * 60 * 1000
+
 /** Idle-out users from the clock (logout, admin force-terminate…). */
 export function clearSessionActivity(userId: string): void {
   _lastActivity.delete(userId)
+  _inactivityExpiredAt.delete(userId)
 }
 
 /** Record user activity (an authenticated API request just happened). */
 export function touchSessionActivity(userId: string): void {
   _lastActivity.set(userId, Date.now())
+  // A live request clears any stale expiry marker — this only happens on
+  // login (which re-seeds the clock) or after a not-expired verdict, so it
+  // can never resurrect a session the policy just revoked.
+  _inactivityExpiredAt.delete(userId)
+}
+
+/**
+ * Mark the user as inactivity-expired. Returns TRUE the first time (the
+ * caller performs the revocation + audit trail exactly once); FALSE on every
+ * subsequent call while the marker is live (the session is already dead —
+ * the caller just returns the 401 without re-auditing).
+ */
+export function markSessionExpiredByInactivity(userId: string): boolean {
+  const existing = _inactivityExpiredAt.get(userId)
+  const now = Date.now()
+  if (existing !== undefined && now - existing < EXPIRY_MARKER_TTL_MS) {
+    return false // already expired (and already audited)
+  }
+  _inactivityExpiredAt.set(userId, now)
+  return true
 }
 
 /**
@@ -237,6 +279,14 @@ export function touchSessionActivity(userId: string): void {
  * callers treat that as "cannot judge yet" and seed the clock.
  */
 export function getSessionIdleMs(userId: string): number | null {
+  const expiredAt = _inactivityExpiredAt.get(userId)
+  if (expiredAt !== undefined) {
+    if (Date.now() - expiredAt >= EXPIRY_MARKER_TTL_MS) {
+      _inactivityExpiredAt.delete(userId) // stale bound — re-evaluate normally
+    } else {
+      return Number.MAX_SAFE_INTEGER // sticky: always past any timeout
+    }
+  }
   const last = _lastActivity.get(userId)
   if (last === undefined) return null
   return Date.now() - last
@@ -275,6 +325,10 @@ export async function expireSessionForInactivity(
   req: NextRequest,
   minutes: number,
 ): Promise<void> {
+  // 0. Sticky marker FIRST — see _inactivityExpiredAt. The session must
+  //    stay dead for the remaining life of its access token.
+  markSessionExpiredByInactivity(user.userId)
+
   // 1. Revoke all live refresh tokens — the session cannot come back.
   try {
     await db.refreshToken.updateMany({
@@ -283,8 +337,10 @@ export async function expireSessionForInactivity(
     })
   } catch { /* DB unavailable — the 401 still stops this request */ }
 
-  // 2. Drop the local activity clock.
-  clearSessionActivity(user.userId)
+  // 2. Drop the local activity clock (keep the sticky expiry marker —
+  //    it is what keeps this session dead for the access token's
+  //    remaining lifetime).
+  _lastActivity.delete(user.userId)
 
   const name = `${user.firstName} ${user.lastName}`.trim() || user.email
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()

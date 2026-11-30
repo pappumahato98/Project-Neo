@@ -26,10 +26,40 @@ const CSRF_TOKEN_BYTES = 32 // 256-bit token
 const CSRF_COOKIE_TTL_SECS = 7 * 24 * 60 * 60 // 7 days — MUST match refresh token TTL
 
 /**
- * Generate a new CSRF token.
- * Returns the raw token string and the Set-Cookie header value.
+ * Rotation grace window for the previous CSRF token (seconds).
+ *
+ * Every refresh ROTATES the CSRF cookie. Two client flows can legitimately
+ * race across that rotation (e.g. a page-boot silent refresh completing
+ * while a 401-storm's own refresh assembles its header from the previous
+ * in-memory copy): the loser sends the OLD token in X-CSRF-Token against
+ * the NEW cookie and gets a false 403 "Forbidden" — which the client treats
+ * as a dead session and shows the Session Expired dialog on a LIVE
+ * session. For a short window after a rotation the PREVIOUS token is
+ * accepted so those in-flight requests heal instead of killing the session.
+ *
+ * Security: the refresh endpoint (the only validateCsrf consumer) ALSO
+ * requires the httpOnly refresh cookie, which is single-use and dies on
+ * the very same rotation — an attacker holding only the stale CSRF token
+ * still cannot refresh. The double-submit property is preserved (a
+ * cross-origin attacker can read NEITHER cookie).
  */
-export function generateCsrfToken(): { token: string; setCookieHeader: string } {
+const PREV_CSRF_TTL_SECS = 60
+
+/** Cookie that carries the previous-generation CSRF token (grace window). */
+const PREV_CSRF_COOKIE_NAME = '__meridian_csrf_prev'
+
+/**
+ * Generate a new CSRF token.
+ * Returns the raw token string and the Set-Cookie header value. When a
+ * previous token is supplied (rotation), an extra grace cookie is emitted
+ * so in-flight requests carrying the previous token pass for a short
+ * window instead of false-403ing the session.
+ */
+export function generateCsrfToken(prevToken?: string | null): {
+  token: string
+  setCookieHeader: string
+  prevCookieHeader?: string
+} {
   const token = randomBytes(CSRF_TOKEN_BYTES).toString('hex')
   const isSecure = process.env.NODE_ENV === 'production'
   const setCookieHeader = [
@@ -39,30 +69,62 @@ export function generateCsrfToken(): { token: string; setCookieHeader: string } 
     `Max-Age=${CSRF_COOKIE_TTL_SECS}`,
     isSecure ? 'Secure' : '',
   ].filter(Boolean).join('; ')
-  return { token, setCookieHeader }
+
+  let prevCookieHeader: string | undefined
+  if (prevToken) {
+    prevCookieHeader = [
+      `${PREV_CSRF_COOKIE_NAME}=${prevToken}`,
+      `Path=/`,
+      `SameSite=Lax`,
+      `Max-Age=${PREV_CSRF_TTL_SECS}`,
+      isSecure ? 'Secure' : '',
+    ].filter(Boolean).join('; ')
+  }
+
+  return { token, setCookieHeader, prevCookieHeader }
+}
+
+/** Timing-safe token comparison with a length pre-check (never throws). */
+function matchesToken(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  try {
+    return timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  } catch {
+    return false
+  }
+}
+
+/** Extract a named cookie value from a Cookie header string. */
+function extractNamedCookie(cookieHeader: string, name: string): string | null {
+  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
+  return match ? match[1] : null
+}
+
+/** Read the CURRENT CSRF cookie from a request (for rotation bookkeeping). */
+export function getCurrentCsrfToken(req: Request): string | null {
+  return extractCsrfFromCookies(req.headers.get('cookie') || '')
 }
 
 /**
  * Validate CSRF using double-submit pattern:
- * Compare the token from X-CSRF-Token header with the __meridian_csrf cookie.
- * Returns true if both present and match (constant-time comparison).
+ * Compare the token from X-CSRF-Token header with the __meridian_csrf cookie,
+ * accepting the previous-generation token within its short grace window.
+ * Returns true if present and matching (constant-time comparison).
  */
 export function validateCsrf(req: Request): boolean {
   const headerToken = req.headers.get('x-csrf-token')
-  const cookieToken = extractCsrfFromCookies(req.headers.get('cookie') || '')
+  const cookieHeader = req.headers.get('cookie') || ''
 
-  if (!headerToken || !cookieToken) return false
-  if (headerToken.length !== cookieToken.length) return false
+  if (!headerToken) return false
 
-  // Constant-time comparison to prevent timing attacks
-  try {
-    return timingSafeEqual(
-      Buffer.from(headerToken),
-      Buffer.from(cookieToken),
-    )
-  } catch {
-    return false
-  }
+  const cookieToken = extractCsrfFromCookies(cookieHeader)
+  if (cookieToken && matchesToken(headerToken, cookieToken)) return true
+
+  // Rotation grace — the previous generation is accepted for PREV_CSRF_TTL_SECS
+  const prevToken = extractNamedCookie(cookieHeader, PREV_CSRF_COOKIE_NAME)
+  if (prevToken && matchesToken(headerToken, prevToken)) return true
+
+  return false
 }
 
 /**

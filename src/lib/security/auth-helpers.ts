@@ -9,6 +9,7 @@ import { trackUserMutation } from './mutation-tracker'
 import {
   isSessionExpiredByInactivity,
   expireSessionForInactivity,
+  markSessionExpiredByInactivity,
   touchSessionActivity,
   sessionExpiredResponse,
 } from './session-timeout'
@@ -148,7 +149,13 @@ async function enforceSessionActivity(
 ): Promise<NextResponse | null> {
   const verdict = await isSessionExpiredByInactivity(user.userId)
   if (verdict.expired) {
-    await expireSessionForInactivity(user, req, verdict.minutes)
+    // The FIRST expiry performs the full revocation + audit trail; while the
+    // sticky marker is live every subsequent request is a cheap 401 (the
+    // refresh tokens are already revoked — no need to re-audit each one).
+    const firstExpiry = markSessionExpiredByInactivity(user.userId)
+    if (firstExpiry) {
+      await expireSessionForInactivity(user, req, verdict.minutes)
+    }
     invalidateLocalAuthCache(user.userId)
     return sessionExpiredResponse(verdict.minutes)
   }
