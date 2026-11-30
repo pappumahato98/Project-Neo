@@ -37,8 +37,8 @@ export const DEFAULT_SESSION_TIMEOUT_MINUTES = 30
 export const SESSION_TIMEOUT_MIN = 0
 export const SESSION_TIMEOUT_MAX = 1440 // 24h
 
-/** Property the policy row is stored under (system-wide by convention). */
-const POLICY_PROPERTY_ID = 'prop-001'
+/** Legacy property id used by the original seeded databases. */
+const LEGACY_PROPERTY_ID = 'prop-001'
 
 export interface SessionTimeoutInfo {
   /** minutes of inactivity before expiry; 0 = never */
@@ -48,13 +48,66 @@ export interface SessionTimeoutInfo {
   updatedBy: string | null
 }
 
-// ─── Policy read (60s cache) ─────────────────────────────────────
+// ─── Policy property resolution ────────────────────────────────
+// SystemSetting.propertyId is a REQUIRED foreign key → Property.
+// Hard-coding "prop-001" crashes every admin save on databases whose
+// Property rows use other ids (observed in production: Postgres 23503 /
+// Prisma P2003 — "Key (propertyId)=(prop-001) is not present in table
+// \"Property\""). The policy is system-wide, so we anchor it to ONE
+// deterministic property:
+//   1. the legacy "prop-001" when it exists (seeded dev/demo databases
+//      keep working, and previously saved policy rows stay where they
+//      are — reads and writes resolve the same id),
+//   2. else the first ACTIVE property (deterministic order),
+//   3. else any first property,
+//   4. else null — no property yet: reads fall back to the default,
+//      writes fail with a clear message instead of an FK crash.
+let _policyPropertyCache: { id: string | null; at: number } | null = null
+const POLICY_PROPERTY_TTL = 30_000
+
+/** Resolve the property the system-wide policy is stored under. */
+export async function resolvePolicyPropertyId(fresh = false): Promise<string | null> {
+  if (!fresh && _policyPropertyCache && Date.now() - _policyPropertyCache.at < POLICY_PROPERTY_TTL) {
+    return _policyPropertyCache.id
+  }
+  let id: string | null = null
+  try {
+    id =
+      (
+        await db.property.findUnique({
+          where: { id: LEGACY_PROPERTY_ID },
+          select: { id: true },
+        })
+      )?.id ??
+      (
+        await db.property.findFirst({
+          where: { active: true },
+          select: { id: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        })
+      )?.id ??
+      (
+        await db.property.findFirst({
+          select: { id: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        })
+      )?.id ??
+      null
+  } catch {
+    id = null // DB unreachable — reads must never crash the request
+  }
+  _policyPropertyCache = { id, at: Date.now() }
+  return id
+}
+
+// ─── Policy read (60s cache) ─────────────────────────────────
 
 let _policyCache: { minutes: number; expiresAt: number } | null = null
 
 /** Bust the policy cache after an admin updates the setting. */
 export function resetSessionTimeoutCache(): void {
   _policyCache = null
+  _policyPropertyCache = null
 }
 
 /**
@@ -68,10 +121,13 @@ export async function getSessionTimeoutMinutes(): Promise<number> {
     return _policyCache.minutes
   }
   try {
-    const row = await db.systemSetting.findFirst({
-      where: { key: SESSION_TIMEOUT_KEY, propertyId: POLICY_PROPERTY_ID },
-      select: { value: true },
-    })
+    const propertyId = await resolvePolicyPropertyId()
+    const row = propertyId
+      ? await db.systemSetting.findFirst({
+          where: { key: SESSION_TIMEOUT_KEY, propertyId },
+          select: { value: true },
+        })
+      : null
     const parsed = row ? parseInt(row.value, 10) : NaN
     const minutes = Number.isFinite(parsed)
       ? Math.min(Math.max(parsed, SESSION_TIMEOUT_MIN), SESSION_TIMEOUT_MAX)
@@ -86,10 +142,13 @@ export async function getSessionTimeoutMinutes(): Promise<number> {
 /** Full policy row for the admin UI (never cached). */
 export async function getSessionTimeoutInfo(): Promise<SessionTimeoutInfo> {
   try {
-    const row = await db.systemSetting.findFirst({
-      where: { key: SESSION_TIMEOUT_KEY, propertyId: POLICY_PROPERTY_ID },
-      select: { value: true, updatedAt: true, description: true },
-    })
+    const propertyId = await resolvePolicyPropertyId()
+    const row = propertyId
+      ? await db.systemSetting.findFirst({
+          where: { key: SESSION_TIMEOUT_KEY, propertyId },
+          select: { value: true, updatedAt: true, description: true },
+        })
+      : null
     const parsed = row ? parseInt(row.value, 10) : NaN
     // "…Last set by NAME" is stored in the description on every save
     const who = row?.description?.match(/Last set by (.+)$/)?.[1] ?? null
@@ -115,22 +174,44 @@ export async function setSessionTimeoutMinutes(
   by: { userId: string; name: string },
 ): Promise<SessionTimeoutInfo> {
   const clamped = Math.min(Math.max(Math.round(minutes), SESSION_TIMEOUT_MIN), SESSION_TIMEOUT_MAX)
-  await db.systemSetting.upsert({
-    where: { key_propertyId: { key: SESSION_TIMEOUT_KEY, propertyId: POLICY_PROPERTY_ID } },
-    create: {
-      category: 'security',
-      key: SESSION_TIMEOUT_KEY,
-      value: String(clamped),
-      type: 'number',
-      description: `Minutes of inactivity before a session expires system-wide. Last set by ${by.name}`,
-      propertyId: POLICY_PROPERTY_ID,
-    },
-    update: {
-      value: String(clamped),
-      type: 'number',
-      description: `Minutes of inactivity before a session expires system-wide. Last set by ${by.name}`,
-    },
+
+  // Resolve FRESH (bypass the 30s property cache) so a save works
+  // immediately after properties are provisioned/changed.
+  const propertyId = await resolvePolicyPropertyId(true)
+  if (!propertyId) {
+    throw new Error(
+      'No property exists yet — create a property before saving the session timeout policy.',
+    )
+  }
+
+  const description = `Minutes of inactivity before a session expires system-wide. Last set by ${by.name}`
+
+  // findFirst + update/create instead of upsert: avoids PostgreSQL
+  // ON CONFLICT errors when the @@unique([key, propertyId]) index has
+  // not been created in the database yet (same convention as
+  // /api/settings and /api/admin/staff-permissions).
+  const existing = await db.systemSetting.findFirst({
+    where: { key: SESSION_TIMEOUT_KEY, propertyId },
+    select: { id: true },
   })
+  if (existing) {
+    await db.systemSetting.update({
+      where: { id: existing.id },
+      data: { value: String(clamped), type: 'number', description },
+    })
+  } else {
+    await db.systemSetting.create({
+      data: {
+        propertyId,
+        category: 'security',
+        key: SESSION_TIMEOUT_KEY,
+        value: String(clamped),
+        type: 'number',
+        description,
+      },
+    })
+  }
+
   resetSessionTimeoutCache()
   return getSessionTimeoutInfo()
 }

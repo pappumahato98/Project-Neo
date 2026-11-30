@@ -255,16 +255,25 @@ export async function apiFetch<T = unknown>(
 
     const refreshed = await tryRefreshToken()
     if (refreshed) {
-      // Retry the original request with new token + CSRF
-      if (_getToken) {
-        const newToken = _getToken()
-        if (newToken) {
-          const newCsrf = _getCsrfToken ? _getCsrfToken() : null
-          options.headers = {
-            ...options.headers,
-            Authorization: `Bearer ${newToken}`,
-            ...(newCsrf ? { 'X-CSRF-Token': newCsrf } : {}),
-          }
+      // Retry the original request with new token + CSRF. Re-read the token
+      // through the SAME fallback chain as the main path: on a cold page
+      // load (token not persisted — silent-refresh restore) `_getToken` may
+      // not be registered yet or return null, and without this fallback the
+      // retry went out WITHOUT an Authorization header, 401'd again, and
+      // popped the "Session expired" dialog on a perfectly live session.
+      let newToken: string | null = _getToken ? _getToken() : null
+      if (!newToken) {
+        try {
+          const { getAccessToken: getAT } = await import('@/lib/supabase/client')
+          newToken = getAT()
+        } catch { /* fall through — retry without token */ }
+      }
+      if (newToken) {
+        const newCsrf = _getCsrfToken ? _getCsrfToken() : null
+        options.headers = {
+          ...options.headers,
+          Authorization: `Bearer ${newToken}`,
+          ...(newCsrf ? { 'X-CSRF-Token': newCsrf } : {}),
         }
       }
       try {
