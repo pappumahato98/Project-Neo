@@ -4,6 +4,7 @@ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { takePreActionSnapshot } from '@/lib/backup/runner'
 
 // ─── Admin Data Management ──────────────────────────────────────
 //
@@ -284,6 +285,24 @@ async function POSTHandler(request: NextRequest) {
             { status: 400, headers: { 'Cache-Control': 'no-store' } },
           )
         }
+        // Layer 5: a fresh snapshot precedes EVERY approved destructive action
+        // (fail closed — if it cannot be taken, the purge is refused)
+        const preSnapshot = await takePreActionSnapshot(name, 'cleanup')
+        if (!preSnapshot) {
+          return NextResponse.json(
+            {
+              error:
+                'Cleanup refused (Layer 5): a fresh snapshot must precede every destructive action, and the pre-action snapshot failed. ' +
+                'Take a manual snapshot first (Admin → Backup & Restore → Take Snapshot), then retry the cleanup.',
+            },
+            { status: 412, headers: { 'Cache-Control': 'no-store' } },
+          )
+        }
+        await audit(
+          'data_backup',
+          `Pre-cleanup snapshot ${preSnapshot.name} — ${preSnapshot.tableCount} tables, ${preSnapshot.totalRows} rows ` +
+            '(automatic, fail-closed gate before destructive log cleanup)',
+        )
         const cutoff = new Date(Date.now() - days * 864e5)
         const purged = { activityLogs: 0, securityEvents: 0 }
         if (scope === 'activity' || scope === 'both') {
@@ -301,7 +320,8 @@ async function POSTHandler(request: NextRequest) {
         // Audit AFTER purging so the record of the purge itself survives.
         await audit(
           'data_cleanup',
-          `Purged logs older than ${days} days — ${purged.activityLogs} activity log(s), ${purged.securityEvents} security event(s)`,
+          `Purged logs older than ${days} days — ${purged.activityLogs} activity log(s), ${purged.securityEvents} security event(s) ` +
+            `(pre-action snapshot ${preSnapshot.name} taken first)`,
         )
         return NextResponse.json(
           {

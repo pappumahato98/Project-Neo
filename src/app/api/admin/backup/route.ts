@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFile } from 'child_process'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { getDbGuardStatus } from '@/lib/security/db-guard'
 import { clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { afterMutation } from '@/lib/cache'
+import {
+  runBackupScript, enqueueBackupOp, takePreActionSnapshot,
+  formatBackupBytes, type BackupSnapshot, type BackupDrill,
+} from '@/lib/backup/runner'
 
 // ─── Admin Backup & Restore — the Five-Layer Defense console ──────
 //
@@ -39,31 +42,8 @@ interface SnapshotTables {
   [model: string]: number
 }
 
-interface Snapshot {
-  id: string
-  name: string
-  createdAt: string
-  sizeBytes: number
-  sizeLabel?: string
-  sha256: string
-  provider: string
-  tables: SnapshotTables
-  tableCount: number
-  totalRows: number
-  triggeredBy: string
-  source: string
-}
-
-interface DrillRecord {
-  at: string
-  snapshotName: string
-  rtoMs: number
-  verified: boolean
-  tablesChecked: number
-  mismatches: string[]
-  runBy: string
-  mode?: string
-}
+type Snapshot = BackupSnapshot
+type DrillRecord = BackupDrill
 
 interface Manifest {
   version: number
@@ -111,52 +91,10 @@ function writeManifest(manifest: Manifest): void {
   fs.renameSync(tmp, MANIFEST_PATH)
 }
 
-/** Spawn a backup script (bun → node fallback), captured + bounded. */
-function runBackupScript(script: string, args: string[]): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const tryWith = (bin: 'bun' | 'node', binArgs: string[]) => {
-      execFile(
-        bin,
-        binArgs,
-        { cwd: ROOT, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 },
-        (error, stdout, stderr) => {
-          if (error && bin === 'bun') return tryWith('node', [script, ...args])
-          const out = String(stdout)
-          const marker = script.includes('drill') ? '__DRILL_RESULT__' : '__SNAPSHOT_RESULT__'
-          const line = out.split('\n').filter((l) => l.startsWith(marker)).pop()
-          if (line) {
-            try {
-              resolve(JSON.parse(line.slice(marker.length).trim()))
-              return
-            } catch { /* fall through */ }
-          }
-          reject(
-            new Error(
-              `${script}: ${error?.message ?? 'no result marker'}\n${out.split('\n').slice(-3).join('\n') || stderr || ''}`.slice(0, 500),
-            ),
-          )
-        },
-      )
-    }
-    tryWith('bun', ['run', script, ...args])
-  })
-}
+// The snapshot/drill implementation + the serialized manifest queue live in
+// src/lib/backup/runner.ts (shared with the data-management pre-cleanup gate)
 
-// Serialize snapshot/drill/delete operations so concurrent requests can never
-// race on manifest.json (module-level queue; single process concern).
-let opQueue: Promise<unknown> = Promise.resolve()
-function enqueue<T>(op: () => Promise<T>): Promise<T> {
-  const run = opQueue.then(op, op)
-  opQueue = run.catch(() => {})
-  return run
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes) return '—'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
+// formatBackupBytes comes from the shared runner (lib/backup/runner.ts).
 
 // ─── GET /api/admin/backup — status + snapshots + last drill ─────
 
@@ -172,7 +110,7 @@ async function GETHandler(request: NextRequest) {
       .slice()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 50)
-      .map((s) => ({ ...s, sizeLabel: s.sizeLabel ?? formatBytes(s.sizeBytes) }))
+      .map((s) => ({ ...s, sizeLabel: s.sizeLabel ?? formatBackupBytes(s.sizeBytes) }))
 
     // Live row count across the core models (read-only — guard-transparent)
     const counts = await Promise.all(
@@ -235,7 +173,7 @@ async function POSTHandler(request: NextRequest) {
 
     switch (action) {
       case 'snapshot': {
-        const result = (await enqueue(() =>
+        const result = (await enqueueBackupOp(() =>
           runBackupScript('scripts/snapshot-db.mjs', ['--by', name, '--source', 'manual']),
         )) as { ok?: boolean; snapshot?: Snapshot; error?: string; pruned?: number }
         if (!result.ok || !result.snapshot) {
@@ -248,21 +186,21 @@ async function POSTHandler(request: NextRequest) {
         await audit(
           'data_backup',
           `Took manual snapshot ${s.name} — ${s.tableCount} tables, ${s.totalRows} rows, ` +
-            `${formatBytes(s.sizeBytes)}${result.pruned ? `, pruned ${result.pruned} expired` : ''}`,
+            `${formatBackupBytes(s.sizeBytes)}${result.pruned ? `, pruned ${result.pruned} expired` : ''}`,
         )
         afterMutation()
         return NextResponse.json(
           {
             success: true,
-            message: `Snapshot ${s.name} created (${formatBytes(s.sizeBytes)}, ${s.totalRows} rows)`,
-            snapshot: { ...s, sizeLabel: formatBytes(s.sizeBytes) },
+            message: `Snapshot ${s.name} created (${formatBackupBytes(s.sizeBytes)}, ${s.totalRows} rows)`,
+            snapshot: { ...s, sizeLabel: formatBackupBytes(s.sizeBytes) },
           },
           { headers: clearCacheHeaders() },
         )
       }
 
       case 'run-drill': {
-        const result = (await enqueue(() =>
+        const result = (await enqueueBackupOp(() =>
           runBackupScript('scripts/restore-drill.mjs', ['--by', name]),
         )) as { ok?: boolean; drill?: DrillRecord; error?: string }
         if (!result.drill) {
@@ -308,7 +246,20 @@ async function POSTHandler(request: NextRequest) {
             { status: 400, headers: { 'Cache-Control': 'no-store' } },
           )
         }
-        const deleted = await enqueue(() =>
+        // Layer 5: a fresh snapshot precedes EVERY approved destructive action
+        // (fail closed — if it cannot be taken, the deletion is refused)
+        const preSnapshot = await takePreActionSnapshot(name, 'delete')
+        if (!preSnapshot) {
+          return NextResponse.json(
+            {
+              error:
+                'Deletion refused (Layer 5): a fresh snapshot must precede every destructive action, and the pre-action snapshot failed. ' +
+                'Take a manual snapshot first (Backup & Restore → Take Snapshot), then retry the deletion.',
+            },
+            { status: 412, headers: { 'Cache-Control': 'no-store' } },
+          )
+        }
+        const deleted = await enqueueBackupOp(() =>
           (async () => {
             const manifest = readManifest()
             const snapshot = manifest.snapshots.find((s) => s.name === targetName)
@@ -329,7 +280,8 @@ async function POSTHandler(request: NextRequest) {
         }
         await audit(
           'backup_delete',
-          `Deleted snapshot ${deleted.name} (${formatBytes(deleted.sizeBytes)}, ${deleted.totalRows} rows) — typed-confirmation gate passed`,
+          `Deleted snapshot ${deleted.name} (${formatBackupBytes(deleted.sizeBytes)}, ${deleted.totalRows} rows) — ` +
+            `typed-confirmation gate passed; pre-action snapshot ${preSnapshot.name} taken first (${preSnapshot.totalRows} rows)`,
         )
         afterMutation()
         return NextResponse.json(
@@ -392,7 +344,7 @@ async function PUTHandler(request: NextRequest) {
       manifest.config.retentionDays = days
     }
 
-    await enqueue(() =>
+    await enqueueBackupOp(() =>
       (async () => {
         writeManifest(manifest)
       })(),

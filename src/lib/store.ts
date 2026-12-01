@@ -554,7 +554,7 @@ export const useSettingsStore = create<SettingsState>()(
         if (_loaded && !force) return get().settings
         set({ _loading: true })
         try {
-          const data = await apiFetch('/api/settings')
+          const data = await apiFetch<SystemSettings>('/api/settings')
           set({ settings: { ...DEFAULT_SETTINGS, ...data }, _loaded: true, _loading: false })
           return data
         } catch (err) {
@@ -574,7 +574,7 @@ export const useSettingsStore = create<SettingsState>()(
           settings: { ...state.settings, ...updates },
         }))
         try {
-          const data = await apiFetch('/api/settings', {
+          const data = await apiFetch<SystemSettings>('/api/settings', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(updates),

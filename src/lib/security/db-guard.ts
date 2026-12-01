@@ -63,7 +63,9 @@ export function classifyDbEnvironment(url: string = process.env.DATABASE_URL || 
   if (url.startsWith('postgresql://') || url.startsWith('postgres://')) {
     try {
       const host = new URL(url).hostname
-      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost')) {
+      // NOTE: WHATWG URL keeps the brackets on IPv6 literals ('[::1]') —
+      // both forms are loopback and classify as staging.
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host.endsWith('.localhost')) {
         return 'staging' // local Postgres
       }
     } catch {

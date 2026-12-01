@@ -114,9 +114,18 @@ async function main() {
   const isPostgres = url.startsWith('postgresql://') || url.startsWith('postgres://')
   if (!isSqlite && !isPostgres) throw new Error(`Unsupported DATABASE_URL scheme: ${url.slice(0, 24)}`)
 
-  const name = `meridian-${stamp(createdAt)}.${isSqlite ? 'db' : 'sql'}`
+  // Snapshot names have second-granularity timestamps. Two snapshots in the
+  // same second (e.g. two pre-action gates firing back-to-back) collide —
+  // the name would exist and the destructive action would be refused. Retry
+  // with a counter suffix instead (meridian-…-053858-2.db).
+  const baseName = `meridian-${stamp(createdAt)}`
+  const ext = isSqlite ? 'db' : 'sql'
+  let name = `${baseName}.${ext}`
+  for (let attempt = 2; fs.existsSync(path.join(BACKUP_DIR, name)); attempt++) {
+    name = `${baseName}-${attempt}.${ext}`
+    if (attempt > 30) throw new Error(`Snapshot already exists: ${name} (30 collisions — check backups/)`)
+  }
   const target = path.join(BACKUP_DIR, name)
-  if (fs.existsSync(target)) throw new Error(`Snapshot already exists: ${name}`)
 
   const prisma = new PrismaClient()
   try {
@@ -159,7 +168,9 @@ async function main() {
       tableCount: Object.keys(tables).length,
       totalRows: Object.values(tables).reduce((a, b) => a + b, 0),
       triggeredBy: args.by || 'system',
-      source: ['manual', 'scheduled', 'cli'].includes(args.source) ? args.source : 'cli',
+      // pre-delete / pre-cleanup: the Layer 5 fail-closed snapshots taken
+      // automatically before an approved destructive action (runner.takePreActionSnapshot)
+      source: ['manual', 'scheduled', 'cli', 'pre-delete', 'pre-cleanup'].includes(args.source) ? args.source : 'cli',
     }
 
     // Retention window (default 7 days) — prune expired snapshots

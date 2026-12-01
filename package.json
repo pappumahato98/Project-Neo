@@ -26,6 +26,9 @@
     "db:superadmin": "node db/create-superadmin.mjs",
     "db:snapshot": "bun scripts/snapshot-db.mjs --source cli",
     "db:restore-drill": "bun scripts/restore-drill.mjs",
+    "defense:check": "bun scripts/check-defense.mjs",
+    "db:parity-check": "bun scripts/check-schema-parity.mjs",
+    "backup:install-cron": "bun scripts/install-cron.mjs",
     "recover": "bash scripts/recover-sandbox.sh",
     "test:security": "bun test tests/security/",
     "security:scan": "bash scripts/security-scan.sh"

@@ -108,7 +108,7 @@ export function DataManagementView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'seed-script', script }),
       }),
-    onSuccess: (res) => {
+    onSuccess: (res, script) => {
       toast.success(res.message || 'Seeder completed')
       setSeedOutput({ label: res.message ?? script, output: res.output || '(no output)' })
       invalidate()
@@ -373,7 +373,8 @@ export function DataManagementView() {
             Cleanup &amp; Log Retention
           </CardTitle>
           <CardDescription className="text-xs">
-            Purge aged activity logs and security events — the purge itself is always recorded in the audit trail
+            Purge aged activity logs and security events — a fresh database snapshot is taken automatically
+            before the purge (refused if it fails, Layer 5), and the purge itself is always recorded in the audit trail
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

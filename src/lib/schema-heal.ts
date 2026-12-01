@@ -32,7 +32,7 @@ const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
 
 // ─── Unique constraints from Prisma schema (table → [[name, columns]]) ──
 // Used by the CREATE TABLE builder so self-healed tables match the schema.
-export const UNIQUE_CONSTRAINTS: Record<string, string[][]> = {
+export const UNIQUE_CONSTRAINTS: Record<string, [string, string[]][]> = {
   AuthUser: [['AuthUser_email_key', ['email']]],
   RefreshToken: [['RefreshToken_tokenHash_key', ['tokenHash']]],
   PasswordReset: [['PasswordReset_tokenHash_key', ['tokenHash']]],

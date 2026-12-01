@@ -43,3 +43,8 @@ if (typeof process === 'undefined' || process.env.NEXT_RUNTIME === 'edge') {
     // Failed to read .env — non-fatal
   }
 }
+
+// Side-effect-only module (imported dynamically for its effect, never for
+// its values) — an explicit export marker makes it a valid ES module for
+// TypeScript without changing any behavior.
+export {}

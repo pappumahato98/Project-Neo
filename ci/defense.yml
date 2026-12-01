@@ -1,0 +1,75 @@
+# Five-Layer Defense — CI policy check
+# (docs/FIVE_LAYER_DEFENSE.md §5, L4: "the guard is enforced in the system —
+# and CI fails a deploy if it is ever unwired")
+#
+# ACTIVATION: this file lives at ci/defense.yml because the push token used
+# by this repo lacks GitHub's `workflow` scope (GitHub refuses any push that
+# creates/updates .github/workflows/* without it). To activate, move it:
+#
+#   mkdir -p .github/workflows && git mv ci/defense.yml .github/workflows/defense.yml
+#
+# …with a workflow-scoped token, then push. Every step it runs is verified
+# and runnable locally today: bun run defense:check / db:snapshot /
+# db:restore-drill / db:parity-check / lint.
+#
+# Runs on every push to main and every pull request:
+#   1. defense:check   — the db-guard must be wired into lib/db.ts, the
+#                        fail-closed classification must classify the Nov 30
+#                        incident's exact URLs as production, every write class
+#                        must be mechanically denied, and the dev .env must
+#                        never carry a remote database URL (L2)
+#   2. L5 tooling      — a real snapshot + a restore drill against the CI
+#                        scratch DB (regressions in the backup scripts fail)
+#   3. db:parity-check — the live (scratch) database must match
+#                        prisma/schema.prisma — no silent drift (L2)
+#   4. lint            — no new lint errors
+#
+# The sabotage case is proven: unwiring the guard's $extends in lib/db.ts
+# makes defense:check exit 1 (scripts/check-defense.mjs, wiring check A).
+
+name: Five-Layer Defense check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  defense:
+    name: Guard wiring · classification · schema parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # A CI-local environment BEFORE install: the SQLite sandbox (L2 — the
+      # dev environment never carries a remote database URL) and a real JWT
+      # secret so the install lifecycle's env validation passes.
+      - name: CI-local .env (SQLite sandbox — no remote URLs)
+        run: |
+          printf 'DATABASE_URL=file:./db/ci-parity.db\nJWT_SECRET=ci-only-not-a-real-secret-0123456789abcdef\n' > .env
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: L1/L4 — guard wiring, classification, mechanical deny, .env separation
+        run: bun run defense:check
+
+      # Create the CI scratch database FROM the schema, so the L5 tooling and
+      # the parity check below run against a real (not pre-baked) database.
+      - name: Push schema to the CI scratch database
+        run: bunx prisma db push --skip-generate
+
+      - name: L5 tooling — real snapshot + restore drill (verified RTO)
+        run: |
+          bun run db:snapshot -- --by "CI" --source cli
+          bun run db:restore-drill -- --by "CI"
+
+      - name: L2 — schema parity (live DB vs prisma/schema.prisma)
+        run: bun run db:parity-check
+
+      - name: Lint
+        run: bun run lint

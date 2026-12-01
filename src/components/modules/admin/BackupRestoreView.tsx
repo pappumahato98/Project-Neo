@@ -288,7 +288,7 @@ export function BackupRestoreView() {
           </CardHeader>
           <CardContent className="space-y-3">
             {isLoading || !status ? (
-              <LoadingState variant="lines" rows={5} />
+              <LoadingState variant="detail" rows={5} />
             ) : (
               <>
                 <div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -459,6 +459,8 @@ export function BackupRestoreView() {
                               <AlertDialogDescription className="leading-relaxed">
                                 Destructive action (Layer 3) — type the exact snapshot name to confirm.
                                 The deleted snapshot <span className="font-mono">{s.name}</span> ({s.sizeLabel}) cannot be recovered.
+                                A fresh safety snapshot of the database is taken automatically before the deletion — if that
+                                fails, the deletion is refused (Layer 5, fail closed).
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <Input
@@ -521,7 +523,7 @@ export function BackupRestoreView() {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <LoadingState variant="lines" rows={3} />
+            <LoadingState variant="detail" rows={3} />
           ) : lastDrill ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
@@ -561,7 +563,8 @@ export function BackupRestoreView() {
               <p className="rounded-lg bg-muted/60 p-2.5 text-xs leading-relaxed text-muted-foreground">
                 Restoring <strong>over the live database</strong> is a human-only runbook (docs/FIVE_LAYER_DEFENSE.md, Layer 3)
                 — it is deliberately not automatable from this console. The drill restores into an isolated scratch copy,
-                so it can never touch live data.
+                so it can never touch live data. The runbook's step 0 is mandatory: take a fresh snapshot of the live
+                database before restoring over it.
               </p>
             </div>
           ) : (

@@ -129,8 +129,8 @@ function rowToRecord(row: Prisma.SystemIncidentGetPayload<object>): IncidentReco
     message: row.message,
     errorCode: row.errorCode,
     occurrences: row.occurrences,
-    suggestions: safeParse(row.suggestions),
-    meta: row.meta ? safeParse(row.meta) : null,
+    suggestions: safeParseArray(row.suggestions),
+    meta: row.meta ? safeParseRecord(row.meta) : null,
     propertyId: row.propertyId,
     reportedBy: row.reportedBy,
     occurredAt: row.occurredAt.toISOString(),
@@ -149,6 +149,17 @@ function safeParse(json: string | null | undefined): Record<string, unknown> | s
   } catch {
     return []
   }
+}
+
+/** Typed accessors for the two JSON shapes this table stores. */
+function safeParseArray(json: string | null | undefined): string[] {
+  const parsed = safeParse(json)
+  return Array.isArray(parsed) ? parsed : []
+}
+
+function safeParseRecord(json: string | null | undefined): Record<string, unknown> | null {
+  const parsed = safeParse(json)
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
 }
 
 // ─── Record / merge ────────────────────────────────────────────────────

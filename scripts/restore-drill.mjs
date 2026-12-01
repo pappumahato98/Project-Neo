@@ -16,9 +16,25 @@
  * Restoring OVER the live database is a human-only runbook (Layer 3) —
  * deliberately not automatable from here or from the admin console.
  *
+ * HUMAN RUNBOOK — restoring over the live database (operator, deliberately manual):
+ *   0. Take a FRESH snapshot of the live DB first — the restore destroys
+ *      what is there now, and that state is unrecoverable without it:
+ *        bun scripts/snapshot-db.mjs --by "<operator name>" --source manual
+ *      (The console enforces this gate before every destructive action it
+ *      offers; for the live-DB restore it cannot — which is exactly why the
+ *      runbook demands it as step 0.)
+ *   1. Announce the window + freeze writes (deploy maintenance mode).
+ *   2. Verify the chosen snapshot: sha256 vs backups/manifest.json, and run
+ *      this drill against it first (it restores into a scratch copy).
+ *   3. Restore for real: sqlite → copy the snapshot file over the DB file
+ *      (server stopped); postgres → psql the .sql dump into the database.
+ *   4. Verify: run this drill again — every recorded table count must match.
+ *   5. Re-enable writes; record the RTO in the incident/audit trail.
+ *
  * Usage:
  *   bun scripts/restore-drill.mjs [--name meridian-20261130-153000.db] [--by "Name"]
- * Monthly cadence:  0 3 1 * *  cd /app && bun scripts/restore-drill.mjs --source=monthly
+ * Monthly cadence:  30 3 1 * *  cd /app && bun scripts/restore-drill.mjs --by cron
+ *                  (installed by scripts/install-cron.mjs)
  *
  * Prints `__DRILL_RESULT__ <json>` as the final line (parsed by the API).
  */

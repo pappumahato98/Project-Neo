@@ -1,0 +1,249 @@
+#!/usr/bin/env bun
+/**
+ * Five-Layer Defense — L4: the CI policy check. (docs/FIVE_LAYER_DEFENSE.md §5)
+ *
+ * "The guard is enforced in the system, not in prompts" — this script makes
+ * that claim *mechanically checkable*: it fails (exit 1) if the guard is
+ * unwired, weakened, or if the incident's exact configuration re-appears.
+ * Wired into CI (.github/workflows/defense.yml) and runnable locally:
+ *
+ *   bun run defense:check
+ *
+ * Checks
+ *   A. Wiring      — lib/db.ts imports AND applies the db-guard extension on
+ *                    the shared client (a removed/commented $extends FAILS)
+ *   B. Surface     — db-guard.ts exports the classification, the typed error,
+ *                    the extension and the status API
+ *   C. Classify    — fail-closed environment classification, incl. the Nov 30
+ *                    incident's exact Supabase URLs → production; local
+ *                    Postgres → staging; file: → dev; unknown → production
+ *   D. Deny        — the REAL extension module, loaded with a
+ *                    production-classified URL, rejects every write class
+ *                    (create/createMany/update/updateMany/upsert/delete/
+ *                    deleteMany/createManyAndReturn/$executeRaw/
+ *                    $executeRawUnsafe) and passes reads
+ *   E. Override    — ALLOW_PROD_WRITES=1 (Layer 3, human-set) passes + counts;
+ *                    unset → denied again
+ *   F. L2 env      — the dev .env never carries a remote (non-local) database
+ *                    URL unless DB_ENV says so explicitly — the incident's
+ *                    exact vector (a stray prod URL in a dev .env)
+ *
+ * Requires bun (imports the real TypeScript module). Prints
+ * `__DEFENSE_RESULT__ <json>` as the final line (parsed by CI humans too).
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { execSync } from 'node:child_process'
+
+const ROOT = process.cwd()
+const GUARD_PATH = path.join(ROOT, 'src/lib/security/db-guard.ts')
+const DB_PATH = path.join(ROOT, 'src/lib/db.ts')
+
+// The Nov 30 incident's exact URLs (worklog Session 54 / docs §1)
+const INCIDENT_POOLER_URL = 'postgresql://postgres.XXXX:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres'
+const INCIDENT_DIRECT_URL = 'postgresql://postgres.XXXX:pw@db.xxxxxyyyyzzzz.supabase.co:5432/postgres'
+
+const results = []
+function check(section, label, ok, detail) {
+  results.push({ section, label, ok, detail: detail || '' })
+  console.log(`${ok ? '  [PASS]' : '  [FAIL]'} ${label}${detail ? ` — ${detail}` : ''}`)
+}
+
+// ─── A. Wiring: lib/db.ts must apply the guard on the shared client ──────
+
+console.log('\nA. Guard wiring (lib/db.ts)')
+{
+  const src = fs.readFileSync(DB_PATH, 'utf8')
+  check('A', 'imports createDbGuardExtension from the db-guard module',
+    /import\s*\{[^}]*createDbGuardExtension[^}]*\}\s*from\s*['"]@\/lib\/security\/db-guard['"]/.test(src))
+  check('A', 'applies it on the shared client via $extends(createDbGuardExtension())',
+    /\$extends\(\s*createDbGuardExtension\(\)\s*\)/.test(src),
+    'a removed or commented-out $extends FAILS — this is the check that fails the deploy')
+}
+
+// ─── B. Surface: db-guard.ts must exist with its public API ─────────────
+
+console.log('\nB. Guard surface (lib/security/db-guard.ts)')
+{
+  const src = fs.readFileSync(GUARD_PATH, 'utf8')
+  check('B', 'file exists', fs.existsSync(GUARD_PATH))
+  check('B', 'exports classifyDbEnvironment', /export function classifyDbEnvironment/.test(src))
+  check('B', 'exports the typed DbWriteBlockedError (code DB_WRITE_BLOCKED_IN_PRODUCTION)',
+    /export class DbWriteBlockedError/.test(src) && /DB_WRITE_BLOCKED_IN_PRODUCTION/.test(src))
+  check('B', 'exports createDbGuardExtension', /export function createDbGuardExtension/.test(src))
+  check('B', 'exports getDbGuardStatus', /export function getDbGuardStatus/.test(src))
+}
+
+// ─── C–E. Load the REAL module with a production-classified URL ─────────
+// The module classifies at import time, so the incident's URL must be in
+// the environment BEFORE the dynamic import.
+
+process.env.DATABASE_URL = INCIDENT_POOLER_URL
+process.env.DB_ENV = 'production'
+
+console.log('\nC. Fail-closed classification (classifyDbEnvironment)')
+let guard
+try {
+  guard = await import('../src/lib/security/db-guard.ts')
+  check('C', 'real TypeScript module imports under bun', true)
+} catch (err) {
+  check('C', 'real TypeScript module imports under bun', false, String(err?.message || err).slice(0, 200))
+}
+if (guard) {
+  const cases = [
+    // [url, expected, why]
+    ['file:/app/db/custom.db', 'dev', 'SQLite file is the dev sandbox'],
+    ['file:./db/custom.db', 'dev', 'relative SQLite path is dev'],
+    ['postgresql://postgres:pw@localhost:5432/postgres', 'staging', 'localhost Postgres is staging'],
+    ['postgresql://postgres:pw@127.0.0.1:5432/postgres', 'staging', 'loopback Postgres is staging'],
+    ['postgresql://postgres:pw@[::1]:5432/postgres', 'staging', 'IPv6 loopback is staging'],
+    ['postgresql://u:p@staging.localhost:5432/db', 'staging', '*.localhost is local'],
+    [INCIDENT_POOLER_URL, 'production', 'the incident’s pooled Supabase URL'],
+    [INCIDENT_DIRECT_URL, 'production', 'the incident’s direct Supabase URL'],
+    ['postgresql://u:p@db.example.com:5432/postgres', 'production', 'ANY other remote host'],
+    ['mysql://u:p@db.example.com/db', 'production', 'unknown scheme → fail closed'],
+    ['not a url at all', 'production', 'unparseable → fail closed'],
+  ]
+  const savedDbEnv = process.env.DB_ENV
+  delete process.env.DB_ENV
+  for (const [url, expected, why] of cases) {
+    const got = guard.classifyDbEnvironment(url)
+    check('C', `${why} → ${expected}`, got === expected, `got ${got} for ${url.slice(0, 48)}…`)
+  }
+  // Explicit DB_ENV always wins (a deliberate, human-set classification)
+  check('C', 'DB_ENV=staging overrides the incident URL → staging',
+    guard.classifyDbEnvironment(INCIDENT_POOLER_URL) === 'production' && // sanity: unset → prod
+    (() => { process.env.DB_ENV = 'staging'; const g = guard.classifyDbEnvironment(INCIDENT_POOLER_URL); process.env.DB_ENV = savedDbEnv; return g })() === 'staging')
+  process.env.DB_ENV = savedDbEnv // restore 'production' for the deny probes
+}
+
+// ─── D. Mechanical deny: every write class blocked, reads pass ──────────
+
+console.log('\nD. Mechanical deny (the real extension, production-classified)')
+if (guard) {
+  const ext = guard.createDbGuardExtension().query
+  const call = (operation) =>
+    ext.$allModels.$allOperations({
+      model: 'SystemSetting', // the exact model from the Nov 30 incident
+      operation,
+      args: {},
+      query: async () => 'READ_OK',
+    })
+
+  // Silence the guard's loud console.error during probes — the denial COUNT
+  // (asserted below) is the proof; the noise is asserted in the API tests.
+  const origErr = console.error
+  console.error = () => {}
+
+  let denials = 0
+  for (const op of ['create', 'createMany', 'createManyAndReturn', 'update',
+    'updateMany', 'upsert', 'delete', 'deleteMany']) {
+    try {
+      await call(op)
+      check('D', `${op} blocked in production`, false, 'the write PASSED — guard not enforced!')
+    } catch (err) {
+      const typed = err instanceof Error && err.name === 'DbWriteBlockedError' &&
+        err.code === 'DB_WRITE_BLOCKED_IN_PRODUCTION'
+      check('D', `${op} blocked with the typed error`, !!typed, String(err?.message || err).slice(0, 80))
+      if (typed) denials++
+    }
+  }
+  for (const raw of ['$executeRaw', '$executeRawUnsafe']) {
+    try {
+      await ext[raw]({ args: [], query: async () => 'RAW_OK' })
+      check('D', `${raw} blocked in production`, false, 'the raw write PASSED — guard not enforced!')
+    } catch (err) {
+      check('D', `${raw} blocked with the typed error`,
+        err?.name === 'DbWriteBlockedError' && err?.code === 'DB_WRITE_BLOCKED_IN_PRODUCTION',
+        String(err?.message || err).slice(0, 80))
+      if (err?.name === 'DbWriteBlockedError') denials++
+    }
+  }
+  for (const op of ['findUnique', 'findMany', 'findFirst', 'count', 'aggregate']) {
+    const r = await call(op).catch((e) => `THREW ${e?.name}`)
+    check('D', `read ${op} passes (SELECT-only, least privilege)`, r === 'READ_OK', String(r).slice(0, 60))
+  }
+  console.error = origErr // restore the loud denial channel
+
+  const status = guard.getDbGuardStatus()
+  check('D', 'status: production / denied / armed',
+    status.environment === 'production' && status.writeMode === 'denied' && status.guardArmed === true)
+  check('D', 'denials were counted + recorded (fail LOUD, not silent)',
+    status.deniedAttempts >= denials && denials >= 10 && status.lastDenialAt !== null &&
+    status.recentDenials.length > 0, `${status.deniedAttempts} counted, ring buffer ${status.recentDenials.length}`)
+
+  // ── E. The Layer 3 escape hatch: ALLOW_PROD_WRITES=1 (human-set) ──
+  console.log('\nE. Layer 3 escape hatch (ALLOW_PROD_WRITES=1)')
+  process.env.ALLOW_PROD_WRITES = '1'
+  const overrideWrite = await call('upsert').catch(() => 'THREW')
+  const s1 = guard.getDbGuardStatus()
+  delete process.env.ALLOW_PROD_WRITES
+  const deniedAgain = await call('upsert').then(() => 'PASSED').catch((e) => e?.name)
+  const s2 = guard.getDbGuardStatus()
+  check('E', 'override lets the same upsert pass (human-approved window)',
+    overrideWrite === 'READ_OK')
+  check('E', 'override is counted + announced (writeMode=override)', s1.writeMode === 'override' && s1.overrideWriteCount > 0,
+    `${s1.overrideWriteCount} override write(s) counted`)
+  check('E', 'removing the flag re-arms the guard immediately',
+    deniedAgain === 'DbWriteBlockedError' && s2.writeMode === 'denied' && s2.guardArmed === true)
+}
+
+// ─── F. L2: the dev .env must not carry a remote database URL ───────────
+
+console.log('\nF. Layer 2 — dev/prod separation (.env)')
+{
+  const envPath = path.join(ROOT, '.env')
+  if (!fs.existsSync(envPath)) {
+    check('F', 'no .env present (CI/hosted env carries config via real env vars)', true)
+  } else {
+    const env = {}
+    for (const line of fs.readFileSync(envPath, 'utf8').split('\n')) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/)
+      if (m && !line.trim().startsWith('#')) env[m[1]] = m[2].trim().replace(/^['"]|['"]$/g, '')
+    }
+    const url = env.DATABASE_URL || ''
+    if (!url) {
+      check('F', '.env has no DATABASE_URL (proxy mode or unset)', true)
+    } else {
+      let host = ''
+      try { host = new URL(url).hostname } catch { host = 'unparseable' }
+      const isLocal = ['localhost', '127.0.0.1', '::1'].includes(host) || host.endsWith('.localhost')
+      const explicit = ['production', 'staging'].includes(String(env.DB_ENV || '').toLowerCase())
+      if (url.startsWith('file:')) {
+        check('F', 'dev .env points at the local SQLite sandbox', true, url.replace(/\/\/.*@/, ''))
+      } else if (isLocal || explicit) {
+        check('F', 'dev .env database is local (staging) or DB_ENV is explicit', true, host || '(unknown host)')
+      } else {
+        // The Nov 30 incident, exactly: a remote production URL sitting in a
+        // dev .env, classified only by the guard. L2 says it must not be HERE.
+        check('F', 'dev .env must NOT carry a remote database URL (the incident’s exact vector)', false,
+          `DATABASE_URL → ${host}; the guard would classify it read-only, but the URL does not belong in the dev env — ` +
+          `remove it, or set DB_ENV=production/staging deliberately for a deploy config`)
+      }
+    }
+    let gitignored = true
+    try {
+      execSync('git check-ignore .env', { cwd: ROOT, stdio: 'ignore' })
+    } catch {
+      gitignored = false
+    }
+    check('F', '.env is gitignored (no credentials in git)', gitignored,
+      gitignored ? '' : 'add .env to .gitignore — it contains credentials')
+  }
+}
+
+// ─── Summary ─────────────────────────────────────────────────────────────
+
+const failed = results.filter((r) => !r.ok)
+console.log(`\n${'─'.repeat(60)}`)
+console.log(`defense:check — ${results.length - failed.length}/${results.length} checks passed` +
+  (failed.length ? ` (FAILED: ${failed.map((f) => f.section).join(', ')})` : ' — the Five-Layer Defense is wired and armed'))
+console.log('__DEFENSE_RESULT__ ' + JSON.stringify({
+  ok: failed.length === 0,
+  passed: results.length - failed.length,
+  total: results.length,
+  failed: failed.map((f) => `${f.section}: ${f.label}`),
+}))
+// Explicit exit — the deny probes fire a best-effort securityEvent at an
+// unreachable URL (fire-and-forget with .catch); do not wait for its timeout.
+process.exit(failed.length === 0 ? 0 : 1)
