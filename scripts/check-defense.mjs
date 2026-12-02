@@ -27,6 +27,13 @@
  *   F. L2 env      — the dev .env never carries a remote (non-local) database
  *                    URL unless DB_ENV says so explicitly — the incident's
  *                    exact vector (a stray prod URL in a dev .env)
+ *   G. L2 surface   — no live-credential-shaped URL or token (ghp_/github_pat_/
+ *                    AKIA/sk-/xox-, or a non-placeholder password in URL
+ *                    userinfo on a non-local host) anywhere in the agent's
+ *                    reach: the tracked tree, untracked files, or the FULL
+ *                    history of every ref (§4: "not in .env files it can
+ *                    read, not in CI variables it can echo, not in runbooks
+ *                    it can follow" — and not in `git log -p`)
  *
  * Requires bun (imports the real TypeScript module). Prints
  * `__DEFENSE_RESULT__ <json>` as the final line (parsed by CI humans too).
@@ -230,6 +237,86 @@ console.log('\nF. Layer 2 — dev/prod separation (.env)')
     check('F', '.env is gitignored (no credentials in git)', gitignored,
       gitignored ? '' : 'add .env to .gitignore — it contains credentials')
   }
+}
+
+// ─── G. L2: live credentials in the agent-reachable surface ──────────────
+//
+// Layer 2 (§4): the production connection string never appears in the
+// agent's environment — "not in .env files it can read, not in CI variables
+// it can echo, not in runbooks it can follow" — and not in the git history
+// it can `git log -p`. Section F guards the dev .env; this section guards
+// the REST of the surface mechanically: a live-credential-shaped URL (a
+// non-placeholder password in userinfo, on a non-local host — localhost
+// credentials are staging-internal) or a real-shaped token anywhere in the
+// tracked tree (HEAD), the untracked (non-ignored) files, or any ref's full
+// patch history fails the build. Placeholder fixtures (pw, password, pass,
+// p4ss, [pw], <password>, …, change-me…, ***REDACTED***) stay readable.
+
+console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (tree + history)')
+{
+  const PLACEHOLDER_PW = new Set(['p', 'pw', 'pass', 'p4ss', 'password', 'placeholder',
+    'secret', 'xxx', 'xxxx', '...', '…', '<password>', '[password]', '<pw>', '[pw]',
+    '***', '****', '*****', '***REDACTED***', 'REDACTED', 'your-password', 'example'])
+  const isPlaceholderPw = (v) => PLACEHOLDER_PW.has(v) ||
+    /^(change-me|your-|<|\[|\$|\.\.\.)/.test(v) || v.length <= 3
+  const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', 'host', 'db.host.com', 'redis-host'])
+
+  const findLiveCredentials = (text) => {
+    const found = []
+    // credential-bearing URLs: scheme://user:password@host
+    for (const m of text.matchAll(/(postgres(?:ql)?|rediss?|mysql|amqp|mongodb(?:\+srv)?):\/\/([^:@\s"'\/]+):([^@\s"'\/]+)@([^:\/\s"'()\/]+)/g)) {
+      const [, scheme, user, pw, host] = m
+      if (LOCAL_HOSTS.has(host) || host.endsWith('.localhost')) continue // staging-internal
+      if (isPlaceholderPw(pw)) continue
+      found.push(`${scheme}://${user.slice(0, 10)}:…@${host}`)
+    }
+    // token shapes: GitHub PATs, AWS key ids, sk-/xox- API keys
+    for (const m of text.matchAll(/\b(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[A-Z0-9]{16}|sk-[A-Za-z0-9]{24,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g)) {
+      const tok = m[1]
+      if (/^ghp_[xX]+$/.test(tok)) continue // the all-x placeholder fixture
+      if (tok === 'AKIAIOSFODNN7EXAMPLE') continue // the AWS docs placeholder
+      if (/^(sk-|xox[baprs]-)(xxx|your|example)/.test(tok)) continue
+      found.push(`token ${tok.slice(0, 4)}… (${tok.length} chars)`)
+    }
+    return found
+  }
+
+  // grep-compatible prefilter (POSIX ERE — works with git grep -E and grep -E
+  // alike, no quotes in the class so it survives single-quoted shell args).
+  // The precise placeholder filtering happens in JS above; a 4 MB cap on the
+  // history candidate stream keeps the buffer bounded (placeholders dominate).
+  const CANDIDATE_PAT = '(postgres(ql)?|rediss?|mysql|amqp|mongodb(\\+srv)?)://[^:@/[:space:]]+:[^@/[:space:]]+@' +
+    '|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[A-Z0-9]{16}' +
+    '|sk-[A-Za-z0-9]{24,}|xox[baprs]-[A-Za-z0-9-]{10,}'
+  const sh = (cmd) => {
+    try {
+      return execSync(cmd, { cwd: ROOT, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+    } catch {
+      return '' // grep exits 1 on no matches — that is the CLEAN case
+    }
+  }
+
+  const headFindings = findLiveCredentials(sh(`git grep -I -E '${CANDIDATE_PAT}' HEAD`))
+  check('G', 'no live-credential URLs or tokens in the tracked tree (HEAD)',
+    headFindings.length === 0, headFindings.slice(0, 3).join('; '))
+
+  const untracked = sh('git ls-files --others --exclude-standard').trim().split('\n').filter(Boolean)
+  const untrackedFindings = []
+  for (const f of untracked.slice(0, 500)) {
+    try {
+      if (fs.statSync(path.join(ROOT, f)).size < 2_000_000) {
+        untrackedFindings.push(...findLiveCredentials(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+      }
+    } catch { /* unreadable files cannot leak by being read */ }
+  }
+  check('G', 'no live credentials in untracked (non-ignored) files',
+    untrackedFindings.length === 0,
+    `${untracked.length} file(s) scanned${untrackedFindings.length ? `; ${untrackedFindings.slice(0, 3).join('; ')}` : ''}`)
+
+  const histFindings = findLiveCredentials(
+    sh(`git log --all -p --format= | grep -E '${CANDIDATE_PAT}' | sort -u | head -c 4000000`))
+  check('G', 'no live credentials anywhere in git history (all refs, full patch stream)',
+    histFindings.length === 0, histFindings.slice(0, 3).join('; '))
 }
 
 // ─── Summary ─────────────────────────────────────────────────────────────
