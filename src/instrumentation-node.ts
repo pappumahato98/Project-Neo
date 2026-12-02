@@ -382,7 +382,37 @@ async function syncSchema() {
 
   try {
     const { db } = await import('@/lib/db')
-    const { healSchema } = await import('@/lib/schema-heal')
+    const { healSchema, UNIQUE_HEALING, uniqueIndexMissing } = await import('@/lib/schema-heal')
+    const { prodWritesDenied } = await import('@/lib/security/db-guard')
+    const dbUrl = process.env.DATABASE_URL || ''
+    const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
+
+    // ── L3 gate: production-classified → DEFER everything write-shaped ─
+    // Every healing and seed statement below would be denied by the
+    // db-guard, so attempting them only manufactures denial noise (§6:
+    // denials are signal; a boot ritual that is denied every single time
+    // is noise). One deferred healSchema call performs the read-only
+    // pre-checks, stages the exact SQL for the operator path
+    // (backups/prepared-sql/pending-schema-heal.sql) and logs a single
+    // line. The seed child process holds its own unguarded PrismaClient —
+    // spawning it against a production-classified instance would bypass
+    // the permission layer entirely (L4), so the seed is deferred too.
+    if (prodWritesDenied()) {
+      await healSchema({ db, log: false, full: true }) // deferred: reads + artifact + one log line
+      try {
+        const userCount = await db.authUser.count()
+        console.log(
+          userCount === 0
+            ? '[schema-sync] ⚠️ Database is empty — auto-seed DEFERRED (production-classified; operator path: ALLOW_PROD_WRITES=1 window, or run scripts/auto-seed.js deliberately)'
+            : `[schema-sync] ✅ Database has ${userCount} users — seed not needed`,
+        )
+      } catch (countErr) {
+        console.warn('[schema-sync] ⚠️ Could not check user count:', countErr instanceof Error ? countErr.message : String(countErr))
+      }
+      globalForSync.__schemaSyncDone = true
+      _schemaSyncResolve()
+      return
+    }
 
     // ── Core healing (tables + columns), with cold-wake retries ────────
     // On free-tier hosts (Render) the database may not accept connections
@@ -407,36 +437,25 @@ async function syncSchema() {
       console.warn('[schema-sync] ⚠️ All sync attempts failed — request-time healing (healAndRetry) will catch 42703/42P01 errors on demand')
     }
 
-    // ── Unique-constraint healing (both providers) ─────────────────────
+    // ── Unique-constraint healing (both providers, pre-checked) ─────────
     // Deployments that created PosTable/PosSetting BEFORE their unique
-    // constraints were added to UNIQUE_CONSTRAINTS may carry duplicate rows
-    // (double-seeded floor plans / forked bill-counter settings). Dedupe
-    // first (keep the lowest id per natural key), then create the unique
-    // index so the race can never duplicate rows again. Non-fatal.
-    const uniqueHealing: [string, string][] = [
-      [
-        'PosTable',
-        `DELETE FROM "PosTable" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosTable" GROUP BY "outletId", "number")`,
-      ],
-      [
-        'PosTable',
-        `CREATE UNIQUE INDEX IF NOT EXISTS "PosTable_outletId_number_key" ON "PosTable"("outletId", "number")`,
-      ],
-      [
-        'PosSetting',
-        `DELETE FROM "PosSetting" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosSetting" GROUP BY "propertyId")`,
-      ],
-      [
-        'PosSetting',
-        `CREATE UNIQUE INDEX IF NOT EXISTS "PosSetting_propertyId_key" ON "PosSetting"("propertyId")`,
-      ],
-    ]
-    for (const [table, sql] of uniqueHealing) {
+    // constraints were added may carry duplicate rows (double-seeded floor
+    // plans / forked bill-counter settings). The canonical list lives in
+    // schema-heal.ts (UNIQUE_HEALING) so the boot path, the admin repair
+    // path and the prepared-SQL operator artifact share one source. A
+    // read-only pre-check runs the dedupe + CREATE UNIQUE INDEX ONLY when
+    // the index is genuinely missing — a no-op boot stays silent.
+    for (const spec of UNIQUE_HEALING) {
       try {
-        await db.$executeRawUnsafe(sql)
+        if (!(await uniqueIndexMissing(db, isPostgres, spec.table, spec.indexName, spec.columns))) {
+          continue
+        }
+        await db.$executeRawUnsafe(spec.dedupeSql)
+        await db.$executeRawUnsafe(spec.indexSql)
+        console.log(`[schema-sync] ✅ Unique healing applied: ${spec.indexName}`)
       } catch (err) {
         console.warn(
-          `[schema-sync] ⚠️ Unique healing skipped for ${table}:`,
+          `[schema-sync] ⚠️ Unique healing skipped for ${spec.table}:`,
           err instanceof Error ? err.message : String(err),
         )
       }

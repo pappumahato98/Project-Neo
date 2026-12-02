@@ -5,6 +5,7 @@ import { apiForbidden } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { withErrorDetail, sanitizeErrorText } from '@/lib/api-error-detail'
 import { auditSchema, cleanMigrationBookkeeping, healSchema } from '@/lib/schema-heal'
+import { prodWritesDenied } from '@/lib/security/db-guard'
 
 /**
  * POST /api/admin/db-fix — Database schema audit + repair.
@@ -80,6 +81,45 @@ async function POSTHandler(req: NextRequest) {
       //    indexes + FKs. Idempotent; errors are counted per item inside.
       const heal = await healSchema({ db, log: true, full: true })
 
+      // L3: on a production-classified instance the guard denies every
+      // write — healSchema DEFERRED (read-only pre-checks only) and staged
+      // the exact SQL for the operator. Nothing was attempted or applied.
+      if (heal.deferred) {
+        return NextResponse.json({
+          status: 'deferred',
+          deferred: true,
+          repaired: false,
+          preparedSqlPath: heal.prepared?.path ?? null,
+          message:
+            'Production-classified database — writes are denied by the db-guard (Five-Layer Defense L1/L4). ' +
+            'The exact healing SQL has been staged for the operator path: apply it during a human-approved ' +
+            'deployment window (ALLOW_PROD_WRITES=1) or with the owner role. Nothing was executed.',
+          before: {
+            missingTables: before.missingTables.length,
+            missingColumns: countMissingColumns(before),
+          },
+          heal: {
+            tablesCreated: 0,
+            columnsAdded: 0,
+            alreadyPresent: 0,
+            errors: 0,
+          },
+          migrationRowsCleared: 0,
+          after: {
+            provider: before.provider,
+            expectedTables: before.expectedTables,
+            existingTables: before.existingTables,
+            missingTables: before.missingTables,
+            missingColumns: before.missingColumns,
+            migrationState: before.migrationState,
+            ok: before.ok,
+            summary: before.ok
+              ? `Schema is in sync (${before.existingTables}/${before.expectedTables} tables present)`
+              : `Missing ${before.missingTables.length} table(s) and ${countMissingColumns(before)} column(s)`,
+          },
+        })
+      }
+
       // 2. Clear failed/stale migration rows so `prisma migrate deploy`
       //    (opt-in path) can re-apply the idempotent baseline cleanly.
       const migrationRowsCleared = await cleanMigrationBookkeeping(db, BASELINE_MIGRATION_NAME)
@@ -121,6 +161,25 @@ async function POSTHandler(req: NextRequest) {
 
   // ── full-sync: prisma db push via CLI (heavy hammer) ────────────────
   if (action === 'full-sync') {
+    // L3 Human Approval Gate: the prisma CLI does NOT travel through the
+    // runtime db-guard (it holds its own connection), so this endpoint
+    // would otherwise be a one-click, unreviewed schema write against a
+    // production-classified database. On prod it is refused here — the
+    // prepared-SQL artifact + an ALLOW_PROD_WRITES=1 deployment window (or
+    // the operator running the CLI by hand) are the sanctioned paths.
+    if (prodWritesDenied()) {
+      return NextResponse.json(
+        {
+          error: 'Schema sync is blocked on a production-classified database',
+          code: 'SCHEMA_SYNC_BLOCKED_IN_PRODUCTION',
+          detail:
+            'prisma db push is a gated destructive action (Five-Layer Defense L3). Apply the prepared SQL ' +
+            '(backups/prepared-sql/pending-schema-heal.sql) or run the deploy during a human-approved ' +
+            'ALLOW_PROD_WRITES=1 window.',
+        },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
     try {
       const { execSync } = await import('child_process')
       const output = execSync('npx prisma db push 2>&1', {

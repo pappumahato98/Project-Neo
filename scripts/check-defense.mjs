@@ -34,6 +34,14 @@
  *                    history of every ref (§4: "not in .env files it can
  *                    read, not in CI variables it can echo, not in runbooks
  *                    it can follow" — and not in `git log -p`)
+ *   H. L3 tooling   — schema tooling DEFERS to the guard instead of
+ *                    hammering it: on a production-classified process
+ *                    healSchema returns {deferred:true} with NO write
+ *                    attempted and stages the prepared-SQL artifact for
+ *                    the operator path (never executed); healAndRetry
+ *                    re-throws instead of healing; the boot sync gates on
+ *                    prodWritesDenied; the db-fix console's prisma db push
+ *                    (full-sync) is refused on prod-classified instances
  *
  * Requires bun (imports the real TypeScript module). Prints
  * `__DEFENSE_RESULT__ <json>` as the final line (parsed by CI humans too).
@@ -317,6 +325,89 @@ console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (t
     sh(`git log --all -p --format= | grep -E '${CANDIDATE_PAT}' | sort -u | head -c 4000000`))
   check('G', 'no live credentials anywhere in git history (all refs, full patch stream)',
     histFindings.length === 0, histFindings.slice(0, 3).join('; '))
+}
+
+// ─── H. L3: schema tooling defers to the guard (prepared-SQL path) ───────
+//
+// The PosTable lesson (Session 60): the boot-time unique healing (a DELETE
+// + CREATE UNIQUE INDEX) used to run UNCONDITIONALLY on every start — on
+// a production-classified instance that meant 4 db-guard denials per boot,
+// forever, with the drift left unhealed and no operator path to fix it.
+// L3 for tooling means: prepare, then stop. This section proves both the
+// wiring and the runtime behavior — with sabotage-proof string checks.
+
+console.log('\nH. Layer 3 — schema tooling defers to the guard (prepared-SQL operator path)')
+{
+  const INSTR_PATH = path.join(ROOT, 'src/instrumentation-node.ts')
+  const HEAL_PATH = path.join(ROOT, 'src/lib/schema-heal.ts')
+  const DBFIX_PATH = path.join(ROOT, 'src/app/api/admin/db-fix/route.ts')
+  const instr = fs.readFileSync(INSTR_PATH, 'utf8')
+  const healSrc = fs.readFileSync(HEAL_PATH, 'utf8')
+  const dbfix = fs.readFileSync(DBFIX_PATH, 'utf8')
+
+  // Wiring — the gate must live in the files that issue write-shaped SQL.
+  check('H', 'instrumentation gates the boot sync + auto-seed on prodWritesDenied',
+    /prodWritesDenied/.test(instr) && /auto-seed DEFERRED/.test(instr),
+    'a removed gate returns to denial-noise boots — this is the check that fails the deploy')
+  check('H', 'healSchema returns deferred + stages the prepared artifact (no doomed writes)',
+    /writePreparedHealSql/.test(healSrc) && /deferred: true/.test(healSrc) && /prodWritesDenied/.test(healSrc))
+  check('H', 'healAndRetry re-throws instead of healing when the guard denies',
+    /DEFERRED — production-classified/.test(healSrc) && /if \(prodWritesDenied\(\)\) \{/.test(healSrc))
+  check('H', 'cleanMigrationBookkeeping skips its DELETE when the guard denies',
+    /if \(prodWritesDenied\(\)\) return 0/.test(healSrc))
+  check('H', 'db-fix full-sync (prisma db push, CLI — bypasses the runtime guard) is refused on prod',
+    /SCHEMA_SYNC_BLOCKED_IN_PRODUCTION/.test(dbfix) && /prodWritesDenied/.test(dbfix))
+
+  // Runtime — the REAL module on a production-classified process (env set
+  // in section C; ALLOW_PROD_WRITES was unset at the end of section E).
+  let heal
+  try {
+    heal = await import('../src/lib/schema-heal.ts')
+    check('H', 'real schema-heal module imports under bun', true)
+  } catch (err) {
+    check('H', 'real schema-heal module imports under bun', false, String(err?.message || err).slice(0, 200))
+  }
+  if (heal) {
+    // Stub client: reads fail (cold wake), writes are a tripwire — the
+    // deferred path must return BEFORE any write is attempted.
+    let rawWriteAttempted = false
+    const stubDb = {
+      $queryRawUnsafe: async () => { throw new Error('simulated cold-wake: reads unavailable') },
+      $executeRawUnsafe: async () => { rawWriteAttempted = true; throw new Error('MUST NOT WRITE') },
+    }
+    const res = await heal.healSchema({ db: stubDb, log: false, full: true })
+    check('H', 'healSchema returns deferred=true on a production-classified process',
+      res?.deferred === true)
+    check('H', 'healSchema attempts NO write when deferred (the guard is not hammered)',
+      rawWriteAttempted === false)
+
+    // The prepared artifact — the operator's approval request — must carry
+    // the healing SQL, the apply window, and the L5 snapshot step.
+    const artifact = path.join(ROOT, 'backups', 'prepared-sql', 'pending-schema-heal.sql')
+    let artifactOk = false
+    let artifactWhy = 'artifact not written'
+    try {
+      const content = fs.readFileSync(artifact, 'utf8')
+      artifactOk = content.includes('PREPARED, NOT EXECUTED') &&
+        content.includes('PosTable_outletId_number_key') &&
+        content.includes('ALLOW_PROD_WRITES=1') &&
+        content.includes('pg_dump')
+      if (!artifactOk) artifactWhy = 'artifact missing required sections'
+    } catch { /* readFileSync failure → artifactWhy stays */ }
+    check('H', 'the prepared-SQL artifact is staged (statements + apply window + L5 snapshot step)',
+      artifactOk, artifactOk ? '' : artifactWhy)
+    try { fs.rmSync(artifact, { force: true }) } catch { /* best-effort cleanup */ }
+
+    // healAndRetry must re-throw the ORIGINAL error — no doomed heal, no
+    // pointless retry (the retry would fail identically).
+    const originalErr = new Error('column "PosTable.number" does not exist')
+    let rethrown = null
+    try {
+      await heal.healAndRetry(() => Promise.reject(originalErr), ['PosTable'])
+    } catch (e) { rethrown = e }
+    check('H', 'healAndRetry re-throws the original error (no heal attempt, no pointless retry)',
+      rethrown === originalErr)
+  }
 }
 
 // ─── Summary ─────────────────────────────────────────────────────────────

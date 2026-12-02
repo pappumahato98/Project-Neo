@@ -371,6 +371,12 @@ interface SchemaAuditResponse {
 interface SchemaRepairResponse {
   status: string
   repaired: boolean
+  /** L3 (Five-Layer Defense): the db-guard denied writes on a
+   *  production-classified instance — nothing was attempted; the SQL was
+   *  staged for the operator path instead. */
+  deferred?: boolean
+  preparedSqlPath?: string | null
+  message?: string
   before: { missingTables: number; missingColumns: number }
   heal: { tablesCreated: number; columnsAdded: number; alreadyPresent: number; errors: number }
   migrationRowsCleared: number
@@ -409,7 +415,14 @@ function SchemaCard({ visible }: { visible: boolean }) {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['system', 'schema-audit'] })
       queryClient.invalidateQueries({ queryKey: SYSTEM_HEALTH_KEY })
-      if (data.after.ok) {
+      if (data.deferred) {
+        // Production-classified: the guard denied every write; the operator
+        // path (prepared SQL / ALLOW_PROD_WRITES=1 window) owns the fix.
+        toast.info('Schema repair deferred — production database', {
+          description: data.message ??
+            'Writes are blocked by the db-guard (Five-Layer Defense L1/L4). Apply the prepared SQL during a human-approved deployment window.',
+        })
+      } else if (data.after.ok) {
         toast.success(data.repaired ? 'Schema repaired' : 'Schema is in sync', {
           description: data.repaired
             ? `Created ${data.heal.tablesCreated} table(s), added ${data.heal.columnsAdded} column(s). ${data.after.summary}`

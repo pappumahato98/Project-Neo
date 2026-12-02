@@ -126,6 +126,21 @@ export function isProductionDb(): boolean {
   return runtime.environment === 'production'
 }
 
+/**
+ * True when this process classifies its database as production AND the
+ * human-set override is NOT active — i.e. every write WILL be denied.
+ *
+ * Layer 3 (Human Approval Gate) for tooling: startup schema-sync, the
+ * request-time safety net and admin repair paths call this BEFORE issuing
+ * write-shaped SQL, and DEFER to the prepared-SQL operator path instead of
+ * hammering the guard with doomed writes (a boot-time ritual that is
+ * denied every single time is denial *noise* — and denials are meant to
+ * be signal, docs/FIVE_LAYER_DEFENSE.md §6).
+ */
+export function prodWritesDenied(): boolean {
+  return runtime.environment === 'production' && !allowOverride()
+}
+
 /** Writes allowed? (non-prod always; prod only with the human-set override) */
 function writesAllowed(): boolean {
   if (runtime.environment !== 'production') return true

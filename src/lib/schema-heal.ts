@@ -16,6 +16,17 @@
  *   the affected tables and retries the query once. Idempotent SQL
  *   (IF NOT EXISTS) makes this safe to run any number of times.
  *
+ * FIVE-LAYER DEFENSE (L3 — Human Approval Gate, applied to tooling):
+ *   healing is WRITE-shaped SQL. On a production-classified instance where
+ *   the db-guard denies writes, every healing attempt would be rejected —
+ *   so this module DEFERS instead of hammering the guard: healSchema returns
+ *   `{ deferred: true }` after read-only pre-checks, stages the exact SQL
+ *   as a prepared artifact for the operator path
+ *   (backups/prepared-sql/pending-schema-heal.sql), and healAndRetry
+ *   re-throws the original error rather than attempting a doomed heal.
+ *   A boot ritual that is denied every single time is denial NOISE — and
+ *   denials are meant to be signal (docs/FIVE_LAYER_DEFENSE.md §6).
+ *
  * USAGE:
  *   import { healAndRetry } from '@/lib/schema-heal'
  *   const guests = await healAndRetry(() => db.guest.findMany({...}), ['Guest'])
@@ -25,7 +36,10 @@
  *   Regenerate with `bun run db:schema-patches` after every schema change.
  */
 
+import fs from 'node:fs'
+import path from 'node:path'
 import type { PrismaClient } from '@prisma/client'
+import { prodWritesDenied } from '@/lib/security/db-guard'
 import SCHEMA_PATCHES_RAW from '@/lib/schema-patches.json'
 
 const SCHEMA_PATCHES = SCHEMA_PATCHES_RAW as [string, string, string, string][]
@@ -85,6 +99,39 @@ export const UNIQUE_CONSTRAINTS: Record<string, [string, string[]][]> = {
   GuestCategory: [['GuestCategory_propertyId_name_key', ['propertyId', 'name']]],
 }
 
+// ─── Unique-constraint healing (canonical list) ───────────────────────
+// Deployments that created these tables BEFORE their unique constraints
+// were added to UNIQUE_CONSTRAINTS may carry duplicate rows (double-seeded
+// floor plans / forked bill-counter settings). Dedupe first (keep the
+// lowest id per natural key), then create the unique index so the race can
+// never duplicate rows again. Shared by the boot path (instrumentation),
+// the admin repair path (db-fix) and the prepared-SQL operator artifact —
+// one list, three consumers, no drift between them.
+export interface UniqueHealingSpec {
+  table: string
+  indexName: string
+  columns: string[]
+  dedupeSql: string
+  indexSql: string
+}
+
+export const UNIQUE_HEALING: UniqueHealingSpec[] = [
+  {
+    table: 'PosTable',
+    indexName: 'PosTable_outletId_number_key',
+    columns: ['outletId', 'number'],
+    dedupeSql: `DELETE FROM "PosTable" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosTable" GROUP BY "outletId", "number")`,
+    indexSql: `CREATE UNIQUE INDEX IF NOT EXISTS "PosTable_outletId_number_key" ON "PosTable"("outletId", "number")`,
+  },
+  {
+    table: 'PosSetting',
+    indexName: 'PosSetting_propertyId_key',
+    columns: ['propertyId'],
+    dedupeSql: `DELETE FROM "PosSetting" WHERE "id" NOT IN (SELECT MIN("id") FROM "PosSetting" GROUP BY "propertyId")`,
+    indexSql: `CREATE UNIQUE INDEX IF NOT EXISTS "PosSetting_propertyId_key" ON "PosSetting"("propertyId")`,
+  },
+]
+
 /** Build CREATE TABLE IF NOT EXISTS SQL from schema-patches columns */
 function buildCreateTablePG(table: string, columns: [string, string, string][]): string {
   const colDefs = columns.map(([col, pgType]) => `  "${col}" ${pgType}`)
@@ -109,6 +156,24 @@ export interface HealResult {
   columnsAdded: number
   skipped: number
   errors: number
+  /** L3 operator path: true when the instance is production-classified and
+   *  writes are denied by the db-guard — nothing was attempted; the
+   *  prepared-SQL artifact carries what a human must apply instead. */
+  deferred?: boolean
+  /** Summary of the staged artifact (deferred path only). */
+  prepared?: PreparedHealSummary
+}
+
+/** What the prepared-SQL artifact contains (deferred path only). */
+export interface PreparedHealSummary {
+  path: string
+  missingTables: string[]
+  missingColumnCount: number
+  /** Index names that need creating (empty = none pending). */
+  uniquePending: string[]
+  /** Rows the dedupe pass would remove (-1 = pre-check unavailable). */
+  duplicateRows: number
+  precheckComplete: boolean
 }
 
 /** Group SCHEMA_PATCHES rows into table → [[column, pgType, sqliteType]] */
@@ -232,6 +297,209 @@ export async function auditSchema(db: PrismaClient): Promise<SchemaAudit> {
   }
 }
 
+// ─── Prepared healing — the L3 operator path ───────────────────────────
+
+/** Read-only: is the unique index already enforcing these columns?
+ *  PostgreSQL: pg_indexes by name (constraint-backed indexes carry the
+ *  constraint's exact name). SQLite: PRAGMA index_list + index_info — inline
+ *  UNIQUE constraints become sqlite_autoindex_* under a different name, so
+ *  match on the ordered column set instead. Unreadable → treat as missing
+ *  (fail toward preparing the SQL, never toward silently skipping). */
+export async function uniqueIndexMissing(
+  db: PrismaClient,
+  isPostgres: boolean,
+  table: string,
+  indexName: string,
+  columns: string[],
+): Promise<boolean> {
+  try {
+    if (isPostgres) {
+      const rows = await db.$queryRawUnsafe(
+        `SELECT "indexname" FROM pg_indexes WHERE schemaname = 'public' AND tablename = '${table}'`
+      ) as Array<{ indexname: string }>
+      return !rows.some(r => r.indexname === indexName)
+    }
+    const indexes = await db.$queryRawUnsafe(`PRAGMA index_list("${table}")`) as Array<{
+      name: string
+      unique: number | boolean
+    }>
+    for (const idx of indexes) {
+      if (Number(idx.unique) !== 1) continue
+      const cols = await db.$queryRawUnsafe(`PRAGMA index_info("${idx.name}")`) as Array<{ name: string }>
+      const names = cols.map(c => c.name)
+      if (names.length === columns.length && columns.every((c, k) => names[k] === c)) return false
+    }
+    return true
+  } catch {
+    return true
+  }
+}
+
+/** Read-only: how many rows would the dedupe DELETE remove? (0 = clean,
+ *  -1 = pre-check unavailable). CAST keeps COUNT() an INTEGER on both
+ *  providers (Postgres bigint would arrive as a string). */
+export async function countDuplicateRows(
+  db: PrismaClient,
+  table: string,
+  columns: string[],
+): Promise<number> {
+  try {
+    const groupBy = columns.map(c => `"${c}"`).join(', ')
+    const rows = await db.$queryRawUnsafe(
+      `SELECT CAST(COUNT(*) AS INTEGER) AS n FROM "${table}" ` +
+        `WHERE "id" NOT IN (SELECT MIN("id") FROM "${table}" GROUP BY ${groupBy})`
+    ) as Array<{ n: number | string }>
+    return Number(rows[0]?.n ?? 0)
+  } catch {
+    return -1
+  }
+}
+
+/**
+ * Stage the prepared-SQL artifact for the operator path (Layer 3):
+ * everything the schema sync WOULD have applied, written to
+ * backups/prepared-sql/pending-schema-heal.sql for a human to review and
+ * run during an approved deployment window — never executed by the app.
+ *
+ * Read-only throughout: the audit finds missing tables/columns, the unique
+ * pre-checks find missing indexes and duplicate rows. When nothing is
+ * pending the (stale) artifact is REMOVED, so the file's presence always
+ * means "work a human still owes this database".
+ */
+export async function writePreparedHealSql(db: PrismaClient): Promise<PreparedHealSummary> {
+  const dbUrl = process.env.DATABASE_URL || ''
+  const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
+  const generatedAt = new Date().toISOString()
+
+  // 1. Which tables/columns are missing? (read-only audit)
+  let audit: SchemaAudit | null = null
+  try {
+    audit = await auditSchema(db)
+  } catch {
+    audit = null
+  }
+
+  // 2. Which unique indexes are missing, and how many rows must be deduped?
+  const uniquePending: Array<{ spec: UniqueHealingSpec; duplicates: number }> = []
+  for (const spec of UNIQUE_HEALING) {
+    if (await uniqueIndexMissing(db, isPostgres, spec.table, spec.indexName, spec.columns)) {
+      uniquePending.push({
+        spec,
+        duplicates: await countDuplicateRows(db, spec.table, spec.columns),
+      })
+    }
+  }
+
+  const dir = path.join(process.cwd(), 'backups', 'prepared-sql')
+  const filePath = path.join(dir, 'pending-schema-heal.sql')
+  const missingColumnCount = (audit?.missingColumns ?? []).reduce((n, t) => n + t.columns.length, 0)
+  const missingTables = audit?.missingTables ?? []
+  const precheckComplete = audit !== null
+
+  // Nothing pending → remove a stale artifact so its presence == work owed.
+  if (precheckComplete && missingTables.length === 0 && missingColumnCount === 0 && uniquePending.length === 0) {
+    try { fs.rmSync(filePath, { force: true }) } catch { /* best-effort */ }
+    return { path: filePath, missingTables, missingColumnCount, uniquePending: [], duplicateRows: 0, precheckComplete }
+  }
+
+  // 3. Build the artifact — the exact statements the sync would have run.
+  const lines: string[] = []
+  lines.push('-- ══════════════════════════════════════════════════════════════════')
+  lines.push('-- PREPARED SCHEMA HEALING — PRODUCTION — PREPARED, NOT EXECUTED')
+  lines.push('-- ══════════════════════════════════════════════════════════════════')
+  lines.push(`-- Generated : ${generatedAt}`)
+  lines.push(`-- Provider  : ${isPostgres ? 'PostgreSQL' : 'SQLite'}`)
+  lines.push('-- Reason    : this instance classifies its database as PRODUCTION, and the')
+  lines.push('--             db-guard denies every write (Five-Layer Defense L1/L4).')
+  lines.push('--             Layer 3 requires destructive schema work to be human-approved,')
+  lines.push('--             so nothing below has run. THIS FILE IS THE APPROVAL REQUEST.')
+  lines.push('--')
+  lines.push('-- TO APPLY (operator — pick one):')
+  lines.push('--   a) Boot the app once with ALLOW_PROD_WRITES=1 during an approved')
+  lines.push('--      deployment window: the startup sync applies exactly this plan and')
+  lines.push('--      every write is counted; remove the flag afterwards.')
+  lines.push('--   b) Or apply this file with the owner role, e.g.')
+  lines.push('--        psql "$DATABASE_URL" -f backups/prepared-sql/pending-schema-heal.sql')
+  lines.push('--')
+  lines.push('-- STEP 0 (L5 — MANDATORY pre-action snapshot; the dedupe DELETE is')
+  lines.push('--         not reversible without one):')
+  lines.push('--   pg_dump "$DATABASE_URL" > backups/pre-heal-$(date +%Y%m%d-%H%M%S).sql')
+  lines.push('--   (or, from the repo root: bun run db:snapshot — records sha256 + row counts)')
+  lines.push('--')
+  if (!precheckComplete) {
+    lines.push('-- ⚠️ The read-only audit could not complete (cold wake?). Unique-healing')
+    lines.push('--    statements are included unconditionally below — CREATE INDEX IF NOT')
+    lines.push('--    EXISTS and the GROUP BY dedupe make them safe either way.')
+    lines.push('--')
+  }
+  lines.push(`-- PENDING: ${missingTables.length} table(s), ${missingColumnCount} column(s), ` +
+    `${uniquePending.length} unique index(es)` +
+    (uniquePending.some(u => u.duplicates > 0)
+      ? `, ${uniquePending.reduce((n, u) => n + Math.max(u.duplicates, 0), 0)} duplicate row(s) to dedupe`
+      : ''))
+
+  if (missingTables.length > 0 || missingColumnCount > 0) {
+    lines.push('')
+    lines.push('-- ── 1. Missing tables / columns (idempotent) ─────────────────────────')
+    const allPatches = groupSchemaPatches()
+    for (const table of missingTables) {
+      const columns = allPatches.get(table) ?? []
+      lines.push(`-- create missing table "${table}" (${columns.length} columns)`)
+      lines.push((isPostgres ? buildCreateTablePG(table, columns) : buildCreateTableSQLite(table, columns)) + ';')
+    }
+    for (const { table, columns: cols } of audit?.missingColumns ?? []) {
+      for (const col of cols) {
+        const spec = (allPatches.get(table) ?? []).find(([c]) => c === col)
+        const type = spec ? (isPostgres ? spec[1] : spec[2]) : 'TEXT'
+        lines.push(isPostgres
+          ? `ALTER TABLE "${table}" ADD COLUMN IF NOT EXISTS "${col}" ${type};`
+          : `ALTER TABLE "${table}" ADD COLUMN "${col}" ${type};`)
+      }
+    }
+  }
+
+  if (uniquePending.length > 0) {
+    lines.push('')
+    lines.push('-- ── 2. Unique-constraint healing (dedupe, then index) ────────────────')
+    lines.push('--    Keeps the lowest id per natural key; see STEP 0 above for the snapshot.')
+    lines.push('BEGIN;')
+    for (const { spec, duplicates } of uniquePending) {
+      lines.push(`-- ${spec.indexName}: ${duplicates < 0 ? 'duplicate count unknown (pre-check unavailable)' : `${duplicates} duplicate row(s) to remove`}`)
+      lines.push(`${spec.dedupeSql};`)
+      lines.push(`${spec.indexSql};`)
+    }
+    lines.push('COMMIT;')
+  }
+
+  lines.push('')
+  lines.push('-- ── 3. Verify after applying (read-only) ────────────────────────────')
+  for (const { spec, duplicates } of uniquePending) {
+    const groupBy = spec.columns.map(c => `"${c}"`).join(', ')
+    lines.push(`-- expect 0 remaining duplicates:`)
+    lines.push(`SELECT CAST(COUNT(*) AS INTEGER) AS ${spec.indexName}_dups FROM "${spec.table}" ` +
+      `WHERE "id" NOT IN (SELECT MIN("id") FROM "${spec.table}" GROUP BY ${groupBy});`)
+  }
+  if (isPostgres && uniquePending.length > 0) {
+    lines.push(`-- expect both indexes listed:`)
+    lines.push(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ('PosTable', 'PosSetting');`)
+  }
+  lines.push('')
+  lines.push('-- After applying, the next boot re-checks (read-only), finds no drift and stays silent.')
+  lines.push('-- No bookkeeping needed: this file is a request, not a migration record.')
+
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(filePath, lines.join('\n') + '\n', 'utf8')
+
+  return {
+    path: filePath,
+    missingTables,
+    missingColumnCount,
+    uniquePending: uniquePending.map(u => u.spec.indexName),
+    duplicateRows: uniquePending.reduce((n, u) => n + Math.max(u.duplicates, 0), 0),
+    precheckComplete,
+  }
+}
+
 /**
  * Clear poisoned Prisma migration bookkeeping (postgresql only):
  *   - rows of migrations that failed mid-apply (finished_at IS NULL) —
@@ -243,6 +511,9 @@ export async function auditSchema(db: PrismaClient): Promise<SchemaAudit> {
  */
 export async function cleanMigrationBookkeeping(db: PrismaClient, baselineName: string): Promise<number> {
   try {
+    // L3: on a production-classified instance the DELETE would be denied by
+    // the guard — do not attempt it (the operator path owns prod-side DML).
+    if (prodWritesDenied()) return 0
     const dbUrl = process.env.DATABASE_URL || ''
     const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
     // db-push-provisioned databases have no _prisma_migrations at all —
@@ -275,6 +546,38 @@ export async function healSchema(opts: {
   full?: boolean
 }): Promise<HealResult> {
   const { db, tables, log = true, full = false } = opts
+
+  // ── L3 gate: the operator path, not the guard, owns prod writes ─────
+  // On a production-classified instance without the human-set override,
+  // every healing statement would be denied by the db-guard. Instead of
+  // hammering it (denial noise — §6: denials are signal, a boot ritual
+  // denied every time is noise), DEFER: run read-only pre-checks, stage
+  // the exact SQL as a prepared artifact for the operator, log one line.
+  if (prodWritesDenied()) {
+    let prepared: PreparedHealSummary | null = null
+    try {
+      prepared = await writePreparedHealSql(db)
+    } catch (err) {
+      console.warn(
+        '[schema-sync] ⚠️ Could not stage the prepared-SQL artifact:',
+        err instanceof Error ? err.message : String(err),
+      )
+    }
+    const drift = prepared
+      ? prepared.missingTables.length > 0 || prepared.missingColumnCount > 0 || prepared.uniquePending.length > 0
+        ? `Pending: ${prepared.missingTables.length} table(s), ${prepared.missingColumnCount} column(s), ` +
+          `${prepared.uniquePending.length} unique index(es)` +
+          (prepared.duplicateRows > 0 ? ` (+${prepared.duplicateRows} duplicate row(s) to dedupe)` : '') +
+          `. Prepared SQL → ${prepared.path} — apply during a human-approved deployment window ` +
+          '(ALLOW_PROD_WRITES=1, set by an operator) or with the owner role.'
+        : 'Read-only pre-checks found no drift — nothing pending.'
+      : 'Pre-checks could not complete (cold wake?) — the operator path will be re-attempted on the next boot.'
+    console.warn(
+      '[schema-sync] ⚠️ PRODUCTION-classified instance (writes denied by the db-guard, L1/L4) — ' +
+        `schema healing DEFERRED to the operator path (L3). ${drift}`,
+    )
+    return { tablesCreated: 0, columnsAdded: 0, skipped: 0, errors: 0, deferred: true, prepared: prepared ?? undefined }
+  }
 
   const dbUrl = process.env.DATABASE_URL || ''
   const isPostgres = dbUrl.startsWith('postgresql://') || dbUrl.startsWith('postgres://')
@@ -505,6 +808,25 @@ export async function healAndRetry<T>(fn: () => Promise<T>, tables: string[]): P
     return await fn()
   } catch (err) {
     if (!isMissingSchemaError(err)) throw err
+
+    // L3: on a production-classified instance the healing write would be
+    // denied by the db-guard — do NOT attempt it (no denial noise), do NOT
+    // retry the query (it would fail identically). Re-throw the original
+    // error; the prepared-SQL artifact from healSchema's deferred branch
+    // (backups/prepared-sql/pending-schema-heal.sql) owns the fix.
+    if (prodWritesDenied()) {
+      const key = tables.slice().sort().join(',')
+      const now = Date.now()
+      if (now - (lastHealAttempt.get(key) ?? 0) > HEAL_COOLDOWN_MS) {
+        lastHealAttempt.set(key, now)
+        console.warn(
+          `[schema-heal] On-demand heal for [${tables.join(', ')}] DEFERRED — production-classified, ` +
+            'writes denied by the db-guard (L1/L4). Apply the prepared SQL ' +
+            '(backups/prepared-sql/pending-schema-heal.sql) or boot once with ALLOW_PROD_WRITES=1.',
+        )
+      }
+      throw err
+    }
 
     const key = tables.slice().sort().join(',')
     const now = Date.now()
