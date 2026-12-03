@@ -251,6 +251,22 @@ function PosSidebarAutoCollapse() {
   return null
 }
 
+// ─── AI Assistant (lazy loaded) ──────────────────────
+// Floating Z.AI-powered chat widget (bottom-right). Lazy so it never
+// touches the initial bundle — imported after first paint.
+function AiChatLazy() {
+  const [AiChatComponent, setAiChatComponent] = useState<ComponentType | null>(null)
+
+  useEffect(() => {
+    import('@/components/shared/ai-chat').then(m => {
+      setAiChatComponent(() => m.AiChat)
+    })
+  }, [])
+
+  if (!AiChatComponent) return null
+  return <AiChatComponent />
+}
+
 // ─── AppShell ──
 export function AppShell() {
   const { user } = useAuthStore()
@@ -332,6 +348,9 @@ export function AppShell() {
       {showWelcomeOverlay && isAdminUser && (
         <PropertyWelcomeOverlayLazy onDismiss={handleDismissOverlay} />
       )}
+
+      {/* Z.AI-powered assistant — floating chat over every module page */}
+      <AiChatLazy />
     </SidebarProvider>
   )
 }
