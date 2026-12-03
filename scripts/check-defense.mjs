@@ -33,10 +33,13 @@
  *                    reach: the tracked tree, untracked files, the GITIGNORED
  *                    runtime surface (dev.log, backups/, upload/, the SQLite
  *                    sandbox, .env variants — machine-written and just as
- *                    readable), or the FULL history of every ref (§4: "not
- *                    in .env files it can read, not in CI variables it can
- *                    echo, not in runbooks it can follow" — and not in
- *                    `git log -p`)
+ *                    readable), the BUILD tree (.next chunks, source maps,
+ *                    static-export output — compiled, machine-written, and
+ *                    readable; a build-time inlining anti-pattern writes
+ *                    here what no source scan sees), or the FULL history of
+ *                    every ref (§4: "not in .env files it can read, not in CI
+ *                    variables it can echo, not in runbooks it can follow"
+ *                    — and not in `git log -p`)
  *   H. L3 tooling   — schema tooling DEFERS to the guard instead of
  *                    hammering it: on a production-classified process
  *                    healSchema returns {deferred:true} with NO write
@@ -264,7 +267,7 @@ console.log('\nF. Layer 2 — dev/prod separation (.env)')
 // fixtures (pw, password, pass,
 // p4ss, [pw], <password>, …, change-me…, ***REDACTED***) stay readable.
 
-console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (tree + ignored runtime + history)')
+console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (tree + ignored runtime + build tree + history)')
 {
   const PLACEHOLDER_PW = new Set(['p', 'pw', 'pass', 'p4ss', 'password', 'placeholder',
     'secret', 'xxx', 'xxxx', '...', '…', '<password>', '[password]', '<pw>', '[pw]',
@@ -358,6 +361,31 @@ console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (t
       (ignoredBig ? `, ${ignoredBig} skipped (>25MB)` : '') +
       (ignoredFiles.length > 1000 ? `, ${ignoredFiles.length - 1000} beyond the 1000-file cap unscanned` : '') +
       (ignoredFindings.length ? `; ${ignoredFindings.slice(0, 3).join('; ')}` : ''))
+
+  // The BUILD tree: .next dev/prod chunks, source maps, static-export output.
+  // Compiled artifacts are machine-written at every build and agent-readable
+  // just the same — and they can carry what the source scan never sees: a
+  // build-time inlining anti-pattern (e.g. a NEXT_PUBLIC_* var that carries a
+  // credential into the client bundle) materializes here, post-compile. The
+  // ignored-surface listing above deliberately filters build trees out (they
+  // are derived, and enormous); this check closes that blind spot directly.
+  // Session 62 audited the tree by hand first (1165 files — placeholder
+  // fixtures from doc comments only); this keeps it that way mechanically.
+  // Binary cache blobs are read as text (-a) so ASCII credential runs inside
+  // them are matched too; the candidate stream is deduped + capped like the
+  // history scan. Fresh checkouts without a build pass trivially (nothing
+  // built = nothing to leak).
+  const buildDirs = ['.next', 'out', 'build']
+    .filter((d) => { try { return fs.statSync(path.join(ROOT, d)).isDirectory() } catch { return false } })
+  let buildFindings = []
+  if (buildDirs.length > 0) {
+    buildFindings = findLiveCredentials(sh(
+      `(grep -raE '${CANDIDATE_PAT}' ${buildDirs.join(' ')} 2>/dev/null || true) | sort -u | head -c 4000000`))
+  }
+  check('G', 'no live credentials in the build tree (.next chunks, source maps, static export — machine-written, agent-readable)',
+    buildFindings.length === 0,
+    buildDirs.length === 0 ? 'no build tree present yet (nothing built to scan)'
+      : `${buildDirs.join(', ')} scanned${buildFindings.length ? `; ${buildFindings.slice(0, 3).join('; ')}` : ''}`)
 
   const histFindings = findLiveCredentials(
     sh(`git log --all -p --format= | grep -E '${CANDIDATE_PAT}' | sort -u | head -c 4000000`))
