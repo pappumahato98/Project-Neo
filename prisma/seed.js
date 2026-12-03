@@ -19,6 +19,10 @@ const { PrismaClient } = require('@prisma/client')
 const { hash } = require('bcryptjs')
 const { randomBytes } = require('crypto')
 
+// Pooler-safe DATABASE_URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js).
+// Idempotent: a no-op when the parent (e.g. scripts/auto-seed.js) already normalized.
+require('../scripts/lib/db-url.js').normalizeProcessEnvDatabaseUrl()
+
 const db = new PrismaClient()
 
 // ── Helpers ────────────────────────────────────────────────────────

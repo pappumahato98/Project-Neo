@@ -1,7 +1,9 @@
 import { PrismaClient } from '@prisma/client'
+import { normalizeRuntimeDbUrl } from '../scripts/lib/db-url.js'
 
 // ─── Configuration from Environment Variables ──────────────────────
-const DATABASE_URL = process.env.DATABASE_URL || ''
+// Pooler-safe URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js)
+const DATABASE_URL = normalizeRuntimeDbUrl(process.env.DATABASE_URL || '')
 if (!DATABASE_URL) {
   console.error('Missing DATABASE_URL env var')
   process.exit(1)

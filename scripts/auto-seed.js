@@ -13,6 +13,11 @@ const { execSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
+// Pooler-safe DATABASE_URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js).
+// Normalizing IN PLACE covers every child spawned below with the inherited
+// environment: the temp count-check script AND `node prisma/seed.js`.
+require('./lib/db-url.js').normalizeProcessEnvDatabaseUrl()
+
 function main() {
   const dbUrl = process.env.DATABASE_URL || ''
 

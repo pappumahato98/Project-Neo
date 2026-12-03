@@ -1,5 +1,9 @@
 import { PrismaClient } from '@prisma/client'
 import { hash } from 'bcryptjs'
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl()
 
 const db = new PrismaClient()
 

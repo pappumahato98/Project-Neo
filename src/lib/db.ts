@@ -25,6 +25,7 @@
 import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { createDbGuardExtension } from '@/lib/security/db-guard'
+import { isPostgresUrl, isSupabaseUrl, normalizeRuntimeDbUrl } from '@/lib/db-url'
 
 // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
 // The dev-wrapper.js handles env override before the server starts.
@@ -88,47 +89,40 @@ function resolveDirectUrl(): string | undefined {
   return undefined
 }
 
-/** Check if the URL points to a PostgreSQL database */
-function isPostgresUrl(url: string): boolean {
-  return url.startsWith('postgresql://') || url.startsWith('postgres://')
-}
-
 /** Check if the URL points to a SQLite database */
 function isSqliteUrl(url: string): boolean {
   return url.startsWith('file:')
 }
 
-/** Check if the URL points to a Supabase database */
-function isSupabaseUrl(url: string): boolean {
-  return url.includes('.supabase.co') || url.includes('.supabase.com')
-}
+// isPostgresUrl / isSupabaseUrl / pooler detection + normalization live in
+// @/lib/db-url (canonical implementation: scripts/lib/db-url.js — shared
+// with the operator scripts so the defense cannot drift between app+tools).
 
 /**
- * Get the runtime DATABASE_URL, adding pgbouncer=true in production.
+ * Get the runtime DATABASE_URL, made pooler-safe.
  *
- * Supabase (and many cloud hosts) put PostgreSQL behind Supavisor/PgBouncer for
- * connection pooling. PgBouncer in transaction mode does NOT support
- * prepared statements, causing "prepared statement does not exist" errors.
+ * Supabase (and many cloud hosts) put PostgreSQL behind Supavisor/PgBouncer
+ * for connection pooling. Transaction mode does NOT support named prepared
+ * statements — and session mode loses them whenever the pooler recycles the
+ * backend — causing SQLSTATE 26000 "prepared statement does not exist"
+ * errors (SQLSTATE 26000, invalid_sql_statement_name).
  *
- * Adding pgbouncer=true tells Prisma Client to use simple (unprepared)
- * queries instead. This is ONLY for the app runtime — CLI tools like
- * `prisma db push` / `prisma migrate deploy` must use the raw URL
- * because they need DDL access which PgBouncer may restrict.
+ * `pgbouncer=true` makes the Prisma query engine use simple (unprepared)
+ * queries instead. Canonical rules live in scripts/lib/db-url.js:
+ *   1. ANY Supabase pooler host (*.pooler.supabase.com, either port) — always
+ *   2. other PostgreSQL — only in production (NODE_ENV === 'production')
+ *   3. an explicit pgbouncer=… already in the URL is respected as-is
+ *
+ * This is ONLY for the app runtime — CLI tools like `prisma db push` /
+ * `prisma migrate deploy` use the raw URL (DATABASE_DIRECT_URL) because
+ * they need DDL access which the pooler may restrict.
  */
 function getRuntimeDbUrl(url: string): string {
-  // Add pgbouncer=true for Supabase pooled connections (port 6543) in all environments.
-  // The transaction-mode pooler does NOT support prepared statements,
-  // causing "prepared statement does not exist" errors.
-  // For non-Supabase PostgreSQL, only add in production.
-  const isSupabasePooler = isSupabaseUrl(url) && url.includes(':6543')
-  const shouldAddPgBouncer = isSupabasePooler || (process.env.NODE_ENV === 'production' && isPostgresUrl(url))
-  if (shouldAddPgBouncer && !url.includes('pgbouncer')) {
-    const separator = url.includes('?') ? '&' : '?'
-    const runtimeUrl = `${url}${separator}pgbouncer=true`
+  const runtimeUrl = normalizeRuntimeDbUrl(url)
+  if (runtimeUrl !== url) {
     console.log('[db] PgBouncer mode enabled — using simple queries (no prepared statements)')
-    return runtimeUrl
   }
-  return url
+  return runtimeUrl
 }
 
 const DB_URL = (() => {

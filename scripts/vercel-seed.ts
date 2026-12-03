@@ -9,6 +9,12 @@
  */
 import { PrismaClient } from '@prisma/client'
 import { createClient } from '@supabase/supabase-js'
+import { normalizeProcessEnvDatabaseUrl } from './lib/db-url'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js).
+// Vercel's DATABASE_URL is whatever the dashboard holds — often the RAW
+// Supavisor pooler URL — so this seed must not assume app-runtime guarding.
+normalizeProcessEnvDatabaseUrl()
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!

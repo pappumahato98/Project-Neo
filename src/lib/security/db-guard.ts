@@ -32,6 +32,7 @@
  */
 
 import { hasPostgresConfigured } from '@/lib/env'
+import { normalizeRuntimeDbUrl } from '@/lib/db-url'
 
 export type DbEnvironment = 'dev' | 'staging' | 'production'
 export type DbWriteMode = 'allowed' | 'denied' | 'override'
@@ -177,11 +178,18 @@ function recordDenial(model: string, operation: string): void {
 
   // Best-effort security event. Uses its OWN unguarded PrismaClient on purpose:
   // the audit trail must never be blocked by the control it audits (and a
-  // guarded write here would recurse). Fire-and-forget, never throws.
+  // guarded write here would recurse). The URL is still made POOLER-SAFE
+  // (pgbouncer=true) via the canonical normalizer — an unprepared audit write
+  // that dies with SQLSTATE 26000 "prepared statement does not exist" on a
+  // Supavisor backend swap would silently lose the denial record. The audit
+  // trail must never be blocked by the control it audits — nor by the pooler.
+  // Fire-and-forget, never throws.
   if (hasPostgresConfigured()) {
     import('@prisma/client')
       .then(({ PrismaClient }) => {
-        const pc = new PrismaClient()
+        const pc = new PrismaClient({
+          datasources: { db: { url: normalizeRuntimeDbUrl(process.env.DATABASE_URL || '') } },
+        })
         return pc.securityEvent
           .create({
             data: {

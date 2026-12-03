@@ -1,10 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { PrismaClient } from '@prisma/client'
+import { normalizeRuntimeDbUrl } from '../scripts/lib/db-url.js'
 
 // ─── Configuration from Environment Variables ──────────────────────
+// Pooler-safe URL (SQLSTATE 26000 defense — see scripts/lib/db-url.js)
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-const DATABASE_URL = process.env.DATABASE_URL || ''
+const DATABASE_URL = normalizeRuntimeDbUrl(process.env.DATABASE_URL || '')
 
 if (!SUPABASE_URL || !SERVICE_ROLE || !DATABASE_URL) {
   console.error('Missing NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or DATABASE_URL env vars')

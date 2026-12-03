@@ -26,13 +26,17 @@ export async function GET(request: Request) {
       checks.push({ name: key, ok: false, detail: 'MISSING' })
     } else {
       if (key === 'DATABASE_URL') {
-        const hasPgbouncer = value.includes('pgbouncer=true')
-        const hasPrepareFalse = value.includes('prepare=false')
+        // Pooler-safety check: the raw env URL should carry pgbouncer=true so
+        // EVERY client reading it (app runtime self-heals, but operator
+        // scripts / one-off shells read the RAW URL) is prepared-statement-safe
+        // on Supavisor. `prepare=false` is a postgres.js parameter — NOT a
+        // Prisma one; the Prisma remedy is pgbouncer=true (simple protocol).
+        const hasPgbouncer = value.includes('pgbouncer=')
         const port = value.match(/:(\d+)\//)?.[1]
         checks.push({
           name: key,
-          ok: hasPgbouncer && hasPrepareFalse,
-          detail: `port=${port}, pgbouncer=${hasPgbouncer}, prepare=false=${hasPrepareFalse}`,
+          ok: hasPgbouncer,
+          detail: `port=${port}, pgbouncer=${hasPgbouncer} (app runtime self-heals via @/lib/db-url; scripts read the raw URL — set it at the source)`,
         })
       } else if (key === 'DIRECT_URL') {
         const port = value.match(/:(\d+)\//)?.[1]
@@ -114,7 +118,7 @@ export async function GET(request: Request) {
       status: allOk ? 'ok' : 'error',
       checks,
       hint:
-        'If db.connect fails with "prepared statement already exists", ensure DATABASE_URL ends with ?pgbouncer=true&prepare=false',
+        'If db.connect fails with SQLSTATE 26000 "prepared statement does not exist" (Supavisor/PgBouncer + Prisma), append ?pgbouncer=true to DATABASE_URL — the app runtime self-heals via @/lib/db-url, but operator scripts read the raw URL. See scripts/lib/db-url.js.',
     },
     { status: allOk ? 200 : 500 }
   )
