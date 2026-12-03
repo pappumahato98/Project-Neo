@@ -14,6 +14,14 @@ const { spawn } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
+// ── L2 redaction: never echo credentials into logs ──────────────────────
+// The dev console feeds dev.log — an agent-readable surface (Five-Layer
+// Defense L2, docs/FIVE_LAYER_DEFENSE.md §4). URL-shaped values print with
+// their userinfo password masked, so a misconfigured remote DATABASE_URL
+// can never write its credential prefix into the log surface.
+const redactUrl = (v) =>
+  String(v).replace(/(\/\/[^:/@\s]+:)[^@/\s]+@/g, '$1***@')
+
 // ── Force-load .env values (overrides system env) ──────────────────────
 // This is the critical fix: system DATABASE_URL=file:/... (SQLite) takes
 // precedence over .env in Next.js/dotenv. We force .env values to win.
@@ -31,7 +39,7 @@ if (fs.existsSync(envPath)) {
       if (clean) {
         const oldValue = process.env[key]
         if (oldValue !== undefined && oldValue !== clean) {
-          console.log(`[dev-wrapper] Overriding system env ${key}: "${oldValue.substring(0, 40)}..." → "${clean.substring(0, 40)}..."`)
+          console.log(`[dev-wrapper] Overriding system env ${key}: "${redactUrl(oldValue).substring(0, 40)}..." → "${redactUrl(clean).substring(0, 40)}..."`)
         }
         process.env[key] = clean
         overrideCount++
@@ -95,7 +103,7 @@ function startServer() {
   const nextBin = path.join(process.cwd(), 'node_modules', '.bin', 'next')
 
   console.log(`[dev-wrapper] Starting Next.js: node ${nextBin} ${args.join(' ')}`)
-  console.log(`[dev-wrapper] DATABASE_URL=${(env.DATABASE_URL || '').substring(0, 50)}...`)
+  console.log(`[dev-wrapper] DATABASE_URL=${redactUrl(env.DATABASE_URL || '').substring(0, 50)}...`)
   console.log(`[dev-wrapper] NODE_OPTIONS=${env.NODE_OPTIONS}`)
 
   childProcess = spawn('node', [nextBin, ...args], {

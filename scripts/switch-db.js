@@ -56,6 +56,11 @@ function switchTo(target) {
   fs.writeFileSync(SCHEMA_PATH, updated, 'utf8')
 }
 
+// L2 redaction: the console is an agent-readable surface — URL-shaped
+// values print with their userinfo password masked (docs/FIVE_LAYER_DEFENSE.md §4).
+const redactUrl = (v) =>
+  String(v).replace(/(\/\/[^:/@\s]+:)[^@/\s]+@/g, '$1***@')
+
 function showStatus() {
   const content = fs.readFileSync(SCHEMA_PATH, 'utf8')
   const provider = getCurrentProvider(content)
@@ -68,8 +73,8 @@ function showStatus() {
   const envPath = path.join(__dirname, '..', '.env')
   if (fs.existsSync(envPath)) {
     const env = fs.readFileSync(envPath, 'utf8')
-    const dbUrl = env.match(/DATABASE_URL=(.+)/)?.[1] || 'not set'
-    console.log(`\nDATABASE_URL: ${dbUrl.slice(0, 50)}${dbUrl.length > 50 ? '...' : ''}`)
+    const shown = redactUrl(env.match(/DATABASE_URL=(.+)/)?.[1] || 'not set')
+    console.log(`\nDATABASE_URL: ${shown.slice(0, 50)}${shown.length > 50 ? '...' : ''}`)
   }
 
   console.log(`\nTo switch: node scripts/switch-db.js <sqlite|postgres>`)

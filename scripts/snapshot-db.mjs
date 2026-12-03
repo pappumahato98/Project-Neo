@@ -134,11 +134,31 @@ async function main() {
       // that the target does NOT exist and never locks the source).
       await prisma.$executeRawUnsafe(`VACUUM INTO '${target.replace(/'/g, "''")}'`)
     } else {
-      // PostgreSQL — plain pg_dump (no shell, URL passed as argv)
+      // PostgreSQL — plain pg_dump (no shell). L2: the connection string
+      // never rides in argv where `ps` can echo it — the password travels
+      // via PGPASSWORD in the child env, and --dbname carries the URL
+      // without its userinfo password (docs/FIVE_LAYER_DEFENSE.md §4).
+      let dbArg = url
+      const childEnv = { ...process.env }
+      try {
+        const u = new URL(url)
+        if (u.password) {
+          try {
+            childEnv.PGPASSWORD = decodeURIComponent(u.password)
+          } catch {
+            childEnv.PGPASSWORD = u.password // not valid percent-encoding — use as-is
+          }
+          u.password = ''
+          dbArg = u.toString()
+        }
+      } catch {
+        // Unparseable URL — fall through with the original argument
+      }
       const out = fs.openSync(target, 'w')
       try {
-        execFileSync('pg_dump', ['--no-owner', '--no-privileges', '--dbname', url], {
+        execFileSync('pg_dump', ['--no-owner', '--no-privileges', '--dbname', dbArg], {
           stdio: ['ignore', out, 'pipe'],
+          env: childEnv,
         })
       } finally {
         fs.closeSync(out)

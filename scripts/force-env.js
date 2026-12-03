@@ -19,6 +19,11 @@
 const fs = require('fs')
 const path = require('path')
 
+// L2 redaction: the console is an agent-readable surface — URL-shaped
+// values print with their userinfo password masked (docs/FIVE_LAYER_DEFENSE.md §4).
+const redactUrl = (v) =>
+  String(v).replace(/(\/\/[^:/@\s]+:)[^@/\s]+@/g, '$1***@')
+
 try {
   const envPath = path.join(process.cwd(), '.env')
   if (!fs.existsSync(envPath)) return
@@ -37,7 +42,7 @@ try {
         const oldValue = process.env[key]
         if (oldValue !== undefined && oldValue !== clean) {
           // Log when we override a system env var (critical for debugging)
-          console.log(`[force-env] Overriding system env ${key}: "${oldValue.substring(0, 30)}..." → "${clean.substring(0, 30)}..."`)
+          console.log(`[force-env] Overriding system env ${key}: "${redactUrl(oldValue).substring(0, 30)}..." → "${redactUrl(clean).substring(0, 30)}..."`)
         }
         process.env[key] = clean
         overrideCount++

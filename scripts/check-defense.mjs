@@ -30,10 +30,13 @@
  *   G. L2 surface   — no live-credential-shaped URL or token (ghp_/github_pat_/
  *                    AKIA/sk-/xox-, or a non-placeholder password in URL
  *                    userinfo on a non-local host) anywhere in the agent's
- *                    reach: the tracked tree, untracked files, or the FULL
- *                    history of every ref (§4: "not in .env files it can
- *                    read, not in CI variables it can echo, not in runbooks
- *                    it can follow" — and not in `git log -p`)
+ *                    reach: the tracked tree, untracked files, the GITIGNORED
+ *                    runtime surface (dev.log, backups/, upload/, the SQLite
+ *                    sandbox, .env variants — machine-written and just as
+ *                    readable), or the FULL history of every ref (§4: "not
+ *                    in .env files it can read, not in CI variables it can
+ *                    echo, not in runbooks it can follow" — and not in
+ *                    `git log -p`)
  *   H. L3 tooling   — schema tooling DEFERS to the guard instead of
  *                    hammering it: on a production-classified process
  *                    healSchema returns {deferred:true} with NO write
@@ -256,11 +259,12 @@ console.log('\nF. Layer 2 — dev/prod separation (.env)')
 // the REST of the surface mechanically: a live-credential-shaped URL (a
 // non-placeholder password in userinfo, on a non-local host — localhost
 // credentials are staging-internal) or a real-shaped token anywhere in the
-// tracked tree (HEAD), the untracked (non-ignored) files, or any ref's full
-// patch history fails the build. Placeholder fixtures (pw, password, pass,
+// tracked tree (HEAD), the untracked (non-ignored) files, the GITIGNORED
+// runtime surface, or any ref's full patch history fails the build. Placeholder
+// fixtures (pw, password, pass,
 // p4ss, [pw], <password>, …, change-me…, ***REDACTED***) stay readable.
 
-console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (tree + history)')
+console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (tree + ignored runtime + history)')
 {
   const PLACEHOLDER_PW = new Set(['p', 'pw', 'pass', 'p4ss', 'password', 'placeholder',
     'secret', 'xxx', 'xxxx', '...', '…', '<password>', '[password]', '<pw>', '[pw]',
@@ -320,6 +324,40 @@ console.log('\nG. Layer 2 — live credentials in the agent-reachable surface (t
   check('G', 'no live credentials in untracked (non-ignored) files',
     untrackedFindings.length === 0,
     `${untracked.length} file(s) scanned${untrackedFindings.length ? `; ${untrackedFindings.slice(0, 3).join('; ')}` : ''}`)
+
+  // The GITIGNORED runtime surface: dev.log, backups/ (snapshots + prepared
+  // SQL), upload/, the SQLite sandbox and its snapshot copies, .env variants,
+  // mini-services runtime files, skills/, tool artifacts… Git ignores them;
+  // the agent reads them just the same — and this surface is MACHINE-WRITTEN
+  // (the dev wrapper echoes DATABASE_URL into dev.log; the snapshot vault
+  // copies the database into backups/), so one misconfigured boot is enough
+  // to write a credential into a file no other check looks at. Session 59
+  // verified this surface credential-free once, by hand; this check keeps
+  // it that way mechanically. Dependency/build trees are not the credential
+  // surface and are filtered out shell-side — which also keeps the listing
+  // small (a raw listing is ~4 MB and flirts with execSync's 8 MB buffer).
+  const ignoredFiles = sh(
+    "git ls-files --others --ignored --exclude-standard | " +
+      "grep -vE '(^|/)(node_modules|\\.next|\\.turbo|\\.vercel|coverage|out|build)(/|$)' || true",
+  ).trim().split('\n').filter(Boolean)
+  const ignoredFindings = []
+  let ignoredScanned = 0
+  let ignoredBig = 0
+  for (const f of ignoredFiles.slice(0, 1000)) {
+    try {
+      if (fs.statSync(path.join(ROOT, f)).size > 25 * 1024 * 1024) { ignoredBig++; continue }
+      ignoredScanned++
+      // utf8 reading also covers binary runtime artifacts (SQLite
+      // snapshots): ASCII URL/token runs survive the lossy decode intact.
+      ignoredFindings.push(...findLiveCredentials(fs.readFileSync(path.join(ROOT, f), 'utf8')))
+    } catch { /* unreadable files cannot leak by being read */ }
+  }
+  check('G', 'no live credentials in gitignored runtime files (dev.log, backups/, upload/, db snapshots…)',
+    ignoredFindings.length === 0,
+    `${ignoredScanned} ignored file(s) scanned` +
+      (ignoredBig ? `, ${ignoredBig} skipped (>25MB)` : '') +
+      (ignoredFiles.length > 1000 ? `, ${ignoredFiles.length - 1000} beyond the 1000-file cap unscanned` : '') +
+      (ignoredFindings.length ? `; ${ignoredFindings.slice(0, 3).join('; ')}` : ''))
 
   const histFindings = findLiveCredentials(
     sh(`git log --all -p --format= | grep -E '${CANDIDATE_PAT}' | sort -u | head -c 4000000`))
