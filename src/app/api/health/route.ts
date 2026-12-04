@@ -3,6 +3,7 @@ import { existsSync } from 'fs'
 import { join } from 'path'
 import { hasPostgresConfigured, hasDatabaseConfigured } from '@/lib/env'
 import { isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { isStaleDbHostError, STALE_DB_HOST_FIX } from '@/lib/api-error-detail'
 
 // Cache DB check for 2 minutes (Render health checks every ~15-30s)
 let _lastCheck: { ok: boolean; detail: string; ts: number } | null = null
@@ -102,7 +103,14 @@ export async function GET() {
       } catch (e: unknown) {
         if (isPoolTimeoutError(e)) return poolTimeoutResponse()
         const msg = e instanceof Error ? e.message : String(e)
-        _lastCheck = { ok: false, detail: msg.slice(0, 200), ts: now }
+        // Stale DATABASE_URL host (Supavisor tenant not found / unresolvable
+        // host): surface the remedy, not just the raw FATAL — the health probe
+        // is often the only reachable surface on a broken deployment.
+        _lastCheck = {
+          ok: false,
+          detail: isStaleDbHostError(e) ? `${STALE_DB_HOST_FIX} — raw: ${msg.slice(0, 120)}` : msg.slice(0, 200),
+          ts: now,
+        }
       }
     }
     checks.push({ name: 'db.connect', ok: _lastCheck.ok, detail: _lastCheck.detail })

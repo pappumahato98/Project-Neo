@@ -20,6 +20,26 @@
 const SCHEMA_ERROR_RE =
   /P2021|P2022|P2023|P2024|42P01|42703|does not exist|Unknown (field|argument|table)|no such (table|column)/i
 
+/** Error signature: Supavisor knows no such tenant — the pooler host in
+ *  DATABASE_URL no longer serves this project. Raised BEFORE authentication
+ *  when Supabase migrates a project's pooler (aws-0 → aws-1 …), the project
+ *  is paused/deleted, or the ref in the user name is mistyped:
+ *  `FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found` */
+const STALE_POOLER_HOST_RE = /tenant\s*\/\s*user\s+\S+\s+not found/i
+
+/** Error signature: the database host itself does not resolve (typo'd or
+ *  decommissioned hostname in DATABASE_URL). Node emits `getaddrinfo
+ *  ENOTFOUND <host>` — two tokens, no code word between them. */
+const UNRESOLVABLE_DB_HOST_RE = /getaddrinfo\s+ENOTFOUND/i
+
+/** Error signature: a pooler (Supavisor transaction mode, or a session-mode
+ *  backend recycle) dropped Prisma's cached named prepared statements —
+ *  SQLSTATE 26000. Must be tested BEFORE the schema-drift class: the
+ *  message contains "does not exist", but the remedy is pgbouncer=true,
+ *  NOT schema repair. */
+const PREPARED_STATEMENT_LOST_RE =
+  /prepared statement\s+"?\w+"?\s+does not exist|SQLSTATE\s+26000/i
+
 /** Strip ANSI escape codes Prisma sometimes embeds in messages */
 function stripAnsi(s: string): string {
   return s.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
@@ -93,6 +113,29 @@ export function sanitizeErrorText(text: string, max = 240): string {
   return sanitizeInvocation(stripSql(stripAnsi(text))).trim().slice(0, max)
 }
 
+/** True when the error means the DATABASE_URL host is stale or wrong:
+ *  Supavisor "tenant/user … not found" (pooler migration / paused project /
+ *  mistyped ref) or a getaddrinfo ENOTFOUND (unresolvable host). */
+export function isStaleDbHostError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err)
+  return STALE_POOLER_HOST_RE.test(raw) || UNRESOLVABLE_DB_HOST_RE.test(raw)
+}
+
+/** One remediation for both host-shaped failures — shared by the API error
+ *  enricher, /api/debug and /api/health so every surface says the same thing. */
+export const STALE_DB_HOST_FIX =
+  'the database host in DATABASE_URL is stale — Supabase migrates poolers ' +
+  '(e.g. aws-0 → aws-1) and paused/deleted projects also drop their tenant; copy the current ' +
+  'connection string from Supabase Dashboard → Project Settings → Database into the ' +
+  'deployment env, then redeploy'
+
+/** Remediation for the prepared-statement class (SQLSTATE 26000) — shared
+ *  with /api/debug so the hint and the client-facing fix never drift. */
+export const PREPARED_STATEMENT_LOST_FIX =
+  "the transaction-mode pooler breaks Prisma's named prepared statements — keep " +
+  '?pgbouncer=true on the pooled DATABASE_URL (the app runtime self-heals via ' +
+  '@/lib/db-url, but operator scripts read the raw URL — see scripts/lib/db-url.js)'
+
 /**
  * Enrich a generic 500 fallback message with the underlying error detail
  * and a concrete remedy hint when the error looks like schema drift.
@@ -106,6 +149,14 @@ export function withErrorDetail(fallback: string, err: unknown): string {
   if (!detail) return fallback
 
   const base = `${fallback} — ${detail}`
+  // Order matters: 26000 contains "does not exist" (schema-drift shape) and
+  // both host classes precede everything — most specific remedy first.
+  if (isStaleDbHostError(err)) {
+    return `${base} · Fix: ${STALE_DB_HOST_FIX}.`
+  }
+  if (PREPARED_STATEMENT_LOST_RE.test(raw)) {
+    return `${base} · Fix: ${PREPARED_STATEMENT_LOST_FIX}.`
+  }
   if (SCHEMA_ERROR_RE.test(raw)) {
     return (
       `${base} · Fix: the database schema is out of sync with the app — ` +

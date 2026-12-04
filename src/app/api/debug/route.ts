@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
+import { isStaleDbHostError, STALE_DB_HOST_FIX, PREPARED_STATEMENT_LOST_FIX } from '@/lib/api-error-detail'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // GET /api/debug — Diagnose deployment issues (admin only)
@@ -31,12 +32,19 @@ export async function GET(request: Request) {
         // scripts / one-off shells read the RAW URL) is prepared-statement-safe
         // on Supavisor. `prepare=false` is a postgres.js parameter — NOT a
         // Prisma one; the Prisma remedy is pgbouncer=true (simple protocol).
+        //
+        // Host family (aws-0/aws-1 …) is surfaced — NOT secret — because
+        // Supabase migrates poolers: a URL pinned to an old family resolves
+        // and accepts TCP, then fails the tenant lookup with
+        // "tenant/user postgres.<ref> not found" BEFORE auth. Comparing this
+        // line with Supabase Dashboard → Settings → Database spots it fast.
         const hasPgbouncer = value.includes('pgbouncer=')
         const port = value.match(/:(\d+)\//)?.[1]
+        const host = value.match(/@([^:@/]+)(?::\d+)?\//)?.[1] ?? '(not parsed)'
         checks.push({
           name: key,
           ok: hasPgbouncer,
-          detail: `port=${port}, pgbouncer=${hasPgbouncer} (app runtime self-heals via @/lib/db-url; scripts read the raw URL — set it at the source)`,
+          detail: `host=${host}, port=${port}, pgbouncer=${hasPgbouncer} (app runtime self-heals via @/lib/db-url; scripts read the raw URL — set it at the source)`,
         })
       } else if (key === 'DIRECT_URL') {
         const port = value.match(/:(\d+)\//)?.[1]
@@ -69,7 +77,9 @@ export async function GET(request: Request) {
     checks.push({
       name: 'db.connect',
       ok: false,
-      detail: msg.substring(0, 200),
+      detail: isStaleDbHostError(err)
+        ? `${STALE_DB_HOST_FIX} — raw: ${msg.substring(0, 120)}`
+        : msg.substring(0, 200),
     })
   }
 
@@ -113,12 +123,20 @@ export async function GET(request: Request) {
 
   const allOk = checks.every((c) => c.ok)
 
+  // Diagnosis for the two Supavisor failure classes seen in production:
+  // 26000 (missing pgbouncer=true) and the stale-pooler-host ENOTFOUND
+  // (tenant lookup fails before auth — the host family moved or the
+  // project is paused). One surface, both remedies.
+  const dbConnect = checks.find((c) => c.name === 'db.connect')
+  const hint = dbConnect && !dbConnect.ok && isStaleDbHostError(dbConnect.detail)
+    ? `${STALE_DB_HOST_FIX} (compare the host above with Supabase Dashboard → Project Settings → Database → Connection string).`
+    : `If db.connect fails with SQLSTATE 26000 "prepared statement does not exist" (Supavisor/PgBouncer + Prisma): ${PREPARED_STATEMENT_LOST_FIX}.`
+
   return NextResponse.json(
     {
       status: allOk ? 'ok' : 'error',
       checks,
-      hint:
-        'If db.connect fails with SQLSTATE 26000 "prepared statement does not exist" (Supavisor/PgBouncer + Prisma), append ?pgbouncer=true to DATABASE_URL — the app runtime self-heals via @/lib/db-url, but operator scripts read the raw URL. See scripts/lib/db-url.js.',
+      hint,
     },
     { status: allOk ? 200 : 500 }
   )
