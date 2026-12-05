@@ -278,27 +278,85 @@ export async function POST(req: NextRequest) {
     const csrf = generateCsrfToken()
     const tokenFamilyId = randomUUID()
 
+    // Look up last property preference for this user + IP (for auto-select
+    // on re-login). Runs IN PARALLEL with the refresh-token persist below —
+    // it is independent of it, and cross-region DB roundtrips are the
+    // dominant cost of the login path (Render ↔ Supabase Mumbai), so every
+    // sequential query removed from the response path is ~1 RTT saved.
+    const lastPrefPromise: Promise<string | null> = usedFallback
+      ? Promise.resolve(null)
+      : db.activityLog
+          .findFirst({
+            where: {
+              userId: user.id,
+              ipAddress: clientIp,
+              action: 'PropertySelected',
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { propertyId: true },
+          })
+          .then(p => p?.propertyId ?? null)
+          .catch(() => null)
+
+    // Activity log entry for login — fire-and-forget. The audit trail must
+    // never add its own DB roundtrips (property lookup + insert) to the
+    // login response path; failures are logged, never surfaced to the user.
+    if (!usedFallback) {
+      db.property
+        .findFirst({ where: { active: true }, select: { id: true } })
+        .then(firstProperty => {
+          const logData: Record<string, unknown> = {
+            userId: user.id,
+            userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+            action: 'Login',
+            module: 'Auth',
+            details: 'User logged in successfully',
+            ipAddress: clientIp,
+          }
+          if (firstProperty?.id) {
+            logData.propertyId = firstProperty.id
+          }
+          return db.activityLog.create({ data: logData })
+        })
+        .catch(logErr => {
+          console.error('Failed to create login activity log:', logErr)
+        })
+    }
+
     // Store refresh token + update lastLogin. Refresh token write MUST be
     // awaited to ensure the token is actually persisted before the response
     // is sent. Otherwise a failed DB write leads to a "valid" session that
     // can't be refreshed. lastLoginAt update can remain fire-and-forget.
+    // The last-property lookup runs in the same await (independent query,
+    // parallel — one roundtrip budget instead of two).
+    let lastPropertyIdFromIp: string | null = null
     if (!usedFallback) {
-      try {
-        await db.refreshToken.create({
-          data: {
-            tokenHash: refreshTokenHash, userId: user.id, tokenFamilyId,
-            userAgent: getClientUA(req), ipAddress: clientIp,
-            expiresAt: getRefreshTokenExpiry(),
-          },
-        })
-      } catch (tokenErr) {
-        console.error('[auth] Failed to persist refresh token:', tokenErr)
-        // Continue without refresh token — user can still use access token
-      }
+      await Promise.all([
+        db.refreshToken
+          .create({
+            data: {
+              tokenHash: refreshTokenHash, userId: user.id, tokenFamilyId,
+              userAgent: getClientUA(req), ipAddress: clientIp,
+              expiresAt: getRefreshTokenExpiry(),
+            },
+          })
+          .catch(tokenErr => {
+            console.error('[auth] Failed to persist refresh token:', tokenErr)
+            // Continue without refresh token — user can still use access token
+          }),
+        lastPrefPromise.then(v => {
+          lastPropertyIdFromIp = v
+          return v
+        }),
+      ])
       db.authUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {})
       // Start the system-wide inactivity clock at sign-in — the admin's
       // session policy counts from the last login, not server boot.
       touchSessionActivity(user.id)
+    } else {
+      await lastPrefPromise.then(v => {
+        lastPropertyIdFromIp = v
+      })
     }
 
     // Audit log
@@ -316,50 +374,14 @@ export async function POST(req: NextRequest) {
       details: 'Login session created.',
     })
 
-    // Create activity log entry for login
-    let lastPropertyIdFromIp: string | null = null
-    if (!usedFallback) {
-      try {
-        // Look up a propertyId for the activity log (use first active property)
-        // Only include propertyId if a Property actually exists in the DB
-        // (avoids FK constraint violation when Property table is empty)
-        const firstProperty = await db.property.findFirst({
-          where: { active: true },
-          select: { id: true },
-        })
-        const logData: Record<string, unknown> = {
-          userId: user.id,
-          userName: `${user.firstName} ${user.lastName}`.trim() || user.email,
-          action: 'Login',
-          module: 'Auth',
-          details: 'User logged in successfully',
-          ipAddress: clientIp,
-        }
-        if (firstProperty?.id) {
-          logData.propertyId = firstProperty.id
-        }
-        await db.activityLog.create({ data: logData })
-
-        // Look up last property preference for this user + IP (for auto-select on re-login)
-        const lastPref = await db.activityLog.findFirst({
-          where: {
-            userId: user.id,
-            ipAddress: clientIp,
-            action: 'PropertySelected',
-          },
-          orderBy: { createdAt: 'desc' },
-          select: { propertyId: true },
-        })
-        lastPropertyIdFromIp = lastPref?.propertyId ?? null
-      } catch (logErr) {
-        console.error('Failed to create login activity log:', logErr)
-      }
-    }
-
+    // RFC 6265: HttpOnly/Secure are BOOLEAN attributes — present or absent,
+    // never `HttpOnly=true`. The value form is an unknown extension the
+    // browser silently DROPS, so the refresh cookie shipped without its
+    // intended HttpOnly protection (XSS-exposed to document.cookie).
     const cookieOptions = getRefreshCookieOptions()
     const refreshCookie = [
       `${REFRESH_COOKIE_NAME}=${refreshTokenRaw}`,
-      `HttpOnly=${cookieOptions.httpOnly}`,
+      cookieOptions.httpOnly ? 'HttpOnly' : '',
       cookieOptions.secure ? 'Secure' : '',
       `SameSite=${cookieOptions.sameSite.charAt(0).toUpperCase() + cookieOptions.sameSite.slice(1)}`,
       `Path=${cookieOptions.path}`,

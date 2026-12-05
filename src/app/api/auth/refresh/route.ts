@@ -170,11 +170,14 @@ export async function POST(req: NextRequest) {
     const accessToken = await signAccessToken(user)
     const csrf = generateCsrfToken(getCurrentCsrfToken(req))
 
-    // Build response with cookies
+    // Build response with cookies. RFC 6265: HttpOnly/Secure are BOOLEAN
+    // attributes — present or absent, never `HttpOnly=true` (the value form
+    // is an unknown extension the browser drops, silently removing the
+    // HttpOnly protection from the refresh cookie).
     const cookieOptions = getRefreshCookieOptions()
     const refreshCookie = [
       `${REFRESH_COOKIE_NAME}=${rotationResult.newRaw}`,
-      `HttpOnly=${cookieOptions.httpOnly}`,
+      cookieOptions.httpOnly ? 'HttpOnly' : '',
       cookieOptions.secure ? 'Secure' : '',
       `SameSite=${cookieOptions.sameSite.charAt(0).toUpperCase() + cookieOptions.sameSite.slice(1)}`,
       `Path=${cookieOptions.path}`,
