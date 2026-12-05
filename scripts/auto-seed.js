@@ -93,4 +93,16 @@ const p = new PrismaClient();
   }
 }
 
-main()
+// ── Stale-pooler-host heal pre-step (see scripts/lib/db-host-heal.js) ──
+// Heals process.env.DATABASE_URL BEFORE the count-check script and the
+// seed child spawn with the inherited environment. Non-fatal: an
+// inconclusive probe keeps the configured host.
+require('./lib/db-host-heal.js')
+  .healProcessEnvDatabaseUrl()
+  .catch(err => {
+    console.error(
+      '[auto-seed] Host-heal pre-step failed (continuing):',
+      err instanceof Error ? err.message : String(err),
+    )
+  })
+  .then(() => main())

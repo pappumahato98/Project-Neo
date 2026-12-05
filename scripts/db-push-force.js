@@ -157,4 +157,20 @@ function main() {
   console.error('[db-push-force] and Admin → System Health → Database Schema can audit + repair on demand.')
 }
 
-main()
+// ── Stale-pooler-host heal pre-step ────────────────────────────────────
+// Supabase migrates poolers between host families (aws-0 → aws-1 …). The
+// stale host resolves and accepts TCP, then fails the tenant lookup
+// BEFORE auth — every candidate below would die with "tenant/user
+// postgres.<ref> not found". Probe the family first (no credentials are
+// sent — the tenant lookup precedes auth) and rewrite
+// process.env.DATABASE_URL when a sibling family has the tenant.
+// Non-fatal by design: an inconclusive probe keeps the configured host.
+require('./lib/db-host-heal.js')
+  .healProcessEnvDatabaseUrl()
+  .catch(err => {
+    console.error(
+      '[db-push-force] Host-heal pre-step failed (continuing):',
+      err instanceof Error ? err.message : String(err),
+    )
+  })
+  .then(() => main())

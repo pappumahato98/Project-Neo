@@ -26,6 +26,7 @@ import { PrismaClient } from '@prisma/client'
 import { NextResponse } from 'next/server'
 import { createDbGuardExtension } from '@/lib/security/db-guard'
 import { isPostgresUrl, isSupabaseUrl, normalizeRuntimeDbUrl } from '@/lib/db-url'
+import { getDbHostHealInfo } from '@/lib/db-host-heal'
 
 // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
 // The dev-wrapper.js handles env override before the server starts.
@@ -50,6 +51,12 @@ const globalForPrisma = globalThis as unknown as {
 }
 
 let _db: PrismaClient | undefined
+
+// The RAW DATABASE_URL the current _db was constructed with. If the env
+// is later rewritten in-process (Supavisor pooler-family heal — see
+// scripts/lib/db-host-heal.js and src/instrumentation-node.ts), the
+// already-built client stays pinned to the stale host and must be rebuilt.
+let _dbUrlUsed: string | undefined
 
 // ─── Database URL Resolution ──────────────────────────────────────────
 // DATABASE_URL is set by:
@@ -144,16 +151,33 @@ const DB_URL = (() => {
 
 // ─── Lazy PrismaClient Initialization ─────────────────────────────────
 function getDb(): PrismaClient {
+  // ── Live-env heal guard ─────────────────────────────────────────────
+  // The boot-time Supavisor pooler-host heal can rewrite
+  // process.env.DATABASE_URL AFTER this module was first loaded (tenant
+  // moved aws-0 → aws-1 …). A client already constructed stays pinned to
+  // the stale host — rebuild when the env moved underneath it. The heal
+  // swaps only the host; credentials and params are preserved.
+  const liveEnvUrl = process.env.DATABASE_URL || ''
+  if (_db && _dbUrlUsed && liveEnvUrl && liveEnvUrl !== _dbUrlUsed) {
+    const staleClient = _db
+    console.log('[db] DATABASE_URL changed after client init — rebuilding PrismaClient')
+    void staleClient.$disconnect().catch(() => { /* best-effort teardown */ })
+    _db = undefined
+    globalForPrisma.prisma = undefined
+  }
+
   if (_db) return _db
 
   // Reuse global singleton in development to survive hot-reloads
   if (globalForPrisma.prisma) {
     _db = globalForPrisma.prisma
+    _dbUrlUsed = liveEnvUrl || undefined
     return _db
   }
 
-  // Ensure URL is set before creating client
-  const url = DB_URL || resolveDbUrl()
+  // Prefer the LIVE env URL over the module-load capture (DB_URL): the
+  // boot heal may have rewritten it between module load and first use.
+  const url = process.env.DATABASE_URL || DB_URL || resolveDbUrl()
   if (url) {
     process.env.DATABASE_URL = url
   }
@@ -190,6 +214,8 @@ function getDb(): PrismaClient {
     globalForPrisma.prisma = _db
   }
 
+  _dbUrlUsed = url
+
   return _db
 }
 
@@ -214,6 +240,7 @@ export function getDbDiagnostics() {
     isSQLite: isSqliteUrl(DB_URL),
     isPostgres: isPostgresUrl(DB_URL),
     isSupabase: isSupabaseUrl(DB_URL),
+    hostHeal: getDbHostHealInfo(),
     dbUrl: DB_URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@'), // redact credentials
     directUrl: directUrl ? directUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '(not set)',
     envUrl: (process.env.DATABASE_URL || '').replace(/\/\/[^:]+:[^@]+@/, '//***:***@'),
@@ -228,7 +255,7 @@ export function getDbDiagnostics() {
  * Returns null if OK, or an error Response if unreachable.
  */
 export async function requireDb(_req?: Request): Promise<NextResponse | null> {
-  const url = DB_URL || resolveDbUrl()
+  const url = process.env.DATABASE_URL || DB_URL
   if (!url) {
     return NextResponse.json(
       {
@@ -268,7 +295,7 @@ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
  * Returns null if DATABASE_URL is not configured.
  */
 export async function ensureDb(): Promise<PrismaClient | null> {
-  const url = DB_URL || resolveDbUrl()
+  const url = process.env.DATABASE_URL || DB_URL
   if (!url) return null
   return getDb()
 }

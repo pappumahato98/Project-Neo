@@ -25,8 +25,14 @@ services:
       # Set these manually from Supabase Dashboard → Settings → Database
       - key: DATABASE_URL
         sync: false
-        # Pooled connection via Supavisor (port 6543)
-        # Value: postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres
+        # Pooled connection via Supavisor (port 6543).
+        # Value: postgresql://postgres.[ref]:[pw]@aws-N-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
+        # NOTE: the aws-N family prefix changes over time (Supabase migrates
+        # poolers) — copy the CURRENT string from the dashboard. A stale host
+        # fails with "tenant/user postgres.<ref> not found" BEFORE auth; the
+        # app self-heals this at boot (scripts/lib/db-host-heal.js probes the
+        # family and remaps DATABASE_URL in-process), but refresh the env var
+        # when convenient. Opt-out: DB_HOST_HEAL=false.
       - key: DATABASE_DIRECT_URL
         sync: false
         # Direct connection for migrations (port 5432)

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
 import { isStaleDbHostError, STALE_DB_HOST_FIX, PREPARED_STATEMENT_LOST_FIX } from '@/lib/api-error-detail'
+import { getDbHostHealInfo } from '@/lib/db-host-heal'
 import { requireAuth } from '@/lib/security/auth-helpers'
 
 // GET /api/debug — Diagnose deployment issues (admin only)
@@ -63,7 +64,25 @@ export async function GET(request: Request) {
     }
   }
 
-  // 2. Test DB connection
+  // 2. Pooler-host heal state (informational — aws-0 → aws-1 family
+  //    migrations). The boot sequence probes the host family with a
+  //    credential-free startup message and remaps DATABASE_URL when the
+  //    tenant moved (scripts/lib/db-host-heal.js). Hosts and reason only —
+  //    never the URL, never credentials.
+  const heal = getDbHostHealInfo()
+  checks.push({
+    name: 'db.host_heal',
+    ok: !heal || heal.changed || !heal.staleDetected,
+    detail: heal
+      ? heal.changed
+        ? `healed ${heal.fromHost} → ${heal.toHost} at boot (${new Date(heal.at).toISOString()}) — refresh the deployment env var when convenient`
+        : heal.staleDetected
+          ? `stale host detected but NOT healed: ${heal.reason}`
+          : `not needed (${heal.reason})`
+      : 'not run in this process yet',
+  })
+
+  // 3. Test DB connection
   try {
     const userCount = await db.authUser.count()
     checks.push({
@@ -83,7 +102,7 @@ export async function GET(request: Request) {
     })
   }
 
-  // 3. Check Supabase config (read-only — no hardcoded passwords, no sign-in attempt)
+  // 4. Check Supabase config (read-only — no hardcoded passwords, no sign-in attempt)
   const hasSupabaseUrl = !!process.env.NEXT_PUBLIC_SUPABASE_URL
   const hasSupabaseKey = !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   checks.push({
@@ -92,7 +111,7 @@ export async function GET(request: Request) {
     detail: `URL=${hasSupabaseUrl}, Key=${hasSupabaseKey}`,
   })
 
-  // 4. Check if admin user exists in AuthUser table
+  // 5. Check if admin user exists in AuthUser table
   try {
     const adminUser = await db.authUser.findFirst({
       where: { role: 'admin', active: true },

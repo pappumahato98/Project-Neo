@@ -16,6 +16,33 @@
  */
 
 export async function registerNode(): Promise<void> {
+  // ── Supavisor stale-pooler-host heal (aws-0 → aws-1 family migrations) ──
+  // MUST run before any PrismaClient exists. Supabase migrates projects
+  // between pooler host families; the stale host still resolves and
+  // accepts TCP, then fails the tenant lookup BEFORE auth — every query
+  // dies with "tenant/user postgres.<ref> not found". The heal probes the
+  // family with a credential-free startup message (tenant lookup precedes
+  // auth) and rewrites process.env.DATABASE_URL in place when a sibling
+  // family still has the tenant. All later consumers — schema sync,
+  // request handlers, the db-guard audit client, the spawned mesh — read
+  // the env lazily at first construction. See scripts/lib/db-host-heal.js.
+  try {
+    const { healProcessEnvDatabaseUrl } = await import('@/lib/db-host-heal')
+    const heal = await healProcessEnvDatabaseUrl()
+    if (heal.changed) {
+      console.log(
+        `[startup] Supavisor pooler host healed: ${heal.fromHost} → ${heal.toHost} — DATABASE_URL rewritten in-process (update the deployment env var when convenient)`,
+      )
+    } else if (heal.staleDetected) {
+      console.warn(`[startup] ⚠️  Stale pooler host, not healed: ${heal.reason}`)
+    }
+  } catch (err) {
+    console.warn(
+      '[startup] DB host heal skipped:',
+      err instanceof Error ? err.message : String(err),
+    )
+  }
+
   // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
   // The dev-wrapper.js handles env override before the server starts.
   // This is a runtime fallback using a server-only dynamic import.
