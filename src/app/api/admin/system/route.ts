@@ -6,6 +6,7 @@ import {
   getSessionTimeoutInfo,
   setSessionTimeoutMinutes,
   SESSION_TIMEOUT_MAX,
+  SESSION_TIMEOUT_FLOOR_MINUTES,
 } from '@/lib/security/session-timeout'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
@@ -203,10 +204,18 @@ async function POSTHandler(request: NextRequest) {
 
       case 'set-session-timeout': {
         // System-wide session inactivity timeout (minutes). 0 = never.
+        // Sub-floor values (1-4 min) are rejected: they log users out
+        // mid-screen-read and masquerade as a "refresh signs me out" bug
+        // (see SESSION_TIMEOUT_FLOOR_MINUTES for the production incident).
         const minutes = Number(body.minutes)
-        if (!Number.isFinite(minutes) || minutes < 0 || minutes > SESSION_TIMEOUT_MAX) {
+        if (
+          !Number.isFinite(minutes) ||
+          minutes < 0 ||
+          minutes > SESSION_TIMEOUT_MAX ||
+          (minutes !== 0 && minutes < SESSION_TIMEOUT_FLOOR_MINUTES)
+        ) {
           return cachedError(
-            `minutes must be a number between 0 (never) and ${SESSION_TIMEOUT_MAX}`,
+            `minutes must be 0 (never expire) or between ${SESSION_TIMEOUT_FLOOR_MINUTES} and ${SESSION_TIMEOUT_MAX}`,
             400,
           )
         }

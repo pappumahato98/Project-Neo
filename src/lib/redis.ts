@@ -91,8 +91,34 @@ export interface KVStore {
   /** Ping the store. Returns true if healthy. */
   ping(): Promise<boolean>
 
-  /** Close all connections. Call on graceful shutdown. */
-  quit(): Promise<void>
+  /**
+   * ATOMIC sliding-window rate-limit record — ONE network roundtrip.
+   *
+   * Records `member` at score `nowMs` into the sorted set at `key`, evicts
+   * members older than the window, and evaluates the window against
+   * `maxRequests`:
+   *   • over limit  → the member is removed again (rejected requests must
+   *     not consume quota) and the post-removal window is returned
+   *   • within limit → the key TTL is refreshed to `ttlSeconds`
+   *
+   * Returns `{ count, oldest }` — the current window size (after any
+   * removal) and the oldest member still inside the window (for retryAfter
+   * computation; members embed their timestamp as the `<ms>-<rand>` prefix).
+   *
+   * Redis mode implements this as a single EVAL (Lua) — previously this was
+   * 4 sequential awaited commands (ZADD → ZREMRANGEBYSCORE → ZRANGEBYSCORE
+   * → EXPIRE), which at 8 calls per login and 4 per EVERY authenticated
+   * request dominated request latency on cross-region Redis (~200ms/RTT
+   * → ~800ms added to every API call, ~1.6s to every login).
+   */
+  rateWindow(
+    key: string,
+    member: string,
+    nowMs: number,
+    windowMs: number,
+    ttlSeconds: number,
+    maxRequests: number,
+  ): Promise<{ count: number; oldest: string | null }>
 
   /** Whether this store is Redis-backed (distributed) or in-memory. */
   readonly isDistributed: boolean
@@ -260,6 +286,31 @@ class MemoryStore implements KVStore {
     return true
   }
 
+  async rateWindow(
+    key: string,
+    member: string,
+    nowMs: number,
+    windowMs: number,
+    ttlSeconds: number,
+    maxRequests: number,
+  ): Promise<{ count: number; oldest: string | null }> {
+    // In-memory: same semantics as the Redis Lua script — sequential is
+    // microsecond-cheap here (no network), so no atomicity workaround needed.
+    const windowStart = nowMs - windowMs
+    await this.zadd(key, nowMs, member)
+    await this.zremrangebyscore(key, -Infinity, windowStart)
+    let members = await this.zrangebyscore(key, windowStart, Infinity)
+    if (members.length > maxRequests) {
+      // Over limit — remove the just-added member so rejected requests do
+      // not consume quota, then report the post-removal window.
+      await this.zrem(key, member)
+      members = await this.zrangebyscore(key, windowStart, Infinity)
+      return { count: members.length, oldest: members[0] ?? null }
+    }
+    await this.expire(key, ttlSeconds)
+    return { count: members.length, oldest: members[0] ?? null }
+  }
+
   async quit(): Promise<void> {
     this.data.clear()
     this.hashes.clear()
@@ -425,6 +476,50 @@ class RedisStore implements KVStore {
       return result === 'PONG'
     } catch {
       return false
+    }
+  }
+
+  // Single EVAL: ZADD + ZREMRANGEBYSCORE + count + (ZREM | EXPIRE) —
+  // atomic AND one network roundtrip. ARGV: [1]=member [2]=nowMs(score)
+  // [3]=windowStartMs [4]=ttlSeconds [5]=maxRequests
+  private static readonly RATE_WINDOW_LUA = `
+local key = KEYS[1]
+redis.call('ZADD', key, ARGV[2], ARGV[1])
+redis.call('ZREMRANGEBYSCORE', key, '-inf', ARGV[3])
+local members = redis.call('ZRANGEBYSCORE', key, ARGV[3], '+inf')
+if #members > tonumber(ARGV[5]) then
+  redis.call('ZREM', key, ARGV[1])
+  local after = redis.call('ZRANGEBYSCORE', key, ARGV[3], '+inf')
+  return { #after, after[1] or '' }
+end
+redis.call('EXPIRE', key, ARGV[4])
+return { #members, members[1] or '' }
+`
+
+  async rateWindow(
+    key: string,
+    member: string,
+    nowMs: number,
+    windowMs: number,
+    ttlSeconds: number,
+    maxRequests: number,
+  ): Promise<{ count: number; oldest: string | null }> {
+    const result = (await this.client.eval(
+      RedisStore.RATE_WINDOW_LUA,
+      1,
+      key,
+      member,
+      String(nowMs),
+      String(nowMs - windowMs),
+      String(ttlSeconds),
+      String(maxRequests),
+    )) as [string | number, string]
+    // EVAL replies: Lua numbers arrive as integers/strings depending on the
+    // client; normalize defensively.
+    const count = parseInt(String(result[0]), 10)
+    return {
+      count: Number.isFinite(count) ? count : 0,
+      oldest: result[1] && result[1] !== '' ? result[1] : null,
     }
   }
 

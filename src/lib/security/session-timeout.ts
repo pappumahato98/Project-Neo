@@ -37,6 +37,21 @@ export const DEFAULT_SESSION_TIMEOUT_MINUTES = 30
 export const SESSION_TIMEOUT_MIN = 0
 export const SESSION_TIMEOUT_MAX = 1440 // 24h
 
+/**
+ * MINIMUM non-zero idle timeout the policy accepts.
+ *
+ * Production incident (Dec 2025): the stored policy was set to 1 minute via
+ * the admin panel. Any user idle for >60s — reading a screen, thinking,
+ * switching tabs — had ALL their refresh tokens revoked server-side, so the
+ * next page refresh's silent-refresh 401'd and auto-logged them out. It
+ * looked exactly like "refreshing the page signs me out".
+ *
+ * Values 1-4 minutes are therefore treated as misconfiguration on READ
+ * (fall back to the default) and REJECTED on WRITE. 0 (never expire) stays
+ * a legitimate explicit choice.
+ */
+export const SESSION_TIMEOUT_FLOOR_MINUTES = 5
+
 /** Legacy property id used by the original seeded databases. */
 const LEGACY_PROPERTY_ID = 'prop-001'
 
@@ -129,14 +144,37 @@ export async function getSessionTimeoutMinutes(): Promise<number> {
         })
       : null
     const parsed = row ? parseInt(row.value, 10) : NaN
-    const minutes = Number.isFinite(parsed)
-      ? Math.min(Math.max(parsed, SESSION_TIMEOUT_MIN), SESSION_TIMEOUT_MAX)
-      : DEFAULT_SESSION_TIMEOUT_MINUTES
+    let minutes: number
+    if (!Number.isFinite(parsed)) {
+      minutes = DEFAULT_SESSION_TIMEOUT_MINUTES
+    } else if (parsed === 0) {
+      minutes = 0 // "never expire" — legitimate explicit choice
+    } else if (parsed < SESSION_TIMEOUT_FLOOR_MINUTES) {
+      // Stored misconfiguration (e.g. 1 minute): a sub-floor idle window
+      // logs users out mid-thought and masquerades as "refresh = logout".
+      // Fall back to the default instead of enforcing it.
+      warnSubFloorPolicy(parsed)
+      minutes = DEFAULT_SESSION_TIMEOUT_MINUTES
+    } else {
+      minutes = Math.min(parsed, SESSION_TIMEOUT_MAX)
+    }
     _policyCache = { minutes, expiresAt: Date.now() + 60_000 }
     return minutes
   } catch {
     return DEFAULT_SESSION_TIMEOUT_MINUTES
   }
+}
+
+let _subFloorPolicyWarned = false
+function warnSubFloorPolicy(stored: number): void {
+  if (_subFloorPolicyWarned) return
+  _subFloorPolicyWarned = true
+  console.warn(
+    `[session-timeout] Stored policy is ${stored} minute(s) — below the ` +
+    `${SESSION_TIMEOUT_FLOOR_MINUTES}-minute floor. Treating it as the default ` +
+    `(${DEFAULT_SESSION_TIMEOUT_MINUTES} min). Re-set the policy in ` +
+    `Admin → Security to a value of 0 (never) or ≥${SESSION_TIMEOUT_FLOOR_MINUTES} minutes.`,
+  )
 }
 
 /** Full policy row for the admin UI (never cached). */
@@ -152,9 +190,20 @@ export async function getSessionTimeoutInfo(): Promise<SessionTimeoutInfo> {
     const parsed = row ? parseInt(row.value, 10) : NaN
     // "…Last set by NAME" is stored in the description on every save
     const who = row?.description?.match(/Last set by (.+)$/)?.[1] ?? null
+    // Report the EFFECTIVE policy: a stored sub-floor value is treated as
+    // the default on read (see getSessionTimeoutMinutes), so the admin UI
+    // must never display "1 minute" while the server enforces 30.
+    const effective =
+      !Number.isFinite(parsed)
+        ? DEFAULT_SESSION_TIMEOUT_MINUTES
+        : parsed === 0
+          ? 0
+          : parsed < SESSION_TIMEOUT_FLOOR_MINUTES
+            ? DEFAULT_SESSION_TIMEOUT_MINUTES
+            : Math.min(parsed, SESSION_TIMEOUT_MAX)
     return {
-      minutes: Number.isFinite(parsed) ? parsed : DEFAULT_SESSION_TIMEOUT_MINUTES,
-      isDefault: !row || !Number.isFinite(parsed),
+      minutes: effective,
+      isDefault: !row || !Number.isFinite(parsed) || parsed < SESSION_TIMEOUT_FLOOR_MINUTES,
       updatedAt: row?.updatedAt?.toISOString() ?? null,
       updatedBy: who,
     }
@@ -173,7 +222,20 @@ export async function setSessionTimeoutMinutes(
   minutes: number,
   by: { userId: string; name: string },
 ): Promise<SessionTimeoutInfo> {
-  const clamped = Math.min(Math.max(Math.round(minutes), SESSION_TIMEOUT_MIN), SESSION_TIMEOUT_MAX)
+  if (
+    !Number.isFinite(minutes) ||
+    minutes < 0 ||
+    minutes > SESSION_TIMEOUT_MAX ||
+    (minutes !== 0 && minutes < SESSION_TIMEOUT_FLOOR_MINUTES)
+  ) {
+    throw new Error(
+      `Session timeout must be 0 (never expire) or between ` +
+      `${SESSION_TIMEOUT_FLOOR_MINUTES} and ${SESSION_TIMEOUT_MAX} minutes — ` +
+      `values below ${SESSION_TIMEOUT_FLOOR_MINUTES} minutes log users out mid-screen-read ` +
+      `and masquerade as a "refresh signs me out" bug.`,
+    )
+  }
+  const clamped = Math.round(minutes)
 
   // Resolve FRESH (bypass the 30s property cache) so a save works
   // immediately after properties are provisioned/changed.

@@ -72,32 +72,34 @@ export function rateLimit(
 
 // ─── Redis Implementation (Sorted Set Sliding Window) ─────────
 
+/**
+ * ONE atomic EVAL roundtrip via store.rateWindow (see lib/redis.ts) —
+ * ZADD + ZREMRANGEBYSCORE + window count + (ZREM | EXPIRE) execute
+ * server-side in a single Lua script.
+ *
+ * Previously this was 4 sequential awaited Redis commands per check;
+ * at 2 checks per login (IP + email) and 1 check per EVERY
+ * authenticated request, cross-region Redis RTT dominated the app's
+ * latency budget (measured production login: ~2-3s, of which ~1.6s
+ * was rate-limit roundtrips alone).
+ */
 async function rateLimitAsync(
   key: string,
   config: RateLimitConfig,
 ): Promise<RateLimitResult> {
   const store = await getStore()
   const now = Date.now()
-  const windowStart = now - config.windowMs
   const redisKey = rateLimitKey(key)
   const requestId = `${now}-${Math.random().toString(36).slice(2, 10)}`
+  const windowSeconds = Math.ceil(config.windowMs / 1000) + 1
 
   try {
-    await store.zadd(redisKey, now, requestId)
-    await store.zremrangebyscore(redisKey, -Infinity, windowStart)
-    const members = await store.zrangebyscore(redisKey, windowStart, Infinity)
-    const count = members.length
-
-    const windowSeconds = Math.ceil(config.windowMs / 1000) + 1
-    await store.expire(redisKey, windowSeconds)
+    const { count, oldest } = await store.rateWindow(
+      redisKey, requestId, now, config.windowMs, windowSeconds, config.maxRequests,
+    )
 
     if (count > config.maxRequests) {
-      await store.zrem(redisKey, requestId)
-      const afterMembers = await store.zrangebyscore(redisKey, windowStart, Infinity)
-      const afterCount = afterMembers.length
-      const oldest = afterCount > 0 ? afterMembers[0] : requestId
       const oldestScore = oldest ? parseInt(oldest.split('-')[0], 10) : now
-
       return {
         success: false,
         remaining: 0,

@@ -37,8 +37,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Email and password are required' }, { status: 400 })
     }
 
-    // Rate limit check (per-IP + per-email) using shared sliding-window limiter
-    const ipRateErr = await checkRateLimit(req, 'auth:login')
+    // Rate limit check (per-IP + per-email) using shared sliding-window limiter.
+    // PARALLEL: both checks are independent — running them concurrently costs
+    // one rate-limit roundtrip instead of two (each check is a single atomic
+    // Redis EVAL; see lib/redis.ts rateWindow). On cross-region Redis this
+    // halves the rate-limit latency of the login path.
+    const [ipRateErr, emailRateErr] = await Promise.all([
+      checkRateLimit(req, 'auth:login'),
+      checkRateLimit(req, 'auth:login:email', `auth:login:email:${email.toLowerCase()}`),
+    ])
     if (ipRateErr) {
       logSecurityEvent({
         type: 'rate_limit_exceeded', level: 'warning',
@@ -48,8 +55,6 @@ export async function POST(req: NextRequest) {
       })
       return ipRateErr
     }
-
-    const emailRateErr = await checkRateLimit(req, 'auth:login:email', `auth:login:email:${email.toLowerCase()}`)
     if (emailRateErr) {
       logSecurityEvent({
         type: 'auth_locked', level: 'warning',

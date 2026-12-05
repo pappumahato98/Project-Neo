@@ -270,6 +270,13 @@ export function SecurityView() {
       toast.error('Enter minutes between 0 (never) and 1440')
       return
     }
+    // Sub-floor idle windows (1-4 min) log users out mid-screen-read and
+    // look exactly like a "refresh signs me out" bug — server rejects them
+    // too; validate here first for instant feedback.
+    if (parsed !== 0 && parsed < 5) {
+      toast.error('Timeout must be 0 (never) or at least 5 minutes — very short timeouts sign users out while they read a screen')
+      return
+    }
     setTimeoutMutation.mutate(parsed)
   }
 
@@ -746,6 +753,9 @@ export function SecurityView() {
                     }}
                     disabled={setTimeoutMutation.isPending}
                   />
+                  <p className="text-[11px] text-muted-foreground">
+                    0 or 5–1440 (1–4 min is rejected: it signs users out mid-screen-read and looks like a "refresh logs me out" bug)
+                  </p>
                 </div>
                 <Button
                   size="sm"
