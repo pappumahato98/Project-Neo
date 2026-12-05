@@ -77,6 +77,20 @@ services:
       # ── Environment ───────────────────────────────────────────
       - key: NODE_ENV
         value: production
+      # ── Five-Layer Defense L1/L4: the human approval gate ────────
+      # The db-guard classifies ANY instance whose DATABASE_URL points
+      # at a remote host as PRODUCTION and denies writes client-side
+      # until an operator approves. This web service IS the operator-
+      # approved deployment — the flag below is that approval, written
+      # down in the repo (git-visible), so a fresh deploy can never
+      # ship without it and break logins (the Dec 5 incident: users
+      # could authenticate but not persist refresh tokens, and every
+      # app write — bookings, orders, settings — was denied). While
+      # set, writes pass but are counted and loudly announced; dev
+      # sandboxes / agent instances never carry it, so they stay
+      # read-only against production (the Nov 30 vector).
+      - key: ALLOW_PROD_WRITES
+        value: "1"
       - key: KEEP_ALIVE
         value: "true"
       - key: SEED_FORCE
