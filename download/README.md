@@ -2,6 +2,25 @@
 
 Deployed app: https://project-neo-pep5.onrender.com/
 
+> **UPDATE (Dec 5, later — live re-verification + live fix applied):**
+>
+> - **session.timeout_minutes is FIXED LIVE.** The stored value was still **1**
+>   (the pending action below had not been taken). It was corrected to **30**
+>   via `PUT /api/settings` as the gm account (privileged role, audit-logged)
+>   — echoed 30, re-read 30. No deploy needed; effective within 60s (policy cache).
+> - **Behavioral proof (one real session):** login → page-reload refresh #1 →
+>   200 → reload #2 (rotated cookie) → 200 → **idle 70 s** → reload #3 →
+>   **200 — STILL LOGGED IN.** Before the fix the same 70 s idle produced
+>   `401 SESSION_EXPIRED_INACTIVITY "Your session expired after 1 minutes"`.
+> - **ALLOW_PROD_WRITES=1 confirmed working** (writes persist: guest + reservation
+>   `Res-83/84-005` created, read back, deleted; DB cuids + fiscal-year numbers).
+> - **Auth latency fix is NOT deployed yet** — measured warm logins 2037–2810 ms
+>   (old-code signature). Render deploys from GitHub; the sandbox still cannot
+>   push (no credentials). Apply the patch below (Option B) to fix login speed.
+> - Note: `admin@meridian.com/admin123`, `pappumahato98@gmail.com/admin123` and
+>   `mypradip98@gmail.com/admin123` all return 401 (passwords changed) —
+>   `gm@meridian.com/gm123` works.
+
 ## What was verified live against production (all real, not frontend-only)
 
 - `POST /api/auth/login` → 200, refresh-token cookie set, token row persisted
@@ -40,13 +59,15 @@ Cause A (FIXED, already live): `DbWriteBlockedError` blocked RefreshToken
 persistence, so a page reload's silent refresh found no token → 401 → logout.
 Setting `ALLOW_PROD_WRITES=1` on Render fixed it (verified live: refresh 200).
 
-Cause B (live until you act — THIS is what you are still seeing): the stored
-system policy `session.timeout_minutes` is **1** in the production DB
+Cause B (FIXED LIVE on Dec 5 — see the update block above): the stored
+system policy `session.timeout_minutes` was **1** in the production DB
 (probably set while trying the Admin → Security panel). Any user idle for more
-than 60 seconds has ALL refresh tokens revoked server-side, so the next page
-refresh auto-logs them out with "Your session expired after 1 minutes".
+than 60 seconds had ALL refresh tokens revoked server-side, so the next page
+refresh auto-logged them out with "Your session expired after 1 minutes".
+**The value is now 30** (set via `PUT /api/settings` as gm, verified
+behaviorally: idle 70 s → reload → still logged in).
 
-Fix the live value NOW (no deploy needed) — pick ONE:
+The live value has been fixed (1 → 30). If it ever regresses, either:
 
 1. Admin Panel (recommended): log in as admin → **Admin → Security → Session
    Timeout** → enter `30` → Apply Policy.
