@@ -1,0 +1,961 @@
+diff --git a/.env.example b/.env.example
+index 59347a4..841b4b3 100755
+--- a/.env.example
++++ b/.env.example
+@@ -15,9 +15,22 @@
+ # scripts/lib/db-url.js, but keep it in the URL so operator scripts and
+ # one-off shells are safe too. Works for BOTH pooler modes (6543 transaction,
+ # 5432 session) — session mode also loses statements on backend recycle.
++#
++# ⚠️  POOLER HOSTS MIGRATE: the aws-0 / aws-1 prefix (and region) differ per
++# project and CHANGE over time — Supabase moves projects between poolers.
++# Always copy the CURRENT string from the dashboard, never from memory or an
++# old deploy. A stale host still resolves and accepts TCP, then rejects with
++# `FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found` BEFORE auth —
++# the remedy is the fresh host (e.g. aws-0 → aws-1), not credentials.
++#
++# The app self-heals this at boot: scripts/lib/db-host-heal.js probes the
++# host family with a credential-free startup message (tenant lookup precedes
++# auth) and remaps DATABASE_URL to the family that still has the tenant
++# (see /api/debug → db.host_heal). The env var should still be refreshed
++# from the dashboard when convenient. Opt-out: DB_HOST_HEAL=false.
+ 
+ # Supabase PostgreSQL — Pooled connection (via Supavisor, for runtime)
+-# Format: postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=7&connect_timeout=15&pool_timeout=15
++# Format: postgresql://postgres.[project-ref]:[password]@aws-N-[region].pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=7&connect_timeout=15&pool_timeout=15
+ DATABASE_URL=postgresql://postgres.xxxx:password@aws-0-us-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=7&connect_timeout=15&pool_timeout=15
+ 
+ # Supabase PostgreSQL — Direct connection (for prisma migrate, db push)
+diff --git a/render.yaml b/render.yaml
+index 7eefbc8..d059b11 100755
+--- a/render.yaml
++++ b/render.yaml
+@@ -25,8 +25,14 @@ services:
+       # Set these manually from Supabase Dashboard → Settings → Database
+       - key: DATABASE_URL
+         sync: false
+-        # Pooled connection via Supavisor (port 6543)
+-        # Value: postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres
++        # Pooled connection via Supavisor (port 6543).
++        # Value: postgresql://postgres.[ref]:[pw]@aws-N-[region].pooler.supabase.com:6543/postgres?pgbouncer=true
++        # NOTE: the aws-N family prefix changes over time (Supabase migrates
++        # poolers) — copy the CURRENT string from the dashboard. A stale host
++        # fails with "tenant/user postgres.<ref> not found" BEFORE auth; the
++        # app self-heals this at boot (scripts/lib/db-host-heal.js probes the
++        # family and remaps DATABASE_URL in-process), but refresh the env var
++        # when convenient. Opt-out: DB_HOST_HEAL=false.
+       - key: DATABASE_DIRECT_URL
+         sync: false
+         # Direct connection for migrations (port 5432)
+diff --git a/scripts/auto-seed.js b/scripts/auto-seed.js
+index 216b937..96a0abe 100755
+--- a/scripts/auto-seed.js
++++ b/scripts/auto-seed.js
+@@ -93,4 +93,16 @@ const p = new PrismaClient();
+   }
+ }
+ 
+-main()
++// ── Stale-pooler-host heal pre-step (see scripts/lib/db-host-heal.js) ──
++// Heals process.env.DATABASE_URL BEFORE the count-check script and the
++// seed child spawn with the inherited environment. Non-fatal: an
++// inconclusive probe keeps the configured host.
++require('./lib/db-host-heal.js')
++  .healProcessEnvDatabaseUrl()
++  .catch(err => {
++    console.error(
++      '[auto-seed] Host-heal pre-step failed (continuing):',
++      err instanceof Error ? err.message : String(err),
++    )
++  })
++  .then(() => main())
+diff --git a/scripts/db-push-force.js b/scripts/db-push-force.js
+index ec40df1..56d184c 100755
+--- a/scripts/db-push-force.js
++++ b/scripts/db-push-force.js
+@@ -157,4 +157,20 @@ function main() {
+   console.error('[db-push-force] and Admin → System Health → Database Schema can audit + repair on demand.')
+ }
+ 
+-main()
++// ── Stale-pooler-host heal pre-step ────────────────────────────────────
++// Supabase migrates poolers between host families (aws-0 → aws-1 …). The
++// stale host resolves and accepts TCP, then fails the tenant lookup
++// BEFORE auth — every candidate below would die with "tenant/user
++// postgres.<ref> not found". Probe the family first (no credentials are
++// sent — the tenant lookup precedes auth) and rewrite
++// process.env.DATABASE_URL when a sibling family has the tenant.
++// Non-fatal by design: an inconclusive probe keeps the configured host.
++require('./lib/db-host-heal.js')
++  .healProcessEnvDatabaseUrl()
++  .catch(err => {
++    console.error(
++      '[db-push-force] Host-heal pre-step failed (continuing):',
++      err instanceof Error ? err.message : String(err),
++    )
++  })
++  .then(() => main())
+diff --git a/scripts/lib/db-host-heal.d.ts b/scripts/lib/db-host-heal.d.ts
+new file mode 100644
+index 0000000..e67add4
+--- /dev/null
++++ b/scripts/lib/db-host-heal.d.ts
+@@ -0,0 +1,59 @@
++/**
++ * Type declarations for scripts/lib/db-host-heal.js — the Supavisor
++ * pooler-host family self-heal (shared by app + operator scripts).
++ * See scripts/lib/db-host-heal.js for the full rationale.
++ */
++
++export type SupavisorProbeVerdict =
++  | 'tenant-found'
++  | 'tenant-not-found'
++  | 'unreachable'
++  | 'inconclusive'
++
++export interface SupavisorProbeOptions {
++  host: string
++  port?: number | string
++  username: string
++  database?: string
++  timeoutMs?: number
++}
++
++export interface SupavisorProbeResult {
++  verdict: SupavisorProbeVerdict
++  message?: string
++}
++
++/** Verdict of one heal attempt — safe to log/cache/expose (no secrets). */
++export interface DbHostHealResult {
++  changed: boolean
++  staleDetected: boolean
++  fromHost: string | null
++  toHost: string | null
++  reason: string
++  /** Present ONLY when changed — carries credentials; for
++   *  process.env rewrites only, never to be logged or cached. */
++  url?: string
++}
++
++/** Cached per-process heal state on globalThis (getDbHostHealInfo). */
++export interface DbHostHealInfo {
++  done: boolean
++  at: number
++  changed: boolean
++  staleDetected: boolean
++  fromHost: string | null
++  toHost: string | null
++  reason: string
++}
++
++export function parseSupavisorHost(host: string): { family: number; region: string } | null
++
++export function supavisorCandidateHosts(host: string): string[]
++
++export function isTenantNotFoundError(message: string): boolean
++
++export function probeSupavisorTenant(options: SupavisorProbeOptions): Promise<SupavisorProbeResult>
++
++export function healStalePoolerUrl(url: string, options?: { timeoutMs?: number }): Promise<DbHostHealResult>
++
++export function healProcessEnvDatabaseUrl(options?: { timeoutMs?: number }): Promise<DbHostHealInfo>
+diff --git a/scripts/lib/db-host-heal.js b/scripts/lib/db-host-heal.js
+new file mode 100644
+index 0000000..e4713ba
+--- /dev/null
++++ b/scripts/lib/db-host-heal.js
+@@ -0,0 +1,401 @@
++/**
++ * db-host-heal.js — Supavisor pooler-host family self-heal.
++ *
++ * SINGLE SOURCE OF TRUTH for surviving Supabase pooler migrations, shared
++ * by the app runtime (via src/lib/db-host-heal.ts → instrumentation) and
++ * the plain-Node boot scripts (db-push-force.js, auto-seed.js) so the
++ * defense cannot drift between app and tools — same contract as
++ * scripts/lib/db-url.js.
++ *
++ * WHY THIS EXISTS
++ * ───────────────
++ * Supabase migrates projects between Supavisor host families
++ * (aws-0-ap-south-1 → aws-1-ap-south-1 …). The OLD host keeps resolving
++ * and accepting TCP, but fails the tenant lookup BEFORE authentication:
++ *
++ *   FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found
++ *
++ * A deployment whose DATABASE_URL still names the old family therefore
++ * looks "half-up" — every TCP connect succeeds, every query dies. The
++ * remedy is the new host; this module finds it WITHOUT credentials:
++ *
++ *   1. Parse the pooler family (aws-<N>-<region>) from the URL host.
++ *   2. Probe the CURRENT host with the PG wire-protocol StartupMessage —
++ *      Supavisor resolves the tenant from the `user` parameter BEFORE
++ *      auth, so a live tenant answers with an Authentication challenge
++ *      ('R' — SASL/MD5/…), a missing one with an ErrorResponse
++ *      ('E' … "tenant/user … not found"). NO password is ever sent.
++ *   3. When the current host explicitly rejected the tenant, probe the
++ *      sibling families in parallel and swap the host of DATABASE_URL —
++ *      credentials, port and query params are preserved verbatim.
++ *
++ * Deliberately conservative:
++ *   - ONLY remaps when the current host answered "tenant/user … not
++ *     found". Timeout/DNS/other errors leave the URL untouched
++ *     (ambiguous ≠ migrated).
++ *   - Skips non-pooler-family URLs (direct db.<ref>.supabase.co, SQLite,
++ *     other hosts) — this failure class cannot occur there.
++ *   - Opt-out: DB_HOST_HEAL=false disables the mechanism entirely.
++ *
++ * Zero dependencies (net/tls are required lazily, inside the probe, so
++ * importing this module stays cheap for bundlers). Plain CommonJS with
++ * explicit exports — importable from require(), ESM import and TS
++ * (typed via db-host-heal.d.ts), mirroring db-url.js.
++ */
++
++'use strict'
++
++/** Pooler host family shape: aws-<N>-<region>.pooler.supabase.com */
++var POOLER_FAMILY_RE = /^aws-(\d+)-([a-z0-9-]+)\.pooler\.supabase\.com$/i
++
++/** Highest family index to probe. Nonexistent families fail DNS-fast. */
++var MAX_FAMILY = 3
++
++/** Per-host probe budget. Total boot cost stays < 2 × this (sequential
++ * current-host probe, then parallel candidates). */
++var DEFAULT_TIMEOUT_MS = 4000
++
++/** Raw server message for the failure class this module heals:
++ *  "(ENOTFOUND) tenant/user postgres.<ref> not found" */
++var TENANT_NOT_FOUND_RE = /tenant\s*\/\s*user\s+\S+\s+not found/i
++
++/**
++ * Parse a Supavisor pooler host into { family, region } — or null for
++ * anything else (direct db.<ref>.supabase.co, foreign hosts, garbage).
++ */
++function parseSupavisorHost(host) {
++  if (typeof host !== 'string') return null
++  var m = POOLER_FAMILY_RE.exec(host.toLowerCase())
++  if (!m) return null
++  return { family: parseInt(m[1], 10), region: m[2] }
++}
++
++/**
++ * Sibling pooler hosts to probe when the configured host goes stale:
++ * every OTHER family index (ascending), same region. Families that do
++ * not exist fail DNS resolution in milliseconds and are skipped.
++ */
++function supavisorCandidateHosts(host) {
++  var parsed = parseSupavisorHost(host)
++  if (!parsed) return []
++  var out = []
++  for (var i = 0; i <= MAX_FAMILY; i++) {
++    if (i === parsed.family) continue
++    out.push('aws-' + i + '-' + parsed.region + '.pooler.supabase.com')
++  }
++  return out
++}
++
++/** Does a raw ErrorResponse message mean "no such tenant on this pooler"? */
++function isTenantNotFoundError(message) {
++  return typeof message === 'string' && TENANT_NOT_FOUND_RE.test(message)
++}
++
++/**
++ * Probe one Supavisor host for the tenant — WITHOUT credentials.
++ *
++ * Wire protocol: SSLRequest → (TLS upgrade if 'S') → StartupMessage with
++ * only user/database → read the FIRST response message, then hang up.
++ * Tenant lookup precedes auth, so the verdict is available before any
++ * password would be needed:
++ *
++ *   resolves { verdict: 'tenant-found',     message: undefined }
++ *            { verdict: 'tenant-not-found', message: raw server text }
++ *            { verdict: 'unreachable',      message: network error }
++ *            { verdict: 'inconclusive',      message: why }
++ *
++ * TLS note: the probe socket skips certificate verification on purpose —
++ * it transmits NO secrets (no password ever leaves this process) and a
++ * MITM could at worst lie about the tenant state; the real Prisma
++ * connection still verifies TLS through its own URL parameters.
++ */
++function probeSupavisorTenant(options) {
++  var host = options.host
++  var port = Number(options.port) || 5432
++  var username = options.username
++  var database = options.database || 'postgres'
++  var timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS
++
++  return new Promise(function (resolve) {
++    var net = require('net')
++    var tls = require('tls')
++
++    var settled = false
++    var socket = null
++
++    function finish(verdict, message) {
++      if (settled) return
++      settled = true
++      clearTimeout(timer)
++      try {
++        if (socket) socket.destroy()
++      } catch (e) {
++        /* already closed */
++      }
++      resolve({ verdict: verdict, message: message })
++    }
++
++    var timer = setTimeout(function () {
++      finish('unreachable', 'probe timeout after ' + timeoutMs + 'ms')
++    }, timeoutMs)
++
++    // ── PG wire protocol pieces ─────────────────────────────────────
++    function buildStartupMessage() {
++      var params = Buffer.from(
++        'user\0' + username + '\0database\0' + database + '\0\0',
++        'utf8',
++      )
++      var head = Buffer.alloc(8)
++      head.writeInt32BE(8 + params.length, 0) // length includes itself
++      head.writeInt32BE(196608, 4) // protocol 3.0
++      return Buffer.concat([head, params])
++    }
++    var SSL_REQUEST = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])
++
++    /** Extract the 'M' (Message) field from an ErrorResponse payload. */
++    function parseErrorMessage(payload) {
++      var i = 0
++      while (i < payload.length && payload[i] !== 0) {
++        var code = String.fromCharCode(payload[i])
++        var end = payload.indexOf(0, i + 1)
++        if (end === -1) break
++        if (code === 'M') return payload.toString('utf8', i + 1, end)
++        i = end + 1
++      }
++      return ''
++    }
++
++    function readStartupReply(sock) {
++      sock.on('data', function (chunk) {
++        if (!chunk || chunk.length === 0) return
++        var type = String.fromCharCode(chunk[0])
++        if (type === 'R') {
++          // AuthenticationSASL / MD5 / … — the tenant was FOUND; the
++          // server is asking for credentials we never send.
++          finish('tenant-found')
++        } else if (type === 'E') {
++          var len = chunk.length >= 5 ? chunk.readInt32BE(1) : 0
++          var msg = parseErrorMessage(chunk.subarray(5, 1 + len))
++          finish(isTenantNotFoundError(msg) ? 'tenant-not-found' : 'inconclusive', msg)
++        } else {
++          finish('inconclusive', 'unexpected message type "' + type + '"')
++        }
++      })
++      sock.on('close', function () {
++        finish('unreachable', 'connection closed before reply')
++      })
++      sock.on('error', function (err) {
++        finish('unreachable', err.message)
++      })
++    }
++
++    socket = net.connect({ host: host, port: port })
++    socket.on('error', function (err) {
++      finish('unreachable', err.message)
++    })
++    socket.on('connect', function () {
++      socket.write(SSL_REQUEST)
++    })
++    socket.on('data', function onSSLReply(chunk) {
++      socket.removeListener('data', onSSLReply)
++      if (!chunk || chunk.length === 0) return
++      var wants = String.fromCharCode(chunk[0])
++      if (wants === 'S') {
++        var tlsSock = tls.connect({ socket: socket, servername: host, rejectUnauthorized: false })
++        tlsSock.on('error', function (err) {
++          finish('unreachable', 'TLS: ' + err.message)
++        })
++        tlsSock.on('secure', function () {
++          tlsSock.write(buildStartupMessage())
++          readStartupReply(tlsSock)
++        })
++      } else if (wants === 'N') {
++        socket.write(buildStartupMessage())
++        readStartupReply(socket)
++      } else {
++        finish('inconclusive', 'unexpected SSL reply "' + wants + '"')
++      }
++    })
++  })
++}
++
++/** Host-swap a URL, preserving credentials, port, path and query params. */
++function swapUrlHost(url, newHost) {
++  var u = new URL(url)
++  u.hostname = newHost
++  return u.toString()
++}
++
++function skipped(reason) {
++  return { changed: false, staleDetected: false, fromHost: null, toHost: null, reason: reason }
++}
++
++/**
++ * Heal a DATABASE_URL whose pooler host family has migrated.
++ *
++ * Returns { changed, staleDetected, fromHost, toHost, reason, url? } —
++ * `url` (present only when changed) carries credentials: it is for
++ * process.env rewrites ONLY and must never be logged or cached.
++ *
++ * NEVER throws: any internal failure degrades to an unchanged result.
++ */
++async function healStalePoolerUrl(url, options) {
++  options = options || {}
++  var timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS
++
++  if (!url || typeof url !== 'string' || !/^postgres(ql)?:\/\//.test(url)) {
++    return skipped('not a PostgreSQL URL')
++  }
++  var u
++  try {
++    u = new URL(url)
++  } catch (e) {
++    return skipped('unparseable URL')
++  }
++
++  var host = u.hostname
++  var parsed = parseSupavisorHost(host)
++  if (!parsed) {
++    return skipped('not a Supavisor pooler-family host: ' + host + ' (direct hosts have no family migrations)')
++  }
++  var port = u.port || '5432'
++  var username
++  try {
++    username = decodeURIComponent(u.username || '')
++  } catch (e) {
++    username = u.username || ''
++  }
++  var database = u.pathname && u.pathname.length > 1 ? u.pathname.slice(1) : 'postgres'
++
++  // 1. Probe the CONFIGURED host first.
++  var current = await probeSupavisorTenant({
++    host: host,
++    port: port,
++    username: username,
++    database: database,
++    timeoutMs: timeoutMs,
++  })
++
++  if (current.verdict === 'tenant-found') {
++    return { changed: false, staleDetected: false, fromHost: host, toHost: null, reason: 'host healthy (tenant found)' }
++  }
++
++  if (current.verdict !== 'tenant-not-found') {
++    // Timeout / DNS blip / throttling / unknown server error — a guess
++    // here could point production at the WRONG pooler. Stay conservative.
++    return {
++      changed: false,
++      staleDetected: false,
++      fromHost: host,
++      toHost: null,
++      reason:
++        'probe inconclusive on ' + host + ' (' + current.verdict +
++        (current.message ? ': ' + current.message : '') + ')',
++    }
++  }
++
++  // 2. Stale confirmed — the tenant lookup failed BEFORE auth. Probe the
++  //    sibling families in parallel; DNS-nonexistent ones drop out fast.
++  var candidates = supavisorCandidateHosts(host)
++  var results = await Promise.all(
++    candidates.map(function (c) {
++      return probeSupavisorTenant({
++        host: c,
++        port: port,
++        username: username,
++        database: database,
++        timeoutMs: timeoutMs,
++      })
++    }),
++  )
++
++  for (var i = 0; i < candidates.length; i++) {
++    if (results[i].verdict === 'tenant-found') {
++      var toHost = candidates[i]
++      return {
++        changed: true,
++        staleDetected: true,
++        fromHost: host,
++        toHost: toHost,
++        reason: 'tenant moved: ' + host + ' → ' + toHost + ' (Supavisor family migration); URL healed in-process',
++        url: swapUrlHost(url, toHost),
++      }
++    }
++  }
++
++  return {
++    changed: false,
++    staleDetected: true,
++    fromHost: host,
++    toHost: null,
++    reason:
++      'stale host confirmed, but no sibling family (aws-0…' + MAX_FAMILY + ' in ' + parsed.region +
++      ') has the tenant — the project may be paused or deleted; copy the current connection string from the Supabase dashboard',
++  }
++}
++
++/**
++ * Heal process.env.DATABASE_URL IN PLACE — the app-runtime and boot-script
++ * entrypoint. Runs once per process; the verdict (safe fields only, never
++ * the URL) is cached on globalThis for diagnostics (getDbHostHealInfo in
++ * src/lib/db-host-heal.ts) so repeated calls never re-probe.
++ *
++ * The result NEVER contains the URL — safe to log, cache and expose on
++ * /api/debug. Non-fatal by design: every failure path returns an
++ * unchanged env.
++ */
++async function healProcessEnvDatabaseUrl(options) {
++  var g = globalThis
++  var cache = g.__dbHostHeal
++  if (cache && cache.done) return cache
++
++  function setCache(result) {
++    g.__dbHostHeal = {
++      done: true,
++      at: Date.now(),
++      changed: result.changed,
++      staleDetected: result.staleDetected,
++      fromHost: result.fromHost,
++      toHost: result.toHost,
++      reason: result.reason,
++    }
++    return g.__dbHostHeal
++  }
++
++  if (process.env.DB_HOST_HEAL === 'false') {
++    return setCache(skipped('disabled (DB_HOST_HEAL=false)'))
++  }
++
++  var url = process.env.DATABASE_URL || ''
++  if (!url) return setCache(skipped('DATABASE_URL not set'))
++
++  var result
++  try {
++    result = await healStalePoolerUrl(url, options)
++  } catch (err) {
++    return setCache(skipped('heal failed: ' + (err && err.message ? err.message : String(err))))
++  }
++
++  if (result.changed && result.url) {
++    process.env.DATABASE_URL = result.url
++    console.log(
++      '[db-host-heal] Supavisor tenant moved: ' + result.fromHost + ' → ' + result.toHost +
++      ' — DATABASE_URL healed in-process (update the deployment env var when convenient)',
++    )
++  } else if (result.staleDetected) {
++    console.warn('[db-host-heal] Stale pooler host detected but NOT healed — ' + result.reason)
++  }
++  // Healthy and inconclusive outcomes stay silent (a no-op boot is silent
++  // by convention); the reason is always available via the cache for
++  // /api/debug.
++
++  return setCache(result)
++}
++
++// Explicit per-name exports keep cjs-module-lexer happy for ESM importers.
++module.exports.parseSupavisorHost = parseSupavisorHost
++module.exports.supavisorCandidateHosts = supavisorCandidateHosts
++module.exports.isTenantNotFoundError = isTenantNotFoundError
++module.exports.probeSupavisorTenant = probeSupavisorTenant
++module.exports.healStalePoolerUrl = healStalePoolerUrl
++module.exports.healProcessEnvDatabaseUrl = healProcessEnvDatabaseUrl
+diff --git a/src/app/api/debug/route.ts b/src/app/api/debug/route.ts
+index 23a15e8..3f0f671 100755
+--- a/src/app/api/debug/route.ts
++++ b/src/app/api/debug/route.ts
+@@ -1,5 +1,7 @@
+ import { NextResponse } from 'next/server'
+ import { db, isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
++import { isStaleDbHostError, STALE_DB_HOST_FIX, PREPARED_STATEMENT_LOST_FIX } from '@/lib/api-error-detail'
++import { getDbHostHealInfo } from '@/lib/db-host-heal'
+ import { requireAuth } from '@/lib/security/auth-helpers'
+ 
+ // GET /api/debug — Diagnose deployment issues (admin only)
+@@ -31,12 +33,19 @@ export async function GET(request: Request) {
+         // scripts / one-off shells read the RAW URL) is prepared-statement-safe
+         // on Supavisor. `prepare=false` is a postgres.js parameter — NOT a
+         // Prisma one; the Prisma remedy is pgbouncer=true (simple protocol).
++        //
++        // Host family (aws-0/aws-1 …) is surfaced — NOT secret — because
++        // Supabase migrates poolers: a URL pinned to an old family resolves
++        // and accepts TCP, then fails the tenant lookup with
++        // "tenant/user postgres.<ref> not found" BEFORE auth. Comparing this
++        // line with Supabase Dashboard → Settings → Database spots it fast.
+         const hasPgbouncer = value.includes('pgbouncer=')
+         const port = value.match(/:(\d+)\//)?.[1]
++        const host = value.match(/@([^:@/]+)(?::\d+)?\//)?.[1] ?? '(not parsed)'
+         checks.push({
+           name: key,
+           ok: hasPgbouncer,
+-          detail: `port=${port}, pgbouncer=${hasPgbouncer} (app runtime self-heals via @/lib/db-url; scripts read the raw URL — set it at the source)`,
++          detail: `host=${host}, port=${port}, pgbouncer=${hasPgbouncer} (app runtime self-heals via @/lib/db-url; scripts read the raw URL — set it at the source)`,
+         })
+       } else if (key === 'DIRECT_URL') {
+         const port = value.match(/:(\d+)\//)?.[1]
+@@ -55,7 +64,25 @@ export async function GET(request: Request) {
+     }
+   }
+ 
+-  // 2. Test DB connection
++  // 2. Pooler-host heal state (informational — aws-0 → aws-1 family
++  //    migrations). The boot sequence probes the host family with a
++  //    credential-free startup message and remaps DATABASE_URL when the
++  //    tenant moved (scripts/lib/db-host-heal.js). Hosts and reason only —
++  //    never the URL, never credentials.
++  const heal = getDbHostHealInfo()
++  checks.push({
++    name: 'db.host_heal',
++    ok: !heal || heal.changed || !heal.staleDetected,
++    detail: heal
++      ? heal.changed
++        ? `healed ${heal.fromHost} → ${heal.toHost} at boot (${new Date(heal.at).toISOString()}) — refresh the deployment env var when convenient`
++        : heal.staleDetected
++          ? `stale host detected but NOT healed: ${heal.reason}`
++          : `not needed (${heal.reason})`
++      : 'not run in this process yet',
++  })
++
++  // 3. Test DB connection
+   try {
+     const userCount = await db.authUser.count()
+     checks.push({
+@@ -69,11 +96,13 @@ export async function GET(request: Request) {
+     checks.push({
+       name: 'db.connect',
+       ok: false,
+-      detail: msg.substring(0, 200),
++      detail: isStaleDbHostError(err)
++        ? `${STALE_DB_HOST_FIX} — raw: ${msg.substring(0, 120)}`
++        : msg.substring(0, 200),
+     })
+   }
+ 
+-  // 3. Check Supabase config (read-only — no hardcoded passwords, no sign-in attempt)
++  // 4. Check Supabase config (read-only — no hardcoded passwords, no sign-in attempt)
+   const hasSupabaseUrl = !!process.env.NEXT_PUBLIC_SUPABASE_URL
+   const hasSupabaseKey = !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+   checks.push({
+@@ -82,7 +111,7 @@ export async function GET(request: Request) {
+     detail: `URL=${hasSupabaseUrl}, Key=${hasSupabaseKey}`,
+   })
+ 
+-  // 4. Check if admin user exists in AuthUser table
++  // 5. Check if admin user exists in AuthUser table
+   try {
+     const adminUser = await db.authUser.findFirst({
+       where: { role: 'admin', active: true },
+@@ -113,12 +142,20 @@ export async function GET(request: Request) {
+ 
+   const allOk = checks.every((c) => c.ok)
+ 
++  // Diagnosis for the two Supavisor failure classes seen in production:
++  // 26000 (missing pgbouncer=true) and the stale-pooler-host ENOTFOUND
++  // (tenant lookup fails before auth — the host family moved or the
++  // project is paused). One surface, both remedies.
++  const dbConnect = checks.find((c) => c.name === 'db.connect')
++  const hint = dbConnect && !dbConnect.ok && isStaleDbHostError(dbConnect.detail)
++    ? `${STALE_DB_HOST_FIX} (compare the host above with Supabase Dashboard → Project Settings → Database → Connection string).`
++    : `If db.connect fails with SQLSTATE 26000 "prepared statement does not exist" (Supavisor/PgBouncer + Prisma): ${PREPARED_STATEMENT_LOST_FIX}.`
++
+   return NextResponse.json(
+     {
+       status: allOk ? 'ok' : 'error',
+       checks,
+-      hint:
+-        'If db.connect fails with SQLSTATE 26000 "prepared statement does not exist" (Supavisor/PgBouncer + Prisma), append ?pgbouncer=true to DATABASE_URL — the app runtime self-heals via @/lib/db-url, but operator scripts read the raw URL. See scripts/lib/db-url.js.',
++      hint,
+     },
+     { status: allOk ? 200 : 500 }
+   )
+diff --git a/src/app/api/health/route.ts b/src/app/api/health/route.ts
+index 8303538..dfcb63e 100755
+--- a/src/app/api/health/route.ts
++++ b/src/app/api/health/route.ts
+@@ -3,6 +3,7 @@ import { existsSync } from 'fs'
+ import { join } from 'path'
+ import { hasPostgresConfigured, hasDatabaseConfigured } from '@/lib/env'
+ import { isPoolTimeoutError, poolTimeoutResponse } from '@/lib/db'
++import { isStaleDbHostError, STALE_DB_HOST_FIX } from '@/lib/api-error-detail'
+ 
+ // Cache DB check for 2 minutes (Render health checks every ~15-30s)
+ let _lastCheck: { ok: boolean; detail: string; ts: number } | null = null
+@@ -102,7 +103,14 @@ export async function GET() {
+       } catch (e: unknown) {
+         if (isPoolTimeoutError(e)) return poolTimeoutResponse()
+         const msg = e instanceof Error ? e.message : String(e)
+-        _lastCheck = { ok: false, detail: msg.slice(0, 200), ts: now }
++        // Stale DATABASE_URL host (Supavisor tenant not found / unresolvable
++        // host): surface the remedy, not just the raw FATAL — the health probe
++        // is often the only reachable surface on a broken deployment.
++        _lastCheck = {
++          ok: false,
++          detail: isStaleDbHostError(e) ? `${STALE_DB_HOST_FIX} — raw: ${msg.slice(0, 120)}` : msg.slice(0, 200),
++          ts: now,
++        }
+       }
+     }
+     checks.push({ name: 'db.connect', ok: _lastCheck.ok, detail: _lastCheck.detail })
+diff --git a/src/instrumentation-node.ts b/src/instrumentation-node.ts
+index 035579c..f6f7dc7 100644
+--- a/src/instrumentation-node.ts
++++ b/src/instrumentation-node.ts
+@@ -16,6 +16,33 @@
+  */
+ 
+ export async function registerNode(): Promise<void> {
++  // ── Supavisor stale-pooler-host heal (aws-0 → aws-1 family migrations) ──
++  // MUST run before any PrismaClient exists. Supabase migrates projects
++  // between pooler host families; the stale host still resolves and
++  // accepts TCP, then fails the tenant lookup BEFORE auth — every query
++  // dies with "tenant/user postgres.<ref> not found". The heal probes the
++  // family with a credential-free startup message (tenant lookup precedes
++  // auth) and rewrites process.env.DATABASE_URL in place when a sibling
++  // family still has the tenant. All later consumers — schema sync,
++  // request handlers, the db-guard audit client, the spawned mesh — read
++  // the env lazily at first construction. See scripts/lib/db-host-heal.js.
++  try {
++    const { healProcessEnvDatabaseUrl } = await import('@/lib/db-host-heal')
++    const heal = await healProcessEnvDatabaseUrl()
++    if (heal.changed) {
++      console.log(
++        `[startup] Supavisor pooler host healed: ${heal.fromHost} → ${heal.toHost} — DATABASE_URL rewritten in-process (update the deployment env var when convenient)`,
++      )
++    } else if (heal.staleDetected) {
++      console.warn(`[startup] ⚠️  Stale pooler host, not healed: ${heal.reason}`)
++    }
++  } catch (err) {
++    console.warn(
++      '[startup] DB host heal skipped:',
++      err instanceof Error ? err.message : String(err),
++    )
++  }
++
+   // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
+   // The dev-wrapper.js handles env override before the server starts.
+   // This is a runtime fallback using a server-only dynamic import.
+diff --git a/src/lib/api-error-detail.ts b/src/lib/api-error-detail.ts
+index 903ca18..f31e357 100644
+--- a/src/lib/api-error-detail.ts
++++ b/src/lib/api-error-detail.ts
+@@ -20,6 +20,26 @@
+ const SCHEMA_ERROR_RE =
+   /P2021|P2022|P2023|P2024|42P01|42703|does not exist|Unknown (field|argument|table)|no such (table|column)/i
+ 
++/** Error signature: Supavisor knows no such tenant — the pooler host in
++ *  DATABASE_URL no longer serves this project. Raised BEFORE authentication
++ *  when Supabase migrates a project's pooler (aws-0 → aws-1 …), the project
++ *  is paused/deleted, or the ref in the user name is mistyped:
++ *  `FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found` */
++const STALE_POOLER_HOST_RE = /tenant\s*\/\s*user\s+\S+\s+not found/i
++
++/** Error signature: the database host itself does not resolve (typo'd or
++ *  decommissioned hostname in DATABASE_URL). Node emits `getaddrinfo
++ *  ENOTFOUND <host>` — two tokens, no code word between them. */
++const UNRESOLVABLE_DB_HOST_RE = /getaddrinfo\s+ENOTFOUND/i
++
++/** Error signature: a pooler (Supavisor transaction mode, or a session-mode
++ *  backend recycle) dropped Prisma's cached named prepared statements —
++ *  SQLSTATE 26000. Must be tested BEFORE the schema-drift class: the
++ *  message contains "does not exist", but the remedy is pgbouncer=true,
++ *  NOT schema repair. */
++const PREPARED_STATEMENT_LOST_RE =
++  /prepared statement\s+"?\w+"?\s+does not exist|SQLSTATE\s+26000/i
++
+ /** Strip ANSI escape codes Prisma sometimes embeds in messages */
+ function stripAnsi(s: string): string {
+   return s.replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
+@@ -93,6 +113,29 @@ export function sanitizeErrorText(text: string, max = 240): string {
+   return sanitizeInvocation(stripSql(stripAnsi(text))).trim().slice(0, max)
+ }
+ 
++/** True when the error means the DATABASE_URL host is stale or wrong:
++ *  Supavisor "tenant/user … not found" (pooler migration / paused project /
++ *  mistyped ref) or a getaddrinfo ENOTFOUND (unresolvable host). */
++export function isStaleDbHostError(err: unknown): boolean {
++  const raw = err instanceof Error ? err.message : String(err)
++  return STALE_POOLER_HOST_RE.test(raw) || UNRESOLVABLE_DB_HOST_RE.test(raw)
++}
++
++/** One remediation for both host-shaped failures — shared by the API error
++ *  enricher, /api/debug and /api/health so every surface says the same thing. */
++export const STALE_DB_HOST_FIX =
++  'the database host in DATABASE_URL is stale — Supabase migrates poolers ' +
++  '(e.g. aws-0 → aws-1) and paused/deleted projects also drop their tenant; copy the current ' +
++  'connection string from Supabase Dashboard → Project Settings → Database into the ' +
++  'deployment env, then redeploy'
++
++/** Remediation for the prepared-statement class (SQLSTATE 26000) — shared
++ *  with /api/debug so the hint and the client-facing fix never drift. */
++export const PREPARED_STATEMENT_LOST_FIX =
++  "the transaction-mode pooler breaks Prisma's named prepared statements — keep " +
++  '?pgbouncer=true on the pooled DATABASE_URL (the app runtime self-heals via ' +
++  '@/lib/db-url, but operator scripts read the raw URL — see scripts/lib/db-url.js)'
++
+ /**
+  * Enrich a generic 500 fallback message with the underlying error detail
+  * and a concrete remedy hint when the error looks like schema drift.
+@@ -106,6 +149,14 @@ export function withErrorDetail(fallback: string, err: unknown): string {
+   if (!detail) return fallback
+ 
+   const base = `${fallback} — ${detail}`
++  // Order matters: 26000 contains "does not exist" (schema-drift shape) and
++  // both host classes precede everything — most specific remedy first.
++  if (isStaleDbHostError(err)) {
++    return `${base} · Fix: ${STALE_DB_HOST_FIX}.`
++  }
++  if (PREPARED_STATEMENT_LOST_RE.test(raw)) {
++    return `${base} · Fix: ${PREPARED_STATEMENT_LOST_FIX}.`
++  }
+   if (SCHEMA_ERROR_RE.test(raw)) {
+     return (
+       `${base} · Fix: the database schema is out of sync with the app — ` +
+diff --git a/src/lib/db-host-heal.ts b/src/lib/db-host-heal.ts
+new file mode 100644
+index 0000000..677c8bc
+--- /dev/null
++++ b/src/lib/db-host-heal.ts
+@@ -0,0 +1,40 @@
++/**
++ * Supavisor pooler-host family self-heal (stale aws-N pooler hosts).
++ *
++ * Canonical implementation: scripts/lib/db-host-heal.js (zero-dep
++ * CommonJS) — deliberately shared with the plain-Node boot scripts
++ * (db-push-force.js, auto-seed.js) so pooler-family migrations are
++ * survived identically by the app runtime and the operator tooling.
++ *
++ * What it prevents: Supabase migrates projects between pooler host
++ * families (aws-0-<region> → aws-1-<region> …). The stale host still
++ * resolves and accepts TCP, then fails the tenant lookup BEFORE auth:
++ * `FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found` — every
++ * query dies while the connection "looks" fine. The heal probes the
++ * host family with a credential-free startup message (tenant lookup
++ * precedes auth) and rewrites process.env.DATABASE_URL to the family
++ * that still has the tenant. See scripts/lib/db-host-heal.js.
++ */
++
++export {
++  parseSupavisorHost,
++  supavisorCandidateHosts,
++  isTenantNotFoundError,
++  probeSupavisorTenant,
++  healStalePoolerUrl,
++  healProcessEnvDatabaseUrl,
++} from '../../scripts/lib/db-host-heal'
++
++import type { DbHostHealInfo } from '../../scripts/lib/db-host-heal'
++
++export type { DbHostHealInfo, DbHostHealResult, SupavisorProbeResult, SupavisorProbeVerdict } from '../../scripts/lib/db-host-heal'
++
++/**
++ * Per-process heal verdict (from globalThis) — safe to expose on
++ * diagnostics surfaces: hosts and reason only, never the URL.
++ * Null until healProcessEnvDatabaseUrl() has run in this process.
++ */
++export function getDbHostHealInfo(): DbHostHealInfo | null {
++  const g = globalThis as unknown as { __dbHostHeal?: DbHostHealInfo }
++  return g.__dbHostHeal ?? null
++}
+diff --git a/src/lib/db.ts b/src/lib/db.ts
+index 2d53e10..c45560b 100755
+--- a/src/lib/db.ts
++++ b/src/lib/db.ts
+@@ -26,6 +26,7 @@ import { PrismaClient } from '@prisma/client'
+ import { NextResponse } from 'next/server'
+ import { createDbGuardExtension } from '@/lib/security/db-guard'
+ import { isPostgresUrl, isSupabaseUrl, normalizeRuntimeDbUrl } from '@/lib/db-url'
++import { getDbHostHealInfo } from '@/lib/db-host-heal'
+ 
+ // ── Safety net: Force-correct DATABASE_URL if system env points to SQLite ──
+ // The dev-wrapper.js handles env override before the server starts.
+@@ -51,6 +52,12 @@ const globalForPrisma = globalThis as unknown as {
+ 
+ let _db: PrismaClient | undefined
+ 
++// The RAW DATABASE_URL the current _db was constructed with. If the env
++// is later rewritten in-process (Supavisor pooler-family heal — see
++// scripts/lib/db-host-heal.js and src/instrumentation-node.ts), the
++// already-built client stays pinned to the stale host and must be rebuilt.
++let _dbUrlUsed: string | undefined
++
+ // ─── Database URL Resolution ──────────────────────────────────────────
+ // DATABASE_URL is set by:
+ //   1. process.env.DATABASE_URL (primary — from .env or production config)
+@@ -144,16 +151,33 @@ const DB_URL = (() => {
+ 
+ // ─── Lazy PrismaClient Initialization ─────────────────────────────────
+ function getDb(): PrismaClient {
++  // ── Live-env heal guard ─────────────────────────────────────────────
++  // The boot-time Supavisor pooler-host heal can rewrite
++  // process.env.DATABASE_URL AFTER this module was first loaded (tenant
++  // moved aws-0 → aws-1 …). A client already constructed stays pinned to
++  // the stale host — rebuild when the env moved underneath it. The heal
++  // swaps only the host; credentials and params are preserved.
++  const liveEnvUrl = process.env.DATABASE_URL || ''
++  if (_db && _dbUrlUsed && liveEnvUrl && liveEnvUrl !== _dbUrlUsed) {
++    const staleClient = _db
++    console.log('[db] DATABASE_URL changed after client init — rebuilding PrismaClient')
++    void staleClient.$disconnect().catch(() => { /* best-effort teardown */ })
++    _db = undefined
++    globalForPrisma.prisma = undefined
++  }
++
+   if (_db) return _db
+ 
+   // Reuse global singleton in development to survive hot-reloads
+   if (globalForPrisma.prisma) {
+     _db = globalForPrisma.prisma
++    _dbUrlUsed = liveEnvUrl || undefined
+     return _db
+   }
+ 
+-  // Ensure URL is set before creating client
+-  const url = DB_URL || resolveDbUrl()
++  // Prefer the LIVE env URL over the module-load capture (DB_URL): the
++  // boot heal may have rewritten it between module load and first use.
++  const url = process.env.DATABASE_URL || DB_URL || resolveDbUrl()
+   if (url) {
+     process.env.DATABASE_URL = url
+   }
+@@ -190,6 +214,8 @@ function getDb(): PrismaClient {
+     globalForPrisma.prisma = _db
+   }
+ 
++  _dbUrlUsed = url
++
+   return _db
+ }
+ 
+@@ -214,6 +240,7 @@ export function getDbDiagnostics() {
+     isSQLite: isSqliteUrl(DB_URL),
+     isPostgres: isPostgresUrl(DB_URL),
+     isSupabase: isSupabaseUrl(DB_URL),
++    hostHeal: getDbHostHealInfo(),
+     dbUrl: DB_URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@'), // redact credentials
+     directUrl: directUrl ? directUrl.replace(/\/\/[^:]+:[^@]+@/, '//***:***@') : '(not set)',
+     envUrl: (process.env.DATABASE_URL || '').replace(/\/\/[^:]+:[^@]+@/, '//***:***@'),
+@@ -228,7 +255,7 @@ export function getDbDiagnostics() {
+  * Returns null if OK, or an error Response if unreachable.
+  */
+ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
+-  const url = DB_URL || resolveDbUrl()
++  const url = process.env.DATABASE_URL || DB_URL
+   if (!url) {
+     return NextResponse.json(
+       {
+@@ -268,7 +295,7 @@ export async function requireDb(_req?: Request): Promise<NextResponse | null> {
+  * Returns null if DATABASE_URL is not configured.
+  */
+ export async function ensureDb(): Promise<PrismaClient | null> {
+-  const url = DB_URL || resolveDbUrl()
++  const url = process.env.DATABASE_URL || DB_URL
+   if (!url) return null
+   return getDb()
+ }
