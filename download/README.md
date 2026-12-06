@@ -96,32 +96,45 @@ to use.
 
 ## How to deploy the fix
 
-The sandbox cannot push to GitHub (credentials were lost — the sandbox git
-has 6 unpushed commits). Apply ONE of:
+The sandbox cannot push to GitHub (no credentials — verified: no
+`~/.git-credentials`, no `~/.netrc`, no `gh` CLI, no SSH keys, no tokens in
+env or repo files; `git push` fails with `could not read Username`). There
+are now **8 unpushed commits**. Apply ONE of:
 
-**Option A — you push from the sandbox** (if you re-add a GitHub token):
-```bash
-cd /home/z/my-project
-git remote get-url origin        # your repo
-git push origin main             # 6 commits, ~everything above
-```
+**Option A — paste a token to the assistant (fastest, no download needed):**
+Create a GitHub Personal Access Token (classic) with **`repo`** scope
+(github.com → Settings → Developer settings → Personal access tokens), paste
+it into the chat, and say "push with this token". The assistant will push
+all 8 commits with it WITHOUT storing it on disk, then you delete/revoke the
+token. A fine-grained token with Contents: Read/Write on `pappumahato98/Project-Neo`
+also works.
 
-**Option B — apply this patch on your machine and push:**
-1. Download `project-neo-auth-speed-session-fix.patch` (this folder).
-2. In your local clone of the same branch:
-   ```bash
-   git am project-neo-auth-speed-session-fix.patch
-   git push
-   ```
-3. Render auto-deploys from GitHub. Wait 3–5 min, then verify:
+**Option B — apply the bundle or patch on your machine and push:**
+1. Download from this folder (pick one):
+   - `project-neo-unpushed.bundle` (102 KB, recommended — exact git objects):
+     ```bash
+     # from your clone of Project-Neo, on main:
+     git fetch /path/to/project-neo-unpushed.bundle main:sandbox-main
+     git merge --ff-only sandbox-main
+     git push
+     ```
+   - `project-neo-all-unpushed-2025-12-05.patch` (427 KB, mailbox format):
+     ```bash
+     git am project-neo-all-unpushed-2025-12-05.patch
+     git push
+     ```
+2. Render auto-deploys from GitHub. Wait 3–5 min, then verify:
    - `https://project-neo-pep5.onrender.com/api/health` → all green
-   - login → refresh the page → you STAY logged in
-   - login timing ~0.7–0.9s warm (was 2–3s)
+   - login timing ~0.7–0.9s warm (was 2–3s measured on Dec 5)
+   - refresh the page repeatedly + idle >1 min → you STAY logged in
+     (session.timeout_minutes was already fixed live to 30 on Dec 5)
 
-The patch contains all 6 unpushed commits:
+The bundle/patch contains all 8 unpushed commits:
 - `9c760a7` self-diagnosing Supavisor failure classes
 - `38b30f6` self-healing Supavisor pooler-host family (aws-0 → aws-1)
 - `32cb95b` patch/docs bookkeeping
 - `0ffd6a8` ALLOW_PROD_WRITES=1 declared in render.yaml
 - `2391937` RFC-6265 cookie attributes + login hot-path slimming
 - `4be21e7` one-roundtrip atomic rate limiting + session-timeout floor
+- `cece3cc` production verification report + deployment instructions
+- `1be0b4b` live-applied session.timeout_minutes fix + verification tooling
