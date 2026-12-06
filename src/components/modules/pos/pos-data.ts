@@ -1323,6 +1323,16 @@ export function usePosAction(pid: string | undefined) {
         ok?: boolean
         billNo?: string | null
         waiter?: string
+        /** CRM Staff profile raised/linked for a new waiter (add_waiter) —
+         *  the Add-waiter dialog flips to this profile view (user request) */
+        profile?: {
+          id: string
+          name: string
+          phone?: string | null
+          email?: string | null
+          category?: string | null
+          createdAt?: string
+        }
         /** rider created by add_delivery_person — auto-selects in the box */
         deliveryPerson?: { id: string; name: string; phone: string | null }
         /** cancellation ticket issued by cancel_item / cancel_order —

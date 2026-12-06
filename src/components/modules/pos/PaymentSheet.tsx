@@ -308,9 +308,18 @@ export function PaymentSheet({
               </DialogDescription>
             </DialogHeader>
 
-            <div className="grid max-h-[75vh] min-h-0 sm:grid-cols-[240px_1fr]">
+            {/* settlement body (user request: mobile/tablet fix) — the
+                grid caps itself by the REAL viewport (dvh — vh overshoots on
+                mobile browsers with collapsing URL bars) minus the header /
+                footer / dialog-margin allowance, so the amount banner and the
+                Settle footer can never be pushed off-screen; the explicit
+                minmax(0,1fr) row bounds the columns so their inner panes
+                scroll instead of the popup clipping. The 240px order-summary
+                aside switches on at md — on small landscape phones the
+                single-column layout keeps the payment pane full-width. */}
+            <div className="grid min-h-0 grid-rows-[minmax(0,1fr)] max-h-[min(75dvh,calc(100dvh-11rem))] md:grid-cols-[240px_minmax(0,1fr)]">
               {/* ── order summary ── */}
-              <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/30 sm:flex">
+              <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/30 md:flex">
                 <ScrollArea className="min-h-0 flex-1 p-4">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Ticket</p>
                   <div className="mt-2 space-y-1.5">
@@ -338,7 +347,7 @@ export function PaymentSheet({
               {/* ── payment flow ── */}
               <div className="flex min-h-0 flex-col">
                 {/* amount due */}
-                <div className="border-b border-border bg-gradient-to-br from-orange-50 to-amber-50/60 px-5 py-4 text-center dark:from-orange-950/40 dark:to-amber-950/20">
+                <div className="shrink-0 border-b border-border bg-gradient-to-br from-orange-50 to-amber-50/60 px-5 py-4 text-center dark:from-orange-950/40 dark:to-amber-950/20">
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-orange-700/70 dark:text-orange-300/70">
                     {paid > 0 ? 'Remaining balance' : 'Amount due'}
                   </p>
@@ -602,8 +611,9 @@ export function PaymentSheet({
                 {/* footer actions — on phones the secondary actions go
                     icon-only so the primary “Settle Rs …” button keeps its
                     full amount label readable (it was truncating to
-                    “Settle Rs 6,0…” on 390px) */}
-                <div className="flex items-center gap-2 border-t border-border bg-card p-4">
+                    “Settle Rs 6,0…” on 390px). shrink-0 keeps it pinned
+                    above the fold — the ScrollArea above does the scrolling. */}
+                <div className="flex shrink-0 items-center gap-2 border-t border-border bg-card p-4">
                   {/* Generate Bill mode has NO backward Cancel (user request) —
                       the bill settles on this page */}
                   {!generateBill && (
@@ -639,8 +649,10 @@ export function PaymentSheet({
             </div>
           </>
         ) : (
-          /* ── success + receipt ── */
-          <div className="grid max-h-[80vh] min-h-0 sm:grid-cols-[1fr_260px]">
+          /* ── success + receipt ── dvh-capped + bounded rows (same
+             mobile/tablet fix as the pay step): the receipt pane scrolls
+             internally, the Next actions stay reachable */
+          <div className="grid min-h-0 max-h-[min(80dvh,calc(100dvh-11rem))] grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_260px] md:grid-rows-1">
             <ScrollArea className="min-h-0">
               <div className="p-5">
                 <div className="mb-4 flex items-center gap-2.5">

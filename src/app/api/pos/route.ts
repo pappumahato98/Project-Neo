@@ -2415,7 +2415,9 @@ async function handlePosPost(request: NextRequest) {
     // Creates an active staff AuthUser for the new waiter so they appear in
     // the terminal roster. Supervisors+ only — cashiers cannot mint logins.
     // A random password is generated (bcrypt-hashed); an admin can reset it
-    // later from Staff Management.
+    // later from Staff Management. The waiter is ALSO raised in CRM as a
+    // Staff guest profile (user request) — the Add-waiter dialog shows it
+    // right away and it is searchable from CRM ▸ Guest/Company Profiles.
     if (action === 'add_waiter') {
       const name = String(body.name ?? '').trim()
       if (!name) return bad('Waiter name is required')
@@ -2454,8 +2456,45 @@ async function handlePosPost(request: NextRequest) {
         },
       })
       const waiterName = `${firstName}${lastName ? ` ${lastName}` : ''}`
+
+      // CRM Staff profile (user request) — reuse an existing one with the
+      // same name (double-adding a waiter never duplicates profiles) or
+      // raise a fresh one carrying the phone + staff-account email.
+      const profileSelect = {
+        id: true, firstName: true, lastName: true, phone: true, email: true,
+        category: true, createdAt: true,
+      } as const
+      let profile = await db.guest.findFirst({
+        where: { propertyId, category: 'Staff', firstName, lastName: lastName || '' },
+        select: profileSelect,
+      })
+      if (!profile) {
+        profile = await db.guest.create({
+          data: {
+            firstName,
+            lastName: lastName || '',
+            phone,
+            email,
+            category: 'Staff',
+            propertyId,
+          },
+          select: profileSelect,
+        })
+      }
+
       await logActivity(propertyId, null, 'waiter_added', `${waiterName} added to the terminal roster`, postedBy)
-      return NextResponse.json({ ok: true, waiter: waiterName }, { headers: NO_STORE })
+      return NextResponse.json({
+        ok: true,
+        waiter: waiterName,
+        profile: {
+          id: profile.id,
+          name: `${profile.firstName}${profile.lastName ? ` ${profile.lastName}` : ''}`,
+          phone: profile.phone,
+          email: profile.email,
+          category: profile.category,
+          createdAt: profile.createdAt,
+        },
+      }, { headers: NO_STORE })
     }
 
     // ── add_delivery_person ('+' beside the Delivery Person box) ──

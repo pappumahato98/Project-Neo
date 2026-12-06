@@ -279,7 +279,10 @@ export function BillPrintDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[65vh] overflow-y-auto bg-neutral-100 px-4 pb-4 dark:bg-neutral-900">
+        {/* dvh cap (user request: mobile/tablet fix) — the receipt scroll
+            area never exceeds the real viewport minus header/footer/margins,
+            so the Print footer below stays on-screen on short viewports */}
+        <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto bg-neutral-100 px-4 pb-4 dark:bg-neutral-900">
           {/* ── thermal receipt sheet ── */}
           <div className="pos-print-sheet mx-auto mt-2 w-full max-w-[320px] bg-white px-4 py-4 font-mono text-[11px] leading-relaxed text-black shadow-sm">
             <div className="text-center">

@@ -25,8 +25,8 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, Check, Clock, Gift, Loader2,
-  Merge, Pencil, PartyPopper, Scissors, ShoppingBag, Trash2, UserRound, Users, UserX, X, XCircle,
+  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, CalendarDays, Check, Clock, Gift, Loader2,
+  Mail, Merge, Pencil, PartyPopper, Phone, Scissors, ShoppingBag, Trash2, UserRound, Users, UserX, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -1477,13 +1477,29 @@ export function ReservationsDialog({
 
 // ─── 8 · Add waiter ('+' beside the Waiter picker) ────────────────
 
+/** CRM Staff profile raised for a new waiter (user request) — returned by
+ *  the add_waiter action; the Add-waiter dialog flips to this profile view. */
+export interface WaiterCrmProfile {
+  id: string
+  name: string
+  phone?: string | null
+  email?: string | null
+  category?: string | null
+  createdAt?: string
+}
+
 export function AddWaiterDialog({
-  open, onOpenChange, busy, onAdd,
+  open, onOpenChange, busy, onAdd, profile, onViewProfile,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   busy: boolean
   onAdd: (payload: { name: string; phone?: string }) => void
+  /** CRM Staff profile created/linked for the waiter — when set the dialog
+   *  flips from the form to the profile view (user request) */
+  profile: WaiterCrmProfile | null
+  /** "View in CRM" — jumps to CRM ▸ Guest/Company Profiles */
+  onViewProfile: () => void
 }) {
   const [name, setName] = React.useState('')
   const [phone, setPhone] = React.useState('')
@@ -1498,6 +1514,75 @@ export function AddWaiterDialog({
     onAdd({ name: name.trim(), phone: phone.trim() || undefined })
   }
 
+  // ── profile view (user request) — the waiter was added and their CRM
+  // Staff profile raised; show it HERE in POS before the dialog closes so
+  // the cashier sees exactly what landed in CRM ▸ Guest/Company Profiles.
+  if (profile) {
+    const initials = profile.name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
+    const memberSince = profile.createdAt
+      ? new Date(profile.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+      : ''
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <UserRound className="size-4 text-blue-600" /> Waiter added — CRM profile ready
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              <span className="font-semibold text-foreground">{profile.name}</span> is on the terminal roster and
+              now carries a Staff profile in CRM — raised automatically from this Add-waiter flow and searchable
+              by name / phone / email.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-blue-600/10 text-sm font-bold text-blue-700 dark:text-blue-300">
+                {initials || 'W'}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-foreground">{profile.name}</p>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">{profile.category ?? 'Staff'}</Badge>
+                  <Badge variant="outline" className="gap-1 border-emerald-300 px-1.5 py-0 text-[10px] text-emerald-700 dark:text-emerald-300">
+                    <Check className="size-3" /> On terminal roster
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 space-y-1.5 border-t border-border pt-2.5 text-xs">
+              <p className="flex items-center gap-2">
+                <Phone className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="w-20 shrink-0 text-muted-foreground">Phone</span>
+                <span className="min-w-0 truncate font-medium text-foreground">{profile.phone || '—'}</span>
+              </p>
+              <p className="flex items-center gap-2">
+                <Mail className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="w-20 shrink-0 text-muted-foreground">Email</span>
+                <span className="min-w-0 truncate font-medium text-foreground" title={profile.email ?? undefined}>{profile.email || '—'}</span>
+              </p>
+              <p className="flex items-center gap-2">
+                <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="w-20 shrink-0 text-muted-foreground">Member since</span>
+                <span className="min-w-0 truncate font-medium text-foreground">{memberSince || '—'}</span>
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => { onOpenChange(false); onViewProfile() }}>
+              <Users className="size-3.5" /> View in CRM
+            </Button>
+            <Button type="button" size="sm" className="bg-blue-600 text-white hover:bg-blue-700" onClick={() => onOpenChange(false)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
@@ -1506,7 +1591,8 @@ export function AddWaiterDialog({
             <UserRound className="size-4 text-blue-600" /> Add waiter
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Creates a staff account for the new waiter and adds them to the terminal roster — they are assigned to this ticket straight away.
+            Creates a staff account for the new waiter, adds them to the terminal roster, and raises their CRM Staff
+            profile — the profile is shown here once created. They are assigned to this ticket straight away.
           </DialogDescription>
         </DialogHeader>
 

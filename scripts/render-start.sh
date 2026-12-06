@@ -34,19 +34,4 @@ done
 # Give the mesh a moment to bind (non-fatal — the app's probes retry)
 sleep 2
 
-# ─── Z.AI SDK config (AI assistant) ────────────────────────────────────
-# The z-ai-web-dev-sdk reads .z-ai-config (JSON: baseUrl + apiKey) from the
-# project cwd at runtime — it accepts NO env vars, and the file is
-# gitignored, so it never travels with the repo. Materialize it from env
-# vars here so the in-app AI assistant works on Render. The sandbox's own
-# config is internal (chat-scoped JWT + internal API host) and cannot be
-# reused: set ZAI_API_KEY to the deployment's own Z.AI/GLM platform key.
-if [ -n "${ZAI_API_KEY:-}" ]; then
-  printf '{"baseUrl":"%s","apiKey":"%s"}\n' \
-    "${ZAI_BASE_URL:-https://api.z.ai/api/paas/v4}" "$ZAI_API_KEY" > .z-ai-config
-  echo "[z-ai] .z-ai-config written — AI assistant enabled"
-else
-  echo "[z-ai] ZAI_API_KEY is not set — the AI assistant will report 502 until it is configured (Render → Environment → add ZAI_API_KEY, optionally ZAI_BASE_URL)"
-fi
-
 exec npm run start

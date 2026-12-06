@@ -183,8 +183,4 @@ export const RATE_LIMITS: Record<string, RateLimitConfig> = {
 
   // System endpoints
   'system:db-setup':      { maxRequests: 2,   windowMs: 60_000 },
-
-  // AI endpoints — LLM completions are expensive; tighter than api:write.
-  // Applied per-user on top of the standard api:write limit.
-  'ai:chat':              { maxRequests: 12,  windowMs: 60_000 },
 }

@@ -390,7 +390,7 @@ Full domain listing is maintained in **README.md → API Endpoints**. Summary by
 12. **No `bun run build`** — only `bun run dev`.
 13. **Port**: Next.js always on 3000. No other ports for main app.
 14. **Gateway**: Caddy handles port routing. Mini-services use `XTransformPort` query param.
-15. **SDK Usage**: `z-ai-web-dev-sdk` MUST only be used in backend API routes, never client-side.
+15. **AI SDK**: The in-app AI assistant and `z-ai-web-dev-sdk` were removed — no AI SDK ships with the app.
 16. **Diffs Only**: When modifying existing files, use targeted edits, never full rewrites.
 17. **WORKLOG**: Every agent must read/append to `worklog.md` using the Task ID format.
 
