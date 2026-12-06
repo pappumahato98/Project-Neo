@@ -153,6 +153,21 @@ export async function POST(request: NextRequest) {
       '[api/ai/chat] completion failed:',
       err instanceof Error ? `${err.name}: ${err.message}` : String(err).slice(0, 200)
     )
+    // The SDK reads .z-ai-config (baseUrl + apiKey) from disk only — it
+    // accepts no env vars. On a deployment without the file (fresh Render
+    // host, secret not set), say so instead of a generic "try again".
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg.includes('Configuration file not found')) {
+      return NextResponse.json(
+        {
+          error:
+            'AI assistant is not configured on this deployment. An operator must set ' +
+            'ZAI_API_KEY (and optionally ZAI_BASE_URL) in the service environment, ' +
+            'then restart — the start script writes .z-ai-config from them.',
+        },
+        { status: 503, headers: NO_STORE },
+      )
+    }
     return NextResponse.json(
       { error: 'The assistant could not be reached right now. Please try again in a moment.' },
       { status: 502, headers: NO_STORE },

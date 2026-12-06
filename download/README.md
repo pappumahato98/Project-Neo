@@ -138,3 +138,22 @@ The bundle/patch contains all 8 unpushed commits:
 - `4be21e7` one-roundtrip atomic rate limiting + session-timeout floor
 - `cece3cc` production verification report + deployment instructions
 - `1be0b4b` live-applied session.timeout_minutes fix + verification tooling
+
+## In-app AI assistant ("Meridian AI", Z.AI-powered) — English + Render setup
+
+- **Language**: English-pinned by the server-side system prompt
+  (`ABSOLUTE LANGUAGE RULE` in `src/app/api/ai/chat/route.ts`) — deployed and
+  verified: a Chinese question ("你好，请告诉我如何办理客人入住？") is answered
+  in English.
+- **It 502s on Render today** — NOT a language bug: the
+  z-ai-web-dev-sdk reads `.z-ai-config` (JSON: baseUrl + apiKey) from disk
+  only (project cwd → ~ → /etc), accepts no env vars, and the file is
+  gitignored, so the deployed host has no credentials. The sandbox's own
+  config is internal (chat-scoped JWT + internal API host) and cannot be
+  reused on Render.
+- **Fix (rides with the push)**: `scripts/render-start.sh` now writes
+  `.z-ai-config` from env vars, and the API returns a self-explaining 503
+  when unconfigured. **After deploying, add on Render → Environment:**
+  - `ZAI_API_KEY` = your own Z.AI/GLM platform key (required)
+  - `ZAI_BASE_URL` = e.g. `https://api.z.ai/api/paas/v4` (optional;
+    default is set)
