@@ -1,7 +1,18 @@
-# Meridian Production Fix — Dec 5, 2025 (auth speed + refresh logout)
+# Meridian Production Fix — Dec 5–6, 2025 (auth speed, refresh logout, POS, AI removal)
 
 Deployed app: https://project-neo-pep5.onrender.com/
 
+> **UPDATE (Dec 6 — POS + AI assistant changes, needs push):**
+>
+> - **POS terminal** — the bottom "Confirm Payment" button is gone; the
+>   action is now contextual (Punch Order / Update Order / Confirm Payment
+>   depending on ticket state), Generate Bill sits opposite Preview Bill,
+>   adding a waiter raises + shows their CRM Staff profile, and the
+>   generate-bill popup is mobile/tablet responsive.
+> - **The in-app AI assistant was REMOVED entirely** (widget, /api/ai/chat
+>   route, z-ai-web-dev-sdk dependency, ZAI env setup). No AI env vars are
+>   needed on Render any more.
+>
 > **UPDATE (Dec 5, later — live re-verification + live fix applied):**
 >
 > - **session.timeout_minutes is FIXED LIVE.** The stored value was still **1**
@@ -99,28 +110,29 @@ to use.
 The sandbox cannot push to GitHub (no credentials — verified: no
 `~/.git-credentials`, no `~/.netrc`, no `gh` CLI, no SSH keys, no tokens in
 env or repo files; `git push` fails with `could not read Username`). There
-are now **8 unpushed commits**. Apply ONE of:
+are now **12 unpushed commits**. Apply ONE of:
 
 **Option A — paste a token to the assistant (fastest, no download needed):**
 Create a GitHub Personal Access Token (classic) with **`repo`** scope
 (github.com → Settings → Developer settings → Personal access tokens), paste
 it into the chat, and say "push with this token". The assistant will push
-all 8 commits with it WITHOUT storing it on disk, then you delete/revoke the
+all 12 commits with it WITHOUT storing it on disk, then you delete/revoke the
 token. A fine-grained token with Contents: Read/Write on `pappumahato98/Project-Neo`
 also works.
 
 **Option B — apply the bundle or patch on your machine and push:**
 1. Download from this folder (pick one):
-   - `project-neo-unpushed.bundle` (102 KB, recommended — exact git objects):
+   - `project-neo-unpushed.bundle` (798 KB, recommended — exact git objects):
      ```bash
      # from your clone of Project-Neo, on main:
      git fetch /path/to/project-neo-unpushed.bundle main:sandbox-main
      git merge --ff-only sandbox-main
      git push
      ```
-   - `project-neo-all-unpushed-2025-12-05.patch` (427 KB, mailbox format):
+   - `project-neo-all-unpushed-2025-12-06.patch` (1.9 MB, mailbox format —
+     supersedes the removed Dec 5 patch):
      ```bash
-     git am project-neo-all-unpushed-2025-12-05.patch
+     git am project-neo-all-unpushed-2025-12-06.patch
      git push
      ```
 2. Render auto-deploys from GitHub. Wait 3–5 min, then verify:
@@ -129,7 +141,7 @@ also works.
    - refresh the page repeatedly + idle >1 min → you STAY logged in
      (session.timeout_minutes was already fixed live to 30 on Dec 5)
 
-The bundle/patch contains all 8 unpushed commits:
+The bundle/patch contains all 12 unpushed commits:
 - `9c760a7` self-diagnosing Supavisor failure classes
 - `38b30f6` self-healing Supavisor pooler-host family (aws-0 → aws-1)
 - `32cb95b` patch/docs bookkeeping
@@ -138,22 +150,38 @@ The bundle/patch contains all 8 unpushed commits:
 - `4be21e7` one-roundtrip atomic rate limiting + session-timeout floor
 - `cece3cc` production verification report + deployment instructions
 - `1be0b4b` live-applied session.timeout_minutes fix + verification tooling
+- `1beec07` / `4e46648` deployable AI assistant (superseded below)
+- `ce63700` bundle/patch bookkeeping
+- `4a9aa91` **POS contextual order actions + waiter CRM profiles +
+  generate-bill popup responsiveness + AI assistant removal**
 
-## In-app AI assistant ("Meridian AI", Z.AI-powered) — English + Render setup
+## POS terminal changes (commit `4a9aa91`)
 
-- **Language**: English-pinned by the server-side system prompt
-  (`ABSOLUTE LANGUAGE RULE` in `src/app/api/ai/chat/route.ts`) — deployed and
-  verified: a Chinese question ("你好，请告诉我如何办理客人入住？") is answered
-  in English.
-- **It 502s on Render today** — NOT a language bug: the
-  z-ai-web-dev-sdk reads `.z-ai-config` (JSON: baseUrl + apiKey) from disk
-  only (project cwd → ~ → /etc), accepts no env vars, and the file is
-  gitignored, so the deployed host has no credentials. The sandbox's own
-  config is internal (chat-scoped JWT + internal API host) and cannot be
-  reused on Render.
-- **Fix (rides with the push)**: `scripts/render-start.sh` now writes
-  `.z-ai-config` from env vars, and the API returns a self-explaining 503
-  when unconfigured. **After deploying, add on Render → Environment:**
-  - `ZAI_API_KEY` = your own Z.AI/GLM platform key (required)
-  - `ZAI_BASE_URL` = e.g. `https://api.z.ai/api/paas/v4` (optional;
-    default is set)
+- **Order Details bottom row**: the always-on "Confirm Payment" button was
+  removed. The single primary button is now contextual:
+  - fresh ticket with items → **Punch Order**
+  - ANY pending change (new items, qty edits, discount, waiter re-pick,
+    buffered customer-info edits) → **Update Order** (syncs everything in
+  one click)
+  - fully synced punched ticket → **Confirm Payment**
+- **Generate Bill** now sits directly opposite **Preview Bill**; both stay
+  visible on every punched ticket and hold disabled while there are unsent
+  changes.
+- **Add waiter (POS)**: creating a waiter also raises their **CRM Staff
+  profile**; the dialog shows the profile (name, category, phone, staff
+  email, member since) with a **View in CRM** jump to
+  CRM ▸ Guest/Company Profiles, where it is searchable.
+- **Generate Bill popup (settlement)**: capped by the real dynamic viewport
+  (dvh) with bounded rows — the amount banner and Settle footer stay
+  on-screen on phones / landscape / tablets (verified at 390×844, 740×360,
+  768×1024).
+
+## In-app AI assistant — REMOVED (commit `4a9aa91`)
+
+The floating "Meridian AI" chat widget, `/api/ai/chat` route, `ai:chat`
+rate-limit bucket, the Render `.z-ai-config` materialization in
+`scripts/render-start.sh`, the `.env.example` ZAI block and the
+`z-ai-web-dev-sdk` dependency were all deleted. **No `ZAI_API_KEY` /
+`ZAI_BASE_URL` env vars are needed on Render any more** — if you already
+set them, you can delete them (harmless either way). The earlier sections
+about the assistant's English behavior and Render setup are obsolete.
