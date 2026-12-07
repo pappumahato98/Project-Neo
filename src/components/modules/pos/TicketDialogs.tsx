@@ -5,9 +5,17 @@
  *
  *   • GuestDetailsDialog  — capture guest details; the parent runs update_guest
  *                           on a saved ticket or feeds them to create_order
- *   • TransferTableDialog — move a ticket to another table
- *   • SplitBillDialog     — move selected items onto a new bill
- *   • MergeBillsDialog    — fold other open tickets (same outlet) into this one
+ *   • TransferTableDialog — TWO tabs (user request): "Table Transfer" (whole
+ *                           ticket → another table / Room Service / Take-away /
+ *                           Banquet) and "Item Transfer" (move picked items onto
+ *                           another open ticket of the outlet)
+ *   • SplitBillDialog     — TWO tabs: "Bill Splitting" (move selected items onto
+ *                           a new bill) and "Item Splitting" (divide an item's
+ *                           quantity across two bills — e.g. 4× → 2 + 2)
+ *   • MergeBillsDialog    — TWO tabs: "Bill Merging" (fold whole open tickets
+ *                           into this one) and "Item Merging" (pull picked items
+ *                           from another ticket onto this one)
+ *   • RenameItemsDialog   — edit an item's bill name (invoice label)
  *   • CompDialog          — comp the whole ticket or a single item (manager ok)
  *   • CancelOrderDialog   — cancel the whole open ticket with a reason
  *   • CancelItemDialog    — cancel a single item with a reason
@@ -25,8 +33,9 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, CalendarDays, Check, Clock, Gift, Loader2,
-  Mail, Merge, Pencil, PartyPopper, Phone, Scissors, ShoppingBag, Trash2, UserRound, Users, UserX, X, XCircle,
+  AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarClock, CalendarDays, Check, Clock, Divide, Gift,
+  ListPlus, Loader2, Mail, Merge, Minus, Pencil, PartyPopper, Phone, Plus, Scissors, ShoppingBag, Trash2,
+  UserRound, Users, UserX, UtensilsCrossed, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -36,6 +45,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -145,6 +155,101 @@ function ticketLabel(order: PosOrder): string {
   if (order.tableNumber != null) return `Table ${order.tableNumber}`
   const t = ORDER_TYPE_LABEL[order.orderType] ?? order.orderType
   return order.guestName ? `${t} · ${order.guestName}` : t
+}
+
+/** Compact −/N/+ stepper (Item Splitting tab) — sets how many UNITS of a
+ *  line leave for the new bill (0 = untouched, all = whole line moves). */
+function QtyStepper({
+  value, max, onChange, disabled, label,
+}: {
+  value: number
+  max: number
+  onChange: (n: number) => void
+  disabled?: boolean
+  label: string
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Units of ${label} to split off`}>
+      <Button
+        type="button" variant="outline" size="icon" className="size-6" aria-label={`One less ${label}`}
+        disabled={disabled || value <= 0}
+        onClick={() => onChange(Math.max(0, value - 1))}
+      >
+        <Minus className="size-3" />
+      </Button>
+      <span className="w-7 text-center text-xs font-bold tabular-nums" aria-live="polite">{value}</span>
+      <Button
+        type="button" variant="outline" size="icon" className="size-6" aria-label={`One more ${label}`}
+        disabled={disabled || value >= max}
+        onClick={() => onChange(Math.min(max, value + 1))}
+      >
+        <Plus className="size-3" />
+      </Button>
+    </div>
+  )
+}
+
+/** Split-ticket table chips — where does the new bill sit? Shared by the
+ *  Bill Splitting and Item Splitting tabs (null = stay at the source table). */
+function SplitTablePick({
+  order, tables, value, onChange, disabled,
+}: {
+  order: PosOrder
+  tables: PosTable[]
+  value: number | null
+  onChange: (n: number | null) => void
+  disabled?: boolean
+}) {
+  if (order.orderType !== 'dine_in') return null
+  const tableTargets = tables.filter(
+    (t) => t.number !== order.tableNumber && (t.status === 'available' || t.status === 'dirty'),
+  )
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs">New bill’s table</Label>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(null)}
+          aria-pressed={value == null}
+          className={cn(
+            'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
+            value == null
+              ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
+              : 'border-border bg-card hover:border-orange-300',
+          )}
+        >
+          {order.tableNumber != null ? `T${order.tableNumber} · same table` : 'No table'}
+        </button>
+        {tableTargets.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(t.number)}
+            aria-pressed={value === t.number}
+            title={`Table ${t.number} · ${t.seats} seats${t.status === 'dirty' ? ' · dirty' : ''}`}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
+              value === t.number
+                ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
+                : 'border-border bg-card hover:border-orange-300',
+            )}
+          >
+            T{t.number}
+            <span className="flex items-center gap-0.5 text-[9px] font-normal opacity-70">
+              <Users className="size-2.5" />{t.seats}
+            </span>
+            {t.status === 'dirty' && <span className="text-[9px] font-normal opacity-70">dirty</span>}
+          </button>
+        ))}
+      </div>
+      <p className="text-[10px] leading-relaxed text-muted-foreground">
+        Pick another table to move the new bill there, or keep it at
+        {order.tableNumber != null ? ` T${order.tableNumber} — both bills stay on the same table.` : ' no table.'}
+      </p>
+    </div>
+  )
 }
 
 // ─── 1 · Guest details ────────────────────────────────────────────
@@ -279,11 +384,11 @@ export function GuestDetailsDialog({
   )
 }
 
-// ─── 2 · Table transfer (another table, or Room Service) ──────────
+// ─── 2 · Transfer — “Table Transfer” | “Item Transfer” tabs ──────
 
 export function TransferTableDialog({
-  open, onOpenChange, order, tables, inHouseGuests, deliveryPersons, busy,
-  onTransfer, onTransferToRoom, onTransferToTakeAway, onTransferToBanquet,
+  open, onOpenChange, order, tables, inHouseGuests, deliveryPersons, openOrders, busy,
+  onTransfer, onTransferToRoom, onTransferToTakeAway, onTransferToBanquet, onTransferItems,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -295,6 +400,8 @@ export function TransferTableDialog({
   inHouseGuests: InHouseGuest[]
   /** take-away riders — optional assignment when converting the ticket */
   deliveryPersons: PosDeliveryPerson[]
+  /** open tickets of this outlet — the Item Transfer destinations */
+  openOrders: PosOrder[]
   busy: boolean
   onTransfer: (toTableNumber: number, reason?: string) => void
   /** room-service transfer — the table is cleared and the ticket charges to
@@ -306,25 +413,64 @@ export function TransferTableDialog({
   /** banquet transfer — the ticket becomes a banquet (event) order and the
    *  table is freed (user request) */
   onTransferToBanquet: (reason?: string) => void
+  /** item transfer (user request: the Transfer popup's second tab) — move
+   *  the picked items from this ticket onto another open ticket of the
+   *  same outlet; the rest of the bill stays on this table */
+  onTransferItems: (itemIds: string[], targetOrderId: string, reason?: string) => void
 }) {
   type Mode = 'table' | 'room' | 'takeaway' | 'banquet'
+  // top-level tabs — Table Transfer (whole ticket) | Item Transfer (picked
+  // items only) — user request
+  const [tab, setTab] = React.useState<'table' | 'item'>('table')
   const [mode, setMode] = React.useState<Mode>('table')
   const [selected, setSelected] = React.useState<number | null>(null)
   const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
   const [riderId, setRiderId] = React.useState('')
   const [reason, setReason] = React.useState('')
+  // Item Transfer tab state
+  const [picked, setPicked] = React.useState<Set<string>>(new Set())
+  const [targetId, setTargetId] = React.useState<string | null>(null)
+  const [itemReason, setItemReason] = React.useState('')
 
   React.useEffect(() => {
-    if (open) { setMode('table'); setSelected(null); setRoomGuest(null); setRiderId(''); setReason('') }
+    if (open) {
+      setTab('table')
+      setMode('table'); setSelected(null); setRoomGuest(null); setRiderId(''); setReason('')
+      setPicked(new Set()); setTargetId(null); setItemReason('')
+    }
   }, [open])
 
   if (!order) return null
 
   const zones = groupByZone(tables)
+  // Item-transfer candidates: OTHER open tickets of this outlet
+  const activeItems = order.items.filter((i) => i.status !== 'voided')
+  const itemTargets = openOrders.filter((o) => o.id !== order.id && o.outletId === order.outletId)
+  const target = itemTargets.find((o) => o.id === targetId) ?? null
+  const pickedSubtotal = activeItems
+    .filter((i) => picked.has(i.id))
+    .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
 
   function canTransfer(t: PosTable): boolean {
     if (t.number === order?.tableNumber) return false
     return t.status === 'available' || t.status === 'dirty'
+  }
+
+  /** Item Transfer — checkbox toggle for a line */
+  function toggleItem(id: string) {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function submitItemTransfer(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (picked.size === 0) { toast.error('Pick at least one item to move'); return }
+    if (!targetId) { toast.error('Pick the ticket the items move to'); return }
+    onTransferItems(Array.from(picked), targetId, itemReason.trim() || undefined)
   }
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -358,16 +504,39 @@ export function TransferTableDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <ArrowRightLeft className="size-4 text-orange-500" /> Table transfer
+            <ArrowRightLeft className="size-4 text-orange-500" /> Transfer
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table, send the
-            guests up as Room Service, or convert the ticket to Take-away / Banquet (their
-            table is cleared for the next party).
+            {tab === 'table' ? (
+              <>
+                Move {ticketLabel(order)} — {fmt(order.totalAmount)} — to another table, send the
+                guests up as Room Service, or convert the ticket to Take-away / Banquet (their
+                table is cleared for the next party).
+              </>
+            ) : (
+              <>
+                Move individual items from {ticketLabel(order)} onto another open ticket of this
+                outlet — the rest of the bill stays on this table.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
+        {/* two tabs (user request): the WHOLE ticket moves (Table Transfer) or
+            just the PICKED items (Item Transfer) */}
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'table' | 'item')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="table" className="gap-1.5 text-xs">
+              <Armchair className="size-3.5" /> Table Transfer
+            </TabsTrigger>
+            <TabsTrigger value="item" className="gap-1.5 text-xs">
+              <UtensilsCrossed className="size-3.5" /> Item Transfer
+            </TabsTrigger>
+          </TabsList>
+
+          {/* ── Tab 1 · Table Transfer — the classic whole-ticket move ── */}
+          <TabsContent value="table">
+            <form onSubmit={submit} className="space-y-3 pt-1">
           {/* destination switch — Another table · Room Service · Take-away · Banquet */}
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1" role="tablist" aria-label="Transfer destination">
             {DESTINATIONS.map((d) => {
@@ -548,16 +717,140 @@ export function TransferTableDialog({
                     : (selected != null ? `Transfer to T${selected}` : 'Transfer')}
             </Button>
           </DialogFooter>
-        </form>
+            </form>
+          </TabsContent>
+
+          {/* ── Tab 2 · Item Transfer — only the picked items change tickets
+              (user request); moving every item retires this ticket like a
+              merge would ── */}
+          <TabsContent value="item">
+            <form onSubmit={submitItemTransfer} className="space-y-3 pt-1">
+              {activeItems.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No items on this ticket yet
+                </p>
+              ) : (
+                <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                  {activeItems.map((i) => {
+                    const comped = !!i.isComplimentary
+                    return (
+                      <label
+                        key={i.id}
+                        className={cn(
+                          'flex cursor-pointer items-center gap-2.5 rounded-lg border border-border p-2 hover:border-orange-300',
+                          picked.has(i.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
+                        )}
+                      >
+                        <Checkbox
+                          checked={picked.has(i.id)}
+                          disabled={busy}
+                          onCheckedChange={() => toggleItem(i.id)}
+                          aria-label={`Select ${i.name ?? 'item'}`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{i.name ?? 'Item'}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {fmt(i.unitPrice)} × {i.quantity}{i.notes ? ` · “${i.notes}”` : ''}
+                          </p>
+                        </div>
+                        {comped && (
+                          <Badge className="gap-0.5 bg-violet-100 px-1 text-[9px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                            <Gift className="size-2.5" />COMP
+                          </Badge>
+                        )}
+                        <span className="text-xs font-semibold">{fmt(i.unitPrice * i.quantity)}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">Move to which ticket?</Label>
+                {itemTargets.length === 0 ? (
+                  <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+                    No other open tickets in this outlet — split a new bill first, then move items onto it
+                  </p>
+                ) : (
+                  <div className="max-h-32 space-y-1.5 overflow-y-auto pr-1">
+                    {itemTargets.map((o) => {
+                      const cnt = o.items.filter((i) => i.status !== 'voided').length
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setTargetId(o.id)}
+                          aria-pressed={targetId === o.id}
+                          className={cn(
+                            'flex w-full items-center justify-between rounded-lg border p-2.5 text-left text-xs transition-colors',
+                            targetId === o.id
+                              ? 'border-orange-400 bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950'
+                              : 'border-border hover:border-orange-300',
+                          )}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold">
+                              {o.tableNumber != null ? `Table ${o.tableNumber}` : (ORDER_TYPE_LABEL[o.orderType] ?? o.orderType)}
+                              {o.guestName && <span className="font-normal text-muted-foreground"> · {o.guestName}</span>}
+                            </span>
+                            <span className="block text-[10px] text-muted-foreground">
+                              {cnt} item{cnt === 1 ? '' : 's'}{o.splitFromId ? ' · split' : ''}{o.mergedFrom ? ' · merged' : ''}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-xs font-semibold">{fmt(o.totalAmount)}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <ReasonField
+                value={itemReason}
+                onChange={setItemReason}
+                label="Reason (optional)"
+                required={false}
+                placeholder="e.g. Drinks follow the guests who moved to T5"
+              />
+
+              <Separator />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  Moving {picked.size} item{picked.size === 1 ? '' : 's'}
+                  {target ? ` → ${target.tableNumber != null ? `T${target.tableNumber}` : (ORDER_TYPE_LABEL[target.orderType] ?? '')}` : ''}
+                </span>
+                <span className="font-bold">{fmt(pickedSubtotal)}</span>
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={busy || picked.size === 0 || !targetId}
+                >
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <UtensilsCrossed className="size-3.5" />}
+                  {picked.size > 0
+                    ? `Move ${picked.size} item${picked.size === 1 ? '' : 's'}`
+                    : 'Move items'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )
 }
 
-// ─── 3 · Split bill ───────────────────────────────────────────────
+// ─── 3 · Splitting — “Bill Splitting” | “Item Splitting” tabs ──────
 
 export function SplitBillDialog({
-  open, onOpenChange, order, tables, busy, onSplit,
+  open, onOpenChange, order, tables, busy, onSplit, onSplitQty,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -567,15 +860,29 @@ export function SplitBillDialog({
   tables: PosTable[]
   busy: boolean
   onSplit: (itemIds: string[], guestName?: string, toTableNumber?: number) => void
+  /** item splitting (user request: the Splitting popup's second tab) — split
+   *  PART of an item's quantity onto a new ticket, e.g. 4× Thukpa becomes
+   *  2× here + 2× on the new bill */
+  onSplitQty: (entries: { itemId: string; quantity: number }[], guestName?: string, toTableNumber?: number) => void
 }) {
+  // top-level tabs — Bill Splitting (whole lines) | Item Splitting (units)
+  const [tab, setTab] = React.useState<'bill' | 'item'>('bill')
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
   const [guestName, setGuestName] = React.useState('')
   // null = keep the ticket at the source table (or no table when the source
   // has none); a number = move the split ticket to that table
   const [toTable, setToTable] = React.useState<number | null>(null)
+  // Item Splitting tab state — itemId → units that leave for the new bill
+  const [qtyMap, setQtyMap] = React.useState<Record<string, number>>({})
+  const [qtyGuest, setQtyGuest] = React.useState('')
+  const [qtyTable, setQtyTable] = React.useState<number | null>(null)
 
   React.useEffect(() => {
-    if (open) { setSelected(new Set()); setGuestName(''); setToTable(null) }
+    if (open) {
+      setTab('bill')
+      setSelected(new Set()); setGuestName(''); setToTable(null)
+      setQtyMap({}); setQtyGuest(''); setQtyTable(null)
+    }
   }, [open])
 
   if (!order) return null
@@ -584,11 +891,12 @@ export function SplitBillDialog({
   const selectedSubtotal = items
     .filter((i) => selected.has(i.id))
     .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
-  // split-table targets: free (or dirty) tables of this outlet, minus the
-  // source table itself — an occupied table belongs to another party
-  const tableTargets = order.orderType === 'dine_in'
-    ? tables.filter((t) => t.number !== order.tableNumber && (t.status === 'available' || t.status === 'dirty'))
-    : []
+  // Item Splitting — entries with at least one unit moving
+  const qtyEntries = items
+    .map((i) => ({ item: i, n: qtyMap[i.id] ?? 0 }))
+    .filter((e) => e.n > 0)
+  const qtyUnits = qtyEntries.reduce((s, e) => s + e.n, 0)
+  const qtySubtotal = qtyEntries.reduce((s, e) => s + e.n * e.item.unitPrice, 0)
 
   function toggle(id: string, disabled: boolean) {
     if (disabled) return
@@ -600,10 +908,27 @@ export function SplitBillDialog({
     })
   }
 
+  /** stepper change — clamp 0..the line's qty */
+  function setQty(id: string, n: number) {
+    const line = items.find((x) => x.id === id)
+    const max = line?.quantity ?? 0
+    setQtyMap((m) => ({ ...m, [id]: Math.max(0, Math.min(max, n)) }))
+  }
+
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (selected.size === 0) { toast.error('Select at least one item to split off'); return }
     onSplit(Array.from(selected), guestName.trim() || undefined, toTable ?? undefined)
+  }
+
+  function submitQty(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (qtyEntries.length === 0) { toast.error('Set how many units split off on at least one item'); return }
+    onSplitQty(
+      qtyEntries.map((e) => ({ itemId: e.item.id, quantity: e.n })),
+      qtyGuest.trim() || undefined,
+      qtyTable ?? undefined,
+    )
   }
 
   return (
@@ -611,141 +936,201 @@ export function SplitBillDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Scissors className="size-4 text-orange-500" /> Table splitting
+            <Scissors className="size-4 text-orange-500" /> Splitting
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Split the party — move the ticked items onto a brand-new ticket, optionally at another table.
-            Tax and service settle per bill; subtotal shown is pre-tax.
+            {tab === 'bill' ? (
+              <>
+                Split the party — move the ticked items onto a brand-new ticket, optionally at
+                another table. Tax and service settle per bill; subtotal shown is pre-tax.
+              </>
+            ) : (
+              <>
+                Divide an item across two bills — set how many units of a line leave for the new
+                ticket (e.g. 4× becomes 2× here + 2× new bill). The rest stays on this ticket.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
-          <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {items.length === 0 && (
-              <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                No items on this ticket yet
-              </p>
-            )}
-            {items.map((i) => {
-              const comped = !!i.isComplimentary
-              return (
-                <label
-                  key={i.id}
-                  className={cn(
-                    'flex items-center gap-2.5 rounded-lg border border-border p-2',
-                    comped ? 'opacity-60' : 'cursor-pointer hover:border-orange-300',
-                    selected.has(i.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
-                  )}
-                >
-                  <Checkbox
-                    checked={selected.has(i.id)}
-                    disabled={comped || busy}
-                    onCheckedChange={() => toggle(i.id, comped)}
-                    aria-label={`Select ${i.name ?? 'item'}`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium">{i.name ?? 'Item'}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {fmt(i.unitPrice)} × {i.quantity}{i.notes ? ` · “${i.notes}”` : ''}
-                    </p>
-                  </div>
-                  {comped && (
-                    <Badge className="gap-0.5 bg-violet-100 px-1 text-[9px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                      <Gift className="size-2.5" />COMP
-                    </Badge>
-                  )}
-                  <span className="text-xs font-semibold">{fmt(i.unitPrice * i.quantity)}</span>
-                </label>
-              )
-            })}
-          </div>
+        {/* two tabs (user request): whole lines move (Bill Splitting) or just
+            part of a line's quantity (Item Splitting) */}
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="bill" className="gap-1.5 text-xs">
+              <Scissors className="size-3.5" /> Bill Splitting
+            </TabsTrigger>
+            <TabsTrigger value="item" className="gap-1.5 text-xs">
+              <Divide className="size-3.5" /> Item Splitting
+            </TabsTrigger>
+          </TabsList>
 
-          <div className="space-y-1.5">
-            <Label className="text-xs" htmlFor="split-guest">New bill guest (optional)</Label>
-            <Input
-              id="split-guest"
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              placeholder="e.g. Sharma (half)"
-              className="h-8 text-xs"
-            />
-          </div>
-
-          {/* split table — where does the new ticket sit? */}
-          {order.orderType === 'dine_in' && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">New bill’s table</Label>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setToTable(null)}
-                  aria-pressed={toTable == null}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
-                    toTable == null
-                      ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
-                      : 'border-border bg-card hover:border-orange-300',
-                  )}
-                >
-                  {order.tableNumber != null ? `T${order.tableNumber} · same table` : 'No table'}
-                </button>
-                {tableTargets.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setToTable(t.number)}
-                    aria-pressed={toTable === t.number}
-                    title={`Table ${t.number} · ${t.seats} seats${t.status === 'dirty' ? ' · dirty' : ''}`}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all',
-                      toTable === t.number
-                        ? 'border-orange-400 bg-orange-50 text-orange-700 ring-1 ring-orange-300 dark:bg-orange-950 dark:text-orange-300'
-                        : 'border-border bg-card hover:border-orange-300',
-                    )}
-                  >
-                    T{t.number}
-                    <span className="flex items-center gap-0.5 text-[9px] font-normal opacity-70">
-                      <Users className="size-2.5" />{t.seats}
-                    </span>
-                    {t.status === 'dirty' && <span className="text-[9px] font-normal opacity-70">dirty</span>}
-                  </button>
-                ))}
+          {/* ── Tab 1 · Bill Splitting — whole lines to a new bill ── */}
+          <TabsContent value="bill">
+            <form onSubmit={submit} className="space-y-3 pt-1">
+              <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {items.length === 0 && (
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    No items on this ticket yet
+                  </p>
+                )}
+                {items.map((i) => {
+                  const comped = !!i.isComplimentary
+                  return (
+                    <label
+                      key={i.id}
+                      className={cn(
+                        'flex items-center gap-2.5 rounded-lg border border-border p-2',
+                        comped ? 'opacity-60' : 'cursor-pointer hover:border-orange-300',
+                        selected.has(i.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
+                      )}
+                    >
+                      <Checkbox
+                        checked={selected.has(i.id)}
+                        disabled={comped || busy}
+                        onCheckedChange={() => toggle(i.id, comped)}
+                        aria-label={`Select ${i.name ?? 'item'}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium">{i.name ?? 'Item'}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {fmt(i.unitPrice)} × {i.quantity}{i.notes ? ` · “${i.notes}”` : ''}
+                        </p>
+                      </div>
+                      {comped && (
+                        <Badge className="gap-0.5 bg-violet-100 px-1 text-[9px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                          <Gift className="size-2.5" />COMP
+                        </Badge>
+                      )}
+                      <span className="text-xs font-semibold">{fmt(i.unitPrice * i.quantity)}</span>
+                    </label>
+                  )
+                })}
               </div>
-              <p className="text-[10px] leading-relaxed text-muted-foreground">
-                Pick another table to move the split bill there (split table), or keep it at
-                {order.tableNumber != null ? ` T${order.tableNumber} — both bills stay on the same table.` : ' no table.'}
-              </p>
-            </div>
-          )}
 
-          <Separator />
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">
-              New bill subtotal · {selected.size} item{selected.size === 1 ? '' : 's'} selected
-            </span>
-            <span className="font-bold">{fmt(selectedSubtotal)}</span>
-          </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="split-guest">New bill guest (optional)</Label>
+                <Input
+                  id="split-guest"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="e.g. Sharma (half)"
+                  className="h-8 text-xs"
+                />
+              </div>
 
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" className="gap-1.5" disabled={busy || selected.size === 0}>
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              Split off {fmt(selectedSubtotal)}
-            </Button>
-          </DialogFooter>
-        </form>
+              {/* split table — where does the new ticket sit? */}
+              <SplitTablePick order={order} tables={tables} value={toTable} onChange={setToTable} disabled={busy} />
+
+              <Separator />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  New bill subtotal · {selected.size} item{selected.size === 1 ? '' : 's'} selected
+                </span>
+                <span className="font-bold">{fmt(selectedSubtotal)}</span>
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" className="gap-1.5" disabled={busy || selected.size === 0}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                  Split off {fmt(selectedSubtotal)}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+
+          {/* ── Tab 2 · Item Splitting — part of a line's quantity ── */}
+          <TabsContent value="item">
+            <form onSubmit={submitQty} className="space-y-3 pt-1">
+              {items.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No items on this ticket yet
+                </p>
+              ) : (
+                <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                  {items.map((i) => {
+                    const n = qtyMap[i.id] ?? 0
+                    const moving = n > 0
+                    return (
+                      <div
+                        key={i.id}
+                        className={cn(
+                          'flex items-center gap-2.5 rounded-lg border border-border p-2',
+                          moving && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
+                        )}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{i.name ?? 'Item'}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {fmt(i.unitPrice)} × {i.quantity}
+                            {moving && (
+                              <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                {' '}· {i.quantity - n} stay / {n} go
+                              </span>
+                            )}
+                            {!moving && i.notes ? ` · “${i.notes}”` : ''}
+                          </p>
+                        </div>
+                        <QtyStepper
+                          value={n}
+                          max={i.quantity}
+                          onChange={(x) => setQty(i.id, x)}
+                          disabled={busy}
+                          label={i.name ?? 'item'}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="split-qty-guest">New bill guest (optional)</Label>
+                <Input
+                  id="split-qty-guest"
+                  value={qtyGuest}
+                  onChange={(e) => setQtyGuest(e.target.value)}
+                  placeholder="e.g. Sharma (half)"
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              {/* where does the new ticket sit? */}
+              <SplitTablePick order={order} tables={tables} value={qtyTable} onChange={setQtyTable} disabled={busy} />
+
+              <Separator />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  New bill subtotal · {qtyUnits} unit{qtyUnits === 1 ? '' : 's'} from{' '}
+                  {qtyEntries.length} line{qtyEntries.length === 1 ? '' : 's'}
+                </span>
+                <span className="font-bold">{fmt(qtySubtotal)}</span>
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" className="gap-1.5" disabled={busy || qtyUnits === 0}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Divide className="size-3.5" />}
+                  Split off {qtyUnits === 0 ? '' : `${qtyUnits} unit${qtyUnits === 1 ? '' : 's'} · ${fmt(qtySubtotal)}`}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )
 }
 
-// ─── 4 · Merge bills ──────────────────────────────────────────────
+// ─── 4 · Merging — “Bill Merging” | “Item Merging” tabs ────────────
 
 export function MergeBillsDialog({
-  open, onOpenChange, order, openOrders, busy, onMerge,
+  open, onOpenChange, order, openOrders, busy, onMerge, onMergeItems,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -753,16 +1138,34 @@ export function MergeBillsDialog({
   openOrders: PosOrder[]
   busy: boolean
   onMerge: (sourceOrderIds: string[]) => void
+  /** item merging (user request: the Merging popup's second tab) — pull the
+   *  picked items from ANOTHER open ticket onto this bill; the source keeps
+   *  the rest (and retires when it runs empty) */
+  onMergeItems: (sourceOrderId: string, itemIds: string[]) => void
 }) {
+  // top-level tabs — Bill Merging (whole tickets) | Item Merging (items)
+  const [tab, setTab] = React.useState<'bill' | 'item'>('bill')
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
+  // Item Merging tab state
+  const [pullFrom, setPullFrom] = React.useState<string | null>(null)
+  const [pullItems, setPullItems] = React.useState<Set<string>>(new Set())
 
   React.useEffect(() => {
-    if (open) setSelected(new Set())
+    if (open) {
+      setTab('bill')
+      setSelected(new Set())
+      setPullFrom(null); setPullItems(new Set())
+    }
   }, [open])
 
   if (!order) return null
 
   const others = openOrders.filter((o) => o.id !== order.id && o.outletId === order.outletId)
+  const pullSource = others.find((o) => o.id === pullFrom) ?? null
+  const pullableItems = (pullSource?.items ?? []).filter((i) => i.status !== 'voided')
+  const pullSubtotal = pullableItems
+    .filter((i) => pullItems.has(i.id))
+    .reduce((s, i) => s + i.unitPrice * i.quantity, 0)
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -773,10 +1176,33 @@ export function MergeBillsDialog({
     })
   }
 
+  /** Item Merging — checkbox toggle for a source ticket's line */
+  function togglePull(id: string) {
+    setPullItems((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  /** pick the source ticket — switching clears the item selection */
+  function pickSource(id: string) {
+    setPullFrom(id)
+    setPullItems(new Set())
+  }
+
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (selected.size === 0) { toast.error('Select at least one ticket to merge in'); return }
     onMerge(Array.from(selected))
+  }
+
+  function submitItemMerge(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!pullFrom) { toast.error('Pick the ticket the items come from'); return }
+    if (pullItems.size === 0) { toast.error('Pick at least one item to pull in'); return }
+    onMergeItems(pullFrom, Array.from(pullItems))
   }
 
   return (
@@ -784,67 +1210,211 @@ export function MergeBillsDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
-            <Merge className="size-4 text-orange-500" /> Merge bills
+            <Merge className="size-4 text-orange-500" /> Merging
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Fold other open tickets from this outlet into {ticketLabel(order)}. Their items and totals move onto this bill.
+            {tab === 'bill' ? (
+              <>
+                Fold other open tickets from this outlet into {ticketLabel(order)}. Their items and
+                totals move onto this bill.
+              </>
+            ) : (
+              <>
+                Pull picked items from another open ticket onto {ticketLabel(order)} — the source
+                ticket keeps the rest of its bill.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
-          <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {others.length === 0 && (
-              <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                No other open tickets in this outlet
+        {/* two tabs (user request): whole tickets fold in (Bill Merging) or
+            just picked items (Item Merging) */}
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="bill" className="gap-1.5 text-xs">
+              <Merge className="size-3.5" /> Bill Merging
+            </TabsTrigger>
+            <TabsTrigger value="item" className="gap-1.5 text-xs">
+              <ListPlus className="size-3.5" /> Item Merging
+            </TabsTrigger>
+          </TabsList>
+
+          {/* ── Tab 1 · Bill Merging — whole tickets fold into this bill ── */}
+          <TabsContent value="bill">
+            <form onSubmit={submit} className="space-y-3 pt-1">
+              <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {others.length === 0 && (
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    No other open tickets in this outlet
+                  </p>
+                )}
+                {others.map((o) => {
+                  const itemCount = o.items.filter((i) => i.status !== 'voided').length
+                  return (
+                    <label
+                      key={o.id}
+                      className={cn(
+                        'flex cursor-pointer items-center gap-2.5 rounded-lg border border-border p-2 hover:border-orange-300',
+                        selected.has(o.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
+                      )}
+                    >
+                      <Checkbox
+                        checked={selected.has(o.id)}
+                        disabled={busy}
+                        onCheckedChange={() => toggle(o.id)}
+                        aria-label={`Merge ticket ${o.tableNumber != null ? `table ${o.tableNumber}` : o.id}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-medium">
+                          {o.tableNumber != null ? `Table ${o.tableNumber}` : (ORDER_TYPE_LABEL[o.orderType] ?? o.orderType)}
+                          {o.guestName && <span className="ml-1.5 font-normal text-muted-foreground">· {o.guestName}</span>}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {itemCount} item{itemCount === 1 ? '' : 's'} · {ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
+                          {o.splitFromId ? ' · split' : ''}{o.mergedFrom ? ' · merged' : ''}
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold">{fmt(o.totalAmount)}</span>
+                    </label>
+                  )
+                })}
+              </div>
+
+              <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                Selected tickets are retired — their items, guests and totals land on this bill. Only unpaid tickets can merge.
               </p>
-            )}
-            {others.map((o) => {
-              const itemCount = o.items.filter((i) => i.status !== 'voided').length
-              return (
-                <label
-                  key={o.id}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2.5 rounded-lg border border-border p-2 hover:border-orange-300',
-                    selected.has(o.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
-                  )}
-                >
-                  <Checkbox
-                    checked={selected.has(o.id)}
-                    disabled={busy}
-                    onCheckedChange={() => toggle(o.id)}
-                    aria-label={`Merge ticket ${o.tableNumber != null ? `table ${o.tableNumber}` : o.id}`}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-medium">
-                      {o.tableNumber != null ? `Table ${o.tableNumber}` : (ORDER_TYPE_LABEL[o.orderType] ?? o.orderType)}
-                      {o.guestName && <span className="ml-1.5 font-normal text-muted-foreground">· {o.guestName}</span>}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {itemCount} item{itemCount === 1 ? '' : 's'} · {ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
-                      {o.splitFromId ? ' · split' : ''}{o.mergedFrom ? ' · merged' : ''}
-                    </p>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" className="gap-1.5" disabled={busy || selected.size === 0}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                  Merge {selected.size > 0 ? `${selected.size} ticket${selected.size === 1 ? '' : 's'}` : ''}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+
+          {/* ── Tab 2 · Item Merging — pick a ticket, then its items ── */}
+          <TabsContent value="item">
+            <form onSubmit={submitItemMerge} className="space-y-3 pt-1">
+              {others.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                  No other open tickets in this outlet
+                </p>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Pull from which ticket?</Label>
+                    <div className="max-h-32 space-y-1.5 overflow-y-auto pr-1">
+                      {others.map((o) => {
+                        const itemCount = o.items.filter((i) => i.status !== 'voided').length
+                        return (
+                          <button
+                            key={o.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => pickSource(o.id)}
+                            aria-pressed={pullFrom === o.id}
+                            className={cn(
+                              'flex w-full items-center justify-between rounded-lg border p-2.5 text-left text-xs transition-colors',
+                              pullFrom === o.id
+                                ? 'border-orange-400 bg-orange-50 ring-1 ring-orange-300 dark:bg-orange-950'
+                                : 'border-border hover:border-orange-300',
+                            )}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate font-semibold">
+                                {o.tableNumber != null ? `Table ${o.tableNumber}` : (ORDER_TYPE_LABEL[o.orderType] ?? o.orderType)}
+                                {o.guestName && <span className="font-normal text-muted-foreground"> · {o.guestName}</span>}
+                              </span>
+                              <span className="block text-[10px] text-muted-foreground">
+                                {itemCount} item{itemCount === 1 ? '' : 's'} · {ORDER_TYPE_LABEL[o.orderType] ?? o.orderType}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-xs font-semibold">{fmt(o.totalAmount)}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold">{fmt(o.totalAmount)}</span>
-                </label>
-              )
-            })}
-          </div>
 
-          <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
-            Selected tickets are retired — their items, guests and totals land on this bill. Only unpaid tickets can merge.
-          </p>
+                  {pullSource && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Which items land on {ticketLabel(order)}?</Label>
+                      {pullableItems.length === 0 ? (
+                        <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+                          That ticket has no active items
+                        </p>
+                      ) : (
+                        <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                          {pullableItems.map((i) => {
+                            const comped = !!i.isComplimentary
+                            return (
+                              <label
+                                key={i.id}
+                                className={cn(
+                                  'flex cursor-pointer items-center gap-2.5 rounded-lg border border-border p-2 hover:border-orange-300',
+                                  pullItems.has(i.id) && 'border-orange-400 bg-orange-50/60 dark:bg-orange-950/30',
+                                )}
+                              >
+                                <Checkbox
+                                  checked={pullItems.has(i.id)}
+                                  disabled={busy}
+                                  onCheckedChange={() => togglePull(i.id)}
+                                  aria-label={`Pull in ${i.name ?? 'item'}`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-medium">{i.name ?? 'Item'}</p>
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {fmt(i.unitPrice)} × {i.quantity}
+                                  </p>
+                                </div>
+                                {comped && (
+                                  <Badge className="gap-0.5 bg-violet-100 px-1 text-[9px] text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                                    <Gift className="size-2.5" />COMP
+                                  </Badge>
+                                )}
+                                <span className="text-xs font-semibold">{fmt(i.unitPrice * i.quantity)}</span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
 
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" className="gap-1.5" disabled={busy || selected.size === 0}>
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              Merge {selected.size > 0 ? `${selected.size} ticket${selected.size === 1 ? '' : 's'}` : ''}
-            </Button>
-          </DialogFooter>
-        </form>
+              <Separator />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  Pulling in {pullItems.size} item{pullItems.size === 1 ? '' : 's'}
+                  {pullSource ? ` from ${pullSource.tableNumber != null ? `T${pullSource.tableNumber}` : (ORDER_TYPE_LABEL[pullSource.orderType] ?? '')}` : ''}
+                </span>
+                <span className="font-bold">{fmt(pullSubtotal)}</span>
+              </div>
+
+              <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-[11px] leading-relaxed text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+                The source ticket keeps its other items — pull them all and the ticket retires
+                (like a merge). Only unpaid tickets can merge.
+              </p>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" className="gap-1.5" disabled={busy || !pullFrom || pullItems.size === 0}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <ListPlus className="size-3.5" />}
+                  {pullItems.size > 0 ? `Pull in ${pullItems.size} item${pullItems.size === 1 ? '' : 's'}` : 'Pull items'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   )
@@ -932,13 +1502,15 @@ export function CompDialog({
  * (re)print shows the renamed label (user request).
  */
 export function RenameItemsDialog({
-  open, onOpenChange, order, busy, onRename,
+  open, onOpenChange, order, busy, onRename, focusItemId,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   order: PosOrder | null
   busy: boolean
   onRename: (itemId: string, displayName: string) => void
+  /** pencil on a punched line opens the dialog focused on that row */
+  focusItemId?: string | null
 }) {
   const [edits, setEdits] = React.useState<Record<string, string>>({})
 
@@ -992,6 +1564,7 @@ export function RenameItemsDialog({
                 <div className="mt-1.5 flex items-center gap-1.5">
                   <Input
                     value={value}
+                    autoFocus={!!focusItemId && focusItemId === i.id}
                     onChange={(e) => setEdits((s) => ({ ...s, [i.id]: e.target.value }))}
                     placeholder={`Bill name (default: ${i.name ?? 'item'})`}
                     aria-label={`Bill name for ${i.name}`}

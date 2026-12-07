@@ -30,6 +30,8 @@ export const LIGHT_POS_ACTIONS: ReadonlySet<string> = new Set([
   'create_reservation',
   'update_reservation_status',
   'transfer_table',
+  'transfer_items',
+  'split_item_qty',
   'merge_tables',
   'update_table_features',
 ])

@@ -42,8 +42,11 @@
  *   └────────────────────┘
  *
  * Table actions (☰, was the lone Merge button): Table Grouping (merge),
- * Table Splitting, Table Transfer (another table OR Room Service with the
- * table cleared) and Table Reservation. Order/item cancellation requires a
+ * Splitting, Transfer (another table OR Room Service with the table
+ * cleared) and Table Reservation. The Splitting / Transfer / Merging
+ * popups each carry TWO tabs — bill/table-level and ITEM-level (user
+ * request) — and every punched line can be renamed for the invoice via
+ * the pencil (Edit Item Name). Order/item cancellation requires a
  * reason and only applies to PUNCHED (sent) tickets — unsent cart lines are
  * removed locally. "Preview Bill" prints the customer bill for the punched
  * ticket; "Generate Bill" opens the locked final-bill settlement. The floor
@@ -101,7 +104,7 @@ import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
   AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
-  MergeBillsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
+  MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus, type WaiterCrmProfile,
 } from './TicketDialogs'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
@@ -441,10 +444,15 @@ export function TerminalView({
   const [compDlg, setCompDlg] = React.useState(false)
   const [cancelOrderDlg, setCancelOrderDlg] = React.useState(false)
   const [cancelItem, setCancelItem] = React.useState<PosOrderItem | null>(null)
-  // cart-line rename — unsent lines only (punched items can't be renamed,
-  // user request); the pencil opens a small dialog
+  // cart-line rename — unsent lines only (punched items rename their bill
+  // label instead — see renameDlg below); the pencil opens a small dialog
   const [renameCartLine, setRenameCartLine] = React.useState<CartLine | null>(null)
   const [renameCartValue, setRenameCartValue] = React.useState('')
+  // bill-name rename of PUNCHED lines (Edit Item Name — user request: the
+  // rename function was missing): the pencil opens the Rename dialog, the
+  // invoice prints the new label, KOT/BOT keep the kitchen name
+  const [renameDlg, setRenameDlg] = React.useState(false)
+  const [renameFocus, setRenameFocus] = React.useState<string | null>(null)
   const [resvDlg, setResvDlg] = React.useState(false)
   const [billPrint, setBillPrint] = React.useState<{
     open: boolean
@@ -1485,6 +1493,91 @@ export function TerminalView({
     )
   }
 
+  /** Item Transfer (Transfer popup · Item Transfer tab — user request) —
+   *  move the PICKED items from this ticket onto another open ticket of
+   *  the outlet; the rest of the bill stays on this table. */
+  function handleTransferItems(itemIds: string[], targetOrderId: string, reason?: string) {
+    if (!activeOrder) return
+    const target = outletOrders.find((o) => o.id === targetOrderId)
+    action.mutate(
+      {
+        action: 'transfer_items',
+        fromOrderId: activeOrder.id,
+        toOrderId: targetOrderId,
+        itemIds,
+        reason: reason || undefined,
+      },
+      {
+        onSuccess: () => {
+          toast.success(
+            `${itemIds.length} item${itemIds.length === 1 ? '' : 's'} moved to ${target ? ticketTitle(target) : 'the other ticket'}`,
+          )
+          setTransferDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not transfer the items'),
+      },
+    )
+  }
+
+  /** Item Splitting (Splitting popup · Item Splitting tab — user request)
+   *  — part of a line's quantity leaves for a NEW ticket (4× → 2 + 2). */
+  function handleSplitQty(entries: { itemId: string; quantity: number }[], guestName?: string, toTableNumber?: number) {
+    if (!activeOrder) return
+    const units = entries.reduce((s, e) => s + e.quantity, 0)
+    action.mutate(
+      {
+        action: 'split_item_qty',
+        orderId: activeOrder.id,
+        entries,
+        ...(guestName ? { guestName } : {}),
+        ...(toTableNumber != null ? { toTableNumber } : {}),
+      },
+      {
+        onSuccess: () => {
+          toast.success(
+            toTableNumber != null
+              ? `Split ${units} unit${units === 1 ? '' : 's'} — new ticket at Table ${toTableNumber}`
+              : `Split ${units} unit${units === 1 ? '' : 's'} — new ticket created`,
+          )
+          setSplitDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not split the items'),
+      },
+    )
+  }
+
+  /** Item Merging (Merging popup · Item Merging tab — user request) — pull
+   *  the PICKED items from another open ticket onto THIS bill; the source
+   *  keeps its other items (retiring when it runs empty). */
+  function handleMergeItems(sourceOrderId: string, itemIds: string[]) {
+    if (!activeOrder) return
+    const source = outletOrders.find((o) => o.id === sourceOrderId)
+    action.mutate(
+      { action: 'transfer_items', fromOrderId: sourceOrderId, toOrderId: activeOrder.id, itemIds },
+      {
+        onSuccess: () => {
+          toast.success(
+            `${itemIds.length} item${itemIds.length === 1 ? '' : 's'} pulled in from ${source ? ticketTitle(source) : 'the other ticket'}`,
+          )
+          setMergeDlg(false)
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not merge the items'),
+      },
+    )
+  }
+
+  /** Edit Item Name — set the label the INVOICE prints for a punched
+   *  line (user request: the rename function was missing). */
+  function handleRenameItem(itemId: string, displayName: string) {
+    action.mutate(
+      { action: 'rename_item', itemId, displayName },
+      {
+        onSuccess: () => toast.success(`Bill name updated — “${displayName}”`),
+        onError: (e: Error) => toast.error(e.message || 'Could not rename the item'),
+      },
+    )
+  }
+
   function handleComp(payload: { reason: string; approvedBy: string }) {
     if (!activeOrder) return
     action.mutate(
@@ -2223,7 +2316,7 @@ export function TerminalView({
                         disabled={!activeOrder}
                       >
                         <Scissors className="size-4" />
-                        <span className="flex-1">Table Splitting</span>
+                        <span className="flex-1">Splitting</span>
                         <span className="text-[10px] text-muted-foreground">bill / party</span>
                       </DropdownMenuItem>
                       <DropdownMenuItem
@@ -2231,7 +2324,7 @@ export function TerminalView({
                         disabled={!activeOrder}
                       >
                         <ArrowRightLeft className="size-4" />
-                        <span className="flex-1">Table Transfer</span>
+                        <span className="flex-1">Transfer</span>
                         <span className="text-[10px] text-muted-foreground">table / room</span>
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
@@ -3419,15 +3512,23 @@ export function TerminalView({
                 <DropdownMenuItem onClick={() => setGuestDlg(true)}>
                   <UserRound className="size-4" /> Guest details &amp; notes
                 </DropdownMenuItem>
+                {/* Edit Item Name — the missing rename function (user request):
+                    sets the label the INVOICE prints; KOT/BOT keep the menu name */}
+                <DropdownMenuItem
+                  onClick={() => { setRenameFocus(null); setRenameDlg(true) }}
+                  disabled={!activeOrder}
+                >
+                  <Pencil className="size-4" /> Edit Item Name
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setSplitDlg(true)} disabled={!activeOrder}>
-                  <Scissors className="size-4" /> Table splitting
+                  <Scissors className="size-4" /> Splitting
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setMergeDlg(true)} disabled={!activeOrder}>
-                  <Merge className="size-4" /> Merge bills
+                  <Merge className="size-4" /> Merging
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTransferDlg(true)} disabled={!activeOrder}>
-                  <ArrowRightLeft className="size-4" /> Table transfer
+                  <ArrowRightLeft className="size-4" /> Transfer
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setCompDlg(true)} disabled={!activeOrder}>
@@ -3573,9 +3674,20 @@ export function TerminalView({
                         label={i.name}
                         onCommit={(n) => { if (n !== i.quantity) setPendingQtyEdits((m) => ({ ...m, [i.id]: n })) }}
                       />
-                      {/* NO rename on punched items (user request) — the bill
-                          label is fixed once the KOT/BOT is out; rename unsent
-                          cart lines instead. Cancellation stays one click. */}
+                      {/* bill-name rename on punched lines (user request:
+                          the missing edit-item-name function) — the pencil
+                          opens the Rename dialog focused on this row; the
+                          invoice prints the new label, KOT/BOT keep the
+                          kitchen name. Cancellation stays one click. */}
+                      <button
+                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        aria-label={`Edit bill name of ${i.name}`}
+                        title={`Edit bill name — the invoice prints it (KOT/BOT keep “${i.name}”)`}
+                        disabled={busy}
+                        onClick={() => { setRenameFocus(i.id); setRenameDlg(true) }}
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Cancel ${i.name}`}
@@ -3843,14 +3955,17 @@ export function TerminalView({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onClick={() => { setRenameFocus(null); setRenameDlg(true) }}>
+                      <Pencil className="size-4" /> Edit Item Name
+                    </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setSplitDlg(true)}>
-                      <Scissors className="size-4" /> Table splitting
+                      <Scissors className="size-4" /> Splitting
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setMergeDlg(true)}>
-                      <Merge className="size-4" /> Merge bills
+                      <Merge className="size-4" /> Merging
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setTransferDlg(true)}>
-                      <ArrowRightLeft className="size-4" /> Table transfer
+                      <ArrowRightLeft className="size-4" /> Transfer
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onClick={() => setCompDlg(true)}>
@@ -3982,11 +4097,13 @@ export function TerminalView({
         tables={liveTables}
         inHouseGuests={inHouseGuests}
         deliveryPersons={deliveryPersons}
+        openOrders={outletOrders}
         busy={busy}
         onTransfer={handleTransfer}
         onTransferToRoom={handleTransferToRoom}
         onTransferToTakeAway={handleTransferToTakeAway}
         onTransferToBanquet={handleTransferToBanquet}
+        onTransferItems={handleTransferItems}
       />
 
       <SplitBillDialog
@@ -3996,6 +4113,7 @@ export function TerminalView({
         tables={liveTables}
         busy={busy}
         onSplit={handleSplit}
+        onSplitQty={handleSplitQty}
       />
 
       <MergeBillsDialog
@@ -4005,6 +4123,18 @@ export function TerminalView({
         openOrders={outletOrders}
         busy={busy}
         onMerge={handleMerge}
+        onMergeItems={handleMergeItems}
+      />
+
+      {/* Edit Item Name — the bill label of a punched line (user request:
+          the rename function was missing; one pencil per line) */}
+      <RenameItemsDialog
+        open={renameDlg}
+        onOpenChange={setRenameDlg}
+        order={activeOrder}
+        busy={busy}
+        onRename={handleRenameItem}
+        focusItemId={renameFocus}
       />
 
       <CompDialog

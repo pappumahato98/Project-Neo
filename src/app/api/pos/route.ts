@@ -2094,6 +2094,227 @@ async function handlePosPost(request: NextRequest) {
       )
     }
 
+    // ── transfer_items (item-level transfer / merge — user request:
+    //    the Transfer popup gained an "Item Transfer" tab and the Merging
+    //    popup an "Item Merging" tab) ──
+    // Moves the picked ITEMS from one open ticket onto another open ticket
+    // of the same outlet — the direction only depends on which ticket the
+    // cashier is working from. When the source loses ALL its active items
+    // it is retired (voided with a traceable reason, table released),
+    // mirroring merge_orders.
+    if (action === 'transfer_items') {
+      const fromOrderId = String(body.fromOrderId ?? '')
+      const toOrderId = String(body.toOrderId ?? '')
+      const itemIds = Array.isArray(body.itemIds)
+        ? (body.itemIds as unknown[]).map((v) => String(v)).filter(Boolean)
+        : []
+      const reason = body.reason ? String(body.reason).trim() : ''
+      if (!fromOrderId || !toOrderId) return bad('fromOrderId and toOrderId are required')
+      if (fromOrderId === toOrderId) return bad('Cannot move items within the same ticket')
+      if (itemIds.length === 0) return bad('Pick at least one item to move')
+
+      const found = await db.posOrder.findMany({
+        where: { id: { in: [fromOrderId, toOrderId] }, propertyId },
+      })
+      const from = found.find((o) => o.id === fromOrderId)
+      const to = found.find((o) => o.id === toOrderId)
+      if (!from || !to) return bad('Ticket not found', 404)
+      if (isTerminal(from.status)) return bad('The source ticket is already settled')
+      if (isTerminal(to.status)) return bad('The target ticket is already settled')
+      if (from.outletId !== to.outletId) return bad('Items can only move within the same outlet')
+
+      const items = await db.orderItem.findMany({
+        where: { id: { in: itemIds }, orderId: fromOrderId, status: { not: 'voided' } },
+        include: { menuItem: { select: { name: true } } },
+      })
+      if (items.length !== itemIds.length) return bad('Some items do not belong to the source ticket')
+
+      await db.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { orderId: toOrderId } })
+
+      // source emptied → retire it and free its table (merge semantics)
+      const remaining = await db.orderItem.count({
+        where: { orderId: fromOrderId, status: { not: 'voided' } },
+      })
+      if (remaining === 0) {
+        await db.posOrder.update({
+          where: { id: fromOrderId },
+          data: {
+            status: 'voided',
+            voidedAt: new Date(),
+            voidReason: 'All items moved to another ticket',
+          },
+        })
+        if (from.tableNumber != null) {
+          await releaseTable(propertyId, from.outletId, from.tableNumber)
+        }
+      }
+
+      const [fromUpdated, toUpdated] = await Promise.all([
+        recomputeOrder(fromOrderId),
+        recomputeOrder(toOrderId),
+      ])
+      const toLabel = to.billNo ?? `bill ${to.id.slice(-6)}`
+      const itemNames = items.map((i) => `${i.menuItem?.name ?? 'Item'} × ${i.quantity}`)
+      await logActivity(
+        propertyId,
+        fromOrderId,
+        'items_transferred',
+        `${itemNames.join(', ')} → ${toLabel}${reason ? `: ${reason}` : ''}`,
+        postedBy,
+      )
+      await logActivity(
+        propertyId,
+        toOrderId,
+        'items_transferred',
+        `Received ${itemNames.join(', ')} from ${from.billNo ?? `bill ${from.id.slice(-6)}`}${reason ? `: ${reason}` : ''}`,
+        postedBy,
+      )
+      afterMutation('operations') // open-ticket state changed
+      return NextResponse.json(
+        {
+          order: fromUpdated ? serializeOrder(fromUpdated) : null,
+          target: toUpdated ? serializeOrder(toUpdated) : null,
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── split_item_qty (Item Splitting tab) ──
+    // Splits PART of an item's quantity onto a brand-new ticket — e.g. 4×
+    // Thukpa becomes 2× here + 2× on the new bill. Each entry carries how
+    // many units LEAVE; the source line keeps the rest and is deleted when
+    // it reaches zero (the units physically moved to the other ticket —
+    // nothing was cancelled, so no cancellation KOT noise).
+    if (action === 'split_item_qty') {
+      const orderId = String(body.orderId ?? '')
+      const entries = Array.isArray(body.entries)
+        ? (body.entries as { itemId?: unknown; quantity?: unknown }[])
+            .map((e) => ({ itemId: String(e?.itemId ?? ''), quantity: Math.floor(Number(e?.quantity ?? 0)) }))
+            .filter((e) => e.itemId && Number.isFinite(e.quantity) && e.quantity > 0)
+        : []
+      if (!orderId || entries.length === 0) return bad('orderId and at least one item quantity are required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      const items = await db.orderItem.findMany({
+        where: { id: { in: entries.map((e) => e.itemId) }, orderId, status: { not: 'voided' } },
+        include: { menuItem: { select: { name: true } } },
+      })
+      if (items.length !== entries.length) return bad('Some items do not belong to this order')
+      for (const e of entries) {
+        const it = items.find((i) => i.id === e.itemId)
+        if (it && e.quantity > it.quantity) {
+          return bad(`Cannot split more than the ordered quantity of ${it.menuItem?.name ?? 'an item'}`)
+        }
+      }
+
+      // where the new ticket sits — same rules as split_order
+      let toTable = order.orderType === 'dine_in' ? order.tableNumber : null
+      if (body.toTableNumber != null && String(body.toTableNumber) !== '') {
+        const n = Number(body.toTableNumber)
+        if (!Number.isFinite(n) || n <= 0) return bad('toTableNumber must be a positive number')
+        if (order.orderType !== 'dine_in') return bad('Only dine-in tickets can hold a table')
+        if (n !== order.tableNumber) {
+          const clash = await db.posOrder.findFirst({
+            where: {
+              propertyId,
+              outletId: order.outletId ?? undefined,
+              tableNumber: n,
+              id: { not: order.id },
+              status: { notIn: TERMINAL_STATUSES },
+            },
+          })
+          if (clash) return bad(`Table ${n} is already occupied by another open ticket`)
+        }
+        toTable = n
+      }
+
+      const newOrder = await db.posOrder.create({
+        data: {
+          propertyId,
+          outletId: order.outletId,
+          orderType: order.orderType,
+          tableNumber: toTable,
+          guestName: body.guestName ? String(body.guestName) : `${order.guestName ?? 'Guest'} (B)`,
+          guestCount: 1,
+          serverName: order.serverName,
+          status: 'open',
+          splitFromId: orderId,
+        },
+      })
+
+      for (const e of entries) {
+        const it = items.find((i) => i.id === e.itemId)
+        if (!it) continue
+        const keepQty = it.quantity - e.quantity
+        if (keepQty > 0) {
+          await db.orderItem.update({
+            where: { id: it.id },
+            data: { quantity: keepQty, totalPrice: round2(it.unitPrice * keepQty) },
+          })
+        } else {
+          // every unit moved — the line physically left this ticket
+          await db.orderItem.delete({ where: { id: it.id } })
+        }
+        await db.orderItem.create({
+          data: {
+            orderId: newOrder.id,
+            menuItemId: it.menuItemId,
+            quantity: e.quantity,
+            unitPrice: it.unitPrice,
+            totalPrice: round2(it.unitPrice * e.quantity),
+            status: it.status,
+            notes: it.notes,
+            isComplimentary: it.isComplimentary,
+            compReason: it.compReason,
+            displayName: it.displayName,
+            propertyId: it.propertyId,
+          },
+        })
+      }
+
+      // the split bill's table is now serving a guest — mark it occupied
+      if (order.outletId && toTable != null) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: order.outletId, number: toTable },
+          data: { status: 'occupied' },
+        })
+      }
+
+      // source emptied (every unit split off) → retire it like a merge
+      const remaining = await db.orderItem.count({
+        where: { orderId, status: { not: 'voided' } },
+      })
+      if (remaining === 0) {
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: {
+            status: 'voided',
+            voidedAt: new Date(),
+            voidReason: `All items split to bill ${newOrder.id.slice(-6)}`,
+          },
+        })
+        if (order.tableNumber != null) await releaseTable(propertyId, order.outletId, order.tableNumber)
+      }
+
+      const [parent, child] = await Promise.all([recomputeOrder(orderId), recomputeOrder(newOrder.id)])
+      const units = entries.reduce((s, e) => s + e.quantity, 0)
+      await logActivity(
+        propertyId,
+        orderId,
+        'order_split',
+        `Split ${units} unit(s) to bill ${newOrder.id.slice(-6)}${toTable != null ? ` · T${toTable}` : ''}`,
+        postedBy,
+      )
+      await logActivity(propertyId, newOrder.id, 'order_split', `Split from bill ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      afterMutation('operations') // new open ticket
+      return NextResponse.json(
+        { order: child ? serializeOrder(child) : null, source: parent ? serializeOrder(parent) : null },
+        { headers: NO_STORE },
+      )
+    }
+
     // ── cancel_item ──
     if (action === 'cancel_item') {
       const itemId = String(body.itemId ?? '')
