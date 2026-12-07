@@ -13,8 +13,8 @@
  *   │ Table tab:         │        └──────────────────────┘        │  · cart lines (new)      │
  *   │  · table + Pax     │                                        │ ▾ Subtotal·Disc·VAT     │
  *   │    + Waiter picker │                                        │ Total Amount             │
- *   │  · reserved → name │                                        │ [Preview][Generate Bill] │
- *   │  · ⋮ Table Layout  │                                        │ [Send] [Confirm Payment] │
+ *   │  · reserved → name │                                        │ [Gen Bill·Confirm ⋯]    │
+ *   │  · ⋮ Table Layout  │                                        │ [Punch]/[Update] alone   │
  *   │    Grouping · Split│                                        └─────────────────────────┘
  *   │    Transfer · Resv │      The order-type pills + New ticket live in the app
  *   │  · table cards w/  │      header after the page navigator (usePosTerminalStore
@@ -29,9 +29,9 @@
  *   │    table → all its │      ALL its open bills. Mobile stacks the columns
  *   │    orders          │      Table-first with a compact order bar at the
  *   │                    │      module bottom.
- *   │ Customer Info tab: │      “Preview Bill” opens the printable bill; “Generate
- *   │  · Table · Waiter  │      Bill” opens the LOCKED final-bill settlement (no
- *   │  · Name (CRM auto- │      going backward — the bill settles on that page).
+ *   │ Customer Info tab: │      “Generate Bill” opens the LOCKED final-bill settlement
+ *   │  · Table · Waiter  │      (no going backward — the bill settles on that page);
+ *   │  · Name (CRM auto- │      the printable bill preview lives in the ⋯ menu.
  *   │    complete 3+ ch) │
  *   │  · Vat/Pan · Phone │
  *   │  · Address         │
@@ -463,14 +463,15 @@ export function TerminalView({
   // its newest bill loaded; picking a running TA/RS ticket counts the
   // same way). With no ticket there is nothing to pay, so the bar stays
   // unmounted no matter how far the cashier scrolls. While a ticket IS
-  // open the bar rides the viewport bottom so the total + Confirm
-  // Payment stay within thumb reach — EXCEPT at the bottom of the page,
+  // open the bar rides the viewport bottom so the total + the primary
+  // action stay within thumb reach — EXCEPT at the bottom of the page,
   // where the Order Details panel already carries the full total and
-  // its own Confirm Payment row, so the compact bar is redundant;
-  // unmounting it there also ends the flow flush at the content (no
-  // dead band). Near-bottom detection uses hysteresis — hide once
-  // ≤ 72px of document remain below the fold (≈ the bar's own flow
-  // height, right when that Confirm Payment row is fully on screen),
+  // its own bottom action row (Generate Bill + Confirm Payment), so the
+  // compact bar is redundant; unmounting it there also ends the flow
+  // flush at the content (no dead band). Near-bottom detection uses
+  // hysteresis — hide once ≤ 72px of document remain below the fold
+  // (≈ the bar's own flow height, right when that action row is fully
+  // on screen),
   // show again past 140px — a band wide enough that neither the flicker
   // around the threshold nor the small scroll clamp the unmount causes
   // can oscillate the state. rAF-throttled passive listeners, with a
@@ -1070,10 +1071,11 @@ export function TerminalView({
 
   // ── pending-changes model (user request) ──
   // A punched ticket turns "dirty" when the cashier adds new lines, edits
-  // a line's qty, stages a discount or re-picks the waiter — the footer
-  // then shows "Update Order" instead of "Generate Bill" until everything
-  // is synced. The Customer Info tab keeps its own buffer and surfaces the
-  // "Update Details" button at its bottom.
+  // a line's qty, stages a discount or re-picks the waiter — the bottom
+  // action row then swaps its right button to "Update Order" (Generate
+  // Bill stays on the left, disabled) until everything is synced. The
+  // Customer Info tab keeps its own buffer and surfaces the "Update
+  // Details" button at its bottom.
   const serverDiscountValue = round2(activeOrder?.discountAmount ?? 0)
   const pendingDiscount = discountAmt > 0 && round2(discountAmt) !== serverDiscountValue
   const pendingQtyEditCount = serverItems.filter((i) => {
@@ -1093,8 +1095,9 @@ export function TerminalView({
     || (deliveryPersonId || activeOrder.deliveryPersonId || '') !== (activeOrder.deliveryPersonId ?? '')
   )
 
-  /** Order Details' SINGLE primary action (user request) — the ticket's
-   *  state decides which button shows at the panel's bottom:
+  /** Order Details' primary action (user request) — the ticket's state
+   *  decides the RIGHT button of the single bottom action row (Generate
+   *  Bill holds the LEFT once the ticket is punched):
    *  · 'punch'  — fresh ticket, items staged, nothing punched yet
    *  · 'update' — punched ticket with ANY unsent change (new lines, qty
    *    edits, a staged discount, a re-picked waiter, buffered Customer
@@ -3765,34 +3768,24 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* billing — the ticket's two bill paths (user request):
-                · Preview Bill — opens the printable bill preview (reprintable
-                  receipt); the cashier can still walk away.
-                · Generate Bill — the FINAL customer bill / invoice: sits
-                  directly OPPOSITE Preview Bill (user request) and proceeds
-                  straight into the LOCKED settlement popup — no reversing
-                  backward, the bill settles on that page.
-                Both buttons sit side by side on every punched ticket; while
-                there are unsent changes (order OR customer details) they
-                hold DISABLED — the green Update Order below clears them
-                and re-enables the bill. The ⋯ ticket menu sits right
-                beside. */}
-            {activeOrder && alreadyPunched && (
-              <div className="flex items-center gap-2">
+            {/* ── bottom action row (user request): ONE row — Generate Bill
+                on the LEFT, the ticket's contextual action on the RIGHT:
+                · fully synced punched ticket → Confirm Payment
+                · punched ticket with ANY pending change (new lines, qty
+                  edits, discount, waiter, customer details) → Update
+                  Order — syncs everything in one click
+                · fresh ticket with items → Punch Order stands alone
+                The standalone Preview Bill button is GONE from this row —
+                the printable bill preview stays reachable from the ⋯
+                menus. Generate Bill is the FINAL customer bill / invoice:
+                it proceeds straight into the LOCKED settlement popup (no
+                going backward — the bill settles on that page) and stays
+                DISABLED while there are unsent changes — the green action
+                on the right clears them and re-enables the bill. ── */}
+            <div className="flex items-center gap-2">
+              {activeOrder && alreadyPunched && (
                 <Button
-                  variant="outline"
-                  className="h-9 min-w-0 flex-1 gap-1.5 rounded-lg text-[12px] font-semibold"
-                  disabled={busy || itemCount === 0 || pendingOrderChanges || pendingCustomerChanges}
-                  onClick={() => openBillPrint(activeOrder, 'bill')}
-                  title={pendingOrderChanges || pendingCustomerChanges
-                    ? 'Update the order first — there are unsent changes'
-                    : 'Open the printable bill preview (reprintable receipt)'}
-                >
-                  <ReceiptText className="size-4 shrink-0" />
-                  Preview Bill
-                </Button>
-                <Button
-                  className="h-9 min-w-0 flex-1 gap-1.5 rounded-lg bg-blue-600 text-[12px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                  className="h-10 min-w-0 flex-1 gap-1.5 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 sm:px-4 sm:text-[12px]"
                   disabled={busy || itemCount === 0 || pendingOrderChanges || pendingCustomerChanges}
                   onClick={() => generateBillSettlement(activeOrder)}
                   title={pendingOrderChanges || pendingCustomerChanges
@@ -3802,6 +3795,41 @@ export function TerminalView({
                   <FileText className="size-4 shrink-0" />
                   Generate Bill
                 </Button>
+              )}
+              {primaryAction === 'punch' && (
+                <Button
+                  className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
+                  onClick={() => sendOrder()}
+                  disabled={busy || !ticketReady}
+                  title="Punch the order — the kitchen ticket (KOT) is issued; print it any time from the ⋯ menu"
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                  Punch Order
+                </Button>
+              )}
+              {primaryAction === 'update' && (
+                <Button
+                  className="h-10 min-w-0 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-2 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50 sm:px-4"
+                  onClick={handleUpdateTicket}
+                  disabled={busy}
+                  title="Sync the ticket — new items ship to the kitchen as a fresh KOT/BOT round; qty edits, the discount, the waiter and the customer details all land on the ticket"
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                  Update Order
+                </Button>
+              )}
+              {primaryAction === 'confirm' && (
+                <Button
+                  className="h-10 min-w-0 flex-1 gap-1.5 rounded-lg bg-blue-600 px-2 text-[11px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 sm:px-4 sm:text-[12px]"
+                  onClick={confirmPayment}
+                  disabled={itemCount === 0 || busy}
+                  title="Open the payment sheet — the ticket is punched and every change is synced"
+                >
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Banknote className="size-4" />}
+                  Confirm Payment
+                </Button>
+              )}
+              {activeOrder && alreadyPunched && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -3838,58 +3866,14 @@ export function TerminalView({
                     <DropdownMenuItem onClick={() => openBillPrint(activeOrder, 'bill')}>
                       <ReceiptText className="size-4" /> Preview Bill
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => generateBillSettlement(activeOrder)}>
+                    <DropdownMenuItem
+                      onClick={() => generateBillSettlement(activeOrder)}
+                      disabled={busy || itemCount === 0 || pendingOrderChanges || pendingCustomerChanges}
+                    >
                       <FileText className="size-4" /> Generate Bill
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-            )}
-
-            {/* primary action — ONE contextual button at the bottom of
-                the Order Details (user request): the ticket's state
-                decides what shows —
-                · fresh ticket with items → "Punch Order" (first KOT)
-                · punched ticket with ANY pending change (new lines, qty
-                  edits, discount, waiter, customer details) → "Update
-                  Order" — syncs everything in one click
-                · fully synced punched ticket → "Confirm Payment"
-                The old always-on Confirm Payment button is GONE: payment
-                now opens only on a completed ticket, and pending work
-                surfaces Update Order instead. */}
-            <div className="flex gap-2">
-              {primaryAction === 'punch' && (
-                <Button
-                  className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
-                  onClick={() => sendOrder()}
-                  disabled={busy || !ticketReady}
-                  title="Punch the order — the kitchen ticket (KOT) is issued; print it any time from the ⋯ menu"
-                >
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                  Punch Order
-                </Button>
-              )}
-              {primaryAction === 'update' && (
-                <Button
-                  className="h-10 flex-1 gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 font-semibold text-white shadow-sm hover:bg-emerald-700 hover:text-white disabled:opacity-50"
-                  onClick={handleUpdateTicket}
-                  disabled={busy}
-                  title="Sync the ticket — new items ship to the kitchen as a fresh KOT/BOT round; qty edits, the discount, the waiter and the customer details all land on the ticket"
-                >
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-                  Update Order
-                </Button>
-              )}
-              {primaryAction === 'confirm' && (
-                <Button
-                  className="h-10 flex-1 gap-1.5 rounded-lg bg-blue-600 text-[13px] font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-                  onClick={confirmPayment}
-                  disabled={itemCount === 0 || busy}
-                  title="Open the payment sheet — the ticket is punched and every change is synced"
-                >
-                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Banknote className="size-4" />}
-                  Confirm Payment
-                </Button>
               )}
             </div>
           </div>
