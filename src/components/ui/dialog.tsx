@@ -46,6 +46,90 @@ function DialogOverlay({
   )
 }
 
+/* ─── Dialog footer frame ───
+   A dialog with a DialogFooter used to be ONE tall scroller with the
+   action bar pinned over the form (position: sticky) — while the
+   dialog scrolled on a phone or tablet, the opaque bar floated over
+   the bottom fields. Overlap is inherent to sticky footers, so the
+   frame is now built STRUCTURALLY here, once, for every dialog in
+   the project:
+     · headers  → direct flex items that never shrink (always visible)
+     · body     → the ONLY scroll region (flex-auto + min-h-0 +
+                  overflow-y-auto) — fields can never slide under the bar
+     · footers  → static flex items pinned at the frame bottom — always
+                  visible, never on top of a field
+   Content that fits collapses to natural height, so short dialogs stay
+   pixel-identical to the unframed layout.
+   Footers nested inside a single <form>/<div> wrapper (Enter must
+   submit) stay in the DOM inside that wrapper — the wrapper itself is
+   framed instead (its fields scroll, its footer pins). Hand-framed
+   dialogs (p-0 / p-5: POS payment sheet, banquet editor, calendar
+   booking, the framed POS ticket dialogs …) manage their own layout
+   and are left untouched. dialog.tsx marks framed dialogs with
+   data-framed; globals.css only adds the bar look to those. */
+
+function isElementType(child: React.ReactNode, type: unknown): boolean {
+  return React.isValidElement(child) && child.type === type
+}
+
+// Fragments render their children straight into the DOM — unwrap
+// them so this partition stays in sync with what the browser (and
+// the CSS) actually sees.
+function flattenChildren(children: React.ReactNode): React.ReactNode[] {
+  return React.Children.toArray(children).flatMap((child) =>
+    isElementType(child, React.Fragment)
+      ? flattenChildren((child.props as { children?: React.ReactNode }).children)
+      : [child]
+  )
+}
+
+const DIALOG_BODY_FRAME =
+  "flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain"
+
+// Layout utilities the wrapper carried that its inner scroll region
+// must reproduce (space-y-*, gap-*, flex column) so field spacing
+// survives the restructure.
+function extractSpacingClasses(className: string | undefined): string {
+  const matches = (className ?? "").match(
+    /(?:^|\s)(?:flex(?:-col)?|space-[xy]-[^\s]+|gap(?:-[xy])?-[^\s]+)(?=\s|$)/g
+  )
+  return matches ? matches.join(" ") : ""
+}
+
+// Frame a wrapped footer: exactly one plain <form>/<div> child holds a
+// DIRECT DialogFooter. Grid/row wrappers are left alone (forcing a
+// column would break their layout — they fall back to plain scrolling,
+// where nothing overlaps either).
+function frameWrappedFooter(items: React.ReactNode[]): React.ReactNode[] | null {
+  const wrappers = items.filter(
+    (child): child is React.ReactElement<Record<string, unknown>> =>
+      React.isValidElement(child) && (child.type === "form" || child.type === "div")
+  )
+  if (wrappers.length !== 1) return null
+  const wrapper = wrappers[0]
+  const className = (wrapper.props.className as string | undefined) ?? ""
+  if (/(?:^|\s)(?:grid|flex-row)(?:\s|$)/.test(className)) return null
+  const inner = flattenChildren(wrapper.props.children as React.ReactNode)
+  if (!inner.some((child) => isElementType(child, DialogFooter))) return null
+  const framed = React.cloneElement(wrapper, {
+    className: cn(className, "flex min-h-0 flex-auto flex-col"),
+    children: [
+      <div
+        key="dialog-frame-body"
+        data-slot="dialog-body"
+        className={cn(
+          "flex min-h-0 flex-auto flex-col overflow-y-auto overscroll-contain",
+          extractSpacingClasses(className)
+        )}
+      >
+        {inner.filter((child) => !isElementType(child, DialogFooter))}
+      </div>,
+      ...inner.filter((child) => isElementType(child, DialogFooter)),
+    ],
+  })
+  return items.map((child) => (child === wrapper ? framed : child))
+}
+
 function DialogContent({
   className,
   children,
@@ -54,18 +138,48 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  // Hand-framed dialogs (p-0 / p-5) manage their own layout — never
+  // restructure their children.
+  const handFramed = /(?:^|\s)p-(?:0|5)(?=\s|$)/.test(className ?? "")
+  let framed: React.ReactNode = children
+  let isFramed = false
+  if (!handFramed) {
+    const items = flattenChildren(children)
+    const footers = items.filter((child) => isElementType(child, DialogFooter))
+    if (footers.length > 0) {
+      framed = (
+        <>
+          {items.filter((child) => isElementType(child, DialogHeader))}
+          <div data-slot="dialog-body" className={DIALOG_BODY_FRAME}>
+            {items.filter(
+              (child) =>
+                !isElementType(child, DialogFooter) &&
+                !isElementType(child, DialogHeader)
+            )}
+          </div>
+          {footers}
+        </>
+      )
+      isFramed = true
+    } else {
+      const wrapped = frameWrappedFooter(items)
+      if (wrapped) {
+        framed = wrapped
+        isFramed = true
+      }
+    }
+  }
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        data-framed={isFramed ? "" : undefined}
         className={cn(
-          // max-h + overflow keep EVERY dialog reachable on short mobile /
-          // tablet viewports (tall sheets scroll internally instead of
-          // spilling past the fold); padding tightens on small screens.
-          // flex-col (not grid) lets the DialogFooter stick to the bottom
-          // of the scrollport on phones — Save/Confirm stays reachable in
-          // tall form dialogs without scrolling to the very end.
+          // max-h keeps EVERY dialog reachable on short mobile / tablet
+          // viewports; padding tightens on small screens. When the
+          // React frame above is active (data-framed) globals.css hides
+          // the overflow and the dialog-body region does the scrolling.
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1rem)] max-w-[calc(100%-1rem)] translate-x-[-50%] translate-y-[-50%] flex-col gap-4 overflow-y-auto rounded-lg border p-4 pb-4 shadow-lg duration-200 sm:max-w-lg sm:p-6",
           className
         )}
@@ -85,7 +199,7 @@ function DialogContent({
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}
-        {children}
+        {framed}
         <DialogPrimitive.Title className="sr-only" aria-hidden="true">Dialog</DialogPrimitive.Title>
       </DialogPrimitive.Content>
     </DialogPortal>

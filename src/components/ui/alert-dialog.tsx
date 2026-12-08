@@ -44,28 +44,74 @@ function AlertDialogOverlay({
   )
 }
 
+/* ─── Alert dialog footer frame (same idea as dialog.tsx) ───
+   AlertDialogContent used to be one tall scroller with a sticky
+   action bar — long confirmations (delete room, cancel IRD invoice,
+   bulk actions) let the bar float over the text on phones/tablets.
+   The frame is structural: header never shrinks, the body is the only
+   scroll region, and the footer is a STATIC flex item pinned at the
+   bottom — never on top of content. Short alerts collapse to natural
+   height (pixel-identical to the old layout). alert-dialog.tsx marks
+   framed alerts with data-framed; globals.css adds the bar look. */
+
+function isElementType(child: React.ReactNode, type: unknown): boolean {
+  return React.isValidElement(child) && child.type === type
+}
+
+// Fragments render their children straight into the DOM — unwrap them
+// so this partition stays in sync with what the browser sees.
+function flattenChildren(children: React.ReactNode): React.ReactNode[] {
+  return React.Children.toArray(children).flatMap((child) =>
+    isElementType(child, React.Fragment)
+      ? flattenChildren((child.props as { children?: React.ReactNode }).children)
+      : [child]
+  )
+}
+
 function AlertDialogContent({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
+  const items = flattenChildren(children)
+  const footers = items.filter((child) =>
+    isElementType(child, AlertDialogFooter)
+  )
+  const isFramed = footers.length > 0
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
+        data-framed={isFramed ? "" : undefined}
         className={cn(
-          // max-h + overflow keep long confirmation content reachable on
-          // small viewports (content scrolls as one column instead of
-          // spilling past the fold where buttons become unreachable).
-          // flex-col (not grid): grid items cannot be position:sticky
-          // (their constraint rect is their own grid area), so the
-          // sticky AlertDialogFooter rule in globals.css would be a
-          // no-op. Stacked header/description/footer renders identically.
+          // max-h keeps long confirmations reachable on small viewports.
+          // When the frame above is active (data-framed) globals.css
+          // hides the overflow and the alert-dialog-body region scrolls.
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col gap-4 overflow-y-auto rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
           className
         )}
         {...props}
-      />
+      >
+        {isFramed ? (
+          <>
+            {items.filter((child) => isElementType(child, AlertDialogHeader))}
+            <div
+              data-slot="alert-dialog-body"
+              className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain"
+            >
+              {items.filter(
+                (child) =>
+                  !isElementType(child, AlertDialogFooter) &&
+                  !isElementType(child, AlertDialogHeader)
+              )}
+            </div>
+            {footers}
+          </>
+        ) : (
+          children
+        )}
+      </AlertDialogPrimitive.Content>
     </AlertDialogPortal>
   )
 }

@@ -367,60 +367,34 @@ body {
   }
 }
 
-/* ─── Dialogs: framed footer — it can never cover the form ───
-   HISTORY: this used to be a position:sticky bar pinned to the
-   scrollport's bottom edge. While the dialog scrolled, the opaque bar
-   floated OVER the form fields — on phones and tablets, where the
-   dialog is capped at the viewport height, the bar clipped the bottom
-   fields the moment the dialog opened. Overlap is INHERENT to sticky
-   footers: they only ever pin inside the scroll flow.
-
-   THE FIX — when DialogContent has a DIRECT DialogFooter child, the
-   dialog stops being one tall scroller and becomes a flex FRAME:
-     · header  → flex-shrink: 0        (never compresses)
-     · body    → flex 0 1 auto + min-height 0 + overflow-y auto
-                 (each content child scrolls in its OWN region, and
-                  its scrollport ENDS at the footer's top edge)
-     · footer  → flex-shrink 0 + margin-top auto (pinned to the frame
-                 bottom, OUTSIDE every scroll region)
-   Short dialogs: content fits, the frame collapses to content height —
-   pixel-identical to the old layout. Tall dialogs: only the body
-   region scrolls, the footer is always visible and never overlaps
-   anything. Scoped to default-padded dialogs — full-bleed dialogs
-   (p-0 / p-5: POS payment sheet, banquet editor, calendar booking,
-   the framed POS ticket dialogs …) manage their own frame and are
-   excluded via :not(). */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) {
+/* ─── Dialogs: footer frame (structure built in dialog.tsx) ───
+   HISTORY: this used to be CSS :has() shape-matching with a
+   position:sticky action bar. Sticky bars live INSIDE the scroll
+   flow, so while a tall dialog scrolled on a phone or tablet the
+   opaque bar floated OVER the bottom form fields — overlap is
+   inherent to sticky footers, and the shape selectors kept missing
+   real nesting patterns (form-wrapped footers, wrapper divs, tab
+   panels). The frame is now built STRUCTURALLY by DialogContent for
+   every dialog in the project: headers never shrink, the body is the
+   only scroll region, and the footer is a STATIC flex item pinned at
+   the frame bottom — outside every scroll region, so it can never
+   cover a field. dialog.tsx sets data-framed ONLY when that frame
+   actually exists (hand-framed p-0 / p-5 dialogs never get it), so
+   these rules can stay dumb and shape-free — they only add the look. */
+[data-slot="dialog-content"][data-framed] {
   overflow: hidden;
-}
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > [data-slot="dialog-header"],
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > [data-slot="dialog-close"] {
-  flex-shrink: 0;
-}
-/* Body children: every direct child that is not frame chrome becomes
-   its own scroll region. Tall form dialogs here wrap their fields in
-   ONE wrapper (div.space-y-* / <form>), so in practice exactly one
-   region scrolls; small stray siblings (helper <p>, separators) only
-   scroll if the dialog truly overflows, which they never do alone. */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > *:not([data-slot="dialog-header"]):not([data-slot="dialog-footer"]):not([data-slot="dialog-close"]):not([data-slot="dialog-title"]) {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-/* Space reservation: the frame drops its bottom padding and the
-   footer re-pads itself, so the bar sits flush on the dialog's
-   rounded bottom edge (framed shape below + the sticky shapes under
-   it — every one of those footers ends the flow). */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]),
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> form > [data-slot="dialog-footer"]),
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]) {
   padding-bottom: 0;
 }
-/* Framed footer bar (direct child): pinned by margin-top auto — no
-   position:sticky, no z-index, no shadow. It never floats over
-   content, so it needs no overlay cosmetics. */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
+[data-slot="dialog-content"][data-framed] > [data-slot="dialog-header"],
+[data-slot="dialog-content"][data-framed] > [data-slot="dialog-close"],
+[data-slot="dialog-content"][data-framed] > form > [data-slot="dialog-header"],
+[data-slot="dialog-content"][data-framed] > div > [data-slot="dialog-header"] {
+  flex-shrink: 0;
+}
+/* Action-bar look — STATIC, never sticky, never over content. The
+   React frame guarantees these footers end the flow, so the bar hugs
+   the dialog's rounded bottom edge. Direct child: */
+[data-slot="dialog-content"][data-framed] > [data-slot="dialog-footer"] {
   flex-shrink: 0;
   margin-top: auto;
   margin-inline: -1rem;
@@ -429,59 +403,46 @@ body {
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
-/* ─── Wrapped footers (form / div) — sticky fallback ───
-   These are the SHORT dialogs (guest details, comp, cancel, waiter,
-   restriction edit, menu-item form …): the footer is the last child
-   of a <form> (Enter submits) or of a child component's wrapper
-   <div>. They never grow tall enough to scroll, so the bar never
-   activates — but if one ever overflows on a tiny viewport it still
-   pins above the fold, which beats scrolling below it. Do NOT
-   broaden to a bare descendant selector — tab panels and nested
-   wrappers must not inherit the bar (tall dialogs of this shape are
-   framed by hand in their components instead). */
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
-  position: sticky;
-  bottom: 0;
+/* Footer nested inside the framed wrapper (form/div kept in the DOM so
+   Enter still submits) — pinned statically at the wrapper's end: */
+[data-slot="dialog-content"][data-framed] > form > [data-slot="dialog-footer"],
+[data-slot="dialog-content"][data-framed] > div > [data-slot="dialog-footer"] {
+  flex-shrink: 0;
   margin-inline: -1rem;
   padding: 0.75rem 1rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
   background: var(--background);
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  z-index: 1;
-  box-shadow: 0 -4px 12px -6px oklch(0 0 0 / 15%);
 }
 @media (min-width: 640px) {
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
+  [data-slot="dialog-content"][data-framed] > [data-slot="dialog-footer"],
+  [data-slot="dialog-content"][data-framed] > form > [data-slot="dialog-footer"],
+  [data-slot="dialog-content"][data-framed] > div > [data-slot="dialog-footer"] {
     margin-inline: -1.5rem;
     padding: 0.75rem 1.5rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
   }
 }
 
-/* ─── Alert dialogs: same sticky action footer ───
-   AlertDialogContent is flex-col (grid items cannot stick — their
-   constraint rect is their own grid area, so a sticky footer in an
-   auto row just sits there). Long confirmations (delete room, cancel
-   IRD invoice, bulk actions) pushed Cancel/Delete below the fold on
-   phones exactly like the form dialogs above. Alert padding is p-6 at
-   EVERY breakpoint (no sm: variant), so one rule with -1.5rem margins
-   covers both sizes — no media query needed. All 26 AlertDialogFooter
-   usages are last children, so the space-reservation flow is safe. */
-[data-slot="alert-dialog-content"]:has(> [data-slot="alert-dialog-footer"]) {
+/* ─── Alert dialogs: same static frame (structure in alert-dialog.tsx) ───
+   Long confirmations (delete room, cancel IRD invoice, bulk actions)
+   used to scroll the sticky bar over the text on phones. Same frame,
+   same rules — alert padding is p-6 at EVERY breakpoint, so one rule
+   with -1.5rem margins covers both sizes. */
+[data-slot="alert-dialog-content"][data-framed] {
+  overflow: hidden;
   padding-bottom: 0;
 }
-[data-slot="alert-dialog-content"] > [data-slot="alert-dialog-footer"] {
-  position: sticky;
-  bottom: 0;
+[data-slot="alert-dialog-content"][data-framed] > [data-slot="alert-dialog-header"] {
+  flex-shrink: 0;
+}
+[data-slot="alert-dialog-content"][data-framed] > [data-slot="alert-dialog-footer"] {
+  flex-shrink: 0;
+  margin-top: auto;
   margin-inline: -1.5rem;
   padding: 0.75rem 1.5rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
   background: var(--background);
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  z-index: 1;
-  box-shadow: 0 -4px 12px -6px oklch(0 0 0 / 15%);
 }
 
 /* ─── Dialogs: hard visual-viewport cap below lg ───
