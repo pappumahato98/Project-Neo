@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
+import { useWelcomePropertySwitcher } from '@/hooks/use-welcome-property-switcher'
 import { Building2, Loader2 } from 'lucide-react'
 
 // All module imports are deferred to useEffect to minimize Turbopack's
@@ -62,9 +63,18 @@ export default function Home() {
     setPropertySelected(true)
   }
 
+  // Feature flag (admin toggle "welcome_property_switcher"): when disabled,
+  // users skip the property selector welcome flow entirely. While the flag
+  // value is still loading we hold the selector back (brief spinner) so the
+  // dialog never flashes and unmounts when the flag resolves to disabled.
+  const {
+    enabled: welcomeSwitcherEnabled,
+    isLoading: welcomeSwitcherLoading,
+  } = useWelcomePropertySwitcher({ enabled: isAuthenticated })
+
   // Determine if user needs property selection (admin + super admin emails only)
   // GM, manager, supervisor, staff do NOT get the property switcher.
-  const needsPropertySelection = isAuthenticated && (
+  const needsPropertySelection = welcomeSwitcherEnabled && !welcomeSwitcherLoading && isAuthenticated && (
     user?.role === 'admin' ||
     (user?.email && isSuperAdmin(user.email))
   ) && !propertySelected

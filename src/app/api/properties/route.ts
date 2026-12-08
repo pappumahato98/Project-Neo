@@ -8,6 +8,47 @@ import { withModuleResilience } from '@/lib/resilience/guard'
 // Used by the client store to sync from the database.
 export const GET = withModuleResilience(GETHandler)
 
+// Feature flag that gates the first-login property switcher welcome flow.
+// Kept in sync with DEFAULT_FLAGS in /api/admin/feature-flags.
+const WELCOME_PROPERTY_SWITCHER_FLAG = {
+  key: 'welcome_property_switcher',
+  name: 'First-Login Property Switcher',
+  description: 'Show the property selection welcome screen after first login on each device',
+  category: 'general',
+  defaultValue: true,
+}
+
+/** Read the welcome_property_switcher flag, seeding its default (enabled)
+ * on first access — same pattern as ensureDefaultFlags in the admin
+ * feature-flags route, so this works even when the flags table is empty. */
+async function getWelcomePropertySwitcherEnabled(): Promise<boolean> {
+  const existing = await db.featureFlag.findFirst({
+    where: { key: WELCOME_PROPERTY_SWITCHER_FLAG.key },
+    select: { enabled: true },
+  })
+  if (existing) return existing.enabled
+
+  try {
+    // FeatureFlag.propertyId has a Property FK — stamp a real property row
+    // and skip seeding entirely when no property exists yet (default: on).
+    const prop = await db.property.findFirst({ select: { id: true } })
+    if (prop) {
+      // Ignore unique-violation races from concurrent first-time requests
+      await db.featureFlag.create({
+        data: { ...WELCOME_PROPERTY_SWITCHER_FLAG, enabled: true, propertyId: prop.id },
+      }).catch(() => {})
+    }
+  } catch (err) {
+    console.warn('[api/properties] Failed to seed welcome_property_switcher flag:', err)
+  }
+
+  const seeded = await db.featureFlag.findFirst({
+    where: { key: WELCOME_PROPERTY_SWITCHER_FLAG.key },
+    select: { enabled: true },
+  })
+  return seeded?.enabled ?? true
+}
+
 async function GETHandler(req: NextRequest) {
   const dbErr = await requireDb(req)
   if (dbErr) return dbErr
@@ -55,9 +96,14 @@ async function GETHandler(req: NextRequest) {
       // No properties exist yet — that's OK
     }
 
+    // Feature flag: controls the first-login property switcher welcome flow.
+    // Read live from the DB (no cache) so admin toggles apply immediately.
+    const welcomePropertySwitcherEnabled = await getWelcomePropertySwitcherEnabled()
+
     return NextResponse.json({
       properties,
       activePropertyId,
+      welcomePropertySwitcherEnabled,
     })
   } catch (err) {
     console.error('[api/properties] GET error:', err)

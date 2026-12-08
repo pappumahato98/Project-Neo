@@ -11,6 +11,7 @@ import { NetworkStatusManager } from '@/components/shared/network-status-manager
 import { ModuleErrorBoundary } from '@/components/error-boundary'
 import { canAccessModule as checkModuleAccess } from '@/lib/permissions'
 import { useAutoLogout } from '@/hooks/use-auto-logout'
+import { useWelcomePropertySwitcher } from '@/hooks/use-welcome-property-switcher'
 import { useUrlPathSync } from '@/hooks/use-url-path-sync'
 import { useModuleSyncRealtime } from '@/hooks/use-module-sync-realtime'
 import { useModuleStatus, useSystemHealthAnnouncer } from '@/hooks/use-system-health'
@@ -274,6 +275,11 @@ export function AppShell() {
   // recovered"). Drives the module isolation gate in MainContent.
   useSystemHealthAnnouncer()
 
+  // Feature flag (admin toggle "welcome_property_switcher"): when disabled,
+  // the welcome property overlay is skipped entirely. Defaults to enabled
+  // while the flag is loading so behavior is unchanged until we know.
+  const { enabled: welcomeSwitcherEnabled } = useWelcomePropertySwitcher()
+
   // Show welcome overlay for admin/gm/manager users on first dashboard load
   const isAdminUser = user?.role === 'admin' || user?.role === 'gm' || user?.role === 'manager'
   const [showWelcomeOverlay, setShowWelcomeOverlay] = useState(() => {
@@ -328,8 +334,10 @@ export function AppShell() {
         </div>
       </SidebarInset>
 
-      {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue */}
-      {showWelcomeOverlay && isAdminUser && (
+      {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue.
+          Skipped entirely when the "welcome_property_switcher" feature flag
+          is disabled in the admin panel. */}
+      {welcomeSwitcherEnabled && showWelcomeOverlay && isAdminUser && (
         <PropertyWelcomeOverlayLazy onDismiss={handleDismissOverlay} />
       )}
     </SidebarProvider>

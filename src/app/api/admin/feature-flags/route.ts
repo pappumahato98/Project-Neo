@@ -21,6 +21,7 @@ const DEFAULT_FLAGS = [
   { key: 'loyalty_points', name: 'Loyalty Points', description: 'Enable loyalty points earning and redemption', category: 'crm', defaultValue: true },
   { key: 'email_notifications', name: 'Email Notifications', description: 'Send email notifications for key events', category: 'general', defaultValue: true },
   { key: 'sms_notifications', name: 'SMS Notifications', description: 'Send SMS notifications for key events', category: 'general', defaultValue: false },
+  { key: 'welcome_property_switcher', name: 'First-Login Property Switcher', description: 'Show the property selection welcome screen after first login on each device', category: 'general', defaultValue: true },
 ]
 
 async function ensureDefaultFlags() {
@@ -79,13 +80,19 @@ async function PUTHandler(request: NextRequest) {
       return cachedError('key and enabled (boolean) are required', 400)
     }
 
-    const flag = await db.featureFlag.findUnique({ where: { key } })
+    // FeatureFlag's only unique inputs are `id` and the compound
+    // `key_propertyId` — `findUnique({ where: { key } })` is rejected by the
+    // generated client, so look the flag up with findFirst and update every
+    // row carrying this key (one row per property in multi-tenant setups).
+    const flag = await db.featureFlag.findFirst({ where: { key } })
     if (!flag) return cachedError(`Feature flag "${key}" not found`, 404)
 
-    const updated = await db.featureFlag.update({
+    await db.featureFlag.updateMany({
       where: { key },
       data: { enabled },
     })
+
+    const updated = await db.featureFlag.findFirst({ where: { key } })
 
     await db.activityLog.create({
       data: {

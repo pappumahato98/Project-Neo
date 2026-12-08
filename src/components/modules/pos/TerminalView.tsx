@@ -108,6 +108,7 @@ import {
   MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus, type WaiterCrmProfile,
 } from './TicketDialogs'
+import { PreOrderSetupDialog, type PreSetupMode, type PreSetupValues } from './PreOrderSetupDialog'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
@@ -440,6 +441,15 @@ export function TerminalView({
   // RUNNING table/ticket at this outlet (user request: removed the old
   // double-click → all-orders dialog; the ⋯ menu keeps "All Orders")
   const [tableTypeMenu, setTableTypeMenu] = React.useState(false)
+  // ── pre-order setup popup (user request) — the FIRST step of a new
+  //    ticket: BEFORE any items go in, the cashier assigns the ticket's
+  //    context in one dialog — dine-in → waiter + pax (opens when an
+  //    available table is picked), room service → assigned waiter (opens
+  //    when a room/guest is picked), take-away → delivery person +
+  //    customer name/phone/address (opens when a take-away ticket
+  //    starts). Cancel keeps the terminal usable — the context strip glow
+  //    and the punch guard still guide afterwards. ──
+  const [preSetup, setPreSetup] = React.useState<PreSetupMode | null>(null)
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -762,6 +772,12 @@ export function TerminalView({
     // auto-redirects here too)
     setLeftTab('table')
     toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
+    // a fresh take-away ticket opens the pre-order setup popup FIRST
+    // (delivery person + customer details) — items come after (user
+    // request: select the delivery person before ordering)
+    if (usePosTerminalStore.getState().orderType === 'take_away') {
+      setPreSetup('take_away')
+    }
   }, [typeChangeSignal])
 
   /** Customer Info tab double-click switcher — flip the order type on the
@@ -791,6 +807,11 @@ export function TerminalView({
     lastSignal.current = newTicketSignal
     resetTicket()
     toast.success('New ticket started')
+    // a fresh take-away ticket opens the pre-order setup popup FIRST —
+    // delivery person + customer details before the items (user request)
+    if (usePosTerminalStore.getState().orderType === 'take_away') {
+      setPreSetup('take_away')
+    }
   }, [newTicketSignal])
 
   // reset when data reloads and the active order closed
@@ -929,6 +950,9 @@ export function TerminalView({
     setTableNumber(n)
     setActiveOrderId(null)
     setGuest(null)
+    // pre-order setup (user request): opening an available table pops the
+    // waiter + pax assignment FIRST — the items are ordered after it
+    setPreSetup('dine_in')
     // Booking suggest: picking a table with an active reservation pre-fills
     // the EMPTY guest fields from the booking (name, pax, notes) — anything
     // the cashier already typed stays untouched.
@@ -970,6 +994,9 @@ export function TerminalView({
       }))
       setLeftTab('customer')
       toast.success(`Room ${g.roomNumber} — guest details filled in`)
+      // pre-order setup (user request): the assigned waiter is picked in
+      // a popup FIRST — the room-service items are ordered after it
+      setPreSetup('room_service')
     }
   }
 
@@ -1890,6 +1917,37 @@ export function TerminalView({
     setDeliveryPersonId(id)
   }
 
+  /** PreOrderSetupDialog confirm — applies the ticket context chosen
+   *  BEFORE the items go in (user request), then the cashier orders from
+   *  the menu. dine-in: waiter + pax · room service: assigned waiter ·
+   *  take-away: delivery person + customer name/phone/address. */
+  function handlePreSetupConfirm(v: PreSetupValues) {
+    if (!preSetup) return
+    if (preSetup === 'dine_in') {
+      if (v.waiter) setWaiterName(v.waiter)
+      setPax(v.pax)
+      toast.success(`T${tableNumber ?? ''} ready for orders — ${v.waiter} · ${v.pax} pax`)
+    } else if (preSetup === 'room_service') {
+      if (v.waiter) setWaiterName(v.waiter)
+      toast.success(v.waiter ? `Room service ready — ${v.waiter} assigned` : 'Room service ready')
+    } else if (preSetup === 'take_away') {
+      if (v.deliveryPersonId) setDeliveryPersonId(v.deliveryPersonId)
+      if (v.customerName || v.customerPhone) {
+        updatePreGuest({
+          ...(v.customerName ? { guestName: v.customerName } : {}),
+          ...(v.customerPhone ? { guestPhone: v.customerPhone } : {}),
+        })
+      }
+      if (v.customerAddress) setCustomerAddress(v.customerAddress)
+      toast.success(
+        v.customerName
+          ? `Take-away ready — ${v.customerName}${v.deliveryPersonId ? ` · ${deliveryPersons.find((d) => d.id === v.deliveryPersonId)?.name ?? 'rider assigned'}` : ''}`
+          : 'Take-away ready',
+      )
+    }
+    setPreSetup(null)
+  }
+
   /** Delivery person linked to a CRM Guest/Company Profile (user request):
    *  the rider is raised on the property roster from the profile's name +
    *  phone (add_delivery_person, carrying the profile's guestId so the
@@ -2673,8 +2731,9 @@ export function TerminalView({
             </TabsContent>
 
             {/* ── CUSTOMER INFO TAB — persisted to the real-time DB ──
-                Field order (user request): Table · Waiter · Customer Name ·
-                Vat/Pan No · Phone no · Address · (type-specific) · Company —
+                Field order (user request): Table · Waiter · Delivery Person
+                (take-away) · (type-specific) · Customer Name · Phone no ·
+                Address · Vat/Pan No · Company —
                 the Customer Name box searches the CRM Profile database
                 inline (3+ characters or 6+ digits) with no dropdown arrow or
                 "+" inside the input; the "Link profile" + "+" buttons moved
@@ -2764,6 +2823,58 @@ export function TerminalView({
                   </div>
                 </div>
 
+                {/* take-away: the rider delivering this order — mandatory
+                    before the order can be punched, and it sits right after
+                    Waiter (user request: Table · Waiter · Delivery Person ·
+                    Name · Phone · Address order). The "+" opens the
+                    CRM-linked picker: find a profile by 3+ characters, or
+                    create one through the shared form. */}
+                {orderType === 'take_away' && (
+                  <div className="space-y-1.5">
+                    <Label className="text-[11px] font-medium text-muted-foreground">
+                      Delivery Person <span className="text-rose-500">*</span>
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
+                          <SelectTrigger
+                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                            aria-label="Delivery person for this take-away"
+                          >
+                            <SelectValue placeholder="Assign delivery person" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {deliveryPersons.map((d) => (
+                              <SelectItem key={d.id} value={d.id} className="text-[13px]">
+                                <span className="inline-flex items-center gap-2">
+                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
+                                  <span className="font-semibold">{d.name}</span>
+                                  {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                                </span>
+                              </SelectItem>
+                            ))}
+                            {deliveryPersons.length === 0 && (
+                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                                No delivery persons yet — use + to add one
+                              </p>
+                            )}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {/* CRM-linked rider picker — search profiles / create */}
+                      <button
+                        type="button"
+                        onClick={() => setAddDeliveryDlg(true)}
+                        aria-label="Add a new delivery person"
+                        title="Add a delivery person — linked to the CRM Profile database"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* room-service: the in-house guest this ticket charges to
                     (sits in the "table" slot for room service) */}
                 {orderType === 'room_service' && (
@@ -2825,37 +2936,6 @@ export function TerminalView({
                   })()}
                 </div>
 
-                {/* Pan/Vat No. — numeric, 6+ digits (moved ABOVE Phone —
-                    user request: Name · Vat/Pan · Phone order) */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="pos-customer-panvat" className="text-[11px] font-medium text-muted-foreground">Vat/Pan No.</Label>
-                  <div className="relative">
-                    <FileText className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                    <Input
-                      id="pos-customer-panvat"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="6–12 digits"
-                      autoComplete="off"
-                      className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                      {...custFieldProps('panVat',
-                        activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
-                        (v) => setCustomerPanVat(v),
-                        sanitizePanVat)}
-                    />
-                  </div>
-                  {(() => {
-                    const shown = activeOrder
-                      ? custBuffer.panVat ?? activeOrder.customerPanVat ?? ''
-                      : customerPanVat
-                    return shown && !isValidPanVat(shown) ? (
-                      <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                        PAN/VAT No. must be at least 6 digits.
-                      </p>
-                    ) : null
-                  })()}
-                </div>
-
                 {/* Phone — 9–10 digits, or "+" for international (no limit);
                     mandatory for take-away */}
                 <div className="space-y-1.5">
@@ -2910,55 +2990,36 @@ export function TerminalView({
                   </div>
                 </div>
 
-                {/* take-away: the rider delivering this order (mandatory
-                    before the order can be punched — user request). The "+"
-                    opens the CRM-linked picker: find a profile by 3+
-                    characters, or create one through the shared form. */}
-                {orderType === 'take_away' && (
-                  <div className="space-y-1.5">
-                    <Label className="text-[11px] font-medium text-muted-foreground">
-                      Delivery Person <span className="text-rose-500">*</span>
-                    </Label>
-                    <div className="flex items-center gap-1.5">
-                      <div className="min-w-0 flex-1">
-                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
-                          <SelectTrigger
-                            className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                            aria-label="Delivery person for this take-away"
-                          >
-                            <SelectValue placeholder="Assign delivery person" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {deliveryPersons.map((d) => (
-                              <SelectItem key={d.id} value={d.id} className="text-[13px]">
-                                <span className="inline-flex items-center gap-2">
-                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
-                                  <span className="font-semibold">{d.name}</span>
-                                  {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
-                                </span>
-                              </SelectItem>
-                            ))}
-                            {deliveryPersons.length === 0 && (
-                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                                No delivery persons yet — use + to add one
-                              </p>
-                            )}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {/* CRM-linked rider picker — search profiles / create */}
-                      <button
-                        type="button"
-                        onClick={() => setAddDeliveryDlg(true)}
-                        aria-label="Add a new delivery person"
-                        title="Add a delivery person — linked to the CRM Profile database"
-                        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                      >
-                        <Plus className="size-4" />
-                      </button>
-                    </div>
+                {/* Pan/Vat No. — numeric, 6+ digits (after Address — user
+                    request: Name · Phone · Address · Vat/Pan order) */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="pos-customer-panvat" className="text-[11px] font-medium text-muted-foreground">Vat/Pan No.</Label>
+                  <div className="relative">
+                    <FileText className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                    <Input
+                      id="pos-customer-panvat"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="6–12 digits"
+                      autoComplete="off"
+                      className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+                      {...custFieldProps('panVat',
+                        activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
+                        (v) => setCustomerPanVat(v),
+                        sanitizePanVat)}
+                    />
                   </div>
-                )}
+                  {(() => {
+                    const shown = activeOrder
+                      ? custBuffer.panVat ?? activeOrder.customerPanVat ?? ''
+                      : customerPanVat
+                    return shown && !isValidPanVat(shown) ? (
+                      <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
+                        PAN/VAT No. must be at least 6 digits.
+                      </p>
+                    ) : null
+                  })()}
+                </div>
 
                 {/* Company — search by name or PAN/VAT, quick-create via popup / "+" */}
                 <div className="space-y-1.5">
@@ -3574,20 +3635,16 @@ export function TerminalView({
               spacing — user request: reduce the gaps in this column) */}
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-auto px-4 py-2.5">
             {/* ── customer summary — one-glance context of the left column.
+                Chip order (user request): Table · Waiter · Delivery
+                Person (take-away) · Customer Name · Phone · Company · PAN.
                 Long names (with VAT/PAN + phone chips beside) SLIDE
                 left-to-right inside their chip instead of hard-truncating
                 (user request) — see MarqueeText. ── */}
-            {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat || (activeOrder?.serverName ?? waiterName)) && (
+            {(activeGuestName || activeTable != null || activeCompany || activeOrder?.customerPanVat || (activeOrder?.serverName ?? waiterName) || deliveryPersonName || (activeOrder?.guestPhone ?? (activeOrder ? '' : preGuestDetails?.guestPhone ?? ''))) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {orderType === 'dine_in' && activeTable != null && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
                     <Armchair className="size-3 text-blue-600" /> T{activeTable}
-                  </span>
-                )}
-                {activeGuestName && (
-                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeGuestName}>
-                    <UserRound className="size-3 shrink-0 text-blue-600" />
-                    <MarqueeText text={activeGuestName} />
                   </span>
                 )}
                 {(activeOrder?.serverName ?? waiterName) && (
@@ -3596,16 +3653,22 @@ export function TerminalView({
                     <MarqueeText text={activeOrder?.serverName ?? waiterName} />
                   </span>
                 )}
-                {(activeOrder?.guestPhone ?? (activeOrder ? '' : preGuestDetails?.guestPhone ?? '')) && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Phone">
-                    <Phone className="size-3 shrink-0 text-blue-600" />
-                    {activeOrder?.guestPhone ?? preGuestDetails?.guestPhone}
-                  </span>
-                )}
                 {orderType === 'take_away' && deliveryPersonName && (
                   <span className="inline-flex max-w-[150px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Delivery person">
                     <Bike className="size-3 shrink-0 text-amber-600" />
                     <MarqueeText text={deliveryPersonName} />
+                  </span>
+                )}
+                {activeGuestName && (
+                  <span className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title={activeGuestName}>
+                    <UserRound className="size-3 shrink-0 text-blue-600" />
+                    <MarqueeText text={activeGuestName} />
+                  </span>
+                )}
+                {(activeOrder?.guestPhone ?? (activeOrder ? '' : preGuestDetails?.guestPhone ?? '')) && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground" title="Phone">
+                    <Phone className="size-3 shrink-0 text-blue-600" />
+                    {activeOrder?.guestPhone ?? preGuestDetails?.guestPhone}
                   </span>
                 )}
                 {activeCompany && (
@@ -4104,6 +4167,32 @@ export function TerminalView({
         initial={activeOrder ? undefined : { guestName: preGuestDetails?.guestName ?? '', guestCount }}
         busy={busy}
         onSaved={handleGuestSaved}
+      />
+
+      {/* pre-order setup — the FIRST step of a new ticket (user request):
+          waiter + pax (dine-in, opens on table pick), assigned waiter
+          (room service, opens on room/guest pick) or the delivery person
+          + customer details (take-away, opens when the ticket starts) —
+          the items are ordered AFTER this popup confirms */}
+      <PreOrderSetupDialog
+        open={preSetup != null}
+        onOpenChange={(v) => { if (!v) setPreSetup(null) }}
+        mode={preSetup ?? 'dine_in'}
+        tableNumber={tableNumber}
+        roomLabel={guest ? `Room ${guest.roomNumber} · ${guest.guestName}` : null}
+        waiters={waiters}
+        deliveryPersons={deliveryPersons}
+        initial={{
+          waiter: waiterName,
+          pax: preGuestDetails?.guestCount ?? guestCount,
+          deliveryPersonId,
+          customerName: preGuestDetails?.guestName ?? '',
+          customerPhone: preGuestDetails?.guestPhone ?? '',
+          customerAddress,
+        }}
+        onConfirm={handlePreSetupConfirm}
+        onAddWaiter={() => setAddWaiterDlg(true)}
+        onAddDeliveryPerson={() => setAddDeliveryDlg(true)}
       />
 
       <TransferTableDialog

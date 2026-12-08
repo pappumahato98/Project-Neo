@@ -28,6 +28,11 @@ const CACHE_RULES: Array<{
   { pattern: /\/api\/operations\//, maxAge: 15, swr: 60 },
   // Real-time endpoints — no cache
   { pattern: /\/api\/config\/realtime/, maxAge: 0, swr: 0 },
+  // Properties — NEVER browser-cache. The response carries the
+  // welcome_property_switcher feature flag (admin toggle), so a cached copy
+  // would keep showing/dismissing the first-login property switcher for up
+  // to 30s after an admin flips the flag.
+  { pattern: /\/api\/properties(\/|$)/, maxAge: 0, swr: 0 },
   // Reports — change rarely
   { pattern: /\/api\/reports\//, maxAge: 60, swr: 300 },
   // Settings — very stable
