@@ -1014,8 +1014,12 @@ export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps
         </div>
       )}
 
-      {/* Step Content */}
-      <div className="flex-1">
+      {/* Step Content — shrink-0: in the scrolling wizard column a
+          shrinkable child gets SQUEEZED when a step is taller than the
+          viewport, and its fields end up UNDER the sticky nav bar
+          below. Natural height keeps the whole step reachable by
+          scrolling (the sticky bar unpins at the flow end). */}
+      <div className="shrink-0">
         {currentStep === 1 && (
           <PersonalInfoStep data={form.personal} onChange={updatePersonal} />
         )}

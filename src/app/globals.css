@@ -445,6 +445,43 @@ body {
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
+/* ─── Anti-squeeze: unframed dialogs scroll END-TO-END ───
+   DialogContent / AlertDialogContent are flex COLUMNS and their own
+   scroller. A flex column SQUEEZES children that are taller than the
+   dialog (flex-shrink defaults to 1): the middle form div gets
+   compressed, its fields overflow their box, and the action row that
+   follows is pulled up ON TOP of those fields — the "cancel/save bar
+   covers the last form fields" bug (reproduced: the Adults/Children
+   selects hidden behind Back/Next at 360×600). Children that don't
+   manage their own flex sizing are pinned to natural height here, so
+   a tall dialog simply scrolls as one piece — the action row rides at
+   the END of the flow, fully visible once scrolled to the bottom,
+   never on top of content. Children that DO opt into flex sizing
+   (flex-1 / flex-auto / flex-grow / min-h-0 / internal scrollers —
+   e.g. BarView's ScrollArea) keep managing themselves. React-framed
+   dialogs (data-framed) have their own body/footer split and
+   hand-framed dialogs (data-hand-framed, p-0) manage their own
+   layout — both are left alone. */
+[data-slot="dialog-content"]:not([data-framed]):not([data-hand-framed])
+  > *:not([class*="flex-1"]):not([class*="flex-auto"]):not([class*="flex-grow"]):not([class*="min-h-0"]):not([class*="overflow"]),
+[data-slot="alert-dialog-content"]:not([data-framed])
+  > *:not([class*="flex-1"]):not([class*="flex-auto"]):not([class*="flex-grow"]):not([class*="min-h-0"]):not([class*="overflow"]) {
+  flex-shrink: 0;
+}
+
+/* ─── Framed dialogs: chrome never shrinks ───
+   In a framed dialog every direct child is chrome (header / close /
+   footer bar) except the body region, which is the designated
+   scroller. Elements that opted into flex sizing themselves (the
+   wrapped form's flex-auto + min-h-0) are exempt — they ARE the
+   scroll container of their footer shape. */
+[data-slot="dialog-content"][data-framed]
+  > *:not([data-slot="dialog-body"]):not([class*="flex-auto"]):not([class*="min-h-0"]):not([class*="flex-1"]),
+[data-slot="alert-dialog-content"][data-framed]
+  > *:not([data-slot="alert-dialog-body"]):not([class*="flex-auto"]):not([class*="min-h-0"]):not([class*="flex-1"]) {
+  flex-shrink: 0;
+}
+
 /* ─── Dialogs: hard visual-viewport cap below lg ───
    ~50 dialogs override the base max-h-[calc(100dvh-1.5rem)] with
    large-viewport units (max-h-[85vh]/[90vh]). On phone/tablet browsers

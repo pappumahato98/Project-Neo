@@ -60,13 +60,23 @@ function DialogOverlay({
                   visible, never on top of a field
    Content that fits collapses to natural height, so short dialogs stay
    pixel-identical to the unframed layout.
-   Footers nested inside a single <form>/<div> wrapper (Enter must
-   submit) stay in the DOM inside that wrapper — the wrapper itself is
-   framed instead (its fields scroll, its footer pins). Hand-framed
-   dialogs (p-0 / p-5: POS payment sheet, banquet editor, calendar
-   booking, the framed POS ticket dialogs …) manage their own layout
-   and are left untouched. dialog.tsx marks framed dialogs with
-   data-framed; globals.css only adds the bar look to those. */
+   Three footer shapes are framed:
+     1. <DialogFooter> as a direct child of DialogContent
+     2. <DialogFooter> directly inside the single <form>/<div> wrapper
+        (the wrapper stays in the DOM so Enter still submits — its
+        fields scroll, its footer pins)
+     3. a CUSTOM action row — many dialogs build Cancel/Save as a plain
+        div instead of the DialogFooter component; the LAST element
+        child, when it is shaped like an action bar (horizontal flex,
+        justify-… / border-t, buttons inside), is hoisted into the frame
+        so its buttons pin at the bottom instead of scrolling below
+        the fold — or being flex-squeezed ON TOP of the last fields.
+   Hand-framed dialogs (p-0: POS payment sheet, banquet editor,
+   calendar booking, the framed POS ticket dialogs …) manage their own
+   layout and are left untouched. dialog.tsx marks framed dialogs with
+   data-framed and hand-framed ones with data-hand-framed; globals.css
+   adds the bar look to the former and the anti-squeeze guard to
+   everything else. */
 
 function isElementType(child: React.ReactNode, type: unknown): boolean {
   return React.isValidElement(child) && child.type === type
@@ -94,6 +104,50 @@ function extractSpacingClasses(className: string | undefined): string {
     /(?:^|\s)(?:flex(?:-col)?|space-[xy]-[^\s]+|gap(?:-[xy])?-[^\s]+)(?=\s|$)/g
   )
   return matches ? matches.join(" ") : ""
+}
+
+/* ─── Custom action-bar detection (shape 3) ───
+   Is the element a button-ish thing? HTML <button>, our Button, or any
+   component whose name contains “button” (LoadingButton, …). */
+function isButtonish(element: React.ReactElement): boolean {
+  const type = element.type as unknown
+  if (type === "button") return true
+  const name =
+    typeof type === "function" || typeof type === "object"
+      ? String(
+          (type as { displayName?: string }).displayName ??
+            (type as { name?: string }).name ?? ""
+        )
+      : ""
+  return /button/i.test(name)
+}
+
+function hasButtonDescendant(node: React.ReactNode, depth: number): boolean {
+  if (depth < 0 || !React.isValidElement(node)) return false
+  if (isButtonish(node)) return true
+  const children = (node.props as { children?: React.ReactNode }).children
+  if (children == null || typeof children !== "object") return false
+  return React.Children.toArray(children).some((child) =>
+    hasButtonDescendant(child, depth - 1)
+  )
+}
+
+// A Cancel/Save row written as a plain div: horizontal flex that
+// aligns its buttons (justify-*) or is fenced off with border-t, no
+// grid/column/scroll semantics, and at least one button within a few
+// levels. Exported — alert-dialog.tsx frames the same shape.
+export function isActionRow(
+  child: React.ReactNode
+): child is React.ReactElement<Record<string, unknown>> {
+  if (!React.isValidElement(child) || child.type !== "div") return false
+  const className = (child.props.className as string | undefined) ?? ""
+  const has = (pattern: RegExp) => pattern.test(className)
+  if (!has(/(?:^|\s)flex(?:\s|$)/) || has(/flex-col/)) return false
+  if (has(/(?:^|\s)(?:grid|overflow)/)) return false
+  if (!has(/(?:^|\s)(?:justify-(?:end|between|center)|border-t)(?:\s|$)/)) {
+    return false
+  }
+  return hasButtonDescendant(child, 3)
 }
 
 // Frame a wrapped footer: exactly one plain <form>/<div> child holds a
@@ -138,9 +192,9 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  // Hand-framed dialogs (p-0 / p-5) manage their own layout — never
+  // Hand-framed dialogs (p-0) manage their own layout — never
   // restructure their children.
-  const handFramed = /(?:^|\s)p-(?:0|5)(?=\s|$)/.test(className ?? "")
+  const handFramed = /(?:^|\s)p-0(?=\s|$)/.test(className ?? "")
   let framed: React.ReactNode = children
   let isFramed = false
   if (!handFramed) {
@@ -149,12 +203,16 @@ function DialogContent({
     if (footers.length > 0) {
       framed = (
         <>
-          {items.filter((child) => isElementType(child, DialogHeader))}
+          {items.filter(
+            (child) =>
+              isElementType(child, DialogHeader) || isElementType(child, DialogClose)
+          )}
           <div data-slot="dialog-body" className={DIALOG_BODY_FRAME}>
             {items.filter(
               (child) =>
                 !isElementType(child, DialogFooter) &&
-                !isElementType(child, DialogHeader)
+                !isElementType(child, DialogHeader) &&
+                !isElementType(child, DialogClose)
             )}
           </div>
           {footers}
@@ -166,6 +224,48 @@ function DialogContent({
       if (wrapped) {
         framed = wrapped
         isFramed = true
+      } else {
+        // Shape 3 — custom action row: when the LAST element child is a
+        // Cancel/Save-style button row (a plain div, not DialogFooter),
+        // hoist it out of the scroll flow and pin it in the frame.
+        // Reordering only moves a depth-1 child to the end of the same
+        // level, so form-submit semantics cannot change.
+        let lastIdx = -1
+        for (let i = items.length - 1; i >= 0; i--) {
+          if (React.isValidElement(items[i])) {
+            lastIdx = i
+            break
+          }
+        }
+        const last = lastIdx >= 0 ? items[lastIdx] : null
+        if (
+          last &&
+          !isElementType(last, DialogHeader) &&
+          !isElementType(last, DialogClose) &&
+          isActionRow(last)
+        ) {
+          framed = (
+            <>
+              {items.filter(
+                (child) =>
+                  isElementType(child, DialogHeader) ||
+                  isElementType(child, DialogClose)
+              )}
+              <div data-slot="dialog-body" className={DIALOG_BODY_FRAME}>
+                {items.filter(
+                  (child, i) =>
+                    i !== lastIdx &&
+                    !isElementType(child, DialogHeader) &&
+                    !isElementType(child, DialogClose)
+                )}
+              </div>
+              {React.cloneElement(last, {
+                "data-slot": "dialog-footer",
+              } as Record<string, unknown>)}
+            </>
+          )
+          isFramed = true
+        }
       }
     }
   }
@@ -175,6 +275,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         data-framed={isFramed ? "" : undefined}
+        data-hand-framed={handFramed ? "" : undefined}
         className={cn(
           // max-h keeps EVERY dialog reachable on short mobile / tablet
           // viewports; padding tightens on small screens. When the

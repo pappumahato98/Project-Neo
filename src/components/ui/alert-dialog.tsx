@@ -5,6 +5,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
+import { isActionRow } from "@/components/ui/dialog"
 
 function AlertDialog({
   ...props
@@ -51,8 +52,11 @@ function AlertDialogOverlay({
    The frame is structural: header never shrinks, the body is the only
    scroll region, and the footer is a STATIC flex item pinned at the
    bottom — never on top of content. Short alerts collapse to natural
-   height (pixel-identical to the old layout). alert-dialog.tsx marks
-   framed alerts with data-framed; globals.css adds the bar look. */
+   height (pixel-identical to the old layout). Two footer shapes are
+   framed: the AlertDialogFooter component, and a custom action row
+   (plain Cancel/Save div — same detection as dialog.tsx). Alert
+   contents mark framed alerts with data-framed; globals.css adds the
+   bar look. */
 
 function isElementType(child: React.ReactNode, type: unknown): boolean {
   return React.isValidElement(child) && child.type === type
@@ -77,7 +81,31 @@ function AlertDialogContent({
   const footers = items.filter((child) =>
     isElementType(child, AlertDialogFooter)
   )
-  const isFramed = footers.length > 0
+  let isFramed = footers.length > 0
+  let customFooter: React.ReactNode = null
+  let lastIdx = -1
+  if (footers.length === 0) {
+    // Custom action row — the LAST element child is a Cancel/Save-style
+    // button row (plain div, not AlertDialogFooter). Hoist it into the
+    // frame and pin it; a depth-1 move can't cross a form boundary.
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (React.isValidElement(items[i])) {
+        lastIdx = i
+        break
+      }
+    }
+    const last = lastIdx >= 0 ? items[lastIdx] : null
+    if (
+      last &&
+      !isElementType(last, AlertDialogHeader) &&
+      isActionRow(last)
+    ) {
+      customFooter = React.cloneElement(last, {
+        "data-slot": "alert-dialog-footer",
+      } as Record<string, unknown>)
+      isFramed = true
+    }
+  }
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -101,12 +129,13 @@ function AlertDialogContent({
               className="flex min-h-0 flex-auto flex-col gap-4 overflow-y-auto overscroll-contain"
             >
               {items.filter(
-                (child) =>
+                (child, i) =>
+                  i !== lastIdx &&
                   !isElementType(child, AlertDialogFooter) &&
                   !isElementType(child, AlertDialogHeader)
               )}
             </div>
-            {footers}
+            {footers.length > 0 ? footers : customFooter}
           </>
         ) : (
           children

@@ -1558,7 +1558,10 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-3xl max-h-[88vh] overflow-y-auto p-5 sm:p-6 backdrop-blur-xl bg-card/95"
+        /* overflow/padding are frame-managed (dialog.tsx hoists the
+           Back/Next row into a pinned bottom bar) — the base p-4/pb-4
+           matches the bar's negative-margin math in globals.css. */
+        className="sm:max-w-3xl max-h-[88vh] backdrop-blur-xl bg-card/95"
         showCloseButton={false}
       >
         <DialogHeader>

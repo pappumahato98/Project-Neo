@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
+  // Hide the dev-tools indicator ("N" portal) — it floats over the
+  // bottom-left corner and covers dialog action buttons in preview.
+  devIndicators: false,
   // Vercel builds have a max duration; 120s is fine for Pro tier.
   // For Hobby tier (60s), this will be capped automatically by Vercel.
   staticPageGenerationTimeout: isVercel ? 60 : 120,
