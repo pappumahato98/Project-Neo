@@ -445,6 +445,36 @@ body {
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
+/* ─── On-screen keyboard mode: scroll to reach the footer ───
+   html[data-kb-open] is set by <VirtualKeyboardDetector/> while the
+   phone/tablet keyboard is up. A pinned action bar can eat a third of
+   the little viewport left above the keyboard and the form fields get
+   squeezed behind it (user report: "footer visible, content hidden
+   while typing"). In keyboard mode the frame relaxes: the body stops
+   scrolling, the WHOLE dialog scrolls as one piece, and the footer
+   rides at the END of the flow — hidden while typing, fully reachable
+   by scrolling to the bottom. Blurring the field / dismissing the
+   keyboard removes the attribute and re-pins the bar instantly. */
+html[data-kb-open] [data-slot="dialog-content"][data-framed],
+html[data-kb-open] [data-slot="alert-dialog-content"][data-framed] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The frame's body / wrapper were the scroll region and may flex-shrink;
+   while the whole dialog scrolls they must hold natural height (else the
+   fields squeeze behind the footer again) and stop scrolling themselves. */
+html[data-kb-open] [data-slot="dialog-content"][data-framed]
+  > form:has(> [data-slot="dialog-body"]),
+html[data-kb-open] [data-slot="dialog-content"][data-framed]
+  > div:has(> [data-slot="dialog-body"]),
+html[data-kb-open] [data-slot="dialog-content"][data-framed]
+  [data-slot="dialog-body"],
+html[data-kb-open] [data-slot="alert-dialog-content"][data-framed]
+  > [data-slot="alert-dialog-body"] {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
 /* ─── Anti-squeeze: unframed dialogs scroll END-TO-END ───
    DialogContent / AlertDialogContent are flex COLUMNS and their own
    scroller. A flex column SQUEEZES children that are taller than the

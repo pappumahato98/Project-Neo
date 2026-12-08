@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { Toaster } from "sonner";
 import { Providers } from "@/components/providers";
+import { VirtualKeyboardDetector } from "@/components/virtual-keyboard-detector";
 import "./globals.css";
 
 const inter = localFont({
@@ -67,7 +68,15 @@ export default function RootLayout({
         className={`${inter.variable} antialiased bg-background text-foreground`}
         style={{ fontFamily: "'Inter', sans-serif" }}
       >
-        <Providers>{children}</Providers>
+        <Providers>
+          {/* Mobile/tablet on-screen keyboard sentinel — marks <html
+              data-kb-open> while typing so every dialog footer leaves the
+              pinned frame and rides at the end of the scroll flow
+              ("hide footer while typing, scroll to reach it" — see the
+              keyboard-mode rules in globals.css). Desktops are untouched. */}
+          <VirtualKeyboardDetector />
+          {children}
+        </Providers>
         {/* POS-first toast placement — top-right keeps action feedback
             (order sent, ticket opened, guest filled, …) clear of the header
             order-type pills and the Order Details toolbar, and never covers
