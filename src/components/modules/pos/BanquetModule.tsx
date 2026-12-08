@@ -1070,8 +1070,14 @@ function EventFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      {/* Frame architecture (user request — footer "not solved" on phones):
+          the sticky-bar system keeps the buttons reachable but slides the
+          form UNDER the bar — fields appear cut in half behind it mid-scroll
+          (photographed on the New event dialog). Here the dialog is instead
+          a three-region frame: header stays, BODY alone scrolls, footer is
+          pinned BELOW the scroll area — it can never overlap a field. */}
+      <DialogContent className="flex max-h-[100dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle>{isEdit ? 'Edit event' : forceCreate ? 'Duplicate event' : 'New event'}</DialogTitle>
           <DialogDescription>
             {isEdit
@@ -1080,6 +1086,7 @@ function EventFormDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-4 sm:p-6">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="evt-name" className="text-[11px] text-muted-foreground">Event Name <span className="text-rose-500">*</span></Label>
@@ -1324,8 +1331,9 @@ function EventFormDialog({
             />
           </div>
         </div>
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
             size="sm"
@@ -1565,8 +1573,10 @@ function EventDetailDialog({
 
   return (
     <Dialog open={!!event} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
+      {/* Same frame architecture as the Event form dialog — body scrolls,
+          workflow buttons pinned below it (never overlap content). */}
+      <DialogContent className="flex max-h-[100dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {event.name}
             <Badge variant="outline" className={eventTypeColors[event.eventType] ?? ''}>
@@ -1577,6 +1587,7 @@ function EventDetailDialog({
           <DialogDescription>Event details, deposits and cross-module links</DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-4 sm:p-6">
         <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
           <DetailRow icon={<Users className="size-3.5" />} label="Organizer" value={event.organizerName || '—'} />
           <DetailRow icon={<MapPin className="size-3.5" />} label="Venue" value={event.venue ?? 'TBD'} />
@@ -1670,11 +1681,10 @@ function EventDetailDialog({
             />
           </div>
         </div>
+        </div>
 
-        <Separator />
-
-        {/* workflow */}
-        <div className="flex flex-wrap gap-2">
+        {/* workflow — pinned footer */}
+        <div className="flex shrink-0 flex-wrap gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
           {flow.map((f) => (
             <Button
               key={f.next}
@@ -2260,14 +2270,17 @@ function BeoEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
+      {/* Same frame architecture as the Event form dialog — line items scroll,
+          Save/Cancel pinned below them (never overlap the rows). */}
+      <DialogContent className="flex max-h-[100dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle>BEO — {targetName}</DialogTitle>
           <DialogDescription>
             Banquet Event Order sheet: the service lines the kitchen, AV and decoration teams deliver. Send it to POS to raise the banquet ticket.
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-4 sm:p-6">
         <div className="space-y-2">
           {rows.map((r, idx) => (
             <div key={idx} className="grid grid-cols-12 items-center gap-1.5">
@@ -2377,8 +2390,9 @@ function BeoEditorDialog({
             Total: <span className="text-orange-600">{formatNPR(round2(total))}</span>
           </span>
         </div>
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
           <Button
             size="sm"
