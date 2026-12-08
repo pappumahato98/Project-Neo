@@ -91,7 +91,10 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        // Same no-swap rule as DialogFooter (user request): one
+        // right-aligned row at every breakpoint, DOM order == visual
+        // order; wrap only when the buttons cannot fit.
+        "flex flex-wrap items-center justify-end gap-2",
         className
       )}
       {...props}

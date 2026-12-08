@@ -402,15 +402,26 @@ body {
    regardless of the intermediate wrapper (neither form nor div is a
    scroll container), so behaviour is identical to the direct-child
    shape. Do NOT broaden to a bare descendant selector — tab panels
-   and future nested wrappers must not inherit the bar. */
+   and future nested wrappers must not inherit the bar.
+
+   TABBED dialogs (user request — POS Transfer / Table Splitting /
+   Table Merging): each Radix tab renders its own <form> with its own
+   footer, so the bar sits four levels deep —
+   DialogContent > div[tabs] > div[tabs-content] > form > footer.
+   The three shapes above missed it and the Save/Confirm scrolled
+   below the fold right after the dialog showed. The extra selectors
+   pin the ACTIVE tab's footer (hidden tabs are display:none, so only
+   one bar exists at a time — tabs cannot stack two bars). */
 [data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]),
 [data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> form > [data-slot="dialog-footer"]),
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]) {
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]),
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > div > form > [data-slot="dialog-footer"]) {
   padding-bottom: 0;
 }
 [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
 [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"],
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > div > form > [data-slot="dialog-footer"] {
   position: sticky;
   bottom: 0;
   margin-inline: -1rem;
@@ -424,7 +435,8 @@ body {
 @media (min-width: 640px) {
   [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
   [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"],
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > div > form > [data-slot="dialog-footer"] {
     margin-inline: -1.5rem;
     padding: 0.75rem 1.5rem;
   }

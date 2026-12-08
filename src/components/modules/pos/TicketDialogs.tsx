@@ -706,7 +706,16 @@ export function TransferTableDialog({
               the ticket it follows. Unassigned lines stay on this table;
               a source emptied completely retires like a merge would ── */}
           <TabsContent value="item">
-            <form onSubmit={submitItemTransfer} className="space-y-3 pt-1">
+            {/* pb-4 when the empty states render (no DialogFooter) — the
+                dialog drops its bottom padding for the sticky footer
+                (globals.css), so this branch pads its own bottom */}
+            <form
+              onSubmit={submitItemTransfer}
+              className={cn(
+                'space-y-3 pt-1',
+                (activeItems.length === 0 || itemTargets.length === 0) && 'pb-4',
+              )}
+            >
               {activeItems.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   No items on this ticket yet
@@ -1577,7 +1586,11 @@ export function MergeBillsDialog({
               ticket to expand its lines, check what lands here; every
               source keeps the rest (and retires when emptied) ── */}
           <TabsContent value="item">
-            <form onSubmit={submitItemMerge} className="space-y-3 pt-1">
+            {/* pb-4 for the footerless empty state — see Item Transfer note */}
+            <form
+              onSubmit={submitItemMerge}
+              className={cn('space-y-3 pt-1', others.length === 0 && 'pb-4')}
+            >
               {others.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   No other open tickets in this outlet

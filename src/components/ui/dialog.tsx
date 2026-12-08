@@ -107,7 +107,13 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+        // Single right-aligned row at EVERY breakpoint (user request —
+        // the old flex-col-reverse stacked the buttons in REVERSED
+        // order on phones, so Cancel/Confirm appeared to "swap" when the
+        // viewport crossed sm:). DOM order == visual order always;
+        // flex-wrap only breaks to a second line when buttons genuinely
+        // cannot fit, preserving order instead of reversing it.
+        "flex flex-wrap items-center justify-end gap-2",
         className
       )}
       {...props}
