@@ -102,8 +102,8 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-[500px] sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2">
             <BedDouble className="h-5 w-5 text-teal-600" />
             Add New Room
@@ -113,7 +113,8 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-4">
             {/* Room Number */}
             <div className="space-y-2">
@@ -244,8 +245,9 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
               rows={2}
             />
           </div>
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -359,8 +361,8 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[550px] max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-[550px] sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2">
             <BedDouble className="h-5 w-5 text-teal-600" />
             Add New Room Type
@@ -370,7 +372,8 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-4">
             {/* Name */}
             <div className="space-y-2">
@@ -517,8 +520,9 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
               })}
             </div>
           </div>
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

@@ -481,8 +481,11 @@ export function TransferTableDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      {/* Frame layout (globals.css excludes p-0 dialogs): header + tab strip
+          fixed, body scrolls in its own region, footer pinned OUTSIDE the
+          scroll flow — the action bar can never cover the form on phones. */}
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-md sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2 text-base">
             <ArrowRightLeft className="size-4 text-orange-500" /> Transfer
           </DialogTitle>
@@ -504,8 +507,8 @@ export function TransferTableDialog({
 
         {/* two tabs (user request): the WHOLE ticket moves (Table Transfer) or
             just the PICKED items (Item Transfer) */}
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'table' | 'item')}>
-          <TabsList className="grid w-full grid-cols-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'table' | 'item')} className="flex min-h-0 flex-1 flex-col gap-0">
+          <TabsList className="grid w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/60 p-1.5">
             <TabsTrigger value="table" className="gap-1.5 text-xs">
               <Armchair className="size-3.5" /> Table Transfer
             </TabsTrigger>
@@ -515,8 +518,9 @@ export function TransferTableDialog({
           </TabsList>
 
           {/* ── Tab 1 · Table Transfer — the classic whole-ticket move ── */}
-          <TabsContent value="table">
-            <form onSubmit={submit} className="space-y-3 pt-1">
+          <TabsContent value="table" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
           {/* destination switch — Another table · Room Service · Take-away · Banquet */}
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted/60 p-1" role="tablist" aria-label="Transfer destination">
             {DESTINATIONS.map((d) => {
@@ -543,7 +547,7 @@ export function TransferTableDialog({
           </div>
 
           {mode === 'table' ? (
-            <div className="max-h-56 space-y-2.5 overflow-y-auto pr-1">
+            <div className="space-y-2.5">
               {zones.length === 0 && (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   No tables configured for this outlet
@@ -592,7 +596,7 @@ export function TransferTableDialog({
                   No in-house guests — check the guest in at Front Desk first
                 </p>
               ) : (
-                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                <div className="space-y-1.5">
                   {inHouseGuests.map((g) => (
                     <button
                       key={g.reservationId}
@@ -676,8 +680,9 @@ export function TransferTableDialog({
             required={false}
             placeholder="e.g. Guest moved to the terrace"
           />
+              </div>
 
-          <DialogFooter className="gap-2">
+          <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
             <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -705,31 +710,27 @@ export function TransferTableDialog({
               bills): stage destination tickets, then tap each item onto
               the ticket it follows. Unassigned lines stay on this table;
               a source emptied completely retires like a merge would ── */}
-          <TabsContent value="item">
-            {/* pb-4 when the empty states render (no DialogFooter) — the
-                dialog drops its bottom padding for the sticky footer
-                (globals.css), so this branch pads its own bottom */}
-            <form
-              onSubmit={submitItemTransfer}
-              className={cn(
-                'space-y-3 pt-1',
-                (activeItems.length === 0 || itemTargets.length === 0) && 'pb-4',
-              )}
-            >
+          <TabsContent value="item" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submitItemTransfer} className="flex min-h-0 flex-1 flex-col">
               {activeItems.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  No items on this ticket yet
-                </p>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    No items on this ticket yet
+                  </p>
+                </div>
               ) : itemTargets.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  No other open tickets in this outlet — split a new bill first, then move items onto it
-                </p>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    No other open tickets in this outlet — split a new bill first, then move items onto it
+                  </p>
+                </div>
               ) : (
                 <>
+                  <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
                   {/* destinations — stage the tickets the items can follow */}
                   <div className="space-y-1.5">
                     <Label className="text-xs">Stage destination tickets ({stagedTargets.length}/6)</Label>
-                    <div className="max-h-32 space-y-1.5 overflow-y-auto pr-1">
+                    <div className="space-y-1.5">
                       {itemTargets.map((o) => {
                         const cnt = o.items.filter((i) => i.status !== 'voided').length
                         const isStaged = staged.includes(o.id)
@@ -768,7 +769,7 @@ export function TransferTableDialog({
                   {stagedTargets.length > 0 && (
                     <div className="space-y-1.5">
                       <Label className="text-xs">Tap each item onto its ticket</Label>
-                      <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                      <div className="space-y-1.5">
                         {activeItems.map((i) => {
                           const assigned = itemAssign[i.id]
                           const assignedTarget = stagedTargets.find((t) => t.id === assigned) ?? null
@@ -837,8 +838,9 @@ export function TransferTableDialog({
                     </span>
                     <span className="font-bold">{fmt(movedSubtotal)}</span>
                   </div>
+                  </div>
 
-                  <DialogFooter className="gap-2">
+                  <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
                     <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                       Cancel
                     </Button>
@@ -1102,8 +1104,8 @@ export function SplitBillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-md sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2 text-base">
             <Scissors className="size-4 text-orange-500" /> Table Splitting
           </DialogTitle>
@@ -1126,8 +1128,8 @@ export function SplitBillDialog({
         {/* two tabs (user request): whole lines move (Table Splitting) or
             just part of a line&apos;s quantity (Item Splitting) — BOTH create
             3x plus new bills in one submit */}
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')}>
-          <TabsList className="grid w-full grid-cols-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')} className="flex min-h-0 flex-1 flex-col gap-0">
+          <TabsList className="grid w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/60 p-1.5">
             <TabsTrigger value="bill" className="gap-1.5 text-xs">
               <Scissors className="size-3.5" /> Table Splitting
             </TabsTrigger>
@@ -1137,8 +1139,9 @@ export function SplitBillDialog({
           </TabsList>
 
           {/* the new-bill rail — shared by BOTH tabs: Bill B, Bill C…
-              “+ Add bill” grows it; the pencil opens that bill's editor */}
-          <div className="space-y-2 pt-1">
+              “+ Add bill” grows it; the pencil opens that bill's editor.
+              Shrink-0 so it stays fixed above the scroll region. */}
+          <div className="shrink-0 space-y-2 px-4 py-3 sm:px-6">
             <div className="flex flex-wrap items-center gap-1.5">
               {bills.map((b) => {
                 const letter = letterOf(b.id)
@@ -1206,9 +1209,10 @@ export function SplitBillDialog({
           </div>
 
           {/* ── Tab 1 · Table Splitting — whole lines onto the new bills ── */}
-          <TabsContent value="bill">
-            <form onSubmit={submit} className="space-y-3">
-              <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+          <TabsContent value="bill" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+              <div className="space-y-1.5">
                 {items.length === 0 && (
                   <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                     No items on this ticket yet
@@ -1301,8 +1305,9 @@ export function SplitBillDialog({
                   )
                 })}
               </div>
+              </div>
 
-              <DialogFooter className="gap-2">
+              <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
@@ -1317,14 +1322,15 @@ export function SplitBillDialog({
           </TabsContent>
 
           {/* ── Tab 2 · Item Splitting — a line's units across the bills ── */}
-          <TabsContent value="item">
-            <form onSubmit={submit} className="space-y-3">
+          <TabsContent value="item" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
               {items.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   No items on this ticket yet
                 </p>
               ) : (
-                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                <div className="space-y-1.5">
                   {items.map((i) => {
                     const leaving = bills.reduce((s, b) => s + unitsFor(b.id, i.id), 0)
                     return (
@@ -1385,8 +1391,9 @@ export function SplitBillDialog({
                   )
                 })}
               </div>
+              </div>
 
-              <DialogFooter className="gap-2">
+              <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
@@ -1491,8 +1498,8 @@ export function MergeBillsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-md sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2 text-base">
             <Merge className="size-4 text-orange-500" /> Table Merging
           </DialogTitle>
@@ -1513,8 +1520,8 @@ export function MergeBillsDialog({
 
         {/* two tabs (user request): whole tickets fold in (Table Merging)
             or just picked items from several tickets (Item Merging) */}
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')}>
-          <TabsList className="grid w-full grid-cols-2">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'bill' | 'item')} className="flex min-h-0 flex-1 flex-col gap-0">
+          <TabsList className="grid w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/60 p-1.5">
             <TabsTrigger value="bill" className="gap-1.5 text-xs">
               <Merge className="size-3.5" /> Table Merging
             </TabsTrigger>
@@ -1524,9 +1531,10 @@ export function MergeBillsDialog({
           </TabsList>
 
           {/* ── Tab 1 · Table Merging — whole tickets fold into this bill ── */}
-          <TabsContent value="bill">
-            <form onSubmit={submit} className="space-y-3 pt-1">
-              <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          <TabsContent value="bill" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+              <div className="space-y-1.5">
                 {others.length === 0 && (
                   <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                     No other open tickets in this outlet
@@ -1568,8 +1576,9 @@ export function MergeBillsDialog({
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
                 Selected tickets are retired — their items, guests and totals land on this bill. Only unpaid tickets can merge.
               </p>
+              </div>
 
-              <DialogFooter className="gap-2">
+              <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
@@ -1585,21 +1594,20 @@ export function MergeBillsDialog({
               picked items from SEVERAL tickets onto this bill): tap a
               ticket to expand its lines, check what lands here; every
               source keeps the rest (and retires when emptied) ── */}
-          <TabsContent value="item">
-            {/* pb-4 for the footerless empty state — see Item Transfer note */}
-            <form
-              onSubmit={submitItemMerge}
-              className={cn('space-y-3 pt-1', others.length === 0 && 'pb-4')}
-            >
+          <TabsContent value="item" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+            <form onSubmit={submitItemMerge} className="flex min-h-0 flex-1 flex-col">
               {others.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                  No other open tickets in this outlet
-                </p>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
+                  <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    No other open tickets in this outlet
+                  </p>
+                </div>
               ) : (
                 <>
+                  <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Tap a ticket, then tick what lands on {ticketLabel(order)}</Label>
-                    <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    <div className="space-y-1.5">
                       {others.map((o) => {
                         const itemCount = o.items.filter((i) => i.status !== 'voided').length
                         const picked = pullBySource[o.id] ?? new Set<string>()
@@ -1706,8 +1714,9 @@ export function MergeBillsDialog({
                     Every source ticket keeps its other items — pull them all and that ticket
                     retires (like a merge). Only unpaid tickets can merge.
                   </p>
+                  </div>
 
-                  <DialogFooter className="gap-2">
+                  <DialogFooter className="shrink-0 gap-2 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
                     <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                       Cancel
                     </Button>

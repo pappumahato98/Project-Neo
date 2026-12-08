@@ -367,61 +367,80 @@ body {
   }
 }
 
-/* ─── Dialogs: sticky action footer ───
-   Tall form dialogs (guest profile, walk-in check-in, …) scroll
-   internally; their Save/Confirm sat at the very END of the scroll
-   flow, below the fold — users reported dialogs "not fitting" and
-   being unable to reach the primary action. The base DialogContent is
-   flex-col, so the DialogFooter sticks to the scrollport bottom edge
-   and stays visible while the form scrolls under it (phones AND
-   tablets — tall forms scroll there too). Scoped to default-padded
-   dialogs — custom full-bleed dialogs (p-0, e.g. POS payment sheet)
-   manage their own footers and are excluded via :not(.p-0).
+/* ─── Dialogs: framed footer — it can never cover the form ───
+   HISTORY: this used to be a position:sticky bar pinned to the
+   scrollport's bottom edge. While the dialog scrolled, the opaque bar
+   floated OVER the form fields — on phones and tablets, where the
+   dialog is capped at the viewport height, the bar clipped the bottom
+   fields the moment the dialog opened. Overlap is INHERENT to sticky
+   footers: they only ever pin inside the scroll flow.
 
-   Space reservation (overlap bug fix): the container drops its own
-   bottom padding whenever a footer child exists (:has) and the footer
-   re-pads internally, so the scroll flow ENDS at the footer. The old
-   version cancelled the padding with margin-bottom: -1rem/-1.5rem on
-   the footer instead — at heights where the content just exceeded the
-   dialog cap, the last elements (helper text, final form fields)
-   flowed UNDER the opaque stuck bar and were clipped with NO way to
-   scroll them out, because the bar follows the scroll. Inline negative
-   margins keep the horizontal edge-to-edge bleed; vertical space now
-   comes from the container rule below.
-
-   Wrapper shapes (responsive gap): the footer must also stick when it
-   is NOT a direct child of DialogContent. Two authoring patterns exist
-   in the codebase — <form> dialogs (the footer is the last child of a
-   <form> so Enter submits and type=submit works: AddRoomDialog,
-   RoomTypesView, POS TicketDialogs ×12) and component-wrapped forms
-   (a child component returns <div>…fields…<DialogFooter/></div>:
-   RestrictionsView edit form, POS SettingsView item form). Without
-   these selectors those 14 dialogs silently lost the sticky bar —
-   Save/Cancel scrolled below the fold on phones/short viewports while
-   every other dialog kept it. Sticky positions against the scrollport
-   regardless of the intermediate wrapper (neither form nor div is a
-   scroll container), so behaviour is identical to the direct-child
-   shape. Do NOT broaden to a bare descendant selector — tab panels
-   and future nested wrappers must not inherit the bar.
-
-   TABBED dialogs (user request — POS Transfer / Table Splitting /
-   Table Merging): each Radix tab renders its own <form> with its own
-   footer, so the bar sits four levels deep —
-   DialogContent > div[tabs] > div[tabs-content] > form > footer.
-   The three shapes above missed it and the Save/Confirm scrolled
-   below the fold right after the dialog showed. The extra selectors
-   pin the ACTIVE tab's footer (hidden tabs are display:none, so only
-   one bar exists at a time — tabs cannot stack two bars). */
+   THE FIX — when DialogContent has a DIRECT DialogFooter child, the
+   dialog stops being one tall scroller and becomes a flex FRAME:
+     · header  → flex-shrink: 0        (never compresses)
+     · body    → flex 0 1 auto + min-height 0 + overflow-y auto
+                 (each content child scrolls in its OWN region, and
+                  its scrollport ENDS at the footer's top edge)
+     · footer  → flex-shrink 0 + margin-top auto (pinned to the frame
+                 bottom, OUTSIDE every scroll region)
+   Short dialogs: content fits, the frame collapses to content height —
+   pixel-identical to the old layout. Tall dialogs: only the body
+   region scrolls, the footer is always visible and never overlaps
+   anything. Scoped to default-padded dialogs — full-bleed dialogs
+   (p-0 / p-5: POS payment sheet, banquet editor, calendar booking,
+   the framed POS ticket dialogs …) manage their own frame and are
+   excluded via :not(). */
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) {
+  overflow: hidden;
+}
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > [data-slot="dialog-header"],
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > [data-slot="dialog-close"] {
+  flex-shrink: 0;
+}
+/* Body children: every direct child that is not frame chrome becomes
+   its own scroll region. Tall form dialogs here wrap their fields in
+   ONE wrapper (div.space-y-* / <form>), so in practice exactly one
+   region scrolls; small stray siblings (helper <p>, separators) only
+   scroll if the dialog truly overflows, which they never do alone. */
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]) > *:not([data-slot="dialog-header"]):not([data-slot="dialog-footer"]):not([data-slot="dialog-close"]):not([data-slot="dialog-title"]) {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Space reservation: the frame drops its bottom padding and the
+   footer re-pads itself, so the bar sits flush on the dialog's
+   rounded bottom edge (framed shape below + the sticky shapes under
+   it — every one of those footers ends the flow). */
 [data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> [data-slot="dialog-footer"]),
 [data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> form > [data-slot="dialog-footer"]),
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]),
-[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > div > form > [data-slot="dialog-footer"]) {
+[data-slot="dialog-content"]:not(.p-0):not(.p-5):has(> div > [data-slot="dialog-footer"]) {
   padding-bottom: 0;
 }
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
+/* Framed footer bar (direct child): pinned by margin-top auto — no
+   position:sticky, no z-index, no shadow. It never floats over
+   content, so it needs no overlay cosmetics. */
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"] {
+  flex-shrink: 0;
+  margin-top: auto;
+  margin-inline: -1rem;
+  padding: 0.75rem 1rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
+  background: var(--background);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+/* ─── Wrapped footers (form / div) — sticky fallback ───
+   These are the SHORT dialogs (guest details, comp, cancel, waiter,
+   restriction edit, menu-item form …): the footer is the last child
+   of a <form> (Enter submits) or of a child component's wrapper
+   <div>. They never grow tall enough to scroll, so the bar never
+   activates — but if one ever overflows on a tiny viewport it still
+   pins above the fold, which beats scrolling below it. Do NOT
+   broaden to a bare descendant selector — tab panels and nested
+   wrappers must not inherit the bar (tall dialogs of this shape are
+   framed by hand in their components instead). */
 [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"],
-[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > div > form > [data-slot="dialog-footer"] {
+[data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
   position: sticky;
   bottom: 0;
   margin-inline: -1rem;
@@ -435,10 +454,9 @@ body {
 @media (min-width: 640px) {
   [data-slot="dialog-content"]:not(.p-0):not(.p-5) > [data-slot="dialog-footer"],
   [data-slot="dialog-content"]:not(.p-0):not(.p-5) > form > [data-slot="dialog-footer"],
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"],
-  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > div > form > [data-slot="dialog-footer"] {
+  [data-slot="dialog-content"]:not(.p-0):not(.p-5) > div > [data-slot="dialog-footer"] {
     margin-inline: -1.5rem;
-    padding: 0.75rem 1.5rem;
+    padding: 0.75rem 1.5rem calc(0.75rem + max(0px, env(safe-area-inset-bottom)));
   }
 }
 

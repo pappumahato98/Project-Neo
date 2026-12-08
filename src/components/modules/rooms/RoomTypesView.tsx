@@ -408,8 +408,8 @@ function RoomTypeFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex flex-col gap-0 overflow-y-hidden p-0 sm:max-w-lg sm:p-0">
+        <DialogHeader className="shrink-0 p-4 pb-0 pr-12 sm:p-6 sm:pb-0 sm:pr-14">
           <DialogTitle className="flex items-center gap-2">
             <Tags className="size-5 text-teal-600" />
             {isEdit ? 'Edit Room Type' : 'Add Room Type'}
@@ -418,7 +418,8 @@ function RoomTypeFormDialog({
             {isEdit ? 'Update room type details below.' : 'Define a new room type for your property.'}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-3">
             {/* Name */}
             <div className="space-y-1.5 col-span-2">
@@ -521,7 +522,8 @@ function RoomTypeFormDialog({
               </div>
             )}
           </div>
-          <DialogFooter>
+          </div>
+          <DialogFooter className="shrink-0 border-t border-border bg-background p-4 pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))] sm:p-6 sm:pb-[calc(0.75rem+max(0px,env(safe-area-inset-bottom)))]">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
