@@ -1320,6 +1320,14 @@ export function usePosAction(pid: string | undefined) {
     mutationFn: (payload: Record<string, unknown>) =>
       apiFetch<{
         order?: PosOrder
+        /** extra orders touched by the action (move_items / split_multi) —
+         *  multi-way transfer/split/merge ops return EVERY touched ticket so
+         *  the terminal updates them all at once */
+        orders?: PosOrder[]
+        target?: PosOrder
+        source?: PosOrder
+        sourceRetired?: boolean
+        retired?: string[]
         ok?: boolean
         billNo?: string | null
         waiter?: string
@@ -1349,21 +1357,29 @@ export function usePosAction(pid: string | undefined) {
         body: JSON.stringify(payload),
       }),
     onSuccess: (data, variables) => {
-      // optimistic patch — the returned order lands in the terminal cache
+      // optimistic patch — every returned order lands in the terminal cache
       // instantly so the Order Details column never waits for the refetch
-      const patch = data?.order
-      if (patch && pid) {
+      // (multi-way ops patch ALL touched tickets: source, target, children)
+      const patches = [
+        data?.order,
+        data?.target,
+        data?.source,
+        ...(Array.isArray(data?.orders) ? data.orders : []),
+      ].filter((o): o is PosOrder => !!o)
+      if (patches.length > 0 && pid) {
         queryClient.setQueryData<TerminalData>(['pos', pid, 'terminal'], (old) => {
           if (!old) return old
-          const idx = old.openOrders.findIndex((o) => o.id === patch.id)
-          const stillOpen = patch.status !== 'closed' && patch.status !== 'cancelled' && patch.status !== 'voided' && patch.status !== 'refunded'
-          let openOrders: PosOrder[]
-          if (idx >= 0) {
-            openOrders = stillOpen
-              ? old.openOrders.map((o) => (o.id === patch.id ? patch : o))
-              : old.openOrders.filter((o) => o.id !== patch.id)
-          } else {
-            openOrders = stillOpen ? [...old.openOrders, patch] : old.openOrders
+          let openOrders = old.openOrders
+          for (const patch of patches) {
+            const idx = openOrders.findIndex((o) => o.id === patch.id)
+            const stillOpen = patch.status !== 'closed' && patch.status !== 'cancelled' && patch.status !== 'voided' && patch.status !== 'refunded'
+            if (idx >= 0) {
+              openOrders = stillOpen
+                ? openOrders.map((o) => (o.id === patch.id ? patch : o))
+                : openOrders.filter((o) => o.id !== patch.id)
+            } else if (stillOpen) {
+              openOrders = [...openOrders, patch]
+            }
           }
           return { ...old, openOrders }
         })

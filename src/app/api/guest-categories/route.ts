@@ -7,8 +7,10 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
 /** Default Guest/Company Profile categories (user request). Seeded per
- *  property on first list so every hotel starts with the standard set. */
-const DEFAULT_CATEGORIES = ['Individual', 'Company', 'Staff', 'Bank', 'Wallet']
+ *  property on first list so every hotel starts with the standard set.
+ *  'Delivery Person' rides along (user request): riders raised from the
+ *  POS terminal carry that category on their CRM profile. */
+const DEFAULT_CATEGORIES = ['Individual', 'Company', 'Staff', 'Delivery Person', 'Bank', 'Wallet']
 
 // GET /api/guest-categories — list categories for the active property
 export const GET = withModuleResilience(GETHandler)
@@ -22,16 +24,22 @@ async function GETHandler(request: NextRequest) {
     await awaitSchemaSync()
     const propertyId = await resolvePropertyId(request)
 
-    // Seed the defaults once per property. Individual creates (NOT
-    // createMany+skipDuplicates — unsupported on SQLite) keep it idempotent:
-    // the @@unique([name, propertyId]) constraint makes dupes impossible.
-    const count = await healAndRetry(() => db.guestCategory.count({ where: { propertyId } }), ['GuestCategory'])
-    if (count === 0) {
-      for (const name of DEFAULT_CATEGORIES) {
-        await db.guestCategory
-          .create({ data: { name, propertyId } })
-          .catch(() => {}) // already exists (race) — fine
-      }
+    // Seed the standard set per property, then self-heal any missing
+    // default (e.g. 'Delivery Person' added later — existing properties
+    // already carry rows, so a plain count===0 gate would never seed it).
+    // Individual creates (NOT createMany+skipDuplicates — unsupported on
+    // SQLite) keep it idempotent: the @@unique([name, propertyId])
+    // constraint makes dupes impossible.
+    const existing = await healAndRetry(
+      () => db.guestCategory.findMany({ where: { propertyId }, select: { name: true } }),
+      ['GuestCategory'],
+    )
+    const have = new Set(existing.map((c) => c.name))
+    for (const name of DEFAULT_CATEGORIES) {
+      if (have.has(name)) continue
+      await db.guestCategory
+        .create({ data: { name, propertyId } })
+        .catch(() => {}) // already exists (race) — fine
     }
 
     const categories = await withRetry(() => db.guestCategory.findMany({

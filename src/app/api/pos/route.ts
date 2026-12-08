@@ -31,6 +31,11 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · seat_reservation
  *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
+ *   split_item_qty · transfer_items · move_items (multi-way item moves —
+ *     N { fromOrderId, toOrderId, itemIds } in one call: multi-target item
+ *     transfer + multi-source item merging) · split_multi (one ticket's
+ *     items into 3x+ new bills in one call) · add_delivery_person (rider +
+ *     CRM "Delivery Person" profile)
  *
  * close_order takes a payments[] array (split settlements supported):
  *   { action: 'close_order', orderId, payments: [
@@ -2066,6 +2071,11 @@ async function handlePosPost(request: NextRequest) {
           serverName: order.serverName,
           status: 'open',
           splitFromId: orderId,
+          // the child inherits the kitchen state — its items were already
+          // announced in the parent's KOT rounds, so the ticket is punched
+          // from birth (payment / Generate Bill show immediately — user
+          // request: payment was missing on split bills)
+          kotSeq: Math.max(1, order.kotSeq ?? 0),
         },
       })
       await db.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { orderId: newOrder.id } })
@@ -2131,6 +2141,14 @@ async function handlePosPost(request: NextRequest) {
 
       await db.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { orderId: toOrderId } })
 
+      // the receiving ticket may never have been punched itself (e.g. it was
+      // raised by a split) — it now holds kitchen-known items, so it is
+      // punched from this moment on and payment can open (user request:
+      // transferred bills were missing the payment feature)
+      if ((to.kotSeq ?? 0) === 0) {
+        await db.posOrder.update({ where: { id: toOrderId }, data: { kotSeq: 1 } })
+      }
+
       // source emptied → retire it and free its table (merge semantics)
       const remaining = await db.orderItem.count({
         where: { orderId: fromOrderId, status: { not: 'voided' } },
@@ -2174,6 +2192,139 @@ async function handlePosPost(request: NextRequest) {
         {
           order: fromUpdated ? serializeOrder(fromUpdated) : null,
           target: toUpdated ? serializeOrder(toUpdated) : null,
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── move_items (multi-way item moves — user request: a running
+    //    table's items transfer / merge into 3x plus other bills in one
+    //    smooth flow) ──
+    // N moves in one call, each { fromOrderId, toOrderId, itemIds }:
+    //   • Item Transfer — distribute this ticket's picked items across
+    //     SEVERAL other open tickets (one move per target)
+    //   • Item Merging — pull picked items from SEVERAL source tickets
+    //     onto this bill (one move per source)
+    // Every emptied source retires (void + table released); every target
+    // that was never punched itself becomes punched (kotSeq 1) so payment
+    // opens immediately.
+    if (action === 'move_items') {
+      const movesRaw = Array.isArray(body.moves) ? (body.moves as Record<string, unknown>[]) : []
+      const reason = body.reason ? String(body.reason).trim() : ''
+      if (movesRaw.length === 0) return bad('At least one move is required')
+      if (movesRaw.length > 20) return bad('At most 20 moves at once')
+
+      const moves = movesRaw.map((m) => ({
+        fromOrderId: String(m?.fromOrderId ?? ''),
+        toOrderId: String(m?.toOrderId ?? ''),
+        itemIds: Array.isArray(m?.itemIds)
+          ? (m.itemIds as unknown[]).map((v) => String(v)).filter(Boolean)
+          : [],
+      }))
+      for (const m of moves) {
+        if (!m.fromOrderId || !m.toOrderId) return bad('Every move needs a source and a target ticket')
+        if (m.fromOrderId === m.toOrderId) return bad('Cannot move items within the same ticket')
+        if (m.itemIds.length === 0) return bad('Every move needs at least one item')
+      }
+      // an item can only move ONCE in the batch
+      const seenItems = new Set<string>()
+      for (const m of moves) {
+        for (const id of m.itemIds) {
+          if (seenItems.has(id)) return bad('An item cannot be moved twice in one batch')
+          seenItems.add(id)
+        }
+      }
+
+      const orderIds = Array.from(new Set(moves.flatMap((m) => [m.fromOrderId, m.toOrderId])))
+      const found = await db.posOrder.findMany({ where: { id: { in: orderIds }, propertyId } })
+      const orderOf = new Map(found.map((o) => [o.id, o]))
+      for (const id of orderIds) {
+        if (!orderOf.has(id)) return bad('A ticket in the batch was not found', 404)
+      }
+      for (const o of found) {
+        if (isTerminal(o.status)) return bad(`Ticket ${o.billNo ?? o.id.slice(-6)} is already closed`)
+      }
+      const outletSet = new Set(found.map((o) => o.outletId))
+      if (outletSet.size > 1) return bad('Items can only move within the same outlet')
+
+      // validate every item belongs to its move's source ticket
+      const items = await db.orderItem.findMany({
+        where: { id: { in: Array.from(seenItems) }, status: { not: 'voided' } },
+        include: { menuItem: { select: { name: true } } },
+      })
+      const itemOf = new Map(items.map((i) => [i.id, i]))
+      for (const m of moves) {
+        for (const id of m.itemIds) {
+          const it = itemOf.get(id)
+          if (!it || it.orderId !== m.fromOrderId) {
+            return bad('Some items do not belong to their move’s source ticket')
+          }
+        }
+      }
+
+      // execute the moves
+      for (const m of moves) {
+        await db.orderItem.updateMany({ where: { id: { in: m.itemIds } }, data: { orderId: m.toOrderId } })
+      }
+
+      // a target that was never punched itself now holds kitchen-known
+      // items → punched from this moment on (payment opens immediately)
+      for (const m of moves) {
+        const to = orderOf.get(m.toOrderId)
+        if (to && (to.kotSeq ?? 0) === 0) {
+          await db.posOrder.update({ where: { id: to.id }, data: { kotSeq: 1 } })
+        }
+      }
+
+      // retire every emptied source (merge semantics) + free its table
+      const retired: string[] = []
+      for (const id of new Set(moves.map((m) => m.fromOrderId))) {
+        const remaining = await db.orderItem.count({ where: { orderId: id, status: { not: 'voided' } } })
+        if (remaining === 0) {
+          const src = orderOf.get(id)
+          retired.push(id)
+          await db.posOrder.update({
+            where: { id },
+            data: {
+              status: 'voided',
+              voidedAt: new Date(),
+              voidReason: 'All items moved to other tickets',
+            },
+          })
+          if (src?.tableNumber != null) await releaseTable(propertyId, src.outletId, src.tableNumber)
+        }
+      }
+
+      const recomputed = await Promise.all(orderIds.map((id) => recomputeOrder(id)))
+      for (const m of moves) {
+        const from = orderOf.get(m.fromOrderId)
+        const to = orderOf.get(m.toOrderId)
+        const names = m.itemIds
+          .map((id) => itemOf.get(id))
+          .filter(Boolean)
+          .map((i) => `${(i as { menuItem?: { name?: string } }).menuItem?.name ?? 'Item'} × ${(i as { quantity: number }).quantity}`)
+        const toLabel = to ? (to.billNo ?? `bill ${to.id.slice(-6)}`) : 'another ticket'
+        const fromLabel = from ? (from.billNo ?? `bill ${from.id.slice(-6)}`) : 'a ticket'
+        await logActivity(
+          propertyId,
+          m.fromOrderId,
+          'items_transferred',
+          `${names.join(', ')} → ${toLabel}${reason ? `: ${reason}` : ''}`,
+          postedBy,
+        )
+        await logActivity(
+          propertyId,
+          m.toOrderId,
+          'items_transferred',
+          `Received ${names.join(', ')} from ${fromLabel}${reason ? `: ${reason}` : ''}`,
+          postedBy,
+        )
+      }
+      afterMutation('operations') // open-ticket state changed
+      return NextResponse.json(
+        {
+          orders: recomputed.map((o) => (o ? serializeOrder(o) : null)).filter(Boolean),
+          retired,
         },
         { headers: NO_STORE },
       )
@@ -2241,6 +2392,9 @@ async function handlePosPost(request: NextRequest) {
           serverName: order.serverName,
           status: 'open',
           splitFromId: orderId,
+          // the child inherits the kitchen state (punched from birth) —
+          // payment / Generate Bill show immediately on the split bill
+          kotSeq: Math.max(1, order.kotSeq ?? 0),
         },
       })
 
@@ -2311,6 +2465,221 @@ async function handlePosPost(request: NextRequest) {
       afterMutation('operations') // new open ticket
       return NextResponse.json(
         { order: child ? serializeOrder(child) : null, source: parent ? serializeOrder(parent) : null },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── split_multi (Table Splitting popup — user request: a running
+    //    table's items split into 3x PLUS new bills in one smooth flow) ──
+    // Creates N brand-new bills from one ticket in a single call. Each bill
+    // entry carries whole lines (itemIds) and/or partial units
+    // (quantities — an item's units may spread across several bills, e.g.
+    // 4× Thukpa → 2 on Bill B, 1 on Bill C, 1 stays). Every child inherits
+    // the kitchen state (punched from birth → payment works immediately);
+    // the source keeps the unassigned remainder and retires when emptied.
+    if (action === 'split_multi') {
+      const orderId = String(body.orderId ?? '')
+      const billsRaw = Array.isArray(body.bills) ? (body.bills as Record<string, unknown>[]) : []
+      if (!orderId) return bad('orderId is required')
+      if (billsRaw.length === 0) return bad('Add at least one new bill')
+      if (billsRaw.length > 8) return bad('At most 8 new bills at once')
+
+      // parse + normalize each bill entry
+      const bills = billsRaw.map((b, idx) => {
+        const itemIds = Array.isArray(b?.itemIds)
+          ? (b.itemIds as unknown[]).map((v) => String(v)).filter(Boolean)
+          : []
+        const quantities = Array.isArray(b?.quantities)
+          ? (b.quantities as { itemId?: unknown; quantity?: unknown }[])
+              .map((q) => ({ itemId: String(q?.itemId ?? ''), quantity: Math.floor(Number(q?.quantity ?? 0)) }))
+              .filter((q) => q.itemId && Number.isFinite(q.quantity) && q.quantity > 0)
+          : []
+        return {
+          idx,
+          itemIds,
+          quantities,
+          guestName: b?.guestName ? String(b.guestName).trim().slice(0, 80) : '',
+          toTableNumber: b?.toTableNumber != null && String(b.toTableNumber) !== '' ? Number(b.toTableNumber) : null,
+        }
+      })
+      for (const b of bills) {
+        if (b.itemIds.length === 0 && b.quantities.length === 0) {
+          return bad('Every new bill needs at least one item')
+        }
+        if (b.toTableNumber != null && (!Number.isFinite(b.toTableNumber) || b.toTableNumber <= 0)) {
+          return bad('toTableNumber must be a positive number')
+        }
+      }
+
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      const activeItems = await db.orderItem.findMany({
+        where: { orderId, status: { not: 'voided' } },
+        include: { menuItem: { select: { name: true } } },
+      })
+      const lineOf = new Map(activeItems.map((i) => [i.id, i]))
+
+      // per-line accounting — units leaving must not exceed the line qty
+      const leaving = new Map<string, number>() // itemId → units leaving
+      const note = (id: string) => lineOf.get(id)?.menuItem?.name ?? 'an item'
+      for (const b of bills) {
+        for (const id of b.itemIds) {
+          if (!lineOf.has(id)) return bad('Some items do not belong to this order')
+          if (b.quantities.some((q) => q.itemId === id)) {
+            return bad(`${note(id)} is set both whole and partial on the same bill — pick one`)
+          }
+          leaving.set(id, (leaving.get(id) ?? 0) + (lineOf.get(id)?.quantity ?? 0))
+        }
+        for (const q of b.quantities) {
+          if (!lineOf.has(q.itemId)) return bad('Some items do not belong to this order')
+          leaving.set(q.itemId, (leaving.get(q.itemId) ?? 0) + q.quantity)
+        }
+      }
+      for (const [id, units] of leaving) {
+        const line = lineOf.get(id)
+        if (line && units > line.quantity) {
+          return bad(`Cannot split more than the ordered quantity of ${note(id)}`)
+        }
+      }
+
+      // table targets — the same clash rules as split_order, plus each new
+      // bill needs its own table (two bills cannot share one table number)
+      const tableTargets = new Set<number>()
+      if (order.orderType !== 'dine_in') {
+        for (const b of bills) {
+          if (b.toTableNumber != null) return bad('Only dine-in tickets can hold a table')
+        }
+      }
+      for (const b of bills) {
+        if (b.toTableNumber == null || b.toTableNumber === order.tableNumber) continue
+        if (tableTargets.has(b.toTableNumber)) {
+          return bad(`Two new bills cannot both sit at Table ${b.toTableNumber}`)
+        }
+        tableTargets.add(b.toTableNumber)
+        const clash = await db.posOrder.findFirst({
+          where: {
+            propertyId,
+            outletId: order.outletId ?? undefined,
+            tableNumber: b.toTableNumber,
+            id: { not: order.id },
+            status: { notIn: TERMINAL_STATUSES },
+          },
+        })
+        if (clash) return bad(`Table ${b.toTableNumber} is already occupied by another open ticket`)
+      }
+
+      // ── partial lines — settle the SOURCE once per line ──
+      // A line's units may spread across several bills (4× → 2 on B, 1 on
+      // C, 1 stays): compute the final remaining quantity up-front, then
+      // update/delete the source line exactly once.
+      const settled = new Set<string>()
+      for (const q of bills.flatMap((b) => b.quantities)) {
+        if (settled.has(q.itemId)) continue
+        settled.add(q.itemId)
+        const it = lineOf.get(q.itemId)
+        if (!it) continue
+        const totalLeaving = leaving.get(q.itemId) ?? 0
+        if (totalLeaving >= it.quantity) {
+          await db.orderItem.delete({ where: { id: it.id } })
+        } else {
+          await db.orderItem.update({
+            where: { id: it.id },
+            data: { quantity: it.quantity - totalLeaving, totalPrice: round2(it.unitPrice * (it.quantity - totalLeaving)) },
+          })
+        }
+      }
+
+      // create the bills
+      const created: { id: string; label: string }[] = []
+      for (const b of bills) {
+        const label = b.guestName || `Guest (B${created.length + 2})`
+        const newOrder = await db.posOrder.create({
+          data: {
+            propertyId,
+            outletId: order.outletId,
+            orderType: order.orderType,
+            tableNumber: b.toTableNumber ?? (order.orderType === 'dine_in' ? order.tableNumber : null),
+            guestName: label,
+            guestCount: 1,
+            serverName: order.serverName,
+            status: 'open',
+            splitFromId: orderId,
+            // punched from birth — the items were already announced to the
+            // kitchen, so payment opens immediately on every new bill
+            kotSeq: Math.max(1, order.kotSeq ?? 0),
+          },
+        })
+        // whole lines move across
+        if (b.itemIds.length > 0) {
+          await db.orderItem.updateMany({ where: { id: { in: b.itemIds } }, data: { orderId: newOrder.id } })
+        }
+        // partial units — the source line was already settled above; each
+        // bill now copies ITS allocated units onto its own ticket
+        for (const q of b.quantities) {
+          const it = lineOf.get(q.itemId)
+          if (!it) continue
+          await db.orderItem.create({
+            data: {
+              orderId: newOrder.id,
+              menuItemId: it.menuItemId,
+              quantity: q.quantity,
+              unitPrice: it.unitPrice,
+              totalPrice: round2(it.unitPrice * q.quantity),
+              status: it.status,
+              notes: it.notes,
+              isComplimentary: it.isComplimentary,
+              compReason: it.compReason,
+              displayName: it.displayName,
+              propertyId: it.propertyId,
+            },
+          })
+        }
+        created.push({ id: newOrder.id, label })
+        if (order.outletId && b.toTableNumber != null) {
+          await db.posTable.updateMany({
+            where: { propertyId, outletId: order.outletId, number: b.toTableNumber },
+            data: { status: 'occupied' },
+          })
+        }
+      }
+
+      // retire the source only when NOTHING is left on it
+      const remaining = await db.orderItem.count({ where: { orderId, status: { not: 'voided' } } })
+      let sourceRetired = false
+      if (remaining === 0) {
+        sourceRetired = true
+        await db.posOrder.update({
+          where: { id: orderId },
+          data: {
+            status: 'voided',
+            voidedAt: new Date(),
+            voidReason: `All items split across ${created.length} new bill${created.length === 1 ? '' : 's'}`,
+          },
+        })
+        if (order.tableNumber != null) await releaseTable(propertyId, order.outletId, order.tableNumber)
+      }
+
+      const ids = [orderId, ...created.map((c) => c.id)]
+      const recomputed = await Promise.all(ids.map((id) => recomputeOrder(id)))
+      await logActivity(
+        propertyId,
+        orderId,
+        'order_split',
+        `Split into ${created.length} new bill${created.length === 1 ? '' : 's'} — ${created.map((c) => c.label).join(', ')}`,
+        postedBy,
+      )
+      for (const c of created) {
+        await logActivity(propertyId, c.id, 'order_split', `Split from bill ${order.billNo ?? orderId.slice(-6)}`, postedBy)
+      }
+      afterMutation('operations') // new open tickets
+      return NextResponse.json(
+        {
+          orders: recomputed.slice(1).map((o) => (o ? serializeOrder(o) : null)).filter(Boolean),
+          source: recomputed[0] ? serializeOrder(recomputed[0]) : null,
+          sourceRetired,
+        },
         { headers: NO_STORE },
       )
     }
@@ -2722,6 +3091,11 @@ async function handlePosPost(request: NextRequest) {
     // Quick-add a take-away rider to the property's delivery roster.
     // Unlike add_waiter this creates NO login — riders are contacts, not
     // system users — so any authenticated cashier can add one.
+    // The rider ALSO carries a CRM Guest profile (user request): a
+    // guestId links the exact profile the cashier picked/created in the
+    // dialog; otherwise the first same-name profile is reused, and a
+    // fresh one is raised with category "Delivery Person" — visible and
+    // searchable in CRM ▸ Guest/Company Profiles.
     if (action === 'add_delivery_person') {
       const name = String(body.name ?? '').trim()
       if (!name) return bad('Delivery person name is required')
@@ -2733,19 +3107,82 @@ async function handlePosPost(request: NextRequest) {
       const existing = await db.posDeliveryPerson.findFirst({
         where: { propertyId, name },
       })
-      if (existing) {
-        return NextResponse.json(
-          { ok: true, deliveryPerson: { id: existing.id, name: existing.name, phone: existing.phone } },
-          { headers: NO_STORE },
-        )
+      const rider = existing
+        ? existing
+        : await db.posDeliveryPerson.create({
+            data: { name, phone, propertyId, active: true },
+          })
+
+      // ── CRM profile (user request) ──
+      const profileSelect = {
+        id: true, firstName: true, lastName: true, phone: true, email: true,
+        category: true, createdAt: true,
+      } as const
+      const parts = name.split(/\s+/)
+      const firstName = parts[0]
+      const lastName = parts.slice(1).join(' ') || ''
+      let profile: {
+        id: string
+        firstName: string
+        lastName: string
+        phone: string | null
+        email: string | null
+        category: string | null
+        createdAt: Date
+      } | null = null
+
+      const guestId = body.guestId ? String(body.guestId) : ''
+      if (guestId) {
+        // the cashier picked/created this exact profile — link it as-is
+        profile = await db.guest.findFirst({ where: { id: guestId, propertyId }, select: profileSelect })
+      }
+      if (!profile) {
+        // reuse a same-name profile (any category) before raising a new one
+        profile = await db.guest.findFirst({
+          where: { propertyId, firstName, lastName },
+          select: profileSelect,
+        })
+      }
+      if (!profile) {
+        profile = await db.guest.create({
+          data: {
+            firstName,
+            lastName,
+            phone,
+            category: 'Delivery Person',
+            propertyId,
+          },
+          select: profileSelect,
+        })
+      }
+      // keep the rider's phone in step with the profile when either is blank
+      if (!rider.phone && profile.phone) {
+        await db.posDeliveryPerson.update({ where: { id: rider.id }, data: { phone: profile.phone } })
       }
 
-      const created = await db.posDeliveryPerson.create({
-        data: { name, phone, propertyId, active: true },
-      })
-      await logActivity(propertyId, null, 'delivery_person_added', `${name} added to the delivery roster`, postedBy)
+      if (!existing) {
+        await logActivity(propertyId, null, 'delivery_person_added', `${name} added to the delivery roster`, postedBy)
+      }
+      await logActivity(
+        propertyId,
+        null,
+        'crm_profile_linked',
+        `Delivery person ${name} carries the CRM profile “${profile.firstName}${profile.lastName ? ` ${profile.lastName}` : ''}” (${profile.category ?? 'Uncategorised'})`,
+        postedBy,
+      )
       return NextResponse.json(
-        { ok: true, deliveryPerson: { id: created.id, name: created.name, phone: created.phone } },
+        {
+          ok: true,
+          deliveryPerson: { id: rider.id, name: rider.name, phone: rider.phone },
+          profile: {
+            id: profile.id,
+            name: `${profile.firstName}${profile.lastName ? ` ${profile.lastName}` : ''}`,
+            phone: profile.phone,
+            email: profile.email,
+            category: profile.category,
+            createdAt: profile.createdAt,
+          },
+        },
         { headers: NO_STORE },
       )
     }

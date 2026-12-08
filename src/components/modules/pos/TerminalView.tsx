@@ -42,8 +42,9 @@
  *   └────────────────────┘
  *
  * Table actions (☰, was the lone Merge button): Table Grouping (merge),
- * Splitting, Transfer (another table OR Room Service with the table
- * cleared) and Table Reservation. The Splitting / Transfer / Merging
+ * Table Splitting, Transfer (another table OR Room Service with the
+ * table cleared) and Table Reservation. The Table Splitting / Transfer /
+ * Table Merging
  * popups each carry TWO tabs — bill/table-level and ITEM-level (user
  * request) — and every punched line can be renamed for the invoice via
  * the pencil (Edit Item Name). Order/item cancellation requires a
@@ -103,7 +104,7 @@ import {
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
-  AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, GuestDetailsDialog,
+  AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, CrmProfileCard, GuestDetailsDialog,
   MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
   type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus, type WaiterCrmProfile,
 } from './TicketDialogs'
@@ -420,6 +421,10 @@ export function TerminalView({
   const [waiterProfile, setWaiterProfile] = React.useState<WaiterCrmProfile | null>(null)
   // quick-add delivery person dialog ('+' beside the Delivery Person box)
   const [addDeliveryDlg, setAddDeliveryDlg] = React.useState(false)
+  /** CRM profile linked/raised for the last added rider (user request) —
+   *  while set, the delivery-person dialog shows the profile view instead
+   *  of the search form. Cleared when the dialog closes. */
+  const [deliveryProfile, setDeliveryProfile] = React.useState<WaiterCrmProfile | null>(null)
   // take-away rider assigned to the ticket — drafts carry the id with
   // create_order; saved tickets persist it via update_guest
   const [deliveryPersonId, setDeliveryPersonId] = React.useState<string>('')
@@ -1074,8 +1079,15 @@ export function TerminalView({
 
   /** The ticket already carries a KOT/BOT round — it has been punched, so
    *  further changes surface the "Update Order" button (never "Punch
-   *  Order" / "Send to Kitchen" again — user request). */
-  const alreadyPunched = activeOrder != null && (activeOrder.kotSeq ?? 0) > 0
+   *  Order" / "Send to Kitchen" again — user request).
+   *  A ticket that already holds active items is ALSO punched: items only
+   *  land on an order through create_order / add_items (both bump kotSeq),
+   *  and split/transfer children inherit the kitchen state — so bills that
+   *  received items mid-flight (split bills, transferred lines) show the
+   *  payment features immediately instead of a dead panel (user request:
+   *  "transferred and split bills were missing the payment feature"). */
+  const alreadyPunched = activeOrder != null
+    && ((activeOrder.kotSeq ?? 0) > 0 || activeOrder.items.some((i) => i.status !== 'voided'))
 
   // ── pending-changes model (user request) ──
   // A punched ticket turns "dirty" when the cashier adds new lines, edits
@@ -1451,26 +1463,37 @@ export function TerminalView({
     )
   }
 
-  function handleSplit(itemIds: string[], guestName?: string, toTableNumber?: number) {
+  /** Table Splitting — the multi-bill popup (user request: a running
+   *  table's items split into 3x PLUS new bills in one smooth flow).
+   *  ONE split_multi call creates every new bill (whole lines and/or
+   *  partial units); when the source ticket is emptied it retires and
+   *  the terminal jumps to the first new bill so payment can start
+   *  right there. */
+  function handleSplitMulti(bills: {
+    itemIds: string[]
+    quantities: { itemId: string; quantity: number }[]
+    guestName?: string
+    toTableNumber?: number
+  }[]) {
     if (!activeOrder) return
+    const newCount = bills.length
     action.mutate(
+      { action: 'split_multi', orderId: activeOrder.id, bills },
       {
-        action: 'split_order',
-        orderId: activeOrder.id,
-        itemIds,
-        guestName: guestName || undefined,
-        ...(toTableNumber != null ? { toTableNumber } : {}),
-      },
-      {
-        onSuccess: () => {
+        onSuccess: (res) => {
           toast.success(
-            toTableNumber != null
-              ? `Bill split — new ticket at Table ${toTableNumber}`
-              : 'Bill split — new ticket created',
+            newCount === 1
+              ? 'Bill split — 1 new ticket created'
+              : `Split into ${newCount} new bills`,
           )
+          // the source ran empty → the party moved onto the new bills;
+          // open the first one so the cashier can settle it straight away
+          if (res.sourceRetired && res.orders && res.orders.length > 0) {
+            setActiveOrderId(res.orders[0].id)
+          }
           setSplitDlg(false)
         },
-        onError: (e: Error) => toast.error(e.message || 'Could not split bill'),
+        onError: (e: Error) => toast.error(e.message || 'Could not split the bill'),
       },
     )
   }
@@ -1493,25 +1516,32 @@ export function TerminalView({
     )
   }
 
-  /** Item Transfer (Transfer popup · Item Transfer tab — user request) —
-   *  move the PICKED items from this ticket onto another open ticket of
-   *  the outlet; the rest of the bill stays on this table. */
-  function handleTransferItems(itemIds: string[], targetOrderId: string, reason?: string) {
+  /** Item Transfer — MULTI-target (user request: a running table's items
+   *  transfer into 3x plus other open bills): the picked items distribute
+   *  across SEVERAL other tickets of the outlet in ONE move_items call;
+   *  the unassigned lines stay on this table. */
+  function handleTransferItemsMulti(targets: { toOrderId: string; itemIds: string[] }[], reason?: string) {
     if (!activeOrder) return
-    const target = outletOrders.find((o) => o.id === targetOrderId)
+    const movedCount = targets.reduce((s, t) => s + t.itemIds.length, 0)
     action.mutate(
       {
-        action: 'transfer_items',
-        fromOrderId: activeOrder.id,
-        toOrderId: targetOrderId,
-        itemIds,
+        action: 'move_items',
+        moves: targets.map((t) => ({ fromOrderId: activeOrder.id, toOrderId: t.toOrderId, itemIds: t.itemIds })),
         reason: reason || undefined,
       },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
           toast.success(
-            `${itemIds.length} item${itemIds.length === 1 ? '' : 's'} moved to ${target ? ticketTitle(target) : 'the other ticket'}`,
+            targets.length === 1
+              ? `${movedCount} item${movedCount === 1 ? '' : 's'} moved`
+              : `${movedCount} item${movedCount === 1 ? '' : 's'} moved across ${targets.length} tickets`,
           )
+          // every line left this ticket → follow the party onto the first
+          // receiving bill so the cashier can settle it straight away
+          if (res.retired?.includes(activeOrder.id)) {
+            const follow = res.orders?.find((o) => o.id === targets[0]?.toOrderId)
+            if (follow) setActiveOrderId(follow.id)
+          }
           setTransferDlg(false)
         },
         onError: (e: Error) => toast.error(e.message || 'Could not transfer the items'),
@@ -1519,45 +1549,23 @@ export function TerminalView({
     )
   }
 
-  /** Item Splitting (Splitting popup · Item Splitting tab — user request)
-   *  — part of a line's quantity leaves for a NEW ticket (4× → 2 + 2). */
-  function handleSplitQty(entries: { itemId: string; quantity: number }[], guestName?: string, toTableNumber?: number) {
+  /** Item Merging — MULTI-source (user request: 3x plus bills): pull the
+   *  picked items from SEVERAL other open tickets onto THIS bill in ONE
+   *  move_items call; every emptied source retires. */
+  function handleMergeItemsMulti(sources: { fromOrderId: string; itemIds: string[] }[]) {
     if (!activeOrder) return
-    const units = entries.reduce((s, e) => s + e.quantity, 0)
+    const pulledCount = sources.reduce((s, x) => s + x.itemIds.length, 0)
     action.mutate(
       {
-        action: 'split_item_qty',
-        orderId: activeOrder.id,
-        entries,
-        ...(guestName ? { guestName } : {}),
-        ...(toTableNumber != null ? { toTableNumber } : {}),
+        action: 'move_items',
+        moves: sources.map((s) => ({ fromOrderId: s.fromOrderId, toOrderId: activeOrder.id, itemIds: s.itemIds })),
       },
       {
         onSuccess: () => {
           toast.success(
-            toTableNumber != null
-              ? `Split ${units} unit${units === 1 ? '' : 's'} — new ticket at Table ${toTableNumber}`
-              : `Split ${units} unit${units === 1 ? '' : 's'} — new ticket created`,
-          )
-          setSplitDlg(false)
-        },
-        onError: (e: Error) => toast.error(e.message || 'Could not split the items'),
-      },
-    )
-  }
-
-  /** Item Merging (Merging popup · Item Merging tab — user request) — pull
-   *  the PICKED items from another open ticket onto THIS bill; the source
-   *  keeps its other items (retiring when it runs empty). */
-  function handleMergeItems(sourceOrderId: string, itemIds: string[]) {
-    if (!activeOrder) return
-    const source = outletOrders.find((o) => o.id === sourceOrderId)
-    action.mutate(
-      { action: 'transfer_items', fromOrderId: sourceOrderId, toOrderId: activeOrder.id, itemIds },
-      {
-        onSuccess: () => {
-          toast.success(
-            `${itemIds.length} item${itemIds.length === 1 ? '' : 's'} pulled in from ${source ? ticketTitle(source) : 'the other ticket'}`,
+            sources.length === 1
+              ? `${pulledCount} item${pulledCount === 1 ? '' : 's'} pulled in`
+              : `${pulledCount} item${pulledCount === 1 ? '' : 's'} pulled in from ${sources.length} tickets`,
           )
           setMergeDlg(false)
         },
@@ -1884,9 +1892,10 @@ export function TerminalView({
 
   /** Delivery person linked to a CRM Guest/Company Profile (user request):
    *  the rider is raised on the property roster from the profile's name +
-   *  phone (add_delivery_person) and assigned to this take-away ticket
-   *  straight away — the CRM link keeps the rider's identity in the
-   *  profile database. */
+   *  phone (add_delivery_person, carrying the profile's guestId so the
+   *  backend links THAT exact CRM profile) and assigned to this take-away
+   *  ticket straight away — the dialog then flips to the CRM profile view
+   *  showing the rider's category ("Delivery Person" on fresh profiles). */
   function handleDeliveryProfile(p: GuestProfileInput) {
     const name = `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim() || (p.companyName ?? '').trim()
     if (!name) {
@@ -1894,10 +1903,14 @@ export function TerminalView({
       return
     }
     action.mutate(
-      { action: 'add_delivery_person', name, phone: p.phone || undefined },
+      {
+        action: 'add_delivery_person',
+        name,
+        phone: p.phone || undefined,
+        guestId: p.id || undefined,
+      },
       {
         onSuccess: (res) => {
-          setAddDeliveryDlg(false)
           const rider = res.deliveryPerson
           if (rider) {
             setDeliveryPersonId(rider.id)
@@ -1906,6 +1919,9 @@ export function TerminalView({
             setDeliveryPersonId('')
             toast.success('Delivery person added')
           }
+          // flip the dialog to the CRM profile card (user request)
+          if (res.profile) setDeliveryProfile(res.profile)
+          else setAddDeliveryDlg(false)
         },
         onError: (e: Error) => toast.error(e.message || 'Could not add delivery person'),
       },
@@ -2316,7 +2332,7 @@ export function TerminalView({
                         disabled={!activeOrder}
                       >
                         <Scissors className="size-4" />
-                        <span className="flex-1">Splitting</span>
+                        <span className="flex-1">Table Splitting</span>
                         <span className="text-[10px] text-muted-foreground">bill / party</span>
                       </DropdownMenuItem>
                       <DropdownMenuItem
@@ -3522,10 +3538,10 @@ export function TerminalView({
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setSplitDlg(true)} disabled={!activeOrder}>
-                  <Scissors className="size-4" /> Splitting
+                  <Scissors className="size-4" /> Table Splitting
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setMergeDlg(true)} disabled={!activeOrder}>
-                  <Merge className="size-4" /> Merging
+                  <Merge className="size-4" /> Table Merging
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTransferDlg(true)} disabled={!activeOrder}>
                   <ArrowRightLeft className="size-4" /> Transfer
@@ -3959,10 +3975,10 @@ export function TerminalView({
                       <Pencil className="size-4" /> Edit Item Name
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setSplitDlg(true)}>
-                      <Scissors className="size-4" /> Splitting
+                      <Scissors className="size-4" /> Table Splitting
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setMergeDlg(true)}>
-                      <Merge className="size-4" /> Merging
+                      <Merge className="size-4" /> Table Merging
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setTransferDlg(true)}>
                       <ArrowRightLeft className="size-4" /> Transfer
@@ -4103,7 +4119,7 @@ export function TerminalView({
         onTransferToRoom={handleTransferToRoom}
         onTransferToTakeAway={handleTransferToTakeAway}
         onTransferToBanquet={handleTransferToBanquet}
-        onTransferItems={handleTransferItems}
+        onTransferItemsMulti={handleTransferItemsMulti}
       />
 
       <SplitBillDialog
@@ -4112,8 +4128,7 @@ export function TerminalView({
         order={activeOrder}
         tables={liveTables}
         busy={busy}
-        onSplit={handleSplit}
-        onSplitQty={handleSplitQty}
+        onSplitMulti={handleSplitMulti}
       />
 
       <MergeBillsDialog
@@ -4123,7 +4138,7 @@ export function TerminalView({
         openOrders={outletOrders}
         busy={busy}
         onMerge={handleMerge}
-        onMergeItems={handleMergeItems}
+        onMergeItemsMulti={handleMergeItemsMulti}
       />
 
       {/* Edit Item Name — the bill label of a punched line (user request:
@@ -4159,12 +4174,16 @@ export function TerminalView({
       {/* quick-add delivery person — CRM-linked picker: find a Guest/
           Company Profile by 3+ characters (or pick a rider from the
           roster); nothing found → create through the SAME shared profile
-          form, then the rider is raised and assigned (user request) */}
+          form, then the rider is raised and assigned — the dialog flips
+          to the CRM profile card (category “Delivery Person”, user
+          request) */}
       <DeliveryPersonLinkDialog
         open={addDeliveryDlg}
-        onOpenChange={setAddDeliveryDlg}
+        onOpenChange={(v) => { setAddDeliveryDlg(v); if (!v) setDeliveryProfile(null) }}
         deliveryPersons={deliveryPersons}
         busy={busy}
+        profile={deliveryProfile}
+        onViewProfile={() => navigateTo('crm', 'profiles')}
         onPickProfile={handleDeliveryProfile}
         onPickRoster={(d) => {
           setDeliveryPersonId(d.id)
@@ -5824,6 +5843,8 @@ function DeliveryPersonLinkDialog({
   busy,
   onPickProfile,
   onPickRoster,
+  profile,
+  onViewProfile,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -5833,6 +5854,11 @@ function DeliveryPersonLinkDialog({
   onPickProfile: (p: GuestProfileInput) => void
   /** an existing rider on the property roster */
   onPickRoster: (d: PosDeliveryPerson) => void
+  /** CRM profile linked/raised for the rider (user request) — when set the
+   *  dialog flips from the search form to the profile view */
+  profile: WaiterCrmProfile | null
+  /** "View in CRM" — jumps to CRM ▸ Guest/Company Profiles */
+  onViewProfile: () => void
 }) {
   const [q, setQ] = React.useState('')
   const [debounced, setDebounced] = React.useState('')
@@ -5868,6 +5894,35 @@ function DeliveryPersonLinkDialog({
         (d) => d.name.toLowerCase().includes(queryLower) || (d.phone ?? '').includes(query),
       )
     : deliveryPersons
+
+  // ── profile view (user request) — the rider was linked and their CRM
+  // profile raised/carried; show it HERE before the dialog closes so the
+  // cashier sees exactly what landed in CRM (category “Delivery Person”).
+  if (profile) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Bike className="size-4 text-amber-600" /> Delivery person — CRM profile ready
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              <span className="font-semibold text-foreground">{profile.name}</span> is on the
+              delivery roster and carries a CRM profile — raised automatically from this flow and
+              searchable by name / phone / email in CRM ▸ Guest/Company Profiles.
+            </DialogDescription>
+          </DialogHeader>
+
+          <CrmProfileCard
+            profile={profile}
+            badge="On delivery roster"
+            onViewProfile={() => { onOpenChange(false); onViewProfile() }}
+            onClose={() => onOpenChange(false)}
+          />
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   return (
     <>
@@ -5962,7 +6017,7 @@ function DeliveryPersonLinkDialog({
                           key={p.id}
                           type="button"
                           disabled={busy}
-                          onClick={() => { onPickProfile(p); onOpenChange(false) }}
+                          onClick={() => onPickProfile(p)}
                           className="flex w-full items-center gap-2 rounded-lg border border-border px-2 py-1.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-50/50 disabled:opacity-50 dark:hover:border-amber-800 dark:hover:bg-amber-950/20"
                         >
                           <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold">
@@ -5989,13 +6044,14 @@ function DeliveryPersonLinkDialog({
       </Dialog>
 
       {/* the SAME shared Guest/Company Profile form the CRM uses (user
-          request) — creating a rider starts from a linked profile */}
+          request) — creating a rider starts from a linked profile; the
+          category presets to “Delivery Person” (user request) */}
       <GuestProfileFormDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
         presetName={query || undefined}
-        presetCategory="Individual"
-        onSaved={(p) => { onPickProfile(p); onOpenChange(false) }}
+        presetCategory="Delivery Person"
+        onSaved={(p) => onPickProfile(p)}
       />
     </>
   )
