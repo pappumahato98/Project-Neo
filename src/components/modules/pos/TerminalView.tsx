@@ -2404,6 +2404,30 @@ export function TerminalView({
                     )}
                   </div>
 
+                  {/* Reserve (user request) — the reservation function's
+                      VISIBLE entry: bookings were reachable only through
+                      the Table-actions three-dot menu before. One tap
+                      opens the reservations dialog — create a booking,
+                      seat it at a table, cancel or mark a no-show. The
+                      badge counts this outlet's today-and-upcoming
+                      booked reservations. Violet — the reserved-table
+                      color. */}
+                  <button
+                    type="button"
+                    onClick={() => setResvDlg(true)}
+                    aria-label={`Reserve a table${todayBookedCount > 0 ? ` — ${todayBookedCount} booking${todayBookedCount === 1 ? '' : 's'} today` : ''}`}
+                    title="Reserve — create, seat, cancel or no-show a table booking"
+                    className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-2.5 text-[11px] font-bold text-violet-700 transition-colors hover:border-violet-500 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:border-violet-600"
+                  >
+                    <CalendarClock className="size-4 shrink-0" />
+                    <span>Reserve</span>
+                    {todayBookedCount > 0 && (
+                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
+                        {todayBookedCount}
+                      </span>
+                    )}
+                  </button>
+
                   {/* table actions — three-dots: Table Layout, grouping,
                       splitting, transfer, reservation */}
                   <DropdownMenu>
