@@ -22,7 +22,7 @@
  *   │    Served/Reserved │      type switcher + the one-line RUNNING row, scoped
  *   │    (dine-in mode)  │      to the ACTIVE type — RS/TA carry rich ticket
  *   │  · RS/TA modes:    │      cards (Room/TA count + customer, below items ·
- *   │    running-ticket  │      total · running time; take-away adds the rider,
+ *   │    running-ticket  │      total · running time + waiter (RS) / rider (TA),
  *   │    cards + the     │      sliding when hidden); those modes' Table tab
  *   │    "Add New Room   │      lists the type's occupied tickets under the
  *   │    Service Order" /│      "Add New Room Service Order" / "New
@@ -2310,7 +2310,8 @@ export function TerminalView({
               the floor plan / table search stays reachable; switching the
               order type in the header jumps straight back to Table).
               The Customer Info tab carries the ticket's type under its
-              label ("Customer Info · Room Service" / "· Take-away") and a
+              label ("Customer Info · Dine-in" / "· Room Service" /
+              "· Take-away") and a
               DOUBLE-CLICK opens the quick type switcher (user request). */}
           <div className="relative flex min-h-0 flex-1 flex-col">
             <Tabs
@@ -2352,8 +2353,14 @@ export function TerminalView({
                   <UserRound className="size-4 shrink-0" />
                   <span className="flex min-w-0 flex-col items-start gap-0.5 leading-none">
                     <span className="truncate">Customer Info</span>
-                    {/* the ticket type the tab is currently serving — dine-in
-                        carries no suffix (the Table tab is its home panel) */}
+                    {/* the ticket type the tab is currently serving — every
+                        type names itself now (user request: dine-in used to
+                        be the only one without a suffix) */}
+                    {orderType === 'dine_in' && (
+                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                        <UtensilsCrossed className="size-2.5" /> Dine-in
+                      </span>
+                    )}
                     {orderType === 'room_service' && (
                       <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-violet-600 dark:text-violet-400">
                         <BedDouble className="size-2.5" /> Room Service
@@ -2456,15 +2463,22 @@ export function TerminalView({
                   </DropdownMenu>
                 </div>
 
-                {/* context strip — table + Pax stepper + Waiter picker.
-                    New-ticket flow (no payment yet): pick the table, set the
-                    pax, assign the waiter — all before the items go in.
-                    While the table is selected but no waiter is assigned yet,
-                    the strip carries an outline glow that guides the cashier
-                    through the required fields (table · pax · waiter). */}
+                {/* context strip — table + Pax stepper + the assigned waiter,
+                    now READ-ONLY (user request): the picker is gone from the
+                    Table tab — the pre-order setup popup captures the waiter
+                    (dine-in · room service) / delivery person (take-away)
+                    before any item is punched. After the punch the Table tab
+                    still shows who serves the ticket: this strip + the
+                    occupied table card (dine-in) and the running-ticket
+                    cards (room-service waiter · take-away delivery person).
+                    Room-service / take-away show no strip — their tickets
+                    live on the cards. While a dine-in table is selected but
+                    nobody is assigned yet, the strip keeps an outline glow
+                    that points at the pre-order flow. */}
                 {(() => {
+                  if (orderType !== 'dine_in' || activeTable == null) return null
                   const activeWaiter = (activeOrder?.serverName ?? waiterName) || ''
-                  const guideGlow = orderType === 'dine_in' && activeTable != null && !activeWaiter
+                  const guideGlow = !activeWaiter
                   return (
                   <div
                     className={cn(
@@ -2474,95 +2488,67 @@ export function TerminalView({
                         : 'border-border bg-muted/30',
                     )}
                   >
-                  {orderType === 'dine_in' && activeTable != null ? (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1 text-[12px] font-bold text-foreground">
-                            <Armchair className="size-3.5 shrink-0 text-blue-600" />
-                            Table T{activeTable}
-                          </p>
-                          <p className="truncate text-[10px] text-muted-foreground">
-                            {(() => {
-                              const occ = occupiedByTable.get(activeTable)
-                              if (occ && occ.length > 0) {
-                                const total = occ.reduce((s, o) => s + o.totalAmount, 0)
-                                return `Occupied · ${occ.length > 1 ? `${occ.length} bills · ` : ''}${fmt(total)}`
-                              }
-                              const resv = todayBookedByTable.get(activeTable)
-                              if (resv) return `Reserved · ${resv.guestName} · ${resv.partySize} pax`
-                              return 'Available'
-                            })()}
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className={cn('text-[10px] font-semibold', guideGlow ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground')}>Pax</span>
-                          <button
-                            className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
-                            aria-label="Fewer guests"
-                            onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) - 1)}
-                          >
-                            <Minus className="size-3" />
-                          </button>
-                          <span className="w-5 text-center text-[13px] font-bold text-foreground">
-                            {activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount}
-                          </span>
-                          <button
-                            className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
-                            aria-label="More guests"
-                            onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) + 1)}
-                          >
-                            <Plus className="size-3.5" />
-                          </button>
-                        </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1 text-[12px] font-bold text-foreground">
+                          <Armchair className="size-3.5 shrink-0 text-blue-600" />
+                          Table T{activeTable}
+                        </p>
+                        <p className="truncate text-[10px] text-muted-foreground">
+                          {(() => {
+                            const occ = occupiedByTable.get(activeTable)
+                            if (occ && occ.length > 0) {
+                              const total = occ.reduce((s, o) => s + o.totalAmount, 0)
+                              return `Occupied · ${occ.length > 1 ? `${occ.length} bills · ` : ''}${fmt(total)}`
+                            }
+                            const resv = todayBookedByTable.get(activeTable)
+                            if (resv) return `Reserved · ${resv.guestName} · ${resv.partySize} pax`
+                            return 'Available'
+                          })()}
+                        </p>
                       </div>
-                    </>
-                  ) : null}
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className={cn('text-[10px] font-semibold', guideGlow ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground')}>Pax</span>
+                        <button
+                          className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                          aria-label="Fewer guests"
+                          onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) - 1)}
+                        >
+                          <Minus className="size-3" />
+                        </button>
+                        <span className="w-5 text-center text-[13px] font-bold text-foreground">
+                          {activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount}
+                        </span>
+                        <button
+                          className="flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+                          aria-label="More guests"
+                          onClick={() => setPax((activeOrder?.guestCount ?? preGuestDetails?.guestCount ?? guestCount) + 1)}
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-                  {/* Waiter — assigned to the ticket (saved tickets persist).
-                      Never auto-selected: starts on the placeholder until the
-                      cashier picks from the roster. Glows while unassigned so
-                      the pre-order flow (table → pax → waiter) is explicit.
+                  {/* Waiter — READ-ONLY display (user request): the picker
+                      left the Table tab — the pre-order setup popup captures
+                      the assignment before any item is punched. After the
+                      punch this shows the saved ticket's waiter (or the
+                      fresh pre-order pick); "—" until one is captured.
                       Concierge-bell icon — distinct from the guest icon
                       (user request). */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-muted-foreground">
                       <ConciergeBell className="size-3" /> Waiter
                     </span>
-                    <div className="flex items-center gap-1">
-                      <Select value={(activeOrder ? (waiterName || activeOrder.serverName || '') : waiterName) || undefined} onValueChange={pickWaiter}>
-                        <SelectTrigger
-                          className={cn(
-                            'h-7 w-[136px] rounded-lg bg-card px-2 text-[11px] font-semibold transition-shadow',
-                            guideGlow && 'ring-2 ring-blue-500/50 shadow-[0_0_10px_-1px_rgba(59,130,246,0.5)]',
-                          )}
-                          aria-label="Waiter assigned to this ticket"
-                        >
-                          <SelectValue placeholder="Assign waiter" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {waiters.map((w) => (
-                            <SelectItem key={w} value={w} className="text-xs">{w}</SelectItem>
-                          ))}
-                          {activeOrder?.serverName && !waiters.includes(activeOrder.serverName) && (
-                            <SelectItem key={activeOrder.serverName} value={activeOrder.serverName} className="text-xs">
-                              {activeOrder.serverName}
-                            </SelectItem>
-                          )}
-                        </SelectContent>
-                      </Select>
-                      {/* quick-add a new waiter to the roster (creates a staff
-                          account — supervisor+ only) */}
-                      <button
-                        type="button"
-                        onClick={() => setAddWaiterDlg(true)}
-                        aria-label="Add a new waiter"
-                        title="Add a new waiter"
-                        className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-blue-300 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300"
-                      >
-                        <Plus className="size-3.5" />
-                      </button>
-                    </div>
+                    <span
+                      className={cn(
+                        'min-w-0 truncate text-[11px]',
+                        activeWaiter ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground',
+                      )}
+                      title={activeWaiter || undefined}
+                    >
+                      {activeWaiter || '—'}
+                    </span>
                   </div>
                   </div>
                   )
@@ -2575,8 +2561,9 @@ export function TerminalView({
                        type's OCCUPIED tickets (user request): a wrapping
                        2-column grid (same rhythm as the dine-in floor plan)
                        of running-ticket cards — room no. + customer name,
-                       below items · total · running time; take-away adds the
-                       delivery person — sliding when the card is too narrow.
+                       below items · total · running time + the assigned
+                       waiter (room service) / delivery person (take-away),
+                       sliding when the card is too narrow.
                        A lone ticket — or the odd one out — spans the FULL row
                        so no dead space is left beside the card (user
                        request: fixed-width cards in a one-line scroller left
@@ -2693,6 +2680,12 @@ export function TerminalView({
                       const selected = orderType === 'dine_in' && activeTable === t.number
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
+                      // serving waiters (user request) — after the order is
+                      // punched the Table tab shows who serves the ticket;
+                      // unique names when the table carries several bills
+                      const servingWaiters = occ
+                        ? Array.from(new Set(occ.flatMap((o) => { const n = o.serverName?.trim(); return n ? [n] : [] })))
+                        : []
                       const status = tableStatusMeta(t)
                       return (
                         /* table attributes (seats / zone / features) are NOT
@@ -2707,7 +2700,7 @@ export function TerminalView({
                           aria-pressed={selected}
                           title={
                             (isOccupied && occ
-                              ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}`).join('\n')
+                              ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}${o.serverName ? ` · ${o.serverName}` : ''}`).join('\n')
                               : resv
                                 ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                                 : `Table ${t.number}`)
@@ -2742,6 +2735,12 @@ export function TerminalView({
                                 <Users className="size-3 shrink-0" /> Pax {pax}
                                 {occ.length > 1 && <span className="opacity-70">· {occ.length} bills</span>}
                               </span>
+                              {servingWaiters.length > 0 && (
+                                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                  <ConciergeBell className="size-3 shrink-0" />
+                                  <span className="truncate" title={servingWaiters.join(' · ')}>{servingWaiters.join(' · ')}</span>
+                                </span>
+                              )}
                               <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                                 <Timer className="size-3 shrink-0" />
                                 {newest ? elapsedMinutes(newest.createdAt) : 0}m · {fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}
@@ -5775,7 +5774,9 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
 // The Table tab and the double-click switcher's RUNNING row list ONLY the
 // occupied tickets of the ACTIVE order type. Card layout:
 //   · room service  → Room no. + customer name, below: no. of items,
-//                     total amount, running time
+//                     total amount, running time + the assigned waiter
+//                     (user request: after the punch the Table tab shows
+//                     who serves the ticket)
 //   · take-away     → TA count no. + customer name, below: items, total,
 //                     running time + delivery person — the rider name
 //                     SLIDES (marquee) when the card is too narrow to
@@ -5807,7 +5808,7 @@ function RunningTicketCard({
     <button
       type="button"
       onClick={onPick}
-      title={`${rs ? `Room ${roomNumber ?? '—'}` : `Take-away ${index}`} · ${who} · ${qty} item${qty === 1 ? '' : 's'} · ${fmt(order.totalAmount)} · running ${minutes}m${!rs && order.deliveryPersonName ? ` · rider ${order.deliveryPersonName}` : ''}`}
+      title={`${rs ? `Room ${roomNumber ?? '—'}` : `Take-away ${index}`} · ${who} · ${qty} item${qty === 1 ? '' : 's'} · ${fmt(order.totalAmount)} · running ${minutes}m${rs && order.serverName ? ` · waiter ${order.serverName}` : ''}${!rs && order.deliveryPersonName ? ` · rider ${order.deliveryPersonName}` : ''}`}
       className={cn(
         'flex w-[158px] shrink-0 flex-col gap-1 rounded-xl border p-2 text-left transition-all hover:shadow-md',
         rs
@@ -5844,6 +5845,20 @@ function RunningTicketCard({
           {qty} item{qty === 1 ? '' : 's'} · {fmt(order.totalAmount)} · {minutes}m
         </span>
       </span>
+      {/* room service only — the assigned waiter (user request: after the
+          order is punched the Table tab shows who serves the ticket; the
+          waiter picker itself left the Table tab — the pre-order popup
+          captures it). The name slides on narrow cards, same as the
+          take-away rider. */}
+      {rs && (
+        <span className="flex items-center gap-1 border-t border-border/70 pt-1 dark:border-border">
+          <ConciergeBell className="size-3 shrink-0 text-violet-600 dark:text-violet-400" />
+          <MarqueeText
+            text={order.serverName?.trim() || 'No waiter assigned'}
+            className="min-w-0 flex-1 text-[10px] font-semibold text-foreground/80"
+          />
+        </span>
+      )}
       {/* take-away only — the delivery person; the name slides when the
           card is too narrow (MarqueeText measures the real overflow) */}
       {!rs && (
