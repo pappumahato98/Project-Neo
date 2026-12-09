@@ -11,7 +11,9 @@
  *                    reserve function lives HERE now, dine-in ONLY: the
  *                    Table tab's old Reserve button is gone, and room
  *                    service / take-away get NO reservation tab). Opens
- *                    when an available table is picked.
+ *                    when an available table is picked — or STRAIGHT on
+ *                    the bookings tab via the Table tab's ⋯ "Book
+ *                    Reservation" entry (initialTab prop, user request).
  *   · room service → room/guest + assigned waiter (opens when the TYPE is
  *                    chosen / a new ticket starts — user request: the
  *                    same one-popup logic as take-away — and when a
@@ -126,6 +128,12 @@ interface PreOrderSetupDialogProps {
   onCreateReservation?: (payload: ReservationCreatePayload) => void
   onUpdateReservationStatus?: (reservationId: string, status: ReservationStatus) => void
   onSeatReservation?: (reservationId: string, tableNumber?: number) => void
+  /** dine-in: which tab the popup OPENS on — 'tables' (the default: a
+   *  picked table's waiter/pax setup) or 'resv' (the Table tab's ⋯
+   *  "Book Reservation" entry jumps straight to the bookings tab, no
+   *  table pick needed first — user request). Ignored by room service /
+   *  take-away (they have no tabs). */
+  initialTab?: 'tables' | 'resv'
 }
 
 export function PreOrderSetupDialog({
@@ -149,6 +157,7 @@ export function PreOrderSetupDialog({
   onCreateReservation,
   onUpdateReservationStatus,
   onSeatReservation,
+  initialTab = 'tables',
 }: PreOrderSetupDialogProps) {
   const [waiter, setWaiter] = React.useState(initial?.waiter ?? '')
   const [pax, setPax] = React.useState(initial?.pax ?? 2)
@@ -158,8 +167,10 @@ export function PreOrderSetupDialog({
   const [customerPhone, setCustomerPhone] = React.useState(initial?.customerPhone ?? '')
   const [customerAddress, setCustomerAddress] = React.useState(initial?.customerAddress ?? '')
   // dine-in's active tab — "Dine-in Tables" (ticket setup) or "Table
-  // Reservation" (bookings). Always resets to the tables tab on a fresh
-  // open — the reservation tab is a detour, not the default flow.
+  // Reservation" (bookings). A fresh open lands on `initialTab`: the
+  // tables tab by default (the reservation tab is a detour, not the
+  // default flow) or straight on bookings when the Table tab's ⋯
+  // "Book Reservation" entry opened this popup (user request).
   const [tab, setTab] = React.useState<'tables' | 'resv'>('tables')
 
   // Re-seed the local fields on every fresh open AND live-sync quick-adds
@@ -185,7 +196,7 @@ export function PreOrderSetupDialog({
       setCustomerName(initial?.customerName ?? '')
       setCustomerPhone(initial?.customerPhone ?? '')
       setCustomerAddress(initial?.customerAddress ?? '')
-      setTab('tables')
+      setTab(initialTab)
     } else if (open) {
       const prev = prevInitial.current
       if (initial?.waiter !== prev?.waiter && initial?.waiter) setWaiter(initial.waiter)

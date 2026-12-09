@@ -50,7 +50,10 @@
  * Table Splitting and Transfer (another table OR Room Service with the
  * table cleared). Reservations (create / seat / cancel / no-show) live in
  * the Start Dine-In Order popup's "Table Reservation" tab — dine-in
- * ONLY (user request; the Table tab's old Reserve button is gone). The
+ * ONLY (user request; the Table tab's old Reserve button is gone) — and
+ * the ☰ menu carries a DIRECT "Book Reservation" entry that opens the
+ * popup straight on the bookings tab, no table pick needed (dine-in
+ * only, user request). The
  * Table Splitting / Transfer / Table Merging
  * popups each carry TWO tabs — bill/table-level and ITEM-level (user
  * request) — and every punched line can be renamed for the invoice via
@@ -462,6 +465,11 @@ export function TerminalView({
   //    take-away ticket starts). Cancel keeps the terminal usable — the
   //    context strip glow and the punch guard still guide afterwards. ──
   const [preSetup, setPreSetup] = React.useState<PreSetupMode | null>(null)
+  // the dine-in pre-setup popup's OPENING tab (user request): 'tables' —
+  // a picked table's waiter/pax setup; 'resv' — the Table tab's ⋯
+  // "Book Reservation" entry opens the popup STRAIGHT on the Table
+  // Reservation tab, no table pick needed first.
+  const [preSetupTab, setPreSetupTab] = React.useState<'tables' | 'resv'>('tables')
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -963,7 +971,10 @@ export function TerminalView({
     setActiveOrderId(null)
     setGuest(null)
     // pre-order setup (user request): opening an available table pops the
-    // waiter + pax assignment FIRST — the items are ordered after it
+    // waiter + pax assignment FIRST — the items are ordered after it.
+    // Always lands on the "Dine-in Tables" tab — only the ⋯ menu's direct
+    // "Book Reservation" entry opens on the bookings tab.
+    setPreSetupTab('tables')
     setPreSetup('dine_in')
     // Booking suggest: picking a table with an active reservation pre-fills
     // the EMPTY guest fields from the booking (name, pax, notes) — anything
@@ -1956,7 +1967,7 @@ export function TerminalView({
     if (preSetup === 'dine_in') {
       if (v.waiter) setWaiterName(v.waiter)
       setPax(v.pax)
-      toast.success(`T${tableNumber ?? ''} ready for orders — ${v.waiter} · ${v.pax} pax`)
+      toast.success(`${tableNumber != null ? `T${tableNumber} ` : ''}ready for orders — ${v.waiter} · ${v.pax} pax`)
     } else if (preSetup === 'room_service') {
       // the popup's own Room/Guest pick applies with the SAME semantics as
       // the Customer Info tab's select: a room with a running room-service
@@ -2416,7 +2427,11 @@ export function TerminalView({
                       tab). The today-count badge rides that tab instead. */}
 
                   {/* table actions — three-dots: Table Layout, grouping,
-                      splitting, transfer */}
+                      splitting, transfer — plus a DIRECT "Book Reservation"
+                      entry (dine-in ONLY, user request: reservation stays a
+                      dine-in function; room service / take-away never see
+                      it) that opens the Start Dine-In Order popup straight
+                      on its "Table Reservation" tab */}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                     <Button
@@ -2424,7 +2439,7 @@ export function TerminalView({
                       size="sm"
                       className="h-8 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
                       aria-label="Table actions"
-                      title="Table actions — layout, grouping, splitting, transfer"
+                      title="Table actions — layout, grouping, splitting, transfer, booking"
                     >
                       <EllipsisVertical className="size-4" />
                     </Button>
@@ -2460,6 +2475,25 @@ export function TerminalView({
                         <span className="flex-1">Transfer</span>
                         <span className="text-[10px] text-muted-foreground">table / room</span>
                       </DropdownMenuItem>
+                      {orderType === 'dine_in' && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={() => {
+                              // direct door to the reserve function (user
+                              // request) — opens the Start Dine-In Order
+                              // popup STRAIGHT on the "Table Reservation"
+                              // tab; the current cart/ticket is untouched
+                              setPreSetupTab('resv')
+                              setPreSetup('dine_in')
+                            }}
+                          >
+                            <CalendarClock className="size-4 text-violet-600" />
+                            <span className="flex-1">Book Reservation</span>
+                            <span className="text-[10px] text-muted-foreground">table booking</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
@@ -4236,9 +4270,11 @@ export function TerminalView({
 
       {/* pre-order setup — the FIRST step of a new ticket (user request):
           DINE-IN opens with TWO tabs — "Dine-in Tables" (waiter + pax,
-          opens on table pick) and "Table Reservation" (the reserve
-          function's ONLY home now, user request — the old toolbar Reserve
-          button is gone; create / seat / cancel / no-show bookings).
+          opens on table pick — or STRAIGHT on the bookings tab via the
+          Table tab's ⋯ "Book Reservation" entry, user request) and
+          "Table Reservation" (the reserve function's ONLY home now, user
+          request — the old toolbar Reserve button is gone; create / seat /
+          cancel / no-show bookings).
           Room service (room/guest + assigned waiter — opens when the TYPE
           is chosen / a new ticket starts — same one-popup logic as
           take-away — or on a Customer Info tab room pick) and take-away
@@ -4247,7 +4283,14 @@ export function TerminalView({
           popup confirms. */}
       <PreOrderSetupDialog
         open={preSetup != null}
-        onOpenChange={(v) => { if (!v) setPreSetup(null) }}
+        onOpenChange={(v) => {
+          if (!v) {
+            setPreSetup(null)
+            // back to the default opening tab — only the ⋯ menu's
+            // "Book Reservation" re-arms the bookings landing
+            setPreSetupTab('tables')
+          }
+        }}
         mode={preSetup ?? 'dine_in'}
         tableNumber={tableNumber}
         roomLabel={guest ? `Room ${guest.roomNumber} · ${guest.guestName}` : null}
@@ -4277,6 +4320,10 @@ export function TerminalView({
         onCreateReservation={handleCreateReservation}
         onUpdateReservationStatus={handleUpdateReservationStatus}
         onSeatReservation={handleSeatReservation}
+        /* the popup's opening tab (user request): 'resv' when opened via
+           the ⋯ menu's direct "Book Reservation" entry, 'tables' for the
+           normal table pick */
+        initialTab={preSetupTab}
       />
 
       <TransferTableDialog
