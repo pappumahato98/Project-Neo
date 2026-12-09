@@ -112,16 +112,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
     // which used to kill LIVE sessions with a false Session Expired dialog.
     const silentRefresh = async () => {
       try {
-        const refreshed = await tryRefreshToken()
-        if (refreshed) {
+        const outcome = await tryRefreshToken()
+        if (outcome === 'ok') {
           // tryRefreshToken applied the access/CSRF tokens and logged the
           // user into the auth store — sync the property store to match.
           const user = useAuthStore.getState().user
           if (user) {
             usePropertyStore.getState().syncFromBackend(user.role, user.email)
           }
-        } else {
-          // Refresh failed — clear persisted state silently (no redirect)
+        } else if (outcome === 'expired') {
+          // Refresh definitively rejected (401) — clear persisted state
+          // silently (no redirect)
           useAuthStore.getState().logout()
           usePropertyStore.getState().setCanSwitchProperty(false)
           setAccessToken(null)
@@ -129,6 +130,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
           // Clear stale cookies
           document.cookie = '__meridian_rt=; Path=/; Max-Age=0'
           document.cookie = '__meridian_csrf=; Path=/; Max-Age=0'
+        } else {
+          // Transient failure (network / 5xx / rate-limit / aborted request).
+          // The session may still be perfectly alive — do NOT log out; the
+          // next 401-driven refresh retries automatically. (Boot used to
+          // treat ANY failure as expired and killed live sessions on a
+          // single hiccup — the "auto logout after 2 refreshes" bug.)
+          console.warn('[boot] Session refresh temporarily unavailable — keeping persisted session')
         }
       } catch {
         // Network error — keep persisted state, will retry later

@@ -11,7 +11,7 @@ let _getCsrfToken: (() => string | null) | null = null
 let _getPropertyId: (() => string | null) | null = null
 
 // Prevent concurrent refresh attempts
-let _refreshPromise: Promise<boolean> | null = null
+let _refreshPromise: Promise<RefreshOutcome> | null = null
 
 // ─── Page-load CSRF recovery ──────────────────────────────────
 // After a page refresh, the in-memory CSRF token is null until the
@@ -151,9 +151,21 @@ function postRefresh(csrf: string | null): Promise<Response> {
   })
 }
 
+/** Outcome of a silent refresh attempt:
+ *  - 'ok'        — refresh succeeded; access/CSRF tokens applied + user logged in
+ *  - 'expired'   — the server definitively rejected the refresh cookie
+ *                  (401 invalid/expired/compromised/idle-timeout). The session
+ *                  is dead — callers should log out.
+ *  - 'transient' — network error, 5xx, or rate-limit. The session MAY still
+ *                  be alive — callers must NOT destroy persisted auth state;
+ *                  the next 401-driven refresh retries automatically. (Boot
+ *                  used to treat any failure as expired and logged users out
+ *                  on a single cold-start hiccup.) */
+export type RefreshOutcome = 'ok' | 'expired' | 'transient'
+
 /**
  * Attempt to refresh the access token using the refresh token cookie.
- * Returns true if refresh succeeded, false otherwise.
+ * Returns 'ok' if refresh succeeded — see RefreshOutcome for the rest.
  *
  * SINGLE-FLIGHT AND SHARED: the module-level `_refreshPromise` dedupes ALL
  * callers (401-storm recovery, providers' boot restore, …) so at most ONE
@@ -164,7 +176,7 @@ function postRefresh(csrf: string | null): Promise<Response> {
  * sessions with the Session Expired dialog. providers.tsx routes its
  * boot refresh through THIS function for the same reason.
  */
-export async function tryRefreshToken(): Promise<boolean> {
+export async function tryRefreshToken(): Promise<RefreshOutcome> {
   if (_refreshPromise) return _refreshPromise
 
   _refreshPromise = (async () => {
@@ -185,7 +197,13 @@ export async function tryRefreshToken(): Promise<boolean> {
         }
       }
 
-      if (!res.ok) return false
+      if (!res.ok) {
+        // 401 = the server definitively rejected the refresh cookie
+        // (invalid / expired / replay-revoked / idle-timeout). A 403 that
+        // survived the retry-once above is likewise definitive. Anything
+        // else (5xx, 429, …) is transient and must not log the user out.
+        return res.status === 401 || res.status === 403 ? 'expired' : 'transient'
+      }
 
       const data = await res.json()
       if (data?.accessToken && data?.csrfToken) {
@@ -198,11 +216,12 @@ export async function tryRefreshToken(): Promise<boolean> {
         if (data.user) {
           useAuthStore.getState().login(data.user, data.accessToken)
         }
-        return true
+        return 'ok'
       }
-      return false
+      return 'transient'
     } catch {
-      return false
+      // Network error / aborted request — session may still be alive
+      return 'transient'
     } finally {
       _refreshPromise = null
     }
@@ -325,7 +344,7 @@ export async function apiFetch<T = unknown>(
       throw new Error('Session expired. Please log in again.')
     }
 
-    const refreshed = await tryRefreshToken()
+    const refreshOutcome = await tryRefreshToken()
     // True when the retried request came back with a NORMAL server response
     // (400 validation, 403 permission, 500…). That is NOT a session problem
     // — the refresh worked and the server answered — so it must flow into the
@@ -333,7 +352,7 @@ export async function apiFetch<T = unknown>(
     // (a transient 400 on a retry used to pop "Session expired" dialogs on
     // perfectly live sessions).
     let retryAnswered = false
-    if (refreshed) {
+    if (refreshOutcome === 'ok') {
       // Retry the original request with new token + CSRF. Re-read the token
       // through the SAME fallback chain as the main path: on a cold page
       // load (token not persisted — silent-refresh restore) `_getToken` may
@@ -370,6 +389,12 @@ export async function apiFetch<T = unknown>(
     if (retryAnswered) {
       // The retried request received a normal (non-401) server response —
       // fall through to the shared !res.ok handling below.
+    } else if (refreshOutcome === 'transient') {
+      // The refresh itself failed transiently (network / 5xx / rate limit).
+      // The session may be perfectly alive — do NOT announce session-expired
+      // and do NOT log out; the next request retries the whole 401→refresh
+      // cycle. Surface a soft retryable error instead.
+      throw new Error('Connection issue while verifying your session. Please try again.')
     } else {
       // Session expired — let the global dialog claim a secure re-sign-in.
       // If no dialog is mounted (login page, error boundary…), fall back

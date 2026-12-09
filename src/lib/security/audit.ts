@@ -11,6 +11,7 @@ export type SecurityEventType =
   | 'settings_modified' | 'data_export'
   | 'permission_denied'
   | 'token_replay_detected' | 'token_family_revoked'
+  | 'token_race_healed' // benign rotation race (aborted reload) — family rotated from its head, not revoked
   | 'logout_all_devices'
   // Secret Management vault events
   | 'master_key_rotated' | 'master_key_revoked'
