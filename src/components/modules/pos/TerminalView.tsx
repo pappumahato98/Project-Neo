@@ -25,9 +25,9 @@
  *   │    running-ticket  │      total · running time; take-away adds the rider,
  *   │    cards + the     │      sliding when hidden); those modes' Table tab
  *   │    "Add New Room   │      lists the type's occupied tickets under the
- *   │    Service" /      │      "Add New Room Service" / "New Take-Away"
- *   │    "New Take-Away" │      starter button (user request — a first OR
- *   │    starter button  │      additional ticket starts from the pre-order
+ *   │    Service Order" /│      "Add New Room Service Order" / "New
+ *   │    "New Take-Away  │      Take-Away Order" starter button (user request —
+ *   │    Order" button   │      a first OR additional ticket starts from the pre-order
  *   │  · 2nd click on a  │      popup). Dine-in: double-click a table to see
  *   │    table → all its │      ALL its open bills. Mobile stacks the columns
  *   │    orders          │      Table-first with a compact order bar at the
@@ -2583,20 +2583,21 @@ export function TerminalView({
                        a large empty gap). ABOVE the grid sits the type's
                        starter button (user request): with running tickets
                        it starts ANOTHER one, with none it starts the FIRST
-                       — "Add New Room Service" / "New Take-Away". The
+                       — "Add New Room Service Order" / "New
+                       Take-Away Order". The
                        quick-find search filters the grid (room no., guest,
                        rider, bill no.). */
                     <>
                       {/* start a ticket of this type (user request) — the
-                          label names it: "Add New Room Service" (room
-                          service) / "New Take-Away" (take-away). Resets the
+                          label names it: "Add New Room Service Order" (room
+                          service) / "New Take-Away Order" (take-away). Resets the
                           terminal and opens the pre-order setup popup FIRST
                           (room/guest + assigned waiter · delivery person +
                           customer details) — exactly the header's flow. */}
                       <button
                         type="button"
                         onClick={() => usePosTerminalStore.getState().requestNewTicket()}
-                        aria-label={orderType === 'room_service' ? 'Add a new room service ticket' : 'Start a new take-away ticket'}
+                        aria-label={orderType === 'room_service' ? 'Add a new room service order' : 'Start a new take-away order'}
                         className={cn(
                           'mb-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed p-2.5 text-[12px] font-bold transition-all hover:shadow-md',
                           orderType === 'room_service'
@@ -2605,7 +2606,7 @@ export function TerminalView({
                         )}
                       >
                         <Plus className="size-4 shrink-0" />
-                        {orderType === 'room_service' ? 'Add New Room Service' : 'New Take-Away'}
+                        {orderType === 'room_service' ? 'Add New Room Service Order' : 'New Take-Away Order'}
                       </button>
                       {searchedTypeOrders.length > 0 && (
                         <div
