@@ -409,6 +409,7 @@ CREATE TABLE IF NOT EXISTS "PosOrder" (
     "kotSeq" INTEGER NOT NULL DEFAULT 0,
     "kotPrintedAt" TIMESTAMP(3),
     "billPrintedAt" TIMESTAMP(3),
+    "servedAt" TIMESTAMP(3),
     "isComplimentary" BOOLEAN NOT NULL DEFAULT false,
     "compReason" TEXT,
     "compBy" TEXT,
@@ -573,6 +574,26 @@ CREATE TABLE IF NOT EXISTS "PosActivity" (
     "propertyId" TEXT NOT NULL DEFAULT 'prop-001',
 
     CONSTRAINT "PosActivity_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "WastageLog" (
+    "id" TEXT NOT NULL,
+    "outletId" TEXT,
+    "itemName" TEXT NOT NULL,
+    "category" TEXT NOT NULL DEFAULT 'food',
+    "quantity" DOUBLE PRECISION NOT NULL,
+    "unit" TEXT NOT NULL DEFAULT 'kg',
+    "unitCost" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "value" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "reason" TEXT NOT NULL DEFAULT 'spoilage',
+    "recordedBy" TEXT,
+    "approvedBy" TEXT,
+    "notes" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "propertyId" TEXT NOT NULL DEFAULT 'prop-001',
+
+    CONSTRAINT "WastageLog_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1793,9 +1814,32 @@ CREATE TABLE IF NOT EXISTS "FixedAsset" (
     "notes" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
+    "condition" TEXT NOT NULL DEFAULT 'good',
+    "conditionNotes" TEXT,
+    "lastConditionCheck" TIMESTAMP(3),
     "propertyId" TEXT NOT NULL DEFAULT 'prop-001',
 
     CONSTRAINT "FixedAsset_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "AssetConditionLog" (
+    "id" TEXT NOT NULL,
+    "assetId" TEXT NOT NULL,
+    "fromCondition" TEXT NOT NULL,
+    "toCondition" TEXT NOT NULL,
+    "reason" TEXT,
+    "notes" TEXT,
+    "valuationImpact" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "bookValueBefore" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "bookValueAfter" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "journalEntryId" TEXT,
+    "changedBy" TEXT,
+    "changedByName" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "propertyId" TEXT NOT NULL DEFAULT 'prop-001',
+
+    CONSTRAINT "AssetConditionLog_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -2605,6 +2649,24 @@ CREATE INDEX IF NOT EXISTS "PosActivity_action_idx" ON "PosActivity"("action");
 CREATE INDEX IF NOT EXISTS "PosActivity_propertyId_createdAt_idx" ON "PosActivity"("propertyId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_propertyId_idx" ON "WastageLog"("propertyId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_outletId_idx" ON "WastageLog"("outletId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_category_idx" ON "WastageLog"("category");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_reason_idx" ON "WastageLog"("reason");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_createdAt_idx" ON "WastageLog"("createdAt");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "WastageLog_propertyId_createdAt_idx" ON "WastageLog"("propertyId", "createdAt");
+
+-- CreateIndex
 CREATE INDEX IF NOT EXISTS "HkTask_status_idx" ON "HkTask"("status");
 
 -- CreateIndex
@@ -3358,10 +3420,25 @@ CREATE INDEX IF NOT EXISTS "FixedAsset_status_idx" ON "FixedAsset"("status");
 CREATE INDEX IF NOT EXISTS "FixedAsset_location_idx" ON "FixedAsset"("location");
 
 -- CreateIndex
+CREATE INDEX IF NOT EXISTS "FixedAsset_condition_idx" ON "FixedAsset"("condition");
+
+-- CreateIndex
 CREATE INDEX IF NOT EXISTS "FixedAsset_propertyId_idx" ON "FixedAsset"("propertyId");
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "FixedAsset_glAccountId_idx" ON "FixedAsset"("glAccountId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "AssetConditionLog_assetId_idx" ON "AssetConditionLog"("assetId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "AssetConditionLog_propertyId_idx" ON "AssetConditionLog"("propertyId");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "AssetConditionLog_toCondition_idx" ON "AssetConditionLog"("toCondition");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "AssetConditionLog_createdAt_idx" ON "AssetConditionLog"("createdAt");
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "AssetDisposal_assetId_idx" ON "AssetDisposal"("assetId");
@@ -3905,6 +3982,16 @@ ALTER TABLE "PosActivity" DROP CONSTRAINT IF EXISTS "PosActivity_propertyId_fkey
 ALTER TABLE "PosActivity" ADD CONSTRAINT "PosActivity_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "WastageLog" DROP CONSTRAINT IF EXISTS "WastageLog_propertyId_fkey";
+
+ALTER TABLE "WastageLog" ADD CONSTRAINT "WastageLog_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WastageLog" DROP CONSTRAINT IF EXISTS "WastageLog_outletId_fkey";
+
+ALTER TABLE "WastageLog" ADD CONSTRAINT "WastageLog_outletId_fkey" FOREIGN KEY ("outletId") REFERENCES "Outlet"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "HkTask" DROP CONSTRAINT IF EXISTS "HkTask_propertyId_fkey";
 
 ALTER TABLE "HkTask" ADD CONSTRAINT "HkTask_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -4343,6 +4430,16 @@ ALTER TABLE "EmployeeDeduction" ADD CONSTRAINT "EmployeeDeduction_employeeId_fke
 ALTER TABLE "FixedAsset" DROP CONSTRAINT IF EXISTS "FixedAsset_propertyId_fkey";
 
 ALTER TABLE "FixedAsset" ADD CONSTRAINT "FixedAsset_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AssetConditionLog" DROP CONSTRAINT IF EXISTS "AssetConditionLog_assetId_fkey";
+
+ALTER TABLE "AssetConditionLog" ADD CONSTRAINT "AssetConditionLog_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "FixedAsset"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AssetConditionLog" DROP CONSTRAINT IF EXISTS "AssetConditionLog_propertyId_fkey";
+
+ALTER TABLE "AssetConditionLog" ADD CONSTRAINT "AssetConditionLog_propertyId_fkey" FOREIGN KEY ("propertyId") REFERENCES "Property"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "AssetDisposal" DROP CONSTRAINT IF EXISTS "AssetDisposal_propertyId_fkey";

@@ -27,7 +27,11 @@ const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
 const SCHEMA_PATH = path.join(ROOT, 'prisma', 'schema.prisma')
-const OUT_PATH = path.join(ROOT, 'src', 'lib', 'schema-patches.json')
+// Optional argv[2]: write to an alternate path (used by check-schema-parity.mjs
+// to validate the committed file's freshness without mutating the repo).
+const OUT_PATH = process.argv[2]
+  ? path.resolve(process.argv[2])
+  : path.join(ROOT, 'src', 'lib', 'schema-patches.json')
 
 // ── Scalar type mapping: Prisma → [PostgreSQL, SQLite] ──────────────────
 const TYPE_MAP = {

@@ -20,6 +20,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 
 // Minimal .env loader (bun loads .env automatically; node does not)
@@ -59,6 +60,44 @@ if (!fs.existsSync(SCHEMA)) fail('prisma/schema.prisma not found')
 const isSqlite = URL.startsWith('file:')
 const provider = isSqlite ? 'SQLite' : URL.startsWith('postgres') ? 'PostgreSQL' : 'unknown'
 
+// ── Patch-file freshness: schema.prisma ↔ src/lib/schema-patches.json ──────
+// The runtime self-heal (src/lib/schema-heal.ts) provisions missing tables/
+// columns from src/lib/schema-patches.json — NOT from schema.prisma directly.
+// If the schema gains fields and that file is not regenerated
+// (bun run db:schema-patches), the deployed database never receives the new
+// columns → PostgreSQL 42703 "column X does not exist" at runtime
+// (the Dec 9 incident: PosOrder.servedAt missing on Supabase broke every
+// PosOrder query — POS terminal AND the notification bell's Delivered data).
+// This check regenerates the file to a temp path and diffs it against the
+// committed one, so staleness fails loudly here instead of in production.
+function checkPatchesFreshness() {
+  const PATCHES = path.join(ROOT, 'src', 'lib', 'schema-patches.json')
+  const GENERATOR = path.join(ROOT, 'scripts', 'generate-schema-patches.js')
+  if (!fs.existsSync(PATCHES)) return { fresh: false, error: 'src/lib/schema-patches.json not found' }
+  if (!fs.existsSync(GENERATOR)) return { fresh: false, error: 'scripts/generate-schema-patches.js not found' }
+
+  const tmp = path.join(fs.realpathSync(os.tmpdir()), `schema-patches-${process.pid}-${Date.now()}.json`)
+  try {
+    execFileSync('node', [GENERATOR, tmp], { cwd: ROOT, timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'] })
+    const expected = fs.readFileSync(tmp, 'utf8').trim()
+    const committed = fs.readFileSync(PATCHES, 'utf8').trim()
+    if (expected !== committed) {
+      return {
+        fresh: false,
+        error:
+          'src/lib/schema-patches.json is STALE — it does not match prisma/schema.prisma. ' +
+          'The runtime self-heal would provision an outdated schema. ' +
+          'Fix: run `bun run db:schema-patches` (or `node scripts/generate-schema-patches.js`) and commit the file together with the schema change.',
+      }
+    }
+    return { fresh: true }
+  } catch (err) {
+    return { fresh: false, error: `patches generator failed: ${String(err.message || err).slice(0, 300)}` }
+  } finally {
+    try { fs.rmSync(tmp, { force: true }) } catch { /* best effort */ }
+  }
+}
+
 // Prefer the project-local prisma binary (no npx/network); fall back to bunx.
 const localPrisma = path.join(ROOT, 'node_modules/.bin/prisma')
 const hasLocalPrisma = fs.existsSync(localPrisma)
@@ -90,8 +129,19 @@ try {
 const redacted = URL.replace(/\/\/[^:]+:[^@]+@/, '//***:***@')
 
 if (code === 0) {
+  // Live DB matches the schema — now make sure the self-heal patch file
+  // matches it too (see checkPatchesFreshness above for why this matters).
+  const patches = checkPatchesFreshness()
+  if (!patches.fresh) {
+    console.error('PATCH FILE STALE — the runtime self-heal would provision an outdated schema:')
+    console.error(String(patches.error))
+    console.error('')
+    console.log('__PARITY_RESULT__ ' + JSON.stringify({ ok: false, drift: false, provider, patchesFresh: false }))
+    process.exit(1)
+  }
   console.log(`Schema parity OK — the live ${provider} database matches prisma/schema.prisma (${redacted})`)
-  console.log('__PARITY_RESULT__ ' + JSON.stringify({ ok: true, drift: false, provider }))
+  console.log('schema-patches.json fresh — runtime self-heal matches prisma/schema.prisma')
+  console.log('__PARITY_RESULT__ ' + JSON.stringify({ ok: true, drift: false, provider, patchesFresh: true }))
   process.exit(0)
 }
 
