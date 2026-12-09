@@ -23,9 +23,12 @@
  *   │    (dine-in mode)  │      to the ACTIVE type — RS/TA carry rich ticket
  *   │  · RS/TA modes:    │      cards (Room/TA count + customer, below items ·
  *   │    running-ticket  │      total · running time; take-away adds the rider,
- *   │    cards, one row  │      sliding when hidden); those modes' Table tab
- *   │                    │      shows ONLY the type's occupied tickets (empty →
- *   │  · 2nd click on a  │      nothing). Dine-in: double-click a table to see
+ *   │    cards + the     │      sliding when hidden); those modes' Table tab
+ *   │    "Add New Room   │      lists the type's occupied tickets under the
+ *   │    Service" /      │      "Add New Room Service" / "New Take-Away"
+ *   │    "New Take-Away" │      starter button (user request — a first OR
+ *   │    starter button  │      additional ticket starts from the pre-order
+ *   │  · 2nd click on a  │      popup). Dine-in: double-click a table to see
  *   │    table → all its │      ALL its open bills. Mobile stacks the columns
  *   │    orders          │      Table-first with a compact order bar at the
  *   │                    │      module bottom.
@@ -444,11 +447,13 @@ export function TerminalView({
   // ── pre-order setup popup (user request) — the FIRST step of a new
   //    ticket: BEFORE any items go in, the cashier assigns the ticket's
   //    context in one dialog — dine-in → waiter + pax (opens when an
-  //    available table is picked), room service → assigned waiter (opens
-  //    when a room/guest is picked), take-away → delivery person +
-  //    customer name/phone/address (opens when a take-away ticket
-  //    starts). Cancel keeps the terminal usable — the context strip glow
-  //    and the punch guard still guide afterwards. ──
+  //    available table is picked), room service → room/guest + assigned
+  //    waiter (opens when the TYPE is chosen / a new ticket starts — the
+  //    same one-popup logic as take-away, user request — and when a
+  //    room/guest is picked from the Customer Info tab), take-away →
+  //    delivery person + customer name/phone/address (opens when a
+  //    take-away ticket starts). Cancel keeps the terminal usable — the
+  //    context strip glow and the punch guard still guide afterwards. ──
   const [preSetup, setPreSetup] = React.useState<PreSetupMode | null>(null)
 
   // ── dialog state ──
@@ -772,11 +777,14 @@ export function TerminalView({
     // auto-redirects here too)
     setLeftTab('table')
     toast.success(`New ${ORDER_TYPE_LABEL[usePosTerminalStore.getState().orderType]} ticket`)
-    // a fresh take-away ticket opens the pre-order setup popup FIRST
-    // (delivery person + customer details) — items come after (user
-    // request: select the delivery person before ordering)
-    if (usePosTerminalStore.getState().orderType === 'take_away') {
-      setPreSetup('take_away')
+    // a fresh take-away OR room-service ticket opens the pre-order setup
+    // popup FIRST (user request: same one-popup logic for both types —
+    // take-away → delivery person + customer details, room service →
+    // room/guest + assigned waiter) — items come after. Dine-in pops it
+    // when the table is picked.
+    const nextType = usePosTerminalStore.getState().orderType
+    if (nextType === 'take_away' || nextType === 'room_service') {
+      setPreSetup(nextType)
     }
   }, [typeChangeSignal])
 
@@ -807,10 +815,13 @@ export function TerminalView({
     lastSignal.current = newTicketSignal
     resetTicket()
     toast.success('New ticket started')
-    // a fresh take-away ticket opens the pre-order setup popup FIRST —
-    // delivery person + customer details before the items (user request)
-    if (usePosTerminalStore.getState().orderType === 'take_away') {
-      setPreSetup('take_away')
+    // a fresh take-away OR room-service ticket opens the pre-order setup
+    // popup FIRST (user request) — take-away → delivery person + customer
+    // details; room service → room/guest + assigned waiter (same one-popup
+    // logic as take-away) — before the items go in
+    const t = usePosTerminalStore.getState().orderType
+    if (t === 'take_away' || t === 'room_service') {
+      setPreSetup(t)
     }
   }, [newTicketSignal])
 
@@ -975,29 +986,44 @@ export function TerminalView({
     toast.info(`Table ${n} — enter guest details`)
   }
 
-  function selectGuestForRoomService(g: InHouseGuest) {
+  /** Room/guest pick core — shared by the Customer Info tab's Room/Guest
+   *  select AND the pre-order setup popup's own picker (user request: room
+   *  service starts its tickets from ONE popup, same as take-away). A room
+   *  with a running room-service ticket opens THAT ticket; a fresh room
+   *  starts the new ticket with the guest's details auto-filled (the unsaved
+   *  cart draft survives, same semantics as picking an available table). */
+  function applyRoomServiceGuest(g: InHouseGuest): { existing: boolean; room: string } {
     const existing = roomServiceByReservation.get(g.reservationId)
     setGuest(g)
     if (existing) {
       loadTicket(existing)
-      toast.info(`Room ${g.roomNumber} — opened existing ticket`)
-    } else {
-      // New room-service ticket — keep the unsaved cart draft (same preserve
-      // semantics as picking an available table) and AUTO-FILL the customer
-      // details from the in-house guest so nothing has to be retyped.
-      setActiveOrderId(null)
-      setPreGuestDetails((d) => ({
-        guestName: d?.guestName || g.guestName || '',
-        guestPhone: d?.guestPhone || g.guestPhone || '',
-        guestCount: 1,
-        notes: d?.notes || '',
-      }))
-      setLeftTab('customer')
-      toast.success(`Room ${g.roomNumber} — guest details filled in`)
-      // pre-order setup (user request): the assigned waiter is picked in
-      // a popup FIRST — the room-service items are ordered after it
-      setPreSetup('room_service')
+      return { existing: true, room: g.roomNumber }
     }
+    // New room-service ticket — keep the unsaved cart draft (same preserve
+    // semantics as picking an available table) and AUTO-FILL the customer
+    // details from the in-house guest so nothing has to be retyped.
+    setActiveOrderId(null)
+    setPreGuestDetails((d) => ({
+      guestName: d?.guestName || g.guestName || '',
+      guestPhone: d?.guestPhone || g.guestPhone || '',
+      guestCount: 1,
+      notes: d?.notes || '',
+    }))
+    return { existing: false, room: g.roomNumber }
+  }
+
+  function selectGuestForRoomService(g: InHouseGuest) {
+    const res = applyRoomServiceGuest(g)
+    if (res.existing) {
+      toast.info(`Room ${res.room} — opened existing ticket`)
+      return
+    }
+    // head to the Customer Info tab so the filled details are in view
+    setLeftTab('customer')
+    toast.success(`Room ${res.room} — guest details filled in`)
+    // pre-order setup (user request): the assigned waiter is picked in
+    // a popup FIRST — the room-service items are ordered after it
+    setPreSetup('room_service')
   }
 
   /** Customer Information inputs — write into pre-order details. */
@@ -1919,8 +1945,8 @@ export function TerminalView({
 
   /** PreOrderSetupDialog confirm — applies the ticket context chosen
    *  BEFORE the items go in (user request), then the cashier orders from
-   *  the menu. dine-in: waiter + pax · room service: assigned waiter ·
-   *  take-away: delivery person + customer name/phone/address. */
+   *  the menu. dine-in: waiter + pax · room service: room/guest + assigned
+   *  waiter · take-away: delivery person + customer name/phone/address. */
   function handlePreSetupConfirm(v: PreSetupValues) {
     if (!preSetup) return
     if (preSetup === 'dine_in') {
@@ -1928,8 +1954,23 @@ export function TerminalView({
       setPax(v.pax)
       toast.success(`T${tableNumber ?? ''} ready for orders — ${v.waiter} · ${v.pax} pax`)
     } else if (preSetup === 'room_service') {
+      // the popup's own Room/Guest pick applies with the SAME semantics as
+      // the Customer Info tab's select: a room with a running room-service
+      // ticket opens THAT ticket, a fresh room seeds the new ticket's guest
+      // details (user request: room service starts from ONE popup)
+      const g = v.reservationId
+        ? inHouseGuests.find((x) => x.reservationId === v.reservationId)
+        : undefined
+      let roomTag = ''
+      if (g) {
+        const res = applyRoomServiceGuest(g)
+        roomTag = `Room ${res.room}`
+        if (res.existing) toast.info(`${roomTag} — opened existing ticket`)
+      }
       if (v.waiter) setWaiterName(v.waiter)
-      toast.success(v.waiter ? `Room service ready — ${v.waiter} assigned` : 'Room service ready')
+      toast.success(
+        `Room service ready${roomTag ? ` — ${roomTag}` : ''}${v.waiter ? ` · ${v.waiter}` : ''}`,
+      )
     } else if (preSetup === 'take_away') {
       if (v.deliveryPersonId) setDeliveryPersonId(v.deliveryPersonId)
       if (v.customerName || v.customerPhone) {
@@ -2530,8 +2571,8 @@ export function TerminalView({
                 {/* table cards */}
                 <div className="p-3">
                   {orderType !== 'dine_in' ? (
-                    /* Room-service / take-away — the Table tab carries ONLY
-                       that type's OCCUPIED tickets (user request): a wrapping
+                    /* Room-service / take-away — the Table tab carries that
+                       type's OCCUPIED tickets (user request): a wrapping
                        2-column grid (same rhythm as the dine-in floor plan)
                        of running-ticket cards — room no. + customer name,
                        below items · total · running time; take-away adds the
@@ -2539,10 +2580,33 @@ export function TerminalView({
                        A lone ticket — or the odd one out — spans the FULL row
                        so no dead space is left beside the card (user
                        request: fixed-width cards in a one-line scroller left
-                       a large empty gap). No running tickets → nothing
-                       renders at all. The quick-find search filters the grid
-                       (room no., guest, rider, bill no.). */
+                       a large empty gap). ABOVE the grid sits the type's
+                       starter button (user request): with running tickets
+                       it starts ANOTHER one, with none it starts the FIRST
+                       — "Add New Room Service" / "New Take-Away". The
+                       quick-find search filters the grid (room no., guest,
+                       rider, bill no.). */
                     <>
+                      {/* start a ticket of this type (user request) — the
+                          label names it: "Add New Room Service" (room
+                          service) / "New Take-Away" (take-away). Resets the
+                          terminal and opens the pre-order setup popup FIRST
+                          (room/guest + assigned waiter · delivery person +
+                          customer details) — exactly the header's flow. */}
+                      <button
+                        type="button"
+                        onClick={() => usePosTerminalStore.getState().requestNewTicket()}
+                        aria-label={orderType === 'room_service' ? 'Add a new room service ticket' : 'Start a new take-away ticket'}
+                        className={cn(
+                          'mb-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed p-2.5 text-[12px] font-bold transition-all hover:shadow-md',
+                          orderType === 'room_service'
+                            ? 'border-violet-300 bg-violet-50/60 text-violet-700 hover:border-violet-500 hover:bg-violet-100/70 dark:border-violet-800 dark:bg-violet-950/30 dark:text-violet-300 dark:hover:border-violet-600'
+                            : 'border-amber-300 bg-amber-50/60 text-amber-700 hover:border-amber-500 hover:bg-amber-100/70 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:border-amber-600',
+                        )}
+                      >
+                        <Plus className="size-4 shrink-0" />
+                        {orderType === 'room_service' ? 'Add New Room Service' : 'New Take-Away'}
+                      </button>
                       {searchedTypeOrders.length > 0 && (
                         <div
                           aria-label={`Running ${orderType === 'room_service' ? 'room-service' : 'take-away'} tickets`}
@@ -4170,22 +4234,28 @@ export function TerminalView({
       />
 
       {/* pre-order setup — the FIRST step of a new ticket (user request):
-          waiter + pax (dine-in, opens on table pick), assigned waiter
-          (room service, opens on room/guest pick) or the delivery person
-          + customer details (take-away, opens when the ticket starts) —
-          the items are ordered AFTER this popup confirms */}
+          waiter + pax (dine-in, opens on table pick), room/guest + assigned
+          waiter (room service, opens when the TYPE is chosen / a new ticket
+          starts — same one-popup logic as take-away — or on a Customer Info
+          tab room pick) or the delivery person + customer details
+          (take-away, opens when the ticket starts) — the items are ordered
+          AFTER this popup confirms */}
       <PreOrderSetupDialog
         open={preSetup != null}
         onOpenChange={(v) => { if (!v) setPreSetup(null) }}
         mode={preSetup ?? 'dine_in'}
         tableNumber={tableNumber}
         roomLabel={guest ? `Room ${guest.roomNumber} · ${guest.guestName}` : null}
+        guests={inHouseGuests}
         waiters={waiters}
         deliveryPersons={deliveryPersons}
         initial={{
           waiter: waiterName,
           pax: preGuestDetails?.guestCount ?? guestCount,
           deliveryPersonId,
+          // seed the Room/Guest picker from the guest picked behind the
+          // popup (Customer Info tab), if any
+          reservationId: guest?.reservationId ?? activeOrder?.reservationId ?? '',
           customerName: preGuestDetails?.guestName ?? '',
           customerPhone: preGuestDetails?.guestPhone ?? '',
           customerAddress,

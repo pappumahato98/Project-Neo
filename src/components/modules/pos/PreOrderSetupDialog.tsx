@@ -6,7 +6,10 @@
  * popup, then orders.
  *
  *   · dine-in      → waiter + pax (opens when an available table is picked)
- *   · room service → assigned waiter (opens when a room/guest is picked)
+ *   · room service → room/guest + assigned waiter (opens when the TYPE is
+ *                    chosen / a new ticket starts — user request: the
+ *                    same one-popup logic as take-away — and when a
+ *                    room/guest is picked from the Customer Info tab)
  *   · take-away    → delivery person + customer name + phone + address
  *                    (opens when a take-away ticket starts)
  *
@@ -31,7 +34,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import type { PosDeliveryPerson } from './pos-data'
+import type { InHouseGuest, PosDeliveryPerson } from './pos-data'
 
 export type PreSetupMode = 'dine_in' | 'room_service' | 'take_away'
 
@@ -39,6 +42,10 @@ export interface PreSetupValues {
   waiter: string
   pax: number
   deliveryPersonId: string
+  /** room service: the picked in-house guest's reservationId (user request:
+   *  the popup carries the Room/Guest pick too — the same one-popup ticket
+   *  start as take-away). */
+  reservationId: string
   customerName: string
   customerPhone: string
   customerAddress: string
@@ -61,8 +68,12 @@ interface PreOrderSetupDialogProps {
   mode: PreSetupMode
   /** dine-in: the table the ticket opens on (display only). */
   tableNumber?: number | null
-  /** room service: "Room 101 · John Doe" label of the picked guest. */
+  /** room service: "Room 101 · John Doe" label of the guest picked behind
+   *  this popup (Customer Info tab) — the popup's own Room/Guest pick
+   *  overrides the label once it moves. */
   roomLabel?: string | null
+  /** room service: in-house guests — the Room/Guest picker's options. */
+  guests?: InHouseGuest[]
   waiters: string[]
   deliveryPersons: PosDeliveryPerson[]
   initial?: Partial<PreSetupValues>
@@ -78,6 +89,7 @@ export function PreOrderSetupDialog({
   mode,
   tableNumber,
   roomLabel,
+  guests,
   waiters,
   deliveryPersons,
   initial,
@@ -88,6 +100,7 @@ export function PreOrderSetupDialog({
   const [waiter, setWaiter] = React.useState(initial?.waiter ?? '')
   const [pax, setPax] = React.useState(initial?.pax ?? 2)
   const [deliveryPersonId, setDeliveryPersonId] = React.useState(initial?.deliveryPersonId ?? '')
+  const [reservationId, setReservationId] = React.useState(initial?.reservationId ?? '')
   const [customerName, setCustomerName] = React.useState(initial?.customerName ?? '')
   const [customerPhone, setCustomerPhone] = React.useState(initial?.customerPhone ?? '')
   const [customerAddress, setCustomerAddress] = React.useState(initial?.customerAddress ?? '')
@@ -111,6 +124,7 @@ export function PreOrderSetupDialog({
       setWaiter(initial?.waiter ?? '')
       setPax(initial?.pax ?? 2)
       setDeliveryPersonId(initial?.deliveryPersonId ?? '')
+      setReservationId(initial?.reservationId ?? '')
       setCustomerName(initial?.customerName ?? '')
       setCustomerPhone(initial?.customerPhone ?? '')
       setCustomerAddress(initial?.customerAddress ?? '')
@@ -120,6 +134,9 @@ export function PreOrderSetupDialog({
       if (initial?.pax !== prev?.pax && initial?.pax != null) setPax(initial.pax)
       if (initial?.deliveryPersonId !== prev?.deliveryPersonId && initial?.deliveryPersonId) {
         setDeliveryPersonId(initial.deliveryPersonId)
+      }
+      if (initial?.reservationId !== prev?.reservationId && initial?.reservationId) {
+        setReservationId(initial.reservationId)
       }
       if (initial?.customerName !== prev?.customerName && initial?.customerName) setCustomerName(initial.customerName)
       if (initial?.customerPhone !== prev?.customerPhone && initial?.customerPhone) setCustomerPhone(initial.customerPhone)
@@ -131,10 +148,16 @@ export function PreOrderSetupDialog({
 
   const needsWaiter = mode !== 'take_away'
   const needsDelivery = mode === 'take_away'
+  const needsRoom = mode === 'room_service'
   const validWaiter = !needsWaiter || !!waiter
+  const validRoom = !needsRoom || !!reservationId
   const validDelivery = !needsDelivery
     || (!!deliveryPersonId && !!customerName.trim() && isValidPhone(customerPhone) && !!customerAddress.trim())
-  const canContinue = validWaiter && validDelivery
+  const canContinue = validWaiter && validRoom && validDelivery
+
+  // the room/guest picked INSIDE this popup — the context strip follows it
+  // live (it starts from the guest picked behind the popup, if any)
+  const pickedGuest = guests?.find((g) => g.reservationId === reservationId)
 
   const title =
     mode === 'dine_in' ? 'Start Dine-In Order'
@@ -147,6 +170,7 @@ export function PreOrderSetupDialog({
       waiter: needsWaiter ? waiter : '',
       pax: mode === 'dine_in' ? Math.max(1, Math.min(30, pax)) : 1,
       deliveryPersonId: needsDelivery ? deliveryPersonId : '',
+      reservationId: needsRoom ? reservationId : '',
       customerName: needsDelivery ? customerName.trim() : '',
       customerPhone: needsDelivery ? customerPhone.trim() : '',
       customerAddress: needsDelivery ? customerAddress.trim() : '',
@@ -171,10 +195,12 @@ export function PreOrderSetupDialog({
             <span className="ml-auto text-[11px] font-medium text-muted-foreground">dine-in</span>
           </div>
         )}
-        {mode === 'room_service' && roomLabel && (
+        {mode === 'room_service' && (pickedGuest || roomLabel) && (
           <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
             <BedDouble className="size-4 shrink-0 text-violet-600" />
-            <p className="truncate text-[13px] font-bold text-foreground">{roomLabel}</p>
+            <p className="truncate text-[13px] font-bold text-foreground">
+              {pickedGuest ? `Room ${pickedGuest.roomNumber} · ${pickedGuest.guestName}` : roomLabel}
+            </p>
             <span className="ml-auto shrink-0 text-[11px] font-medium text-muted-foreground">room service</span>
           </div>
         )}
@@ -183,6 +209,42 @@ export function PreOrderSetupDialog({
             <Bike className="size-4 shrink-0 text-amber-600" />
             <p className="text-[13px] font-bold text-foreground">Take-away / delivery</p>
             <span className="ml-auto text-[11px] font-medium text-muted-foreground">take-away</span>
+          </div>
+        )}
+
+        {/* Room / Guest — room service (mandatory): the in-house guest this
+            ticket charges to. The popup carries the room pick itself (user
+            request: room service gets the SAME one-popup ticket start as
+            take-away — room/guest + waiter before any items). */}
+        {needsRoom && (
+          <div className="space-y-1.5">
+            <Label className="text-[11px] font-medium text-muted-foreground">
+              Room / Guest <span className="text-rose-500">*</span>
+            </Label>
+            <Select value={reservationId || undefined} onValueChange={setReservationId}>
+              <SelectTrigger
+                className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+                aria-label="Room or in-house guest for this room-service order"
+              >
+                <SelectValue placeholder="Select Room" />
+              </SelectTrigger>
+              <SelectContent>
+                {(guests ?? []).map((g) => (
+                  <SelectItem key={g.reservationId} value={g.reservationId} className="text-[13px]">
+                    <span className="inline-flex items-center gap-2">
+                      <BedDouble className="size-3.5 shrink-0 text-violet-600" />
+                      <span className="font-semibold">Room {g.roomNumber}</span>
+                      <span className="text-[11px] text-muted-foreground">{g.guestName}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+                {(guests ?? []).length === 0 && (
+                  <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                    No in-house guests — check one in first
+                  </p>
+                )}
+              </SelectContent>
+            </Select>
           </div>
         )}
 
