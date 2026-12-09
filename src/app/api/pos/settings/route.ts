@@ -29,7 +29,7 @@ import { withModuleResilience } from '@/lib/resilience/guard'
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
-const TABLE_STATUSES = ['available', 'occupied', 'reserved', 'dirty']
+const TABLE_STATUSES = ['available', 'occupied', 'reserved', 'dirty', 'out_of_order']
 
 const OUTLET_TYPES = ['restaurant', 'bar', 'cafe', 'spa', 'laundry', 'business_center', 'gift_shop', 'other']
 
@@ -187,7 +187,7 @@ async function POSTHandler(request: NextRequest) {
       if (body.status !== undefined) {
         const status = String(body.status)
         if (!TABLE_STATUSES.includes(status)) {
-          return bad('Invalid table status — use available | occupied | reserved | dirty')
+          return bad('Invalid table status — use available | occupied | reserved | dirty | out_of_order')
         }
         data.status = status
       }

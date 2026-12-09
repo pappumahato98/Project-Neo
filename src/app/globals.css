@@ -222,6 +222,22 @@
   .pos-marquee { animation: none; }
 }
 
+/* ─── POS table-card arrival blink (user request) ───
+   A table holding a TODAY booking blinks as the committed slot approaches
+   (inside the arriving window) and stays lit once the time is due — the
+   cashier cannot miss the upcoming commitment. Soft violet glow pulsing
+   on the card border; respects reduced-motion. */
+@keyframes resv-arriving {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
+  50% { box-shadow: 0 0 14px 3px rgba(139, 92, 246, 0.65); }
+}
+.resv-arriving {
+  animation: resv-arriving 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .resv-arriving { animation: none; }
+}
+
 /* ─── Custom Scrollbar ─── */
 /* Scoped to precise pointers only — on touch devices overlay scrollbars
    must stay native (a permanent 6px lane steals space and fights the

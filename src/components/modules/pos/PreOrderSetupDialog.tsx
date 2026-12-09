@@ -27,6 +27,11 @@
  * glow + punch guard still guide the cashier afterwards. On the
  * reservation tab the footer collapses to a single Close — its actions
  * (Add booking · Seat · Cancel · No-Show) live inline.
+ *
+ * RESPONSIVE (user request): the popup is phone-first — the two tab
+ * labels truncate instead of overflowing, the New-booking form stacks
+ * to a single column under 420px, and the seat picker / booking action
+ * rows wrap instead of clipping.
  */
 
 import * as React from 'react'
@@ -533,15 +538,15 @@ export function PreOrderSetupDialog({
               tabs). The violet badge carries the outlet's today-count. ── */
           <Tabs value={tab} onValueChange={(v) => setTab(v as 'tables' | 'resv')}>
             <TabsList className="grid h-9 w-full grid-cols-2 rounded-lg">
-              <TabsTrigger value="tables" className="gap-1.5 text-[12px] font-semibold">
+              <TabsTrigger value="tables" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px]">
                 <Armchair className="size-3.5 shrink-0 text-blue-600" />
-                Dine-in Tables
+                <span className="truncate">Dine-in Tables</span>
               </TabsTrigger>
-              <TabsTrigger value="resv" className="gap-1.5 text-[12px] font-semibold">
+              <TabsTrigger value="resv" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px]">
                 <CalendarClock className="size-3.5 shrink-0 text-violet-600" />
-                Table Reservation
+                <span className="truncate">Table Reservation</span>
                 {resvTodayCount > 0 && (
-                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">
+                  <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">
                     {resvTodayCount}
                   </span>
                 )}
@@ -771,7 +776,7 @@ function ReservationPanel({
                 {seatingId === r.id && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg bg-muted/60 p-1.5">
                     <Select value={seatTable} onValueChange={setSeatTable} disabled={busy}>
-                      <SelectTrigger className="h-8 w-44 text-xs" aria-label="Table to seat at">
+                      <SelectTrigger className="h-8 w-full min-w-0 text-xs sm:w-44" aria-label="Table to seat at">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -807,7 +812,7 @@ function ReservationPanel({
       <section aria-label="New booking">
         <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">New Booking</h4>
         <form onSubmit={submitBooking} className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-name">
                 Guest name <span className="text-rose-500">*</span>
@@ -882,7 +887,7 @@ function ReservationPanel({
               />
             </div>
           </div>
-          <Button type="submit" size="sm" className="gap-1.5 bg-orange-500 text-xs text-white hover:bg-orange-600" disabled={busy}>
+          <Button type="submit" size="sm" className="w-full gap-1.5 bg-orange-500 text-xs text-white hover:bg-orange-600 min-[420px]:w-auto" disabled={busy}>
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CalendarClock className="size-3.5" />}
             Add booking
           </Button>

@@ -53,7 +53,15 @@
  * ONLY (user request; the Table tab's old Reserve button is gone) — and
  * the ☰ menu carries a DIRECT "Book Reservation" entry that opens the
  * popup straight on the bookings tab, no table pick needed (dine-in
- * only, user request). The
+ * only, user request). A booked table is COMMITTED to its fixed slot
+ * (user request): another guest's order cannot open on it — seating
+ * happens on the bookings tab, and the table card BLINKS with a live
+ * "in Xm" countdown as the slot approaches ("due Xm ago" once overdue).
+ * Table cards show the number LEFT and the live status (Open · Occupied
+ * · Reserved · Out of Order · Cleaning) RIGHT; "Out of Order" is
+ * flipped from Table Layout and equally blocks new orders. The context
+ * strip carries an inline waiter picker (the pre-order popup's capture,
+ * still assignable when that popup is cancelled). The
  * Table Splitting / Transfer / Table Merging
  * popups each carry TWO tabs — bill/table-level and ITEM-level (user
  * request) — and every punched line can be renamed for the invoice via
@@ -305,6 +313,12 @@ function QtyBox({
  * reserved number is unioned in here as a derived row — the terminal's
  * left column and the audit view can never disagree on the table count.
  */
+/** Arriving window for a today booking (user request): inside it the table
+ *  card blinks (resv-arriving) and counts down — the cashier cannot miss
+ *  a commitment coming near its time. The commitment stands for the whole
+ *  booked slot, so the card stays lit once the time is due too. */
+const RESV_ARRIVING_MS = 30 * 60 * 1000
+
 function buildLiveTables(
   allTables: PosTable[],
   outletId: string | undefined,
@@ -470,6 +484,15 @@ export function TerminalView({
   // "Book Reservation" entry opens the popup STRAIGHT on the Table
   // Reservation tab, no table pick needed first.
   const [preSetupTab, setPreSetupTab] = React.useState<'tables' | 'resv'>('tables')
+  // minute ticker for the booking countdown (user request): table cards
+  // holding a TODAY booking count down ("in 12m") and BLINK as the
+  // committed slot approaches. A 30s tick keeps the countdown honest
+  // without re-rendering the terminal every second.
+  const [nowMs, setNowMs] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   // ── dialog state ──
   const [guestDlg, setGuestDlg] = React.useState(false)
@@ -967,6 +990,26 @@ export function TerminalView({
       )
       return
     }
+    // COMMITTED BOOKING BLOCK (user request): a table holding today's
+    // booked reservation is NOT open for another guest's order — the
+    // commitment stands for its fixed time. Seat the booked party from
+    // ⋯ → Book Reservation (or cancel / no-show it there to free the
+    // table). This also kills the old "reserved shows occupied" mix-up:
+    // a reserved table can only open ITS booking's ticket.
+    const resv = todayBookedByTable.get(n)
+    if (resv) {
+      toast.error(
+        `T${n} is booked — ${resv.guestName || 'Guest'} · ${resv.partySize} pax at ` +
+        `${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` +
+        'Seat them from ⋯ → Book Reservation, or pick another table.',
+      )
+      return
+    }
+    // out of order — equally blocked until staff re-opens it
+    if (liveTables.find((t) => t.number === n)?.status === 'out_of_order') {
+      toast.error(`T${n} is out of order — re-open it from ⋯ → Table Layout`)
+      return
+    }
     setTableNumber(n)
     setActiveOrderId(null)
     setGuest(null)
@@ -976,24 +1019,6 @@ export function TerminalView({
     // "Book Reservation" entry opens on the bookings tab.
     setPreSetupTab('tables')
     setPreSetup('dine_in')
-    // Booking suggest: picking a table with an active reservation pre-fills
-    // the EMPTY guest fields from the booking (name, pax, notes) — anything
-    // the cashier already typed stays untouched.
-    const resv = todayBookedByTable.get(n)
-    if (resv) {
-      setPreGuestDetails((d) => ({
-        guestName: d?.guestName || resv.guestName || '',
-        guestPhone: d?.guestPhone || resv.guestPhone || '',
-        guestCount: resv.partySize || d?.guestCount || 2,
-        notes: d?.notes || resv.notes || '',
-      }))
-      setGuestCount(resv.partySize || 2)
-      toast.success(
-        `Table ${n} — booking applied: ${resv.guestName || 'Guest'}, ${resv.partySize} pax` +
-        (resv.notes ? ` (${resv.notes})` : ''),
-      )
-      return
-    }
     setPreGuestDetails((d) => d ?? { guestName: '', guestPhone: '', guestCount, notes: '' })
     toast.info(`Table ${n} — enter guest details`)
   }
@@ -2266,7 +2291,9 @@ export function TerminalView({
           })
         : runningTypeOrders
 
-  /** Status chip language for the table cards. */
+  /** Status chip language for the table cards — Open · Occupied ·
+   *  Reserved · Out of Order · Cleaning (user request: the card shows the
+   *  number LEFT and one of these states RIGHT). */
   function tableStatusMeta(t: PosTable): { label: string; cls: string } {
     const occ = occupiedByTable.get(t.number)
     if (occ && occ.length > 0) {
@@ -2275,6 +2302,9 @@ export function TerminalView({
       return allServed
         ? { label: 'Room Served', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' }
         : { label: 'Occupied', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
+    }
+    if (t.status === 'out_of_order') {
+      return { label: 'Out of Order', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' }
     }
     if (todayBookedByTable.has(t.number) || t.status === 'reserved') {
       return { label: 'Reserved', cls: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' }
@@ -2498,21 +2528,26 @@ export function TerminalView({
                   </DropdownMenu>
                 </div>
 
-                {/* context strip — table + Pax stepper + the assigned waiter,
-                    now READ-ONLY (user request): the picker is gone from the
-                    Table tab — the pre-order setup popup captures the waiter
+                {/* context strip — table + Pax stepper + the assigned
+                    waiter. The pre-order setup popup captures the waiter
                     (dine-in · room service) / delivery person (take-away)
-                    before any item is punched. After the punch the Table tab
-                    still shows who serves the ticket: this strip + the
-                    occupied table card (dine-in) and the running-ticket
-                    cards (room-service waiter · take-away delivery person).
+                    before any item is punched; when that popup is
+                    cancelled the strip's own inline waiter picker (user
+                    request) still lets the cashier assign one right here.
+                    After the punch the Table tab shows who serves the
+                    ticket: this strip + the occupied table card (dine-in)
+                    and the running-ticket cards (room-service waiter ·
+                    take-away delivery person).
                     Room-service / take-away show no strip — their tickets
                     live on the cards. While a dine-in table is selected but
                     nobody is assigned yet, the strip keeps an outline glow
                     that points at the pre-order flow. */}
                 {(() => {
                   if (orderType !== 'dine_in' || activeTable == null) return null
-                  const activeWaiter = (activeOrder?.serverName ?? waiterName) || ''
+                  // same precedence as the Customer Info tab — a fresh
+                  // re-pick wins over the saved ticket's waiter so "Update
+                  // Order" can carry it
+                  const activeWaiter = assignedWaiter
                   const guideGlow = !activeWaiter
                   return (
                   <div
@@ -2537,7 +2572,14 @@ export function TerminalView({
                               return `Occupied · ${occ.length > 1 ? `${occ.length} bills · ` : ''}${fmt(total)}`
                             }
                             const resv = todayBookedByTable.get(activeTable)
-                            if (resv) return `Reserved · ${resv.guestName} · ${resv.partySize} pax`
+                            if (resv) {
+                              // booking time + live countdown (user request)
+                              const ms = new Date(resv.reservedAt).getTime() - nowMs
+                              const tag = ms > 0 && ms <= RESV_ARRIVING_MS
+                                ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m`
+                                : ms <= 0 ? ' · due now' : ''
+                              return `Reserved · ${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${tag}`
+                            }
                             return 'Available'
                           })()}
                         </p>
@@ -2564,26 +2606,42 @@ export function TerminalView({
                       </div>
                     </div>
 
-                  {/* Waiter — READ-ONLY display (user request): the picker
-                      left the Table tab — the pre-order setup popup captures
-                      the assignment before any item is punched. After the
-                      punch this shows the saved ticket's waiter (or the
-                      fresh pre-order pick); "—" until one is captured.
-                      Concierge-bell icon — distinct from the guest icon
-                      (user request). */}
+                  {/* Waiter — inline picker (user request): the pre-order
+                      popup captures the assignment first, but a CANCELLED
+                      popup used to leave this strip with no way to set a
+                      waiter ("Waiter —" dead end). The strip now carries
+                      the roster itself — same LOCAL pick semantics as the
+                      Customer Info tab: travels with the next punch /
+                      "Update Order". Concierge-bell icon stays. */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-muted-foreground">
                       <ConciergeBell className="size-3" /> Waiter
                     </span>
-                    <span
-                      className={cn(
-                        'min-w-0 truncate text-[11px]',
-                        activeWaiter ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground',
-                      )}
-                      title={activeWaiter || undefined}
-                    >
-                      {activeWaiter || '—'}
-                    </span>
+                    <div className="flex min-w-0 max-w-[200px] flex-1 justify-end">
+                      <Select value={activeWaiter || undefined} onValueChange={pickWaiter}>
+                        <SelectTrigger
+                          className="h-7 w-full max-w-[200px] rounded-lg bg-muted/50 px-2 text-[11px] font-medium"
+                          aria-label="Waiter for this table's order"
+                        >
+                          <SelectValue placeholder="Assign waiter" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {waiters.map((w) => (
+                            <SelectItem key={w} value={w} className="text-[12px]">{w}</SelectItem>
+                          ))}
+                          {activeWaiter && !waiters.includes(activeWaiter) && (
+                            <SelectItem key={activeWaiter} value={activeWaiter} className="text-[12px]">
+                              {activeWaiter}
+                            </SelectItem>
+                          )}
+                          {waiters.length === 0 && !activeWaiter && (
+                            <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                              No waiters yet
+                            </p>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                   </div>
                   )
@@ -2710,8 +2768,16 @@ export function TerminalView({
                       const occ = occupiedByTable.get(t.number)
                       const isOccupied = !!occ && occ.length > 0
                       const resv = todayBookedByTable.get(t.number)
-                      const isReserved = !isOccupied && (!!resv || t.status === 'reserved')
-                      const isDirty = !isOccupied && !isReserved && t.status === 'dirty'
+                      const isOutOfOrder = !isOccupied && t.status === 'out_of_order'
+                      const isReserved = !isOccupied && !isOutOfOrder && (!!resv || t.status === 'reserved')
+                      const isDirty = !isOccupied && !isReserved && !isOutOfOrder && t.status === 'dirty'
+                      // booking countdown (user request): blink + "in Xm"
+                      // inside the arriving window; the commitment keeps
+                      // blinking ("due Xm ago") once the slot is overdue and
+                      // nobody sat
+                      const msUntil = resv ? new Date(resv.reservedAt).getTime() - nowMs : Number.POSITIVE_INFINITY
+                      const arriving = !!resv && !isOccupied && msUntil > 0 && msUntil <= RESV_ARRIVING_MS
+                      const dueNow = !!resv && !isOccupied && msUntil <= 0
                       const selected = orderType === 'dine_in' && activeTable === t.number
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
@@ -2748,20 +2814,28 @@ export function TerminalView({
                                 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
                               : isOccupied
                                 ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
-                                : isReserved
-                                  ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
-                                  : isDirty
-                                    ? 'border-border bg-muted/30 opacity-70'
-                                    : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
+                                : isOutOfOrder
+                                  ? 'border-rose-300 bg-rose-50/60 dark:border-rose-800 dark:bg-rose-950/30'
+                                  : isReserved
+                                    ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
+                                    : isDirty
+                                      ? 'border-border bg-muted/30 opacity-70'
+                                      : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
+                            // a today booking nearing its committed time
+                            // BLINKS the whole card (user request)
+                            (arriving || dueNow) && 'resv-arriving',
                           )}
                         >
+                          {/* table number LEFT · live status RIGHT (user
+                              request: Open / Occupied / Reserved / Out of
+                              Order at a glance) */}
                           <span className="flex items-center justify-between gap-1">
                             <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
-                          </span>
-                          <span
-                            className={cn('mt-0.5 flex w-fit whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-tight', status.cls)}
-                          >
-                            {status.label}
+                            <span
+                              className={cn('whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-tight', status.cls)}
+                            >
+                              {status.label}
+                            </span>
                           </span>
 
                           {isOccupied && occ ? (
@@ -2786,8 +2860,21 @@ export function TerminalView({
                               <span className="block truncate text-[11px] font-semibold text-violet-700 dark:text-violet-300" title={resv.guestName}>
                                 {resv.guestName}
                               </span>
-                              <span className="block text-[10px] text-muted-foreground">
-                                {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize} pax
+                              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                                <CalendarClock className="size-3 shrink-0" />
+                                <span className="truncate">
+                                  {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize} pax
+                                  {arriving && (
+                                    <span className="font-bold text-violet-600 dark:text-violet-400">
+                                      {' '}· in {Math.max(1, Math.ceil(msUntil / 60000))}m
+                                    </span>
+                                  )}
+                                  {dueNow && (
+                                    <span className="font-bold text-rose-600 dark:text-rose-400">
+                                      {' '}· due {Math.max(1, Math.floor(Math.abs(msUntil) / 60000))}m ago
+                                    </span>
+                                  )}
+                                </span>
                               </span>
                             </span>
                           ) : null}
@@ -2811,15 +2898,24 @@ export function TerminalView({
                         Today’s bookings ({todayUpcoming.length})
                       </p>
                       <ul className="space-y-0.5">
-                        {todayUpcoming.slice(0, 4).map((r) => (
-                          <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
-                            <CalendarClock className="size-3 shrink-0" />
-                            <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
-                            <span className="truncate">
-                              {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
-                            </span>
-                          </li>
-                        ))}
+                        {todayUpcoming.slice(0, 4).map((r) => {
+                          // live countdown on near-term commitments (user
+                          // request) — matches the blinking table card
+                          const ms = new Date(r.reservedAt).getTime() - nowMs
+                          const tag = ms > 0 && ms <= RESV_ARRIVING_MS
+                            ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m`
+                            : ms <= 0 ? ' · due' : ''
+                          return (
+                            <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
+                              <CalendarClock className="size-3 shrink-0" />
+                              <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
+                              <span className="truncate">
+                                {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
+                                {tag && <span className="font-bold">{tag}</span>}
+                              </span>
+                            </li>
+                          )
+                        })}
                       </ul>
                     </div>
                   )}
@@ -2867,7 +2963,13 @@ export function TerminalView({
                                 <span className="text-[11px] text-muted-foreground">
                                   {occ && occ.length > 0
                                     ? `Occupied · ${fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}`
-                                    : todayBookedByTable.has(t.number) ? 'Reserved' : 'Available'}
+                                    : t.status === 'out_of_order'
+                                      ? 'Out of order'
+                                      : todayBookedByTable.has(t.number)
+                                        ? 'Reserved'
+                                        : t.status === 'dirty'
+                                          ? 'Cleaning'
+                                          : 'Available'}
                                 </span>
                               </span>
                             </SelectItem>
@@ -5451,10 +5553,10 @@ function AllOrdersDialog({
 
 /**
  * The outlet's floor plan grouped by zone — every table card shows its live
- * status (Open · Occupied · Room Served · Reserved · Cleaning), seats and
- * features. Quick actions: add a table, flip a table's status (dirty ↔
- * available ↔ reserved). Shared with POS Settings' floor manager via the
- * same /api/pos/settings actions.
+ * status (Open · Occupied · Room Served · Reserved · Cleaning · Out of
+ * Order), seats and features. Quick actions: add a table, flip a table's
+ * status (dirty ↔ available ↔ reserved ↔ out-of-order). Shared with POS
+ * Settings' floor manager via the same /api/pos/settings actions.
  */
 function TableLayoutDialog({
   open, onOpenChange, outletName, tables, occupiedByTable, todayBookedByTable, busy, onAddTable, onUpdateTable,
@@ -5534,6 +5636,9 @@ function TableLayoutForm({
         ? { label: 'Room Served', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' }
         : { label: 'Occupied', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' }
     }
+    if (t.status === 'out_of_order') {
+      return { label: 'Out of Order', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' }
+    }
     if (todayBookedByTable.has(t.number) || t.status === 'reserved') {
       return { label: 'Reserved', cls: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' }
     }
@@ -5609,15 +5714,20 @@ function TableLayoutForm({
                     {/* status flip — skip live-occupied tables (the order feed owns those) */}
                     {!occupiedByTable.has(t.number) && (
                       <div className="mt-1.5 flex gap-1">
-                        {(['available', 'dirty', 'reserved'] as const).map((s) => (
+                        {(['available', 'dirty', 'reserved', 'out_of_order'] as const).map((s) => (
                           <button
                             key={s}
                             type="button"
                             disabled={busy || t.status === s}
                             onClick={() => onUpdateTable(t.id, s)}
-                            className="flex-1 rounded-md border border-border px-1 py-0.5 text-[8.5px] font-semibold text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                            className={cn(
+                              'flex-1 rounded-md border px-1 py-0.5 text-[8.5px] font-semibold transition-colors hover:bg-muted disabled:opacity-40',
+                              s === 'out_of_order'
+                                ? 'border-rose-200 text-rose-600 hover:border-rose-400 dark:border-rose-900 dark:text-rose-400'
+                                : 'border-border text-muted-foreground',
+                            )}
                           >
-                            {s === 'available' ? 'Open' : s === 'dirty' ? 'Clean' : 'Resv'}
+                            {s === 'available' ? 'Open' : s === 'dirty' ? 'Clean' : s === 'reserved' ? 'Resv' : 'OOO'}
                           </button>
                         ))}
                       </div>

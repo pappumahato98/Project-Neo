@@ -171,7 +171,7 @@ export interface PosTable {
   number: number
   seats: number
   zone: string | null
-  status: string // available | occupied | reserved | dirty
+  status: string // available | occupied | reserved | dirty | out_of_order
   features?: string | null // comma-separated: Window,VIP,Outdoor,Booth…
   notes: string | null
 }

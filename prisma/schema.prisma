@@ -796,7 +796,7 @@ model PosTable {
   number    Int
   seats     Int      @default(4)
   zone      String? // Main Hall, Terrace, VIP…
-  status    String   @default("available") // available | occupied | reserved | dirty
+  status    String   @default("available") // available | occupied | reserved | dirty | out_of_order
   features  String? // comma-separated table features: Window,VIP,Outdoor,Booth…
   notes     String?
   createdAt DateTime @default(now())
