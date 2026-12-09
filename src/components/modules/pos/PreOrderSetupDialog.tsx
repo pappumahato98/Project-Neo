@@ -5,7 +5,13 @@
  * BEFORE any items go in, the cashier assigns the ticket context in one
  * popup, then orders.
  *
- *   · dine-in      → waiter + pax (opens when an available table is picked)
+ *   · dine-in      → TWO tabs (user request): "Dine-in Tables" (waiter +
+ *                    pax for the picked table) and "Table Reservation"
+ *                    (create / seat / cancel / no-show bookings — the
+ *                    reserve function lives HERE now, dine-in ONLY: the
+ *                    Table tab's old Reserve button is gone, and room
+ *                    service / take-away get NO reservation tab). Opens
+ *                    when an available table is picked.
  *   · room service → room/guest + assigned waiter (opens when the TYPE is
  *                    chosen / a new ticket starts — user request: the
  *                    same one-popup logic as take-away — and when a
@@ -16,25 +22,33 @@
  * "Continue to Order" is enabled only when the type's mandatory fields are
  * filled (same rules as the terminal's punch guard). Cancel / X closes the
  * popup without applying — the terminal stays usable and the context strip
- * glow + punch guard still guide the cashier afterwards.
+ * glow + punch guard still guide the cashier afterwards. On the
+ * reservation tab the footer collapses to a single Close — its actions
+ * (Add booking · Seat · Cancel · No-Show) live inline.
  */
 
 import * as React from 'react'
+import { toast } from 'sonner'
 import {
-  Armchair, BedDouble, Bike, ConciergeBell, MapPin, Minus, Phone,
-  Plus, UserRound,
+  Armchair, BedDouble, Bike, CalendarClock, Check, Clock, ConciergeBell,
+  Loader2, MapPin, Minus, Phone, Plus, UserRound, Users, UserX, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import type { InHouseGuest, PosDeliveryPerson } from './pos-data'
+import {
+  fmtTime,
+  type InHouseGuest, type PosDeliveryPerson, type PosReservation, type PosTable,
+} from './pos-data'
 
 export type PreSetupMode = 'dine_in' | 'room_service' | 'take_away'
 
@@ -51,8 +65,23 @@ export interface PreSetupValues {
   customerAddress: string
 }
 
+/** New-booking payload — fired by the "Table Reservation" tab's Add-booking
+ *  form (moved here from TicketDialogs: the reservation UI lives in this
+ *  popup now — user request). */
+export interface ReservationCreatePayload {
+  outletId: string
+  guestName: string
+  guestPhone?: string
+  partySize: number
+  reservedAt: string // ISO
+  tableNumber?: number
+  notes?: string
+}
+
+export type ReservationStatus = 'booked' | 'seated' | 'completed' | 'cancelled' | 'no_show'
+
 /** Nepali phone: 9–10 digits, or leading "+" for international (same rule
- *  as the terminal's punch guard). */
+ * as the terminal's punch guard). */
 const isValidPhone = (v: string): boolean =>
   /^(\d{9,10}|\+\d{8,15})$/.test(v.trim())
 
@@ -81,6 +110,22 @@ interface PreOrderSetupDialogProps {
   /** '+' quick-add buttons — reuse the terminal's existing dialogs. */
   onAddWaiter: () => void
   onAddDeliveryPerson: () => void
+  /** ── DINE-IN ONLY — tab 2 "Table Reservation" (user request: the
+   *  reserve function moved from the Table tab's toolbar button INTO the
+   *  Start Dine-In Order popup; room service / take-away never render the
+   *  tab). All optional — the tab is only shown when the terminal wires
+   *  them. */
+  outletName?: string
+  outletId?: string
+  /** every reservation the property holds — filtered to the outlet inside. */
+  reservations?: PosReservation[]
+  /** live floor plan (occupancy-annotated) — drives the bookable /
+   *  seatable table options. */
+  tables?: PosTable[]
+  resvBusy?: boolean
+  onCreateReservation?: (payload: ReservationCreatePayload) => void
+  onUpdateReservationStatus?: (reservationId: string, status: ReservationStatus) => void
+  onSeatReservation?: (reservationId: string, tableNumber?: number) => void
 }
 
 export function PreOrderSetupDialog({
@@ -96,6 +141,14 @@ export function PreOrderSetupDialog({
   onConfirm,
   onAddWaiter,
   onAddDeliveryPerson,
+  outletName = '',
+  outletId = '',
+  reservations,
+  tables,
+  resvBusy = false,
+  onCreateReservation,
+  onUpdateReservationStatus,
+  onSeatReservation,
 }: PreOrderSetupDialogProps) {
   const [waiter, setWaiter] = React.useState(initial?.waiter ?? '')
   const [pax, setPax] = React.useState(initial?.pax ?? 2)
@@ -104,6 +157,10 @@ export function PreOrderSetupDialog({
   const [customerName, setCustomerName] = React.useState(initial?.customerName ?? '')
   const [customerPhone, setCustomerPhone] = React.useState(initial?.customerPhone ?? '')
   const [customerAddress, setCustomerAddress] = React.useState(initial?.customerAddress ?? '')
+  // dine-in's active tab — "Dine-in Tables" (ticket setup) or "Table
+  // Reservation" (bookings). Always resets to the tables tab on a fresh
+  // open — the reservation tab is a detour, not the default flow.
+  const [tab, setTab] = React.useState<'tables' | 'resv'>('tables')
 
   // Re-seed the local fields on every fresh open AND live-sync quick-adds
   // made BEHIND this popup — a new waiter / rider raised through the "+"
@@ -128,6 +185,7 @@ export function PreOrderSetupDialog({
       setCustomerName(initial?.customerName ?? '')
       setCustomerPhone(initial?.customerPhone ?? '')
       setCustomerAddress(initial?.customerAddress ?? '')
+      setTab('tables')
     } else if (open) {
       const prev = prevInitial.current
       if (initial?.waiter !== prev?.waiter && initial?.waiter) setWaiter(initial.waiter)
@@ -146,6 +204,7 @@ export function PreOrderSetupDialog({
     prevInitial.current = initial
   })
 
+  const isDineIn = mode === 'dine_in'
   const needsWaiter = mode !== 'take_away'
   const needsDelivery = mode === 'take_away'
   const needsRoom = mode === 'room_service'
@@ -158,6 +217,23 @@ export function PreOrderSetupDialog({
   // the room/guest picked INSIDE this popup — the context strip follows it
   // live (it starts from the guest picked behind the popup, if any)
   const pickedGuest = guests?.find((g) => g.reservationId === reservationId)
+
+  // reservation tab badge — the outlet's today-and-upcoming booked count
+  // (same count the old toolbar Reserve button carried)
+  const startOfTodayMs = React.useMemo(() => {
+    const d = new Date()
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }, [])
+  const resvTodayCount = React.useMemo(
+    () => (reservations ?? []).filter(
+      (r) =>
+        r.outletId === outletId &&
+        r.status === 'booked' &&
+        new Date(r.reservedAt).getTime() >= startOfTodayMs,
+    ).length,
+    [reservations, outletId, startOfTodayMs],
+  )
 
   const title =
     mode === 'dine_in' ? 'Start Dine-In Order'
@@ -177,9 +253,260 @@ export function PreOrderSetupDialog({
     })
   }
 
+  // ── the popup's body, split into per-mode sections so the dine-in
+  //    variant can wrap ITS sections in the two-tab switcher while the
+  //    room-service / take-away variants keep the flat one-panel layout ──
+
+  /** ticket context line — the table / room this order opens on */
+  const ticketContext = (
+    <>
+      {mode === 'dine_in' && tableNumber != null && (
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <Armchair className="size-4 shrink-0 text-blue-600" />
+          <p className="text-[13px] font-bold text-foreground">Table T{tableNumber}</p>
+          <span className="ml-auto text-[11px] font-medium text-muted-foreground">dine-in</span>
+        </div>
+      )}
+      {mode === 'room_service' && (pickedGuest || roomLabel) && (
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <BedDouble className="size-4 shrink-0 text-violet-600" />
+          <p className="truncate text-[13px] font-bold text-foreground">
+            {pickedGuest ? `Room ${pickedGuest.roomNumber} · ${pickedGuest.guestName}` : roomLabel}
+          </p>
+          <span className="ml-auto shrink-0 text-[11px] font-medium text-muted-foreground">room service</span>
+        </div>
+      )}
+      {mode === 'take_away' && (
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <Bike className="size-4 shrink-0 text-amber-600" />
+          <p className="text-[13px] font-bold text-foreground">Take-away / delivery</p>
+          <span className="ml-auto text-[11px] font-medium text-muted-foreground">take-away</span>
+        </div>
+      )}
+    </>
+  )
+
+  /** Room / Guest — room service (mandatory): the in-house guest this
+   *  ticket charges to. The popup carries the room pick itself (user
+   *  request: room service gets the SAME one-popup ticket start as
+   *  take-away — room/guest + waiter before any items). */
+  const roomSection = needsRoom ? (
+    <div className="space-y-1.5">
+      <Label className="text-[11px] font-medium text-muted-foreground">
+        Room / Guest <span className="text-rose-500">*</span>
+      </Label>
+      <Select value={reservationId || undefined} onValueChange={setReservationId}>
+        <SelectTrigger
+          className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+          aria-label="Room or in-house guest for this room-service order"
+        >
+          <SelectValue placeholder="Select Room" />
+        </SelectTrigger>
+        <SelectContent>
+          {(guests ?? []).map((g) => (
+            <SelectItem key={g.reservationId} value={g.reservationId} className="text-[13px]">
+              <span className="inline-flex items-center gap-2">
+                <BedDouble className="size-3.5 shrink-0 text-violet-600" />
+                <span className="font-semibold">Room {g.roomNumber}</span>
+                <span className="text-[11px] text-muted-foreground">{g.guestName}</span>
+              </span>
+            </SelectItem>
+          ))}
+          {(guests ?? []).length === 0 && (
+            <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+              No in-house guests — check one in first
+            </p>
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  ) : null
+
+  /** Waiter — dine-in & room service (mandatory before items) */
+  const waiterSection = needsWaiter ? (
+    <div className="space-y-1.5">
+      <Label className="text-[11px] font-medium text-muted-foreground">
+        {mode === 'room_service' ? 'Assigned Waiter' : 'Waiter'}
+        <span className="text-rose-500"> *</span>
+      </Label>
+      <div className="flex items-center gap-1.5">
+        <div className="min-w-0 flex-1">
+          <Select value={waiter || undefined} onValueChange={setWaiter}>
+            <SelectTrigger
+              className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+              aria-label="Waiter assigned to this order"
+            >
+              <SelectValue placeholder="Assign waiter" />
+            </SelectTrigger>
+            <SelectContent>
+              {waiters.map((w) => (
+                <SelectItem key={w} value={w} className="text-[13px]">
+                  <span className="inline-flex items-center gap-2">
+                    <ConciergeBell className="size-3.5 shrink-0 text-emerald-600" />
+                    {w}
+                  </span>
+                </SelectItem>
+              ))}
+              {waiters.length === 0 && (
+                <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                  No waiters yet — use + to add one
+                </p>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+        {/* quick-add a new waiter to the roster (staff account) */}
+        <button
+          type="button"
+          onClick={onAddWaiter}
+          aria-label="Add a new waiter"
+          title="Add a new waiter"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          <Plus className="size-4" />
+        </button>
+      </div>
+    </div>
+  ) : null
+
+  /** Pax — dine-in only */
+  const paxSection = isDineIn ? (
+    <div className="space-y-1.5">
+      <Label className="text-[11px] font-medium text-muted-foreground">Pax (guests)</Label>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="flex size-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+          aria-label="Fewer guests"
+          onClick={() => setPax((n) => Math.max(1, n - 1))}
+        >
+          <Minus className="size-3.5" />
+        </button>
+        <span className="w-8 text-center text-sm font-bold text-foreground">{pax}</span>
+        <button
+          type="button"
+          className="flex size-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
+          aria-label="More guests"
+          onClick={() => setPax((n) => Math.min(30, n + 1))}
+        >
+          <Plus className="size-4" />
+        </button>
+        <span className="ml-1 text-[11px] text-muted-foreground">number of guests at the table</span>
+      </div>
+    </div>
+  ) : null
+
+  /** Delivery person — take-away only (mandatory) */
+  const deliverySection = needsDelivery ? (
+    <div className="space-y-1.5">
+      <Label className="text-[11px] font-medium text-muted-foreground">
+        Delivery Person <span className="text-rose-500">*</span>
+      </Label>
+      <div className="flex items-center gap-1.5">
+        <div className="min-w-0 flex-1">
+          <Select value={deliveryPersonId || undefined} onValueChange={setDeliveryPersonId}>
+            <SelectTrigger
+              className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
+              aria-label="Delivery person for this take-away"
+            >
+              <SelectValue placeholder="Assign delivery person" />
+            </SelectTrigger>
+            <SelectContent>
+              {deliveryPersons.map((d) => (
+                <SelectItem key={d.id} value={d.id} className="text-[13px]">
+                  <span className="inline-flex items-center gap-2">
+                    <Bike className="size-3.5 shrink-0 text-amber-600" />
+                    <span className="font-semibold">{d.name}</span>
+                    {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
+                  </span>
+                </SelectItem>
+              ))}
+              {deliveryPersons.length === 0 && (
+                <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+                  No delivery persons yet — use + to add one
+                </p>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+        {/* CRM-linked rider picker — search profiles / create */}
+        <button
+          type="button"
+          onClick={onAddDeliveryPerson}
+          aria-label="Add a new delivery person"
+          title="Add a delivery person — linked to the CRM Profile database"
+          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          <Plus className="size-4" />
+        </button>
+      </div>
+    </div>
+  ) : null
+
+  /** Customer details — take-away (all mandatory before punch) */
+  const customerSection = needsDelivery ? (
+    <>
+      <div className="space-y-1.5">
+        <Label htmlFor="pre-setup-customer-name" className="text-[11px] font-medium text-muted-foreground">
+          Customer Name <span className="text-rose-500">*</span>
+        </Label>
+        <div className="relative">
+          <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            id="pre-setup-customer-name"
+            placeholder="Customer name"
+            autoComplete="off"
+            className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="pre-setup-customer-phone" className="text-[11px] font-medium text-muted-foreground">
+          Phone no. <span className="text-rose-500">*</span>
+        </Label>
+        <div className="relative">
+          <Phone className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            id="pre-setup-customer-phone"
+            type="tel"
+            inputMode="tel"
+            placeholder="98XXXXXXXX"
+            autoComplete="off"
+            className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+            value={customerPhone}
+            onChange={(e) => setCustomerPhone(sanitizePhone(e.target.value))}
+          />
+        </div>
+        {customerPhone && !isValidPhone(customerPhone) && (
+          <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
+            Enter a 9–10 digit number — or start with + for international.
+          </p>
+        )}
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="pre-setup-customer-address" className="text-[11px] font-medium text-muted-foreground">
+          Address <span className="text-rose-500">*</span>
+        </Label>
+        <div className="relative">
+          <MapPin className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            id="pre-setup-customer-address"
+            placeholder="Durbar Marg, Kathmandu"
+            autoComplete="off"
+            className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
+            value={customerAddress}
+            onChange={(e) => setCustomerAddress(e.target.value)}
+          />
+        </div>
+      </div>
+    </>
+  ) : null
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={cn(isDineIn ? 'sm:max-w-lg' : 'sm:max-w-md')}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -187,263 +514,369 @@ export function PreOrderSetupDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {/* ticket context line — the table / room this order opens on */}
-        {mode === 'dine_in' && tableNumber != null && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-            <Armchair className="size-4 shrink-0 text-blue-600" />
-            <p className="text-[13px] font-bold text-foreground">Table T{tableNumber}</p>
-            <span className="ml-auto text-[11px] font-medium text-muted-foreground">dine-in</span>
-          </div>
-        )}
-        {mode === 'room_service' && (pickedGuest || roomLabel) && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-            <BedDouble className="size-4 shrink-0 text-violet-600" />
-            <p className="truncate text-[13px] font-bold text-foreground">
-              {pickedGuest ? `Room ${pickedGuest.roomNumber} · ${pickedGuest.guestName}` : roomLabel}
-            </p>
-            <span className="ml-auto shrink-0 text-[11px] font-medium text-muted-foreground">room service</span>
-          </div>
-        )}
-        {mode === 'take_away' && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-            <Bike className="size-4 shrink-0 text-amber-600" />
-            <p className="text-[13px] font-bold text-foreground">Take-away / delivery</p>
-            <span className="ml-auto text-[11px] font-medium text-muted-foreground">take-away</span>
-          </div>
-        )}
-
-        {/* Room / Guest — room service (mandatory): the in-house guest this
-            ticket charges to. The popup carries the room pick itself (user
-            request: room service gets the SAME one-popup ticket start as
-            take-away — room/guest + waiter before any items). */}
-        {needsRoom && (
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium text-muted-foreground">
-              Room / Guest <span className="text-rose-500">*</span>
-            </Label>
-            <Select value={reservationId || undefined} onValueChange={setReservationId}>
-              <SelectTrigger
-                className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                aria-label="Room or in-house guest for this room-service order"
-              >
-                <SelectValue placeholder="Select Room" />
-              </SelectTrigger>
-              <SelectContent>
-                {(guests ?? []).map((g) => (
-                  <SelectItem key={g.reservationId} value={g.reservationId} className="text-[13px]">
-                    <span className="inline-flex items-center gap-2">
-                      <BedDouble className="size-3.5 shrink-0 text-violet-600" />
-                      <span className="font-semibold">Room {g.roomNumber}</span>
-                      <span className="text-[11px] text-muted-foreground">{g.guestName}</span>
-                    </span>
-                  </SelectItem>
-                ))}
-                {(guests ?? []).length === 0 && (
-                  <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                    No in-house guests — check one in first
-                  </p>
+        {isDineIn ? (
+          /* ── DINE-IN — two tabs (user request): "Dine-in Tables" (waiter +
+              pax for the picked table) and "Table Reservation" (create /
+              seat / cancel / no-show bookings — the reserve function's
+              ONLY home now; room service / take-away never render these
+              tabs). The violet badge carries the outlet's today-count. ── */
+          <Tabs value={tab} onValueChange={(v) => setTab(v as 'tables' | 'resv')}>
+            <TabsList className="grid h-9 w-full grid-cols-2 rounded-lg">
+              <TabsTrigger value="tables" className="gap-1.5 text-[12px] font-semibold">
+                <Armchair className="size-3.5 shrink-0 text-blue-600" />
+                Dine-in Tables
+              </TabsTrigger>
+              <TabsTrigger value="resv" className="gap-1.5 text-[12px] font-semibold">
+                <CalendarClock className="size-3.5 shrink-0 text-violet-600" />
+                Table Reservation
+                {resvTodayCount > 0 && (
+                  <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">
+                    {resvTodayCount}
+                  </span>
                 )}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+              </TabsTrigger>
+            </TabsList>
 
-        {/* Waiter — dine-in & room service (mandatory before items) */}
-        {needsWaiter && (
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium text-muted-foreground">
-              {mode === 'room_service' ? 'Assigned Waiter' : 'Waiter'}
-              <span className="text-rose-500"> *</span>
-            </Label>
-            <div className="flex items-center gap-1.5">
-              <div className="min-w-0 flex-1">
-                <Select value={waiter || undefined} onValueChange={setWaiter}>
-                  <SelectTrigger
-                    className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                    aria-label="Waiter assigned to this order"
-                  >
-                    <SelectValue placeholder="Assign waiter" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {waiters.map((w) => (
-                      <SelectItem key={w} value={w} className="text-[13px]">
-                        <span className="inline-flex items-center gap-2">
-                          <ConciergeBell className="size-3.5 shrink-0 text-emerald-600" />
-                          {w}
-                        </span>
-                      </SelectItem>
-                    ))}
-                    {waiters.length === 0 && (
-                      <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                        No waiters yet — use + to add one
-                      </p>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              {/* quick-add a new waiter to the roster (staff account) */}
-              <button
-                type="button"
-                onClick={onAddWaiter}
-                aria-label="Add a new waiter"
-                title="Add a new waiter"
-                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-              >
-                <Plus className="size-4" />
-              </button>
-            </div>
-          </div>
-        )}
+            {/* tab 1 — the ticket setup: picked table + waiter + pax */}
+            <TabsContent value="tables" className="mt-3 space-y-3">
+              {ticketContext}
+              {waiterSection}
+              {paxSection}
+            </TabsContent>
 
-        {/* Pax — dine-in only */}
-        {mode === 'dine_in' && (
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium text-muted-foreground">Pax (guests)</Label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="flex size-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
-                aria-label="Fewer guests"
-                onClick={() => setPax((n) => Math.max(1, n - 1))}
-              >
-                <Minus className="size-3.5" />
-              </button>
-              <span className="w-8 text-center text-sm font-bold text-foreground">{pax}</span>
-              <button
-                type="button"
-                className="flex size-8 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70"
-                aria-label="More guests"
-                onClick={() => setPax((n) => Math.min(30, n + 1))}
-              >
-                <Plus className="size-4" />
-              </button>
-              <span className="ml-1 text-[11px] text-muted-foreground">number of guests at the table</span>
-            </div>
+            {/* tab 2 — bookings: today & upcoming list + the new-booking
+                form (seat opens the guest's ticket instantly — the parent
+                closes this popup on success) */}
+            <TabsContent value="resv" className="mt-3">
+              <ReservationPanel
+                outletName={outletName}
+                outletId={outletId}
+                reservations={reservations ?? []}
+                tables={tables ?? []}
+                busy={resvBusy}
+                onCreate={onCreateReservation ?? (() => {})}
+                onUpdateStatus={onUpdateReservationStatus ?? (() => {})}
+                onSeat={onSeatReservation ?? (() => {})}
+              />
+            </TabsContent>
+          </Tabs>
+        ) : (
+          /* room service / take-away — the flat one-panel layout (user
+             request: NO reservation tab outside dine-in) */
+          <div className="space-y-3">
+            {ticketContext}
+            {roomSection}
+            {waiterSection}
+            {deliverySection}
+            {customerSection}
           </div>
-        )}
-
-        {/* Delivery person — take-away only (mandatory) */}
-        {needsDelivery && (
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium text-muted-foreground">
-              Delivery Person <span className="text-rose-500">*</span>
-            </Label>
-            <div className="flex items-center gap-1.5">
-              <div className="min-w-0 flex-1">
-                <Select value={deliveryPersonId || undefined} onValueChange={setDeliveryPersonId}>
-                  <SelectTrigger
-                    className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
-                    aria-label="Delivery person for this take-away"
-                  >
-                    <SelectValue placeholder="Assign delivery person" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {deliveryPersons.map((d) => (
-                      <SelectItem key={d.id} value={d.id} className="text-[13px]">
-                        <span className="inline-flex items-center gap-2">
-                          <Bike className="size-3.5 shrink-0 text-amber-600" />
-                          <span className="font-semibold">{d.name}</span>
-                          {d.phone ? <span className="text-[11px] text-muted-foreground">{d.phone}</span> : null}
-                        </span>
-                      </SelectItem>
-                    ))}
-                    {deliveryPersons.length === 0 && (
-                      <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-                        No delivery persons yet — use + to add one
-                      </p>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              {/* CRM-linked rider picker — search profiles / create */}
-              <button
-                type="button"
-                onClick={onAddDeliveryPerson}
-                aria-label="Add a new delivery person"
-                title="Add a delivery person — linked to the CRM Profile database"
-                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-              >
-                <Plus className="size-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Customer details — take-away (all mandatory before punch) */}
-        {needsDelivery && (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="pre-setup-customer-name" className="text-[11px] font-medium text-muted-foreground">
-                Customer Name <span className="text-rose-500">*</span>
-              </Label>
-              <div className="relative">
-                <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input
-                  id="pre-setup-customer-name"
-                  placeholder="Customer name"
-                  autoComplete="off"
-                  className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="pre-setup-customer-phone" className="text-[11px] font-medium text-muted-foreground">
-                Phone no. <span className="text-rose-500">*</span>
-              </Label>
-              <div className="relative">
-                <Phone className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input
-                  id="pre-setup-customer-phone"
-                  type="tel"
-                  inputMode="tel"
-                  placeholder="98XXXXXXXX"
-                  autoComplete="off"
-                  className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(sanitizePhone(e.target.value))}
-                />
-              </div>
-              {customerPhone && !isValidPhone(customerPhone) && (
-                <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                  Enter a 9–10 digit number — or start with + for international.
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="pre-setup-customer-address" className="text-[11px] font-medium text-muted-foreground">
-                Address <span className="text-rose-500">*</span>
-              </Label>
-              <div className="relative">
-                <MapPin className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input
-                  id="pre-setup-customer-address"
-                  placeholder="Durbar Marg, Kathmandu"
-                  autoComplete="off"
-                  className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                />
-              </div>
-            </div>
-          </>
         )}
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            onClick={handleContinue}
-            disabled={!canContinue}
-            className={cn(!canContinue && 'cursor-not-allowed')}
-          >
-            Continue to Order
-          </Button>
+          {isDineIn && tab === 'resv' ? (
+            /* the reservation tab's actions live inline (Add booking · Seat
+               · Cancel · No-Show) — the footer collapses to a single Close */
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleContinue}
+                disabled={!canContinue}
+                className={cn(!canContinue && 'cursor-not-allowed')}
+              >
+                Continue to Order
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// ─── Table Reservation panel (dine-in tab 2) ──────────────────────
+
+/** Status chip language for the booking rows. */
+const RESV_STATUS_STYLE: Record<string, string> = {
+  booked: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  seated: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+  completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  cancelled: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+  no_show: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+}
+
+/** datetime-local value for today 19:00 (default booking slot). */
+function defaultReservationDateTime(): string {
+  const d = new Date()
+  d.setHours(19, 0, 0, 0)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** The "Table Reservation" tab body — carried over from the old
+ *  ReservationsDialog (TicketDialogs): (a) today & upcoming bookings with
+ *  inline Seat / Cancel / No-Show and the seat-table picker, (b) the
+ *  new-booking form. Purely presentational — the mutations run in
+ *  TerminalView through usePosAction with the shared `busy` flag. Seating
+ *  a guest opens their ticket instantly (the parent closes the popup). */
+function ReservationPanel({
+  outletName, outletId, tables, reservations, busy, onCreate, onUpdateStatus, onSeat,
+}: {
+  outletName: string
+  outletId: string
+  tables: PosTable[]
+  reservations: PosReservation[]
+  busy: boolean
+  onCreate: (payload: ReservationCreatePayload) => void
+  onUpdateStatus: (reservationId: string, status: ReservationStatus) => void
+  onSeat: (reservationId: string, tableNumber?: number) => void
+}) {
+  const [formName, setFormName] = React.useState('')
+  const [formPhone, setFormPhone] = React.useState('')
+  const [formParty, setFormParty] = React.useState(2)
+  const [formWhen, setFormWhen] = React.useState(defaultReservationDateTime())
+  const [formTable, setFormTable] = React.useState('none')
+  const [formNotes, setFormNotes] = React.useState('')
+  const [seatingId, setSeatingId] = React.useState<string | null>(null)
+  const [seatTable, setSeatTable] = React.useState('none')
+
+  const outletTables = tables.filter((t) => t.outletId === outletId)
+  // new bookings only offer tables that are free right now (available / dirty)
+  const bookableTables = outletTables.filter((t) => t.status === 'available' || t.status === 'dirty')
+
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  const upcoming = reservations
+    .filter((r) => r.outletId === outletId && new Date(r.reservedAt).getTime() >= startOfToday.getTime())
+    .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
+
+  function seatableTables(forReservation: PosReservation): PosTable[] {
+    return outletTables
+      .filter((t) => t.status === 'available' || t.status === 'dirty' || t.number === forReservation.tableNumber)
+      .sort((a, b) => a.number - b.number)
+  }
+
+  function startSeat(r: PosReservation) {
+    setSeatingId(r.id)
+    const free = seatableTables(r)
+    setSeatTable(r.tableNumber != null ? String(r.tableNumber) : free.length > 0 ? String(free[0].number) : 'none')
+  }
+
+  function submitBooking(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!formName.trim()) { toast.error('Guest name is required'); return }
+    const party = Math.floor(Number(formParty) || 0)
+    if (party < 1) { toast.error('Party size must be at least 1'); return }
+    const when = new Date(formWhen)
+    if (Number.isNaN(when.getTime())) { toast.error('Pick a date and time'); return }
+    onCreate({
+      outletId,
+      guestName: formName.trim(),
+      guestPhone: formPhone.trim() || undefined,
+      partySize: party,
+      reservedAt: when.toISOString(),
+      tableNumber: formTable !== 'none' ? Number(formTable) : undefined,
+      notes: formNotes.trim() || undefined,
+    })
+    // reset for the next booking — the panel stays open for back-to-back entries
+    setFormName(''); setFormPhone(''); setFormParty(2)
+    setFormWhen(defaultReservationDateTime()); setFormTable('none'); setFormNotes('')
+  }
+
+  return (
+    <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
+      <p className="text-[11px] leading-snug text-muted-foreground">
+        {outletName ? `${outletName} — ` : ''}bookings for today &amp; upcoming. Seat a guest to open their ticket instantly.
+      </p>
+
+      {/* ── (a) today & upcoming ── */}
+      <section aria-label="Today and upcoming reservations">
+        <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Today &amp; Upcoming · {upcoming.length}
+        </h4>
+        {upcoming.length === 0 ? (
+          <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+            No reservations booked for this outlet
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {upcoming.map((r) => (
+              <li key={r.id} className="rounded-xl border border-border p-2.5">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="flex items-center gap-1 text-xs font-semibold">
+                    <Clock className="size-3.5 text-muted-foreground" />
+                    {fmtTime(r.reservedAt)}
+                  </span>
+                  <span className="text-xs font-semibold">{r.guestName}</span>
+                  <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                    <Users className="size-3" />{r.partySize}
+                  </span>
+                  {r.tableNumber != null && (
+                    <Badge variant="outline" className="text-[10px]">T{r.tableNumber}</Badge>
+                  )}
+                  <Badge className={cn('text-[10px] capitalize', RESV_STATUS_STYLE[r.status] ?? '')}>
+                    {r.status.replace('_', ' ')}
+                  </Badge>
+                  {r.guestPhone && (
+                    <span className="text-[11px] text-muted-foreground">{r.guestPhone}</span>
+                  )}
+                  {r.status === 'booked' && (
+                    <span className="ml-auto flex items-center gap-1">
+                      <Button
+                        size="sm" variant="outline"
+                        className="h-7 gap-1 px-2 text-[11px]"
+                        disabled={busy}
+                        onClick={() => startSeat(r)}
+                      >
+                        <Users className="size-3" /> Seat
+                      </Button>
+                      <Button
+                        size="sm" variant="ghost"
+                        className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                        disabled={busy}
+                        onClick={() => onUpdateStatus(r.id, 'cancelled')}
+                      >
+                        <X className="size-3" /> Cancel
+                      </Button>
+                      <Button
+                        size="sm" variant="ghost"
+                        className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                        disabled={busy}
+                        onClick={() => onUpdateStatus(r.id, 'no_show')}
+                      >
+                        <UserX className="size-3" /> No-Show
+                      </Button>
+                    </span>
+                  )}
+                </div>
+                {r.notes && <p className="mt-1 text-[11px] italic text-muted-foreground">{r.notes}</p>}
+
+                {seatingId === r.id && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg bg-muted/60 p-1.5">
+                    <Select value={seatTable} onValueChange={setSeatTable} disabled={busy}>
+                      <SelectTrigger className="h-8 w-44 text-xs" aria-label="Table to seat at">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No table (counter)</SelectItem>
+                        {seatableTables(r).map((t) => (
+                          <SelectItem key={t.id} value={String(t.number)}>
+                            T{t.number} · {t.seats} seats{t.status === 'dirty' ? ' · dirty' : ''}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                      disabled={busy}
+                      onClick={() => onSeat(r.id, seatTable === 'none' ? undefined : Number(seatTable))}
+                    >
+                      {busy ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
+                      Confirm seat
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setSeatingId(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* ── (b) new booking ── */}
+      <section aria-label="New booking">
+        <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">New Booking</h4>
+        <form onSubmit={submitBooking} className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs" htmlFor="resv-name">
+                Guest name <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="resv-name"
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="e.g. Sharma party"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs" htmlFor="resv-phone">Phone</Label>
+              <Input
+                id="resv-phone"
+                value={formPhone}
+                onChange={(e) => setFormPhone(e.target.value)}
+                placeholder="98…"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs" htmlFor="resv-party">
+                Party size <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="resv-party"
+                type="number"
+                min={1}
+                value={formParty}
+                onChange={(e) => setFormParty(Number(e.target.value) || 0)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs" htmlFor="resv-when">
+                Date &amp; time <span className="text-rose-500">*</span>
+              </Label>
+              <Input
+                id="resv-when"
+                type="datetime-local"
+                value={formWhen}
+                onChange={(e) => setFormWhen(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Table (optional)</Label>
+              <Select value={formTable} onValueChange={setFormTable} disabled={busy}>
+                <SelectTrigger className="h-8 text-xs" aria-label="Table for booking">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Not assigned</SelectItem>
+                  {bookableTables.map((t) => (
+                    <SelectItem key={t.id} value={String(t.number)}>
+                      T{t.number} · {t.seats} seats{t.status === 'dirty' ? ' · dirty' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs" htmlFor="resv-notes">Notes</Label>
+              <Input
+                id="resv-notes"
+                value={formNotes}
+                onChange={(e) => setFormNotes(e.target.value)}
+                placeholder="Birthday, high chair…"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+          <Button type="submit" size="sm" className="gap-1.5 bg-orange-500 text-xs text-white hover:bg-orange-600" disabled={busy}>
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CalendarClock className="size-3.5" />}
+            Add booking
+          </Button>
+        </form>
+      </section>
+    </div>
   )
 }

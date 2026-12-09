@@ -16,25 +16,27 @@
  *   │  · reserved → name │                                        │ [Gen Bill·Confirm ⋯]    │
  *   │  · ⋮ Table Layout  │                                        │ [Punch]/[Update] alone   │
  *   │    Grouping · Split│                                        └─────────────────────────┘
- *   │    Transfer · Resv │      The order-type pills + New ticket live in the app
- *   │  · table cards w/  │      header after the page navigator (usePosTerminalStore
- *   │    Open/Occupied/  │      is the bridge). DOUBLE-CLICK the Table tab for the
- *   │    Served/Reserved │      type switcher + the one-line RUNNING row, scoped
- *   │    (dine-in mode)  │      to the ACTIVE type — RS/TA carry rich ticket
- *   │  · RS/TA modes:    │      cards (Room/TA count + customer, below items ·
- *   │    running-ticket  │      total · running time + waiter (RS) / rider (TA),
- *   │    cards + the     │      sliding when hidden); those modes' Table tab
- *   │    "Add New Room   │      lists the type's occupied tickets under the
- *   │    Service Order" /│      "Add New Room Service Order" / "New
- *   │    "New Take-Away  │      Take-Away Order" starter button (user request —
- *   │    Order" button   │      a first OR additional ticket starts from the pre-order
- *   │  · 2nd click on a  │      popup). Dine-in: double-click a table to see
- *   │    table → all its │      ALL its open bills. Mobile stacks the columns
- *   │    orders          │      Table-first with a compact order bar at the
- *   │                    │      module bottom.
- *   │ Customer Info tab: │      “Generate Bill” opens the LOCKED final-bill settlement
- *   │  · Table · Waiter  │      (no going backward — the bill settles on that page);
- *   │  · Name (CRM auto- │      the printable bill preview lives in the ⋯ menu.
+ *   │    Transfer       │      The order-type pills + New ticket live in the app
+ *   │  · reserve → in    │      header after the page navigator (usePosTerminalStore
+ *   │    DI-start popup  │      is the bridge). DOUBLE-CLICK the Table tab for the
+ *   │  · table cards w/  │      type switcher + the one-line RUNNING row, scoped
+ *   │    Open/Occupied/  │      to the ACTIVE type — RS/TA carry rich ticket
+ *   │    Served/Reserved │      cards (Room/TA count + customer, below items ·
+ *   │    (dine-in mode)  │      total · running time + waiter (RS) / rider (TA),
+ *   │  · RS/TA modes:    │      sliding when hidden); those modes' Table tab
+ *   │    running-ticket  │      lists the type's occupied tickets under the
+ *   │    cards + the     │      "Add New Room Service Order" / "New
+ *   │    "Add New Room   │      Take-Away Order" starter button (user request —
+ *   │    Service Order" /│      a first OR additional ticket starts from the pre-order
+ *   │    "New Take-Away  │      popup). Dine-in: double-click a table to see
+ *   │    Order" button   │      ALL its open bills. Mobile stacks the columns
+ *   │  · 2nd click on a  │      Table-first with a compact order bar at the
+ *   │    table → all its │      module bottom.
+ *   │    orders          │      “Generate Bill” opens the LOCKED final-bill settlement
+ *   │                    │      (no going backward — the bill settles on that page);
+ *   │ Customer Info tab: │      the printable bill preview lives in the ⋯ menu.
+ *   │  · Table · Waiter  │
+ *   │  · Name (CRM auto- │
  *   │    complete 3+ ch) │
  *   │  · Vat/Pan · Phone │
  *   │  · Address         │
@@ -45,9 +47,11 @@
  *   └────────────────────┘
  *
  * Table actions (☰, was the lone Merge button): Table Grouping (merge),
- * Table Splitting, Transfer (another table OR Room Service with the
- * table cleared) and Table Reservation. The Table Splitting / Transfer /
- * Table Merging
+ * Table Splitting and Transfer (another table OR Room Service with the
+ * table cleared). Reservations (create / seat / cancel / no-show) live in
+ * the Start Dine-In Order popup's "Table Reservation" tab — dine-in
+ * ONLY (user request; the Table tab's old Reserve button is gone). The
+ * Table Splitting / Transfer / Table Merging
  * popups each carry TWO tabs — bill/table-level and ITEM-level (user
  * request) — and every punched line can be renamed for the invoice via
  * the pencil (Edit Item Name). Order/item cancellation requires a
@@ -108,10 +112,13 @@ import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import {
   AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, CrmProfileCard, GuestDetailsDialog,
-  MergeBillsDialog, RenameItemsDialog, ReservationsDialog, SplitBillDialog, TransferTableDialog,
-  type GuestDetailsValues, type ReservationCreatePayload, type ReservationStatus, type WaiterCrmProfile,
+  MergeBillsDialog, RenameItemsDialog, SplitBillDialog, TransferTableDialog,
+  type GuestDetailsValues, type WaiterCrmProfile,
 } from './TicketDialogs'
-import { PreOrderSetupDialog, type PreSetupMode, type PreSetupValues } from './PreOrderSetupDialog'
+import {
+  PreOrderSetupDialog, type PreSetupMode, type PreSetupValues,
+  type ReservationCreatePayload, type ReservationStatus,
+} from './PreOrderSetupDialog'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
@@ -473,7 +480,7 @@ export function TerminalView({
   // invoice prints the new label, KOT/BOT keep the kitchen name
   const [renameDlg, setRenameDlg] = React.useState(false)
   const [renameFocus, setRenameFocus] = React.useState<string | null>(null)
-  const [resvDlg, setResvDlg] = React.useState(false)
+
   const [billPrint, setBillPrint] = React.useState<{
     open: boolean
     mode: 'bill' | 'kot' | 'cancel_kot'
@@ -662,12 +669,6 @@ export function TerminalView({
     }
     return map
   }, [outletReservations, startOfTodayMs])
-  const todayBookedCount = React.useMemo(
-    () => outletReservations.filter(
-      (r) => r.status === 'booked' && new Date(r.reservedAt).getTime() >= startOfTodayMs,
-    ).length,
-    [outletReservations, startOfTodayMs],
-  )
   // upcoming bookings for the outlet, soonest first — shown under the table
   // picker so the cashier sees the day's reservations at a glance
   const todayUpcoming = React.useMemo(
@@ -1796,7 +1797,10 @@ export function TerminalView({
       {
         onSuccess: (res) => {
           toast.success('Guest seated — ticket opened')
-          setResvDlg(false)
+          // seated from the pre-order setup popup's Table Reservation tab —
+          // close THAT popup (the old ReservationsDialog is gone, user
+          // request: reserve lives in the Start Dine-In Order popup)
+          setPreSetup(null)
           const seated = res.order
           if (seated) {
             resetGuardRef.current = Date.now() + 5000 // grace window for refetch
@@ -2404,32 +2408,15 @@ export function TerminalView({
                     )}
                   </div>
 
-                  {/* Reserve (user request) — the reservation function's
-                      VISIBLE entry: bookings were reachable only through
-                      the Table-actions three-dot menu before. One tap
-                      opens the reservations dialog — create a booking,
-                      seat it at a table, cancel or mark a no-show. The
-                      badge counts this outlet's today-and-upcoming
-                      booked reservations. Violet — the reserved-table
-                      color. */}
-                  <button
-                    type="button"
-                    onClick={() => setResvDlg(true)}
-                    aria-label={`Reserve a table${todayBookedCount > 0 ? ` — ${todayBookedCount} booking${todayBookedCount === 1 ? '' : 's'} today` : ''}`}
-                    title="Reserve — create, seat, cancel or no-show a table booking"
-                    className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-2.5 text-[11px] font-bold text-violet-700 transition-colors hover:border-violet-500 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-300 dark:hover:border-violet-600"
-                  >
-                    <CalendarClock className="size-4 shrink-0" />
-                    <span>Reserve</span>
-                    {todayBookedCount > 0 && (
-                      <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                        {todayBookedCount}
-                      </span>
-                    )}
-                  </button>
+                  {/* The standalone Reserve button is GONE (user request):
+                      the reservation function now lives INSIDE the Start
+                      Dine-In Order popup — its "Table Reservation" tab
+                      creates / seats / cancels / no-shows bookings
+                      (dine-in only; room service & take-away get no such
+                      tab). The today-count badge rides that tab instead. */}
 
                   {/* table actions — three-dots: Table Layout, grouping,
-                      splitting, transfer, reservation */}
+                      splitting, transfer */}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                     <Button
@@ -2437,7 +2424,7 @@ export function TerminalView({
                       size="sm"
                       className="h-8 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
                       aria-label="Table actions"
-                      title="Table actions — layout, grouping, splitting, transfer, reservation"
+                      title="Table actions — layout, grouping, splitting, transfer"
                     >
                       <EllipsisVertical className="size-4" />
                     </Button>
@@ -2472,16 +2459,6 @@ export function TerminalView({
                         <ArrowRightLeft className="size-4" />
                         <span className="flex-1">Transfer</span>
                         <span className="text-[10px] text-muted-foreground">table / room</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => setResvDlg(true)}>
-                        <CalendarClock className="size-4" />
-                        <span className="flex-1">Table Reservation</span>
-                        {todayBookedCount > 0 && (
-                          <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 py-px text-[9px] font-bold leading-none text-white">
-                            {todayBookedCount}
-                          </span>
-                        )}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -4258,12 +4235,16 @@ export function TerminalView({
       />
 
       {/* pre-order setup — the FIRST step of a new ticket (user request):
-          waiter + pax (dine-in, opens on table pick), room/guest + assigned
-          waiter (room service, opens when the TYPE is chosen / a new ticket
-          starts — same one-popup logic as take-away — or on a Customer Info
-          tab room pick) or the delivery person + customer details
-          (take-away, opens when the ticket starts) — the items are ordered
-          AFTER this popup confirms */}
+          DINE-IN opens with TWO tabs — "Dine-in Tables" (waiter + pax,
+          opens on table pick) and "Table Reservation" (the reserve
+          function's ONLY home now, user request — the old toolbar Reserve
+          button is gone; create / seat / cancel / no-show bookings).
+          Room service (room/guest + assigned waiter — opens when the TYPE
+          is chosen / a new ticket starts — same one-popup logic as
+          take-away — or on a Customer Info tab room pick) and take-away
+          (delivery person + customer details — opens when the ticket
+          starts) get NO reservation tab. The items are ordered AFTER this
+          popup confirms. */}
       <PreOrderSetupDialog
         open={preSetup != null}
         onOpenChange={(v) => { if (!v) setPreSetup(null) }}
@@ -4287,6 +4268,15 @@ export function TerminalView({
         onConfirm={handlePreSetupConfirm}
         onAddWaiter={() => setAddWaiterDlg(true)}
         onAddDeliveryPerson={() => setAddDeliveryDlg(true)}
+        /* tab 2 — Table Reservation (dine-in only, user request) */
+        outletName={outlet?.name ?? ''}
+        outletId={outlet?.id ?? ''}
+        tables={liveTables}
+        reservations={allReservations}
+        resvBusy={busy}
+        onCreateReservation={handleCreateReservation}
+        onUpdateReservationStatus={handleUpdateReservationStatus}
+        onSeatReservation={handleSeatReservation}
       />
 
       <TransferTableDialog
@@ -4403,19 +4393,6 @@ export function TerminalView({
         itemName={cancelItem?.name ?? 'item'}
         busy={busy}
         onCancel={handleCancelItem}
-      />
-
-      <ReservationsDialog
-        open={resvDlg}
-        onOpenChange={setResvDlg}
-        outlets={outlets}
-        outletId={outlet?.id ?? ''}
-        tables={liveTables}
-        reservations={allReservations}
-        busy={busy}
-        onCreate={handleCreateReservation}
-        onUpdateStatus={handleUpdateReservationStatus}
-        onSeat={handleSeatReservation}
       />
 
       <BillPrintDialog
