@@ -4,7 +4,7 @@ import { apiErrorFrom } from '@/lib/api-error-detail'
 import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
-import { notifyHub } from '@/lib/notify-hub'
+import { notifyHub, resolveHubNotifications } from '@/lib/notify-hub'
 import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 import { afterMutation } from '@/lib/cache'
 import { withModuleResilience } from '@/lib/resilience/guard'
@@ -649,7 +649,7 @@ async function GETHandler(request: NextRequest) {
         serverName: o.serverName,
         createdAt: o.createdAt.toISOString(),
         firstKotAt: o.kotPrintedAt?.toISOString() ?? null,
-        servedAt: o.billPrintedAt?.toISOString() ?? null, // bill printed ≈ service complete
+        servedAt: o.servedAt?.toISOString() ?? o.billPrintedAt?.toISOString() ?? null, // real delivery time, bill-print fallback
         settledAt: o.settledAt?.toISOString() ?? null,
         status: o.status,
         paymentStatus: o.paymentStatus,
@@ -1001,7 +1001,11 @@ async function handlePosPost(request: NextRequest) {
         severity: 'info',
         title: `KOT #${kotRound.kotSeq} · ${outlet.name}`,
         message: `${rawItems.length} item${rawItems.length === 1 ? '' : 's'} fired to the kitchen${body.tableNumber != null ? ` · Table T${Number(body.tableNumber)}` : body.guestName ? ` · ${String(body.guestName)}` : ''}${kotRound.serverName ? ` · Waiter: ${kotRound.serverName}` : ''}`,
-        action: { module: 'pos', subModule: 'terminal' },
+        // contextId = orderId → auto-resolved by the hub the moment this
+        // order is delivered (kitchen marks it served) or settled — the
+        // "fired to kitchen" notification then stops counting as pending
+        // work in every bell (see update_order_status + close_order)
+        action: { module: 'pos', subModule: 'terminal', contextId: orderId },
         dedupeKey: `kot:${orderId}:${kotRound.kotSeq}`,
         createdBy: postedBy,
         showToast: false,
@@ -1234,9 +1238,66 @@ async function handlePosPost(request: NextRequest) {
       const orderId = String(body.orderId ?? '')
       const status = String(body.status ?? '')
       if (!['open', 'in_progress', 'ready', 'served'].includes(status)) return bad('Invalid order status')
-      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { outlet: { select: { name: true } } },
+      })
       if (!order) return bad('Order not found', 404)
-      await db.posOrder.update({ where: { id: orderId }, data: { status } })
+      // terminal statuses (closed / cancelled / voided / refunded) are
+      // frozen — re-marking a dead ticket "served" would corrupt delivery
+      // reports and the kitchen's completed counts
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      const delivered = status === 'served' && order.status !== 'served'
+      await db.posOrder.update({
+        where: { id: orderId },
+        data: {
+          status,
+          // stamp the FIRST delivery time — analytics fire→deliver timing
+          // uses the real served moment, not the bill-print approximation
+          ...(delivered && !order.servedAt ? { servedAt: new Date() } : {}),
+        },
+      })
+
+      if (delivered) {
+        const outletName = order.outlet?.name ?? 'Outlet'
+        const target =
+          order.orderType === 'take_away'
+            ? `${outletName} · Take-away`
+            : order.orderType === 'room_service'
+              ? `${outletName} · Room service`
+              : order.tableNumber != null
+                ? `${outletName} · Table T${order.tableNumber}`
+                : outletName
+        await logActivity(
+          propertyId,
+          orderId,
+          'order_served',
+          `Delivered · ${target}${order.guestName ? ` · ${order.guestName}` : ''}`,
+          postedBy,
+        )
+        // ── MICROSERVICES: DELIVERED notification through the notification
+        // hub — the terminal / front desk sees the delivery live in every
+        // bell; degrades silently when the hub is down. Its contextId uses
+        // the `served:` namespace so the KOT resolve below can never clear
+        // this brand-new notification itself (see close_order for the
+        // full lifecycle). ──
+        void notifyHub({
+          propertyId,
+          category: 'activity',
+          severity: 'success',
+          title: `Delivered · ${target}`,
+          message: `Order delivered${order.guestName ? ` · ${order.guestName}` : ''} · by ${postedBy}`,
+          action: { module: 'pos', subModule: 'orders', contextId: `served:${orderId}` },
+          dedupeKey: `served:${orderId}`,
+          createdBy: postedBy,
+        })
+        // ── LIFECYCLE RESOLUTION: the order's "fired to kitchen" KOT
+        // notifications (contextId = orderId) are finished work now —
+        // they stop counting as unread in every bell, live. ──
+        void resolveHubNotifications(propertyId, [orderId])
+      }
+
       afterMutation('operations') // open-order state feeds the audit checklists
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
     }
@@ -1456,10 +1517,19 @@ async function handlePosPost(request: NextRequest) {
         severity: 'success',
         title: `Bill ${billNo} settled · Rs ${grandTotal.toLocaleString('en-IN')}`,
         message: `${outletName} · ${payments.map((p) => p.method.replace('_', ' ')).join(' + ')}${order.tableNumber != null ? ` · Table T${order.tableNumber}` : order.orderType === 'room_service' ? ' · Room service' : order.orderType === 'take_away' ? ' · Take-away' : ''} · by ${postedBy}`,
-        action: { module: 'pos', subModule: 'payments' },
+        // `settled:` namespace — settlements are informational and stay
+        // unread until each user reads them; the close below resolves the
+        // order's KOT / Delivered notifications instead
+        action: { module: 'pos', subModule: 'payments', contextId: `settled:${order.id}` },
         dedupeKey: `settle:${order.id}:${billNo}`,
         createdBy: postedBy,
       })
+      // ── LIFECYCLE RESOLUTION: the ticket is fully finished — resolve its
+      // kitchen notifications (KOT rounds, contextId = orderId) and its
+      // Delivered notification (`served:` namespace) so no finished work
+      // keeps nagging bells as unread. The settlement notification above
+      // uses a different contextId, so it is untouched. ──
+      void resolveHubNotifications(propertyId, [order.id, `served:${order.id}`])
       // settled revenue + payments feed the Operations dashboard (night
       // audit / day close / cashier summary) — drop its server cache
       afterMutation('operations')

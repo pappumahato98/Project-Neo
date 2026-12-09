@@ -21,6 +21,10 @@
  *   POST /notify          — store + route + fan out a notification
  *   GET  /notifications   — per-user feed (audience-filtered, read state)
  *   POST /read            — mark ids (or 'all') read for a user
+ *   POST /resolve         — lifecycle-resolve every notification linked to
+ *                           an order / entity contextId (order delivered →
+ *                           its KOT "fired to kitchen" notifications stop
+ *                           nagging as unread for EVERYONE, live)
  *   GET  /stats           — per-property counters for dashboards
  */
 
@@ -40,7 +44,7 @@ const SPEC = {
   id: 'notification-service',
   name: 'Notification Hub',
   port: 3005,
-  version: '1.0.0',
+  version: '1.1.0',
   description: 'Domain notification hub — audience routing, read state, live bell fanout',
 } as const
 
@@ -75,6 +79,13 @@ interface HubNotification {
   dedupeKey: string | null
   createdBy: string | null
   createdAt: string
+  /**
+   * LIFECYCLE RESOLUTION — set when the underlying work completed (e.g.
+   * the order a KOT notification refers to was delivered). A resolved
+   * notification reads as READ for every user, live, so the bell badge
+   * never keeps counting finished work as still pending.
+   */
+  resolvedAt: string | null
 }
 
 interface ReadState {
@@ -111,7 +122,13 @@ function loadSnapshot(): void {
     if (!existsSync(DATA_FILE)) return
     const raw = JSON.parse(readFileSync(DATA_FILE, 'utf8')) as PersistedShape
     if (raw.version !== 1) return
-    notifications.push(...raw.notifications.slice(0, MAX_PER_PROPERTY * 3))
+    // normalize older snapshots: resolvedAt is an additive field — entries
+    // written before it existed are treated as never-resolved (null)
+    notifications.push(
+      ...raw.notifications
+        .slice(0, MAX_PER_PROPERTY * 3)
+        .map((n) => ({ ...n, resolvedAt: n.resolvedAt ?? null })),
+    )
     for (const [userId, st] of Object.entries(raw.reads ?? {})) {
       reads.set(userId, new Set(st.readIds.slice(-MAX_READ_IDS)))
     }
@@ -152,7 +169,7 @@ function str(v: unknown, max: number): string {
 function validNotifyPayload(body: Record<string, unknown>): {
   ok: boolean
   error?: string
-  value?: Omit<HubNotification, 'id' | 'createdAt'>
+  value?: Omit<HubNotification, 'id' | 'createdAt' | 'resolvedAt'>
 } {
   const propertyId = str(body.propertyId, 64)
   if (!propertyId) return { ok: false, error: 'propertyId is required' }
@@ -285,6 +302,7 @@ startService({
           ...parsed.value,
           id: randomUUID(),
           createdAt: new Date().toISOString(),
+          resolvedAt: null,
         }
         notifications.unshift(notification)
 
@@ -305,32 +323,33 @@ startService({
         //   2. `services` room — the Admin → Microservices live event stream
         //      (documented platform contract: routed notifications are visible
         //      to services-room subscribers as well)
+        //
+        // AUDIENCE ACCURACY: the bus has no per-user rooms, so the live
+        // event carries the notification's audience. Browsers filter it
+        // against their own session (userId + role) — exactly the match
+        // GET /notifications applies server-side. Without this, a role- or
+        // user-targeted notification appeared live in EVERYONE's bell and
+        // then vanished on the next hydration (fanout vs feed mismatch).
+        const liveNotification = {
+          id: notification.id,
+          category: notification.category,
+          severity: notification.severity,
+          title: notification.title,
+          description: notification.message,
+          action: notification.action ?? undefined,
+          showToast: notification.showToast,
+          timestamp: notification.createdAt,
+          audience: notification.audience,
+          audienceValue: notification.audienceValue ?? undefined,
+        }
         ctx.publish('notification:new', {
           propertyId: notification.propertyId,
-          notification: {
-            id: notification.id,
-            category: notification.category,
-            severity: notification.severity,
-            title: notification.title,
-            description: notification.message,
-            action: notification.action ?? undefined,
-            showToast: notification.showToast,
-            timestamp: notification.createdAt,
-          },
+          notification: liveNotification,
         })
         ctx.publish('notification:new', {
           __room: 'services',
           propertyId: notification.propertyId,
-          notification: {
-            id: notification.id,
-            category: notification.category,
-            severity: notification.severity,
-            title: notification.title,
-            description: notification.message,
-            action: notification.action ?? undefined,
-            showToast: notification.showToast,
-            timestamp: notification.createdAt,
-          },
+          notification: liveNotification,
         })
 
         persistSnapshot()
@@ -359,8 +378,11 @@ startService({
       const feed = notifications.filter(
         (n) => n.propertyId === propertyId && matchesAudience(n, userId, role),
       )
-      const unreadCount = feed.filter((n) => !readSet.has(n.id)).length
-      const items = (unreadOnly ? feed.filter((n) => !readSet.has(n.id)) : feed).slice(0, limit)
+      // resolved (lifecycle-complete) notifications read as READ for every
+      // user — the bell badge only counts genuinely pending work
+      const isPending = (n: HubNotification) => !readSet.has(n.id) && !n.resolvedAt
+      const unreadCount = feed.filter(isPending).length
+      const items = (unreadOnly ? feed.filter(isPending) : feed).slice(0, limit)
 
       ctx.sendJson(res, 200, {
         propertyId,
@@ -375,7 +397,8 @@ startService({
           description: n.message,
           action: n.action,
           showToast: n.showToast,
-          read: readSet.has(n.id),
+          read: readSet.has(n.id) || !!n.resolvedAt,
+          resolvedAt: n.resolvedAt,
           createdAt: n.createdAt,
           createdBy: n.createdBy,
         })),
@@ -387,13 +410,24 @@ startService({
     if (method === 'POST' && path === '/read') {
       if (!guard(ctx, req, res)) return true
       void (async () => {
-        const body = (await ctx.readJson(req)) as { propertyId?: unknown; userId?: unknown; ids?: unknown } | null
+        const body = (await ctx.readJson(req)) as {
+          propertyId?: unknown
+          userId?: unknown
+          role?: unknown
+          ids?: unknown
+        } | null
         const propertyId = str(body?.propertyId, 64)
         const userId = str(body?.userId, 64)
         if (!propertyId || !userId) {
           ctx.sendJson(res, 400, { error: 'propertyId and userId are required' })
           return
         }
+        // BUG FIX: "mark all read" used to match audience with an EMPTY
+        // role, so role-targeted notifications could never be marked read
+        // — they came back unread after every refresh and inflated the
+        // badge. The app proxy now forwards the session role; it flows
+        // into the exact audience match the GET feed uses.
+        const role = str(body?.role, 64).toLowerCase()
 
         let set = reads.get(userId)
         if (!set) {
@@ -403,7 +437,7 @@ startService({
 
         if (body?.ids === 'all') {
           for (const n of notifications) {
-            if (n.propertyId === propertyId && matchesAudience(n, userId, '')) set.add(n.id)
+            if (n.propertyId === propertyId && matchesAudience(n, userId, role)) set.add(n.id)
           }
         } else if (Array.isArray(body?.ids)) {
           for (const raw of body.ids.slice(0, 200)) {
@@ -421,6 +455,62 @@ startService({
         persistSnapshot()
         ctx.bump('notifications.read')
         ctx.sendJson(res, 200, { ok: true, marked: set.size })
+      })()
+      return true
+    }
+
+    // ── POST /resolve — lifecycle-resolve by entity contextId ──
+    // The main app calls this when the WORK a notification refers to is
+    // complete (POS order delivered / settled): every notification whose
+    // action.contextId matches is marked resolved — it reads as READ for
+    // every user instantly, and the live `notification:resolved` event
+    // updates every connected bell without waiting for a refetch.
+    // Example: kitchen marks ticket served → the table's "KOT #n fired to
+    // kitchen" notifications stop counting as unread everywhere.
+    if (method === 'POST' && path === '/resolve') {
+      if (!guard(ctx, req, res)) return true
+      void (async () => {
+        const body = (await ctx.readJson(req)) as { propertyId?: unknown; contextIds?: unknown } | null
+        const propertyId = str(body?.propertyId, 64)
+        const contextIds = Array.isArray(body?.contextIds)
+          ? body.contextIds.slice(0, 50).map((c) => str(c, 64)).filter(Boolean)
+          : []
+        if (!propertyId || contextIds.length === 0) {
+          ctx.sendJson(res, 400, { error: 'propertyId and contextIds[] are required' })
+          return
+        }
+
+        const wanted = new Set(contextIds)
+        const resolvedIds: string[] = []
+        const resolvedAt = new Date().toISOString()
+        for (const n of notifications) {
+          if (
+            n.propertyId === propertyId &&
+            !n.resolvedAt &&
+            n.action?.contextId &&
+            wanted.has(n.action.contextId)
+          ) {
+            n.resolvedAt = resolvedAt
+            resolvedIds.push(n.id)
+          }
+        }
+
+        if (resolvedIds.length > 0) {
+          persistSnapshot()
+          ctx.bump('notifications.resolved', resolvedIds.length)
+          // live bell update in every connected browser of the property
+          ctx.publish('notification:resolved', {
+            propertyId,
+            contextIds,
+            ids: resolvedIds,
+            resolvedAt,
+          })
+          ctx.log(
+            'info',
+            `resolved ${resolvedIds.length} notification(s) for context ${contextIds.join(', ')}`,
+          )
+        }
+        ctx.sendJson(res, 200, { ok: true, resolved: resolvedIds.length, ids: resolvedIds })
       })()
       return true
     }

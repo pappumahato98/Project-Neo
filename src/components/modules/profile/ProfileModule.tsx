@@ -1998,6 +1998,14 @@ function NotificationsTab() {
 
   const handleNotificationClick = (id: string, action?: { module: string; subModule?: string }) => {
     markAsRead(id)
+    // sync read-state to the notification hub (fire-and-forget) so it
+    // survives refreshes and stays consistent across devices — the bell
+    // header does the same; previously the Profile page only marked it
+    // locally and the notification came back unread after a refresh
+    void apiFetch('/api/notifications', {
+      method: 'POST',
+      body: JSON.stringify({ op: 'read', ids: [id] }),
+    }).catch(() => {})
     if (action) {
       navigateTo(action.module, action.subModule)
     }

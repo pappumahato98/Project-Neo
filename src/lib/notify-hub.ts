@@ -64,3 +64,38 @@ export function notifyHub(payload: NotifyHubPayload): Promise<void> {
       /* notification service unavailable — non-critical, degrade silently */
     })
 }
+
+/**
+ * LIFECYCLE RESOLUTION — tell the notification hub the WORK behind one or
+ * more notifications is complete (POS order delivered / settled). The hub
+ * marks every notification whose action.contextId matches as resolved:
+ * it reads as READ for every user instantly and the live
+ * `notification:resolved` event updates every connected bell.
+ *
+ * Same resilience contract as notifyHub(): fire-and-forget, never blocks
+ * or fails the mutation response.
+ */
+export function resolveHubNotifications(propertyId: string, contextIds: string[]): Promise<void> {
+  if (typeof fetch === 'undefined') return Promise.resolve()
+  const ids = contextIds.filter(Boolean)
+  if (ids.length === 0) return Promise.resolve()
+
+  const internalSecret = process.env.REALTIME_INTERNAL_SECRET || getSigningSecret()
+
+  return fetch(`${NOTIFICATION_SERVICE_URL}/resolve`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(internalSecret ? { 'X-Internal-Secret': internalSecret } : {}),
+    },
+    body: JSON.stringify({ propertyId, contextIds: ids }),
+    signal: AbortSignal.timeout(2000),
+    cache: 'no-store',
+  })
+    .then(() => {
+      /* resolved — the hub fans the read-state out live */
+    })
+    .catch(() => {
+      /* notification service unavailable — non-critical, degrade silently */
+    })
+}

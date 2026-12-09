@@ -89,7 +89,7 @@ async function POSTHandler(request: NextRequest) {
 
   const r = await serviceFetch(svc, '/read', {
     method: 'POST',
-    body: JSON.stringify({ propertyId, userId: auth.user.userId, ids }),
+    body: JSON.stringify({ propertyId, userId: auth.user.userId, role: auth.user.role, ids }),
   })
   if (!r.ok) {
     return NextResponse.json({ error: 'Notification service unreachable' }, { status: 502, headers: NO_STORE })

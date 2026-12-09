@@ -142,8 +142,14 @@ export function useModuleSyncRealtime(): void {
 
     const subscribe = () => {
       if (pid) socket.emit('subscribe-property', { propertyId: pid })
+      // the bell's Live/Offline dot reflects the ACTUAL notification bus
+      // connection — notifications ride this socket, not the legacy path
+      useNotificationStore.getState().setConnected(true)
     }
     socket.on('connect', subscribe)
+    socket.on('disconnect', () => {
+      useNotificationStore.getState().setConnected(false)
+    })
 
     // Rotate the handshake token after connect errors so a rotated access
     // token never wedges the reconnection loop.
@@ -238,12 +244,23 @@ export function useModuleSyncRealtime(): void {
         action?: RealtimeNotification['action']
         showToast?: boolean
         timestamp?: string
+        audience?: 'all' | 'role' | 'user'
+        audienceValue?: string
       }
     }) => {
       if (!pid) return
       if (data?.propertyId && data.propertyId !== pid) return
       const n = data?.notification
       if (!n?.id || !n.title) return
+
+      // AUDIENCE ACCURACY: the bus has no per-user rooms, so the hub's
+      // live event carries the notification's audience. Filter it against
+      // this session exactly like GET /notifications does server-side —
+      // otherwise a role/user-targeted notification appeared live in
+      // everyone's bell and vanished on the next hydration.
+      const me = useAuthStore.getState().user
+      if (n.audience === 'role' && (!me?.role || (n.audienceValue ?? '').toLowerCase() !== me.role.toLowerCase())) return
+      if (n.audience === 'user' && (!me?.id || n.audienceValue !== me.id)) return
 
       // skip if this notification was already hydrated from the hub
       // history (page load) — dedupe by the hub's own id
@@ -274,6 +291,20 @@ export function useModuleSyncRealtime(): void {
           default: toast.info(n.title, toastOptions)
         }
       }
+    })
+
+    // ── MICROSERVICES: lifecycle resolution fanout — the hub resolved the
+    // notifications of a FINISHED work item (POS order delivered/settled:
+    // its "fired to kitchen" KOT notifications are complete). Mark them
+    // read in the local feed so the bell badge drops instantly in every
+    // connected browser without waiting for a refetch. ──
+    socket.on('notification:resolved', (data: { propertyId?: string; ids?: unknown }) => {
+      if (!pid) return
+      if (data?.propertyId && data.propertyId !== pid) return
+      const ids = Array.isArray(data?.ids) ? data.ids.map((x) => String(x)) : []
+      if (ids.length === 0) return
+      const store = useNotificationStore.getState()
+      for (const id of ids) store.markAsRead(id)
     })
 
     return () => {

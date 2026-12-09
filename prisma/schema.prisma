@@ -638,6 +638,10 @@ model PosOrder {
   kotSeq         Int       @default(0)
   kotPrintedAt   DateTime?
   billPrintedAt  DateTime?
+  // REAL delivery timestamp — stamped the first time the kitchen marks the
+  // ticket served (order delivered); analytics fire→deliver timing reads
+  // this instead of approximating with the bill-print time
+  servedAt       DateTime?
   isComplimentary Boolean   @default(false)
   compReason     String?
   compBy         String?
