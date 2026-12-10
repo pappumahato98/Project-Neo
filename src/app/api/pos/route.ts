@@ -29,7 +29,7 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
- *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation · force_take_table
+ *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation · force_take_table · expand_to_banquet · link_stay · unlink_stay
  *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
  *   split_item_qty · transfer_items · move_items (multi-way item moves —
  *     N { fromOrderId, toOrderId, itemIds } in one call: multi-target item
@@ -443,6 +443,21 @@ async function GETHandler(request: NextRequest) {
         db.posReservation.findMany({
           where: { propertyId, reservedAt: { gte: startOfToday } },
           orderBy: { reservedAt: 'asc' },
+          // cross-module links (user request): the booking's banquet Event
+          // (pax expanded into a banquet) and the in-house stay it belongs
+          // to — the reservation popup shows both
+          include: {
+            banquetEvent: {
+              select: { id: true, name: true, eventType: true, venue: true, expectedPax: true, status: true, startDate: true },
+            },
+            stayReservation: {
+              select: {
+                id: true, confirmationNo: true, status: true, checkIn: true, checkOut: true,
+                room: { select: { number: true } },
+                guest: { select: { firstName: true, lastName: true } },
+              },
+            },
+          },
         }),
         getOrCreatePosSetting(propertyId),
         db.posCompany.findMany({
@@ -532,7 +547,22 @@ async function GETHandler(request: NextRequest) {
           // dedupe legacy double-seeded floor plans — Radix Select in the
           // terminal requires unique table numbers per outlet
           tables: dedupeTables(healedTables),
-          reservations,
+          // cross-module links travel as flat optional fields — banquetEvent
+          // (the pax-expansion) and stay (the in-house room the guest runs)
+          reservations: reservations.map((r) => ({
+            ...r,
+            banquetEvent: r.banquetEvent ?? null,
+            stay: r.stayReservation
+              ? {
+                  reservationId: r.stayReservation.id,
+                  confirmationNo: r.stayReservation.confirmationNo,
+                  roomNumber: r.stayReservation.room?.number ?? '—',
+                  guestName: `${r.stayReservation.guest?.firstName ?? ''} ${r.stayReservation.guest?.lastName ?? ''}`.trim() || 'Guest',
+                  status: r.stayReservation.status,
+                }
+              : null,
+            stayReservation: undefined,
+          })),
           settings,
           companies,
           waiters,
@@ -3440,6 +3470,97 @@ async function handlePosPost(request: NextRequest) {
         })
       }
       await logActivity(propertyId, reservation.orderId, 'reservation_updated', `${guestName} — booking edited`, postedBy)
+      return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
+    }
+
+    // ── expand_to_banquet (user request: a table party that EXPANDED its
+    //    pax to organise a banquet is linked with the Banquet module) ──
+    // Creates a tentative Event for the booking's guest (organizer, phone,
+    // pax, venue = outlet + table) and links it back on the reservation —
+    // both modules can then trace each other.
+    if (action === 'expand_to_banquet') {
+      const reservationId = String(body.reservationId ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+      if (reservation.banquetEventId) return bad('This booking already carries a linked banquet')
+      const expectedPax = Math.max(1, Math.floor(Number(body.expectedPax ?? reservation.partySize) || reservation.partySize))
+      const outlet = await db.outlet.findFirst({ where: { id: reservation.outletId } })
+      const start = new Date(reservation.reservedAt)
+      const end = new Date(start.getTime() + 4 * 60 * 60 * 1000)
+      const eventType = String(body.eventType ?? '').trim() || 'corporate'
+      const venue = String(body.venue ?? '').trim() || `${outlet?.name ?? 'Outlet'} · T${reservation.tableNumber ?? '—'}`
+      const event = await db.event.create({
+        data: {
+          propertyId,
+          name: String(body.name ?? '').trim() || `${reservation.guestName} — Banquet`,
+          organizerName: reservation.guestName,
+          organizerPhone: reservation.guestPhone,
+          eventType,
+          venue,
+          startDate: start,
+          endDate: end,
+          expectedPax,
+          status: 'tentative',
+        },
+      })
+      const updated = await db.posReservation.update({
+        where: { id: reservationId },
+        data: { banquetEventId: event.id },
+      })
+      await logActivity(
+        propertyId,
+        reservation.orderId,
+        'reservation_expanded_to_banquet',
+        `T${reservation.tableNumber ?? '—'} · ${reservation.guestName} expanded ${reservation.partySize} → ${expectedPax} pax into banquet “${event.name}”`,
+        postedBy,
+      )
+      return NextResponse.json({ reservation: updated, event }, { headers: NO_STORE })
+    }
+
+    // ── link_stay / unlink_stay (user request: the table booking is
+    //    logically linked with the Front Desk stay — the popup shows the
+    //    guest's room number) ──
+    if (action === 'link_stay' || action === 'unlink_stay') {
+      const reservationId = String(body.reservationId ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+      if (action === 'unlink_stay') {
+        if (!reservation.stayReservationId) return bad('This booking has no linked stay')
+        const updated = await db.posReservation.update({
+          where: { id: reservationId },
+          data: { stayReservationId: null },
+        })
+        await logActivity(
+          propertyId,
+          reservation.orderId,
+          'reservation_stay_unlinked',
+          `T${reservation.tableNumber ?? '—'} · ${reservation.guestName} — room stay link removed`,
+          postedBy,
+        )
+        return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
+      }
+      const stayReservationId = String(body.stayReservationId ?? '')
+      if (!stayReservationId) return bad('stayReservationId is required')
+      const stay = await db.reservation.findFirst({
+        where: { id: stayReservationId, propertyId },
+        include: { room: { select: { number: true } }, guest: { select: { firstName: true, lastName: true } } },
+      })
+      if (!stay) return bad('Stay reservation not found', 404)
+      if (stay.status !== 'checked_in') return bad('Only in-house (checked-in) stays can be linked')
+      const updated = await db.posReservation.update({
+        where: { id: reservationId },
+        data: { stayReservationId: stay.id },
+      })
+      const stayGuest = `${stay.guest?.firstName ?? ''} ${stay.guest?.lastName ?? ''}`.trim() || 'Guest'
+      await logActivity(
+        propertyId,
+        reservation.orderId,
+        'reservation_stay_linked',
+        `T${reservation.tableNumber ?? '—'} · ${reservation.guestName} linked with room ${stay.room?.number ?? '—'} (${stayGuest})`,
+        postedBy,
+      )
       return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
     }
 

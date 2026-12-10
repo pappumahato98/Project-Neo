@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import {
   BedDouble, AlertTriangle, Crown, Receipt, ArrowRightLeft, Plus,
   CalendarPlus, LogOut, StickyNote, ChevronRight, ChevronDown, Filter, UtensilsCrossed,
-  Wine, Shirt, Phone, Loader2, X, Maximize2, Bell, BookOpen,
+  Wine, Shirt, Phone, Loader2, X, Maximize2, Bell, BookOpen, Users,
 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -79,6 +79,11 @@ interface InHouseReservation {
   creditLimit: number
   status: string
   notes?: string | null
+  // group / package-wise check-in labels — /api/reservations uses include,
+  // so every reservation scalar (incl. these) flows through already
+  groupCode?: string | null
+  groupName?: string | null
+  packageName?: string | null
   guest: InHouseGuest
   room: InHouseRoom
   folios: InHouseFolio[]
@@ -785,6 +790,15 @@ export function InHouseView() {
                           <TableCell className="py-3">
                             <div className="flex items-center gap-2">
                               <span className="font-medium">{res.guest?.firstName ?? ''} {res.guest?.lastName ?? ''}</span>
+                              {res.groupName && (
+                                <Badge
+                                  className="text-[10px] px-1 py-0 gap-0.5 bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+                                  title={`Group ${res.groupCode ?? ''}${res.packageName ? ` · ${res.packageName}` : ''}`}
+                                >
+                                  <Users className="size-3" />
+                                  {res.groupName}
+                                </Badge>
+                              )}
                               {res.guest?.vipLevel !== 'none' && (
                                 <Badge className="text-[10px] px-1 py-0 bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                                   VIP

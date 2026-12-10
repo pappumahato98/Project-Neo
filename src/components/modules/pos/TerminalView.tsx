@@ -114,6 +114,7 @@ import {
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent,
 } from '@/components/ui/dropdown-menu'
 import {
   LoadingState, ErrorState, NoResultsState,
@@ -330,8 +331,25 @@ const RESV_ARRIVING_MS = 60 * 60 * 1000
  *  seated, staff can take the committed table back for other guests
  *  (the booking flips to no-show and the table releases). Before the
  *  window the card + popup only show the red overdue alert. The server
- *  re-checks the same gate on the force_take_table action. */
+ *  re-checks the same gate on the force_take_table action.
+ *  The force-take BUTTON itself lives ONLY in the double-click booking
+ *  popup's More menu (user request) — never on the floor card. */
 const RESV_FORCE_TAKE_MS = 30 * 60 * 1000
+
+/** Reverse countdown label with SECONDS (user request: "arriving-in
+ *  time in minutes with second"): "12m 05s", "45s", "1h 03m" — live,
+ *  ticking down every second on the table card. */
+function resvCountdownLabel(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  if (total >= 3600) {
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    return `${h}h ${String(m).padStart(2, '0')}m`
+  }
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`
+}
 
 /** Date → "YYYY-MM-DDTHH:mm" in LOCAL time (the datetime-local input
  *  format — used by the reservation edit form's seed). */
@@ -519,13 +537,15 @@ export function TerminalView({
   // "Book Reservation" entry opens the popup STRAIGHT on the Table
   // Reservation tab, no table pick needed first.
   const [preSetupTab, setPreSetupTab] = React.useState<'tables' | 'resv'>('tables')
-  // minute ticker for the booking countdown (user request): table cards
-  // holding a TODAY booking count down ("in 12m") and BLINK as the
-  // committed slot approaches. A 30s tick keeps the countdown honest
-  // without re-rendering the terminal every second.
+  // second ticker for the booking countdown (user request: "arriving-in
+  // time in minutes with second"): table cards holding a TODAY booking
+  // count down LIVE ("in 12m 05s") and BLINK as the committed slot
+  // approaches — a 1s tick keeps the seconds honest. The card render is
+  // memo-cheap (a floor of ~40 small cards), and the terminal already
+  // refetches on an 8s poll, so a 1s local tick is fine.
   const [nowMs, setNowMs] = React.useState(() => Date.now())
   React.useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
+    const id = window.setInterval(() => setNowMs(Date.now()), 1_000)
     return () => window.clearInterval(id)
   }, [])
 
@@ -1061,12 +1081,13 @@ export function TerminalView({
     if (resv) {
       // 30m+ overdue (user request): the commitment can now be force-taken
       // — point the cashier straight at the escape hatch instead of the
-      // generic "seat them" line
+      // generic "seat them" line. The force-take button lives in the
+      // double-click booking popup's More menu (user request)
       const overdueMs = Date.now() - new Date(resv.reservedAt).getTime()
       if (overdueMs >= RESV_FORCE_TAKE_MS) {
         toast.error(
           `T${n} is ${Math.floor(overdueMs / 60000)}m overdue — ${resv.guestName || 'Guest'} never showed. ` +
-          'Double-click the card and hit "Forcefully Take Table" to free it for other guests.',
+          'Double-click the card → More → "Forcefully Take Table" to free it for other guests.',
         )
       } else {
         toast.error(
@@ -1913,7 +1934,9 @@ export function TerminalView({
    *  with the guest still not seated releases its committed table to other
    *  guests — the booking flips to no-show, the card stops blinking and the
    *  floor row goes back to Open. The server re-checks the 30m grace
-   *  window, so a race (guest walks in mid-click) is rejected safely. */
+   *  window, so a race (guest walks in mid-click) is rejected safely.
+   *  The button lives ONLY in the double-click booking popup's More menu
+   *  (user request) — never on the floor card. */
   function handleForceTakeTable(r: PosReservation) {
     action.mutate(
       { action: 'force_take_table', reservationId: r.id },
@@ -1923,6 +1946,50 @@ export function TerminalView({
             `T${r.tableNumber ?? '—'} taken back — ${r.guestName} marked no-show, table free for other guests`,
           ),
         onError: (e: Error) => toast.error(e.message || 'Could not take the table'),
+      },
+    )
+  }
+
+  /** "Expand to Banquet" (user request): the guest EXPANDED their pax beyond
+   *  a normal table booking and wants to organise a banquet — the booking
+   *  links with the Banquet module (a tentative Event is created for the
+   *  same guest / time / venue and linked back on the reservation, so both
+   *  sides trace each other). */
+  function handleExpandToBanquet(
+    reservationId: string,
+    payload: { expectedPax: number; eventType: string; venue: string; name: string },
+  ) {
+    action.mutate(
+      { action: 'expand_to_banquet', reservationId, ...payload },
+      {
+        onSuccess: () =>
+          toast.success(
+            `Banquet linked — ${payload.expectedPax} pax event created from the booking (Events & Banquet → Events)`,
+          ),
+        onError: (e: Error) => toast.error(e.message || 'Could not expand the booking into a banquet'),
+      },
+    )
+  }
+
+  /** Link / unlink the booking with the guest's in-house stay (user request:
+   *  table reservations are logically linked with the Front Desk) — the
+   *  booking popup then carries the room number. */
+  function handleLinkStay(reservationId: string, stayReservationId: string, roomNumber: string) {
+    action.mutate(
+      { action: 'link_stay', reservationId, stayReservationId },
+      {
+        onSuccess: () => toast.success(`Booking linked with room ${roomNumber} — the stay shows on the booking`),
+        onError: (e: Error) => toast.error(e.message || 'Could not link the stay'),
+      },
+    )
+  }
+
+  function handleUnlinkStay(reservationId: string) {
+    action.mutate(
+      { action: 'unlink_stay', reservationId },
+      {
+        onSuccess: () => toast.info('Room stay link removed from the booking'),
+        onError: (e: Error) => toast.error(e.message || 'Could not unlink the stay'),
       },
     )
   }
@@ -2699,11 +2766,12 @@ export function TerminalView({
                             }
                             const resv = todayBookedByTable.get(activeTable)
                             if (resv) {
-                              // booking time + live countdown (user request)
+                              // booking time + live countdown with seconds
+                              // (user request) — matches the table card
                               const ms = new Date(resv.reservedAt).getTime() - nowMs
                               const tag = ms > 0 && ms <= RESV_ARRIVING_MS
-                                ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m`
-                                : ms <= 0 ? ' · due now' : ''
+                                ? ` · in ${resvCountdownLabel(ms)}`
+                                : ms <= 0 ? ` · due ${resvCountdownLabel(-ms)} ago` : ''
                               return `Reserved · ${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${tag}`
                             }
                             return 'Available'
@@ -2897,7 +2965,8 @@ export function TerminalView({
                       const isOutOfOrder = !isOccupied && t.status === 'out_of_order'
                       const isReserved = !isOccupied && !isOutOfOrder && (!!resv || t.status === 'reserved')
                       const isDirty = !isOccupied && !isReserved && !isOutOfOrder && t.status === 'dirty'
-                      // booking countdown (user request): blink + "in Xm"
+                      // booking countdown (user request): blink + a LIVE
+                      // reverse countdown "in Xm YYs" (minutes WITH seconds)
                       // inside the arriving window; once the fixed time is
                       // DUE and the guest has not been seated, the card
                       // escalates to a RED alert blink (resv-overdue) with a
@@ -2912,12 +2981,10 @@ export function TerminalView({
                       // booking guest line
                       const seatedResv = seatedResvByTable.get(t.number)
                       const isResvOccupied = isOccupied && !!seatedResv
-                      // "Forcefully Take Table" (user request): 30+ minutes
-                      // overdue and the guest still not seated — the card
-                      // grows the red take-back button (before that the red
-                      // overdue blink alone stands)
-                      const overdueMs = dueNow ? Math.abs(msUntil) : 0
-                      const forceReady = dueNow && overdueMs >= RESV_FORCE_TAKE_MS
+                      // "Forcefully Take Table" lives ONLY in the
+                      // double-click booking popup's More menu (user
+                      // request) — the card itself never grows a button,
+                      // the red overdue blink alone stands on the floor
                       const selected = orderType === 'dine_in' && activeTable === t.number
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
@@ -2934,9 +3001,11 @@ export function TerminalView({
                            the card carries the number, the live status and
                            the occupancy; the Table Layout dialog keeps the
                            full registry with attributes.
-                           role=button (not a real <button>) so the card can
-                           carry the nested "Forcefully Take Table" button
-                           without invalid HTML nesting. */
+                           role=button div keeps the card keyboard-accessible
+                           (Enter / Space) without real <button> semantics —
+                           the force-take action moved into the double-click
+                           popup (user request), so no nested button remains
+                           but the div stays for click/dbl-click handling. */
                         <div
                           key={t.id}
                           role="button"
@@ -3057,14 +3126,18 @@ export function TerminalView({
                                 <CalendarClock className="size-3 shrink-0" />
                                 <span className="truncate">
                                   {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {resv.partySize} pax
+                                  {/* LIVE reverse countdown (user request:
+                                      minutes WITH seconds — "in 12m 05s",
+                                      ticking every second as the committed
+                                      slot approaches) */}
                                   {arriving && (
-                                    <span className="font-bold text-violet-600 dark:text-violet-400">
-                                      {' '}· in {Math.max(1, Math.ceil(msUntil / 60000))}m
+                                    <span className="font-bold tabular-nums text-violet-600 dark:text-violet-400">
+                                      {' '}· in {resvCountdownLabel(msUntil)}
                                     </span>
                                   )}
                                   {dueNow && (
-                                    <span className="font-bold text-rose-600 dark:text-rose-400">
-                                      {' '}· due {Math.max(1, Math.floor(Math.abs(msUntil) / 60000))}m ago
+                                    <span className="font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                                      {' '}· due {resvCountdownLabel(-msUntil)} ago
                                     </span>
                                   )}
                                 </span>
@@ -3072,31 +3145,14 @@ export function TerminalView({
                               {/* OVERDUE alert (user request): the fixed time
                                   arrived and the guest is NOT seated — a red
                                   "guest not in" line joins the blink so staff
-                                  chase the booking immediately */}
+                                  chase the booking immediately. The take-back
+                                  action itself lives ONLY in the double-click
+                                  booking popup's More menu (user request) —
+                                  never on the floor card. */}
                               {dueNow && (
                                 <span className="flex items-center gap-1 rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                                   <TriangleAlert className="size-3 shrink-0 animate-pulse" />
                                   Guest not in — call / chase
-                                </span>
-                              )}
-                              {/* FORCEFULLY TAKE TABLE (user request): 30+
-                                  minutes overdue and the guest never showed
-                                  — the committed table can go back to other
-                                  guests. stopPropagation keeps the card
-                                  click / double-click from firing. */}
-                              {forceReady && (
-                                <span className="mt-1 block">
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleForceTakeTable(resv) }}
-                                    onDoubleClick={(e) => { e.stopPropagation(); e.preventDefault() }}
-                                    className="flex w-full items-center justify-center gap-1 rounded-md bg-rose-600 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-                                    title={`Guest ${Math.floor(overdueMs / 60000)}m overdue — mark ${resv.guestName} no-show and free T${t.number} for other guests`}
-                                  >
-                                    <Hand className="size-3 shrink-0" />
-                                    Forcefully Take Table
-                                  </button>
                                 </span>
                               )}
                             </span>
@@ -3123,11 +3179,12 @@ export function TerminalView({
                       <ul className="space-y-0.5">
                         {todayUpcoming.slice(0, 4).map((r) => {
                           // live countdown on near-term commitments (user
-                          // request) — matches the blinking table card
+                          // request) — matches the blinking table card,
+                          // minutes WITH seconds
                           const ms = new Date(r.reservedAt).getTime() - nowMs
                           const tag = ms > 0 && ms <= RESV_ARRIVING_MS
-                            ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m`
-                            : ms <= 0 ? ` · due ${Math.max(1, Math.floor(Math.abs(ms) / 60000))}m ago` : ''
+                            ? ` · in ${resvCountdownLabel(ms)}`
+                            : ms <= 0 ? ` · due ${resvCountdownLabel(-ms)} ago` : ''
                           return (
                             <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
                               <CalendarClock className="size-3 shrink-0" />
@@ -4853,7 +4910,9 @@ export function TerminalView({
 
       {/* booking detail — DOUBLE-CLICK a reserved table card (user request):
           the reserved guest's details, the table's amount/billing summary,
-          and the View / Edit / Cancel Reservation / More actions */}
+          and Seat / View / Edit / More (Cancel Reservation, Forcefully Take
+          Table, All Reservations and Report live in the More menu — user
+          request) */}
       <ReservationDetailDialog
         open={resvDetailId != null}
         onOpenChange={(v) => { if (!v) setResvDetailId(null) }}
@@ -4861,12 +4920,17 @@ export function TerminalView({
         tables={liveTables}
         occupiedByTable={occupiedByTable}
         todayBookedByTable={todayBookedByTable}
+        inHouseGuests={inHouseGuests}
+        outletName={outlet?.name ?? 'Outlet'}
         nowMs={nowMs}
         busy={busy}
         onUpdate={handleUpdateReservation}
         onUpdateStatus={handleUpdateReservationStatus}
         onSeat={(id, table) => { setResvDetailId(null); handleSeatReservation(id, table) }}
         onForceTake={(r) => handleForceTakeTable(r)}
+        onExpandToBanquet={handleExpandToBanquet}
+        onLinkStay={handleLinkStay}
+        onUnlinkStay={handleUnlinkStay}
         onViewAllReservations={() => {
           setResvDetailId(null)
           setAllOrdersTab('reserved')
@@ -5546,21 +5610,91 @@ function TableOrdersDialog({
   )
 }
 
+/** Booking report (user request: "Report" lives in the double-click
+ *  booking popup's More menu) — a printable slip of the reservation:
+ *  guest, timing, status, cross-module links and the table's billing rows
+ *  with the combined total. Opens in a small print window. */
+function printReservationReport(
+  reservation: PosReservation,
+  orders: PosOrder[],
+  combined: number,
+  outletName: string,
+) {
+  const w = window.open('', '_blank', 'width=720,height=840')
+  if (!w) {
+    toast.error('Popup blocked — allow popups to print the booking report')
+    return
+  }
+  const row = (label: string, value: string) =>
+    `<tr><th>${label}</th><td>${value}</td></tr>`
+  const rows = orders.length === 0
+    ? '<tr><td colspan="4" class="empty">No bill yet — the party has not been seated.</td></tr>'
+    : orders.map((o) => `
+        <tr>
+          <td>${o.billNo ?? o.id.slice(-6)}</td>
+          <td>${new Date(o.createdAt).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' })}</td>
+          <td class="r">${o.items.length} items</td>
+          <td class="r">${fmt(o.totalAmount)}</td>
+        </tr>`).join('')
+  w.document.write(`<!DOCTYPE html>
+<html><head><title>Booking report — ${reservation.guestName}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:ui-sans-serif,system-ui,sans-serif;color:#111827;padding:28px 32px}
+  h1{font-size:17px;margin-bottom:2px}
+  .sub{font-size:11px;color:#6b7280;margin-bottom:14px}
+  .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#ede9fe;color:#6d28d9;text-transform:uppercase}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{font-size:12px;padding:6px 8px;text-align:left;border-bottom:1px solid #e5e7eb}
+  .details th{width:34%;color:#6b7280;font-weight:600;vertical-align:top}
+  .bills th{background:#f9fafb;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#6b7280}
+  .r{text-align:right}
+  .empty{text-align:center;color:#9ca3af;padding:14px}
+  .total{display:flex;justify-content:space-between;margin-top:10px;padding:8px 10px;background:#f3f4f6;border-radius:8px;font-weight:700;font-size:13px}
+  footer{margin-top:18px;font-size:10px;color:#9ca3af;text-align:center}
+</style></head><body>
+<h1>Reservation Report — ${reservation.guestName} <span class="badge">${reservation.status.replace('_', ' ')}</span></h1>
+<p class="sub">${outletName} · printed ${new Date().toLocaleString()}</p>
+<table class="details">
+  ${row('Guest', `${reservation.guestName} · ${reservation.partySize} pax`)}
+  ${reservation.guestPhone ? row('Phone', reservation.guestPhone) : ''}
+  ${row('Table', reservation.tableNumber != null ? `T${reservation.tableNumber}` : '—')}
+  ${row('Booked for', new Date(reservation.reservedAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }))}
+  ${reservation.banquetEvent ? row('Banquet', `${reservation.banquetEvent.name} · ${reservation.banquetEvent.expectedPax} pax (${reservation.banquetEvent.status})`) : ''}
+  ${reservation.stay ? row('Stay', `Room ${reservation.stay.roomNumber} · ${reservation.stay.guestName} · ${reservation.stay.confirmationNo}`) : ''}
+  ${reservation.notes ? row('Notes', reservation.notes) : ''}
+</table>
+<table class="bills">
+  <thead><tr><th>Bill</th><th>Opened</th><th class="r">Items</th><th class="r">Amount</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<div class="total"><span>Bill total</span><span>${fmt(combined)}</span></div>
+<footer>Reservation report · ${reservation.id.slice(-6).toUpperCase()}</footer>
+<script>window.onload = () => setTimeout(() => window.print(), 250)</script>
+</body></html>`)
+  w.document.close()
+  w.focus()
+}
+
 // ─── Reservation detail dialog (double-click a RESERVED table card) ──
 
 /** The booked table's full picture (user request): the reserved guest's
  *  details with the live countdown (red "guest not in" alert once the
  *  fixed time is overdue), the table's amount summary with its running
  *  billing (the SAME shared bill rows as the table-orders popup, user
- *  request — item orders never drift from the table summary), and the
- *  actions — Seat · View · All Reservations · Edit · Cancel Reservation ·
- *  Forcefully Take Table (30m+ overdue only) · More (No-Show / table
- *  orders). The Edit form re-uses the booking fields; the server
- *  re-validates table conflicts on save. Purely presentational —
- *  mutations run in the terminal through usePosAction. */
+ *  request — item orders never drift from the table summary), the
+ *  cross-module LINKS (banquet pax-expansion + in-house stay), and the
+ *  actions — Seat · View · Edit · More. Per the user's request the More
+ *  menu carries Cancel Reservation, Forcefully Take Table, All
+ *  Reservations, Report (plus No-Show / table orders / the banquet and
+ *  stay links). The Edit form re-uses the booking fields; a party that
+ *  outgrows its table seats is nudged into "Expand to Banquet". Purely
+ *  presentational — mutations run in the terminal through usePosAction. */
 function ReservationDetailDialog({
   open, onOpenChange, reservation, tables, occupiedByTable, todayBookedByTable,
-  nowMs, busy, onUpdate, onUpdateStatus, onSeat, onViewBookings, onForceTake,
+  inHouseGuests, outletName, nowMs, busy,
+  onUpdate, onUpdateStatus, onSeat, onViewBookings, onForceTake,
+  onExpandToBanquet, onLinkStay, onUnlinkStay,
   onViewAllReservations, onOpenOrder, onPrintOrder, onPayOrder,
 }: {
   open: boolean
@@ -5569,6 +5703,8 @@ function ReservationDetailDialog({
   tables: PosTable[]
   occupiedByTable: Map<number, PosOrder[]>
   todayBookedByTable: Map<number, PosReservation>
+  inHouseGuests: InHouseGuest[]
+  outletName: string
   nowMs: number
   busy: boolean
   onUpdate: (payload: ReservationUpdatePayload) => void
@@ -5576,27 +5712,39 @@ function ReservationDetailDialog({
   onSeat: (reservationId: string, tableNumber?: number) => void
   onViewBookings: () => void
   onForceTake: (reservation: PosReservation) => void
+  onExpandToBanquet: (
+    reservationId: string,
+    payload: { expectedPax: number; eventType: string; venue: string; name: string },
+  ) => void
+  onLinkStay: (reservationId: string, stayReservationId: string, roomNumber: string) => void
+  onUnlinkStay: (reservationId: string) => void
   onViewAllReservations: () => void
   onOpenOrder: (order: PosOrder) => void
   onPrintOrder: (order: PosOrder) => void
   onPayOrder: (order: PosOrder) => void
 }) {
-  // edit form state — seeded fresh from the reservation whenever the popup
-  // opens (keyed by id so edits that MOVE tables re-seed correctly)
-  const [editing, setEditing] = React.useState(false)
+  // mode: 'view' — the detail card; 'edit' — the booking fields form;
+  // 'banquet' — the Expand-to-Banquet form (user request: a guest that
+  // EXPANDED the pax organises a banquet and the booking links with it)
+  const [mode, setMode] = React.useState<'view' | 'edit' | 'banquet'>('view')
   const [editName, setEditName] = React.useState('')
   const [editPhone, setEditPhone] = React.useState('')
   const [editParty, setEditParty] = React.useState(2)
   const [editWhen, setEditWhen] = React.useState('')
   const [editTable, setEditTable] = React.useState('none')
   const [editNotes, setEditNotes] = React.useState('')
+  // banquet form state
+  const [banquetPax, setBanquetPax] = React.useState(10)
+  const [banquetType, setBanquetType] = React.useState('corporate')
+  const [banquetName, setBanquetName] = React.useState('')
+  const [banquetVenue, setBanquetVenue] = React.useState('')
   const seededId = React.useRef<string | null>(null)
 
   React.useEffect(() => {
     if (!open || !reservation) return
     if (seededId.current !== reservation.id) {
       seededId.current = reservation.id
-      setEditing(false)
+      setMode('view')
     }
     setEditName(reservation.guestName)
     setEditPhone(reservation.guestPhone ?? '')
@@ -5604,7 +5752,13 @@ function ReservationDetailDialog({
     setEditWhen(toLocalInputValue(new Date(reservation.reservedAt)))
     setEditTable(reservation.tableNumber != null ? String(reservation.tableNumber) : 'none')
     setEditNotes(reservation.notes ?? '')
-  }, [open, reservation])
+    // banquet form re-seeds from the live booking (a fresh pax-expansion
+    // pre-fills with the CURRENT party, not a stale one)
+    setBanquetPax(Math.max(reservation.partySize, 10))
+    setBanquetType('corporate')
+    setBanquetName(`${reservation.guestName} — Banquet`)
+    setBanquetVenue(`${outletName} · T${reservation.tableNumber ?? '—'}`)
+  }, [open, reservation, outletName])
 
   if (!reservation) return null
 
@@ -5618,10 +5772,13 @@ function ReservationDetailDialog({
   const overdue = reservation.status === 'booked' && msUntil <= 0
   // "Forcefully Take Table" gate (user request): the booked slot must be
   // 30+ minutes OVERDUE before the committed table can be taken back for
-  // other guests — before that the popup only counts down to the unlock
+  // other guests — before that the More menu only counts down to the unlock
   const overdueMs = overdue ? Math.abs(msUntil) : 0
   const forceReady = overdue && overdueMs >= RESV_FORCE_TAKE_MS
-  const forceInM = Math.max(1, Math.ceil((RESV_FORCE_TAKE_MS - overdueMs) / 60000))
+  // the booked table's seats — the pax-expansion hint fires when the
+  // party outgrows the table it committed to
+  const tableSeats = tables.find((t) => t.number === tableNumber)?.seats ?? null
+  const partyExceeds = tableSeats != null && editParty > tableSeats
 
   // Edit-form table options: the booking's own table + free tables (not
   // occupied, no other booking, not out of order) — moving the commitment
@@ -5655,11 +5812,25 @@ function ReservationDetailDialog({
       tableNumber: editTable !== 'none' ? Number(editTable) : undefined,
       notes: editNotes.trim() || undefined,
     })
-    setEditing(false)
+    setMode('view')
+  }
+
+  function submitBanquet(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!reservation) return
+    const pax = Math.floor(Number(banquetPax) || 0)
+    if (pax < 1) { toast.error('Expected pax must be at least 1'); return }
+    onExpandToBanquet(reservation.id, {
+      expectedPax: pax,
+      eventType: banquetType,
+      venue: banquetVenue.trim() || `${outletName} · T${tableNumber ?? '—'}`,
+      name: banquetName.trim() || `${reservation.guestName} — Banquet`,
+    })
+    setMode('view')
   }
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) { onOpenChange(false); setEditing(false) } }}>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) { onOpenChange(false); setMode('view') } }}>
       <DialogContent className="sm:max-w-md md:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
@@ -5683,7 +5854,7 @@ function ReservationDetailDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {!editing ? (
+        {mode === 'view' ? (
           <>
             {/* ── guest details + live countdown ── */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -5705,23 +5876,49 @@ function ReservationDetailDialog({
                     })}
                   </span>
                 </p>
-                {/* live countdown — "in Xm" inside the window, a red
-                    "guest not in" alert once the fixed time is overdue */}
+                {/* live countdown with SECONDS (user request) — "in Xm YYs"
+                    inside the window, a red "guest not in" alert once the
+                    fixed time is overdue */}
                 {reservation.status === 'booked' && (arriving || overdue) && (
                   <p className={cn(
-                    'mt-1.5 flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold',
+                    'mt-1.5 flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold tabular-nums',
                     overdue
                       ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
                       : 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
                   )}>
                     <TriangleAlert className={cn('size-3.5 shrink-0', overdue && 'animate-pulse')} />
                     {overdue
-                      ? `Guest not in — due ${Math.max(1, Math.floor(Math.abs(msUntil) / 60000))}m ago. Call / chase the booking.`
-                      : `Arriving in ${Math.max(1, Math.ceil(msUntil / 60000))}m.`}
+                      ? `Guest not in — due ${resvCountdownLabel(-msUntil)} ago. Call / chase the booking.`
+                      : `Arriving in ${resvCountdownLabel(msUntil)}.`}
                   </p>
                 )}
                 {reservation.notes && (
                   <p className="mt-1 text-[11px] italic text-muted-foreground">{reservation.notes}</p>
+                )}
+                {/* ── cross-module LINKS (user request: table reservations
+                    are logically linked with the Banquet module and the
+                    Front Desk stay) — chips trace both directions ── */}
+                {(reservation.banquetEvent || reservation.stay) && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {reservation.banquetEvent && (
+                      <span
+                        title={`Banquet · ${reservation.banquetEvent.venue ?? ''} · ${reservation.banquetEvent.status}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300"
+                      >
+                        <UtensilsCrossed className="size-3 shrink-0" />
+                        <span className="max-w-[180px] truncate">{reservation.banquetEvent.name} · {reservation.banquetEvent.expectedPax} pax</span>
+                      </span>
+                    )}
+                    {reservation.stay && (
+                      <span
+                        title={`In-house stay · ${reservation.stay.guestName} · ${reservation.stay.confirmationNo}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                      >
+                        <BedDouble className="size-3 shrink-0" />
+                        Stay · Room {reservation.stay.roomNumber}
+                      </span>
+                    )}
+                  </p>
                 )}
               </div>
             </div>
@@ -5761,8 +5958,8 @@ function ReservationDetailDialog({
 
             {/* ── force-take eligibility (user request): once the booked slot
                 is 30+ minutes overdue the committed table can be taken
-                back for other guests; before that the popup counts down to
-                the unlock ── */}
+                back for other guests; before that the countdown shows how
+                long until the unlock ── */}
             {reservation.status === 'booked' && overdue && (
               <p className={cn(
                 'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
@@ -5773,12 +5970,13 @@ function ReservationDetailDialog({
                 <Hourglass className="size-3.5 shrink-0" />
                 {forceReady
                   ? `Booking ${Math.floor(overdueMs / 60000)}m overdue — the table can be taken back for other guests.`
-                  : `Force-take unlocks ${forceInM}m after the booked time (currently ${Math.floor(overdueMs / 60000)}m overdue).`}
+                  : `Force-take unlocks in ${resvCountdownLabel(RESV_FORCE_TAKE_MS - overdueMs)} (currently ${Math.floor(overdueMs / 60000)}m overdue).`}
               </p>
             )}
 
-            {/* ── actions — Seat · View · All Reservations · Edit · Cancel
-                Reservation · Forcefully Take Table · More ── */}
+            {/* ── actions (user request): Seat · View · Edit stay on the
+                card; Cancel Reservation, Forcefully Take Table, All
+                Reservations and Report relocated into the More menu ── */}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -5791,42 +5989,14 @@ function ReservationDetailDialog({
               <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={onViewBookings}>
                 <BookOpen className="size-3.5" /> View
               </Button>
-              {/* ALL RESERVATIONS (user request) — every table's bookings for
-                  the outlet, every status, in one list */}
-              <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={onViewAllReservations}>
-                <CalendarRange className="size-3.5" /> All Reservations
-              </Button>
               <Button
                 size="sm"
                 variant="outline"
                 className="gap-1 text-xs"
                 disabled={busy || reservation.status !== 'booked'}
-                onClick={() => setEditing(true)}
+                onClick={() => setMode('edit')}
               >
                 <Pencil className="size-3.5" /> Edit
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1 text-xs text-rose-600 hover:text-rose-700 dark:text-rose-400"
-                disabled={busy || reservation.status !== 'booked'}
-                onClick={() => { onUpdateStatus(reservation.id, 'cancelled'); onOpenChange(false) }}
-              >
-                <X className="size-3.5" /> Cancel Reservation
-              </Button>
-              {/* FORCEFULLY TAKE TABLE (user request) — visible with the
-                  unlock countdown in its tooltip; enabled only once the
-                  booking is 30+ minutes overdue */}
-              <Button
-                size="sm"
-                className="gap-1 bg-rose-600 text-xs text-white hover:bg-rose-700"
-                disabled={busy || !forceReady}
-                title={forceReady
-                  ? `Mark ${reservation.guestName} no-show and free T${tableNumber ?? '—'} for other guests`
-                  : `Unlocks ${forceInM}m after the booked time (currently ${Math.floor(overdueMs / 60000)}m overdue)`}
-                onClick={() => { onForceTake(reservation); onOpenChange(false) }}
-              >
-                <Hand className="size-3.5" /> Forcefully Take Table
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -5834,7 +6004,60 @@ function ReservationDetailDialog({
                     More <ChevronDown className="size-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" className="w-56">
+                  {/* ALL RESERVATIONS (user request — relocated here): every
+                      table's bookings for the outlet, every status */}
+                  <DropdownMenuItem onClick={onViewAllReservations}>
+                    <CalendarRange className="size-3.5" /> All Reservations
+                  </DropdownMenuItem>
+                  {/* REPORT (user request — relocated here): printable
+                      booking slip with the billing rows */}
+                  <DropdownMenuItem
+                    onClick={() => printReservationReport(reservation, sorted, combined, outletName)}
+                  >
+                    <FileText className="size-3.5" /> Report
+                  </DropdownMenuItem>
+                  {/* ── cross-module links (user request) ── */}
+                  {!reservation.banquetEvent && (
+                    <DropdownMenuItem onClick={() => setMode('banquet')}>
+                      <PartyPopper className="size-3.5" /> Expand to Banquet…
+                    </DropdownMenuItem>
+                  )}
+                  {!reservation.stay && (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <span className="flex items-center gap-2">
+                          <BedDouble className="size-3.5" /> Link in-house stay
+                        </span>
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="max-h-64 w-64 overflow-y-auto">
+                        {inHouseGuests.length === 0 ? (
+                          <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                            No in-house guests right now
+                          </p>
+                        ) : inHouseGuests.slice(0, 30).map((g) => (
+                          <DropdownMenuItem
+                            key={g.reservationId}
+                            onClick={() => onLinkStay(reservation.id, g.reservationId, g.roomNumber)}
+                          >
+                            <BedDouble className="size-3.5" />
+                            <span className="flex min-w-0 flex-col">
+                              <span className="truncate text-xs font-semibold">Room {g.roomNumber} · {g.guestName}</span>
+                              <span className="truncate text-[10px] text-muted-foreground">
+                                {g.guestPhone ?? '—'} · folio {fmt(g.folioBalance)}
+                              </span>
+                            </span>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+                  {reservation.stay && (
+                    <DropdownMenuItem onClick={() => onUnlinkStay(reservation.id)}>
+                      <X className="size-3.5" /> Unlink stay (Room {reservation.stay.roomNumber})
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     disabled={busy || reservation.status !== 'booked'}
                     onClick={() => { onUpdateStatus(reservation.id, 'no_show'); onOpenChange(false) }}
@@ -5846,10 +6069,101 @@ function ReservationDetailDialog({
                       <ReceiptText className="size-3.5" /> Open table orders
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuSeparator />
+                  {/* CANCEL RESERVATION (user request — relocated here) */}
+                  <DropdownMenuItem
+                    disabled={busy || reservation.status !== 'booked'}
+                    className="text-rose-600 focus:text-rose-700 dark:text-rose-400"
+                    onClick={() => { onUpdateStatus(reservation.id, 'cancelled'); onOpenChange(false) }}
+                  >
+                    <X className="size-3.5" /> Cancel Reservation
+                  </DropdownMenuItem>
+                  {/* FORCEFULLY TAKE TABLE (user request — relocated here):
+                      enabled only once the booking is 30+ minutes overdue;
+                      the countdown tooltip shows the wait before that */}
+                  <DropdownMenuItem
+                    disabled={busy || !forceReady}
+                    className="text-rose-600 focus:text-rose-700 dark:text-rose-400"
+                    title={forceReady
+                      ? `Mark ${reservation.guestName} no-show and free T${tableNumber ?? '—'} for other guests`
+                      : `Unlocks ${resvCountdownLabel(RESV_FORCE_TAKE_MS - overdueMs)} after the booked time (currently ${Math.floor(overdueMs / 60000)}m overdue)`}
+                    onClick={() => { onForceTake(reservation); onOpenChange(false) }}
+                  >
+                    <Hand className="size-3.5" /> Forcefully Take Table
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
           </>
+        ) : mode === 'banquet' ? (
+          /* ── EXPAND TO BANQUET (user request): the guest expanded the pax
+              beyond a table booking and organises a banquet — a tentative
+              Event is created for the same guest/time and LINKED with this
+              booking (both modules trace each other) ── */
+          <form onSubmit={submitBanquet} className="space-y-2.5">
+            <p className="rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+              <PartyPopper className="mr-1 inline size-3.5" />
+              Expanded pax → banquet — the booking links with Events &amp; Banquet (tentative event, same guest &amp; time).
+            </p>
+            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="banquet-pax">
+                  Expected pax <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="banquet-pax"
+                  type="number"
+                  min={1}
+                  value={banquetPax}
+                  onChange={(e) => setBanquetPax(Number(e.target.value) || 0)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Event type</Label>
+                <Select value={banquetType} onValueChange={setBanquetType} disabled={busy}>
+                  <SelectTrigger className="h-8 text-xs" aria-label="Event type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="corporate">Corporate</SelectItem>
+                    <SelectItem value="wedding">Wedding</SelectItem>
+                    <SelectItem value="birthday">Birthday</SelectItem>
+                    <SelectItem value="conference">Conference</SelectItem>
+                    <SelectItem value="meeting">Meeting</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="banquet-name">Event name</Label>
+                <Input
+                  id="banquet-name"
+                  value={banquetName}
+                  onChange={(e) => setBanquetName(e.target.value)}
+                  placeholder={`${reservation.guestName} — Banquet`}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="banquet-venue">Venue</Label>
+                <Input
+                  id="banquet-venue"
+                  value={banquetVenue}
+                  onChange={(e) => setBanquetVenue(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" size="sm" variant="ghost" className="text-xs" onClick={() => setMode('view')}>
+                Back
+              </Button>
+              <Button type="submit" size="sm" className="gap-1 bg-violet-600 text-xs text-white hover:bg-violet-700" disabled={busy}>
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <PartyPopper className="size-3.5" />}
+                Expand to Banquet
+              </Button>
+            </div>
+          </form>
         ) : (
           /* ── EDIT FORM (user request) — name / phone / pax / fixed time /
                 table / notes, saved through the update_reservation action ── */
@@ -5930,8 +6244,26 @@ function ReservationDetailDialog({
                 />
               </div>
             </div>
+            {/* PAX-EXPANSION NUDGE (user request: "if some incase guest
+                expanded of pax to organise banquet"): a party that
+                outgrows its table's seats is pointed at the banquet link */}
+            {partyExceeds && (
+              <p className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-violet-50 px-2.5 py-2 text-[11px] font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                <span>
+                  <PartyPopper className="mr-1 inline size-3.5" />
+                  {editParty} pax exceed T{tableNumber}&apos;s {tableSeats} seats — organise a banquet instead?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setBanquetPax(Math.max(editParty, 10)); setMode('banquet') }}
+                  className="rounded-md bg-violet-600 px-2 py-1 text-[10px] font-bold text-white transition-colors hover:bg-violet-700"
+                >
+                  Expand to Banquet
+                </button>
+              </p>
+            )}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" size="sm" variant="ghost" className="text-xs" onClick={() => setEditing(false)}>
+              <Button type="button" size="sm" variant="ghost" className="text-xs" onClick={() => setMode('view')}>
                 Discard changes
               </Button>
               <Button type="submit" size="sm" className="gap-1 bg-violet-600 text-xs text-white hover:bg-violet-700" disabled={busy}>
@@ -6192,12 +6524,13 @@ function AllOrdersDialog({
               {[...reservations]
                 .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
                 .map((r) => {
-                  // live countdown / due tag — matches the blinking card
+                  // live countdown / due tag with SECONDS (user request) —
+                  // matches the blinking card's "in Xm YYs" ticking
                   const ms = new Date(r.reservedAt).getTime() - nowMs
                   const liveTag = r.status === 'booked'
                     ? ms > 0
-                      ? ms <= RESV_ARRIVING_MS ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m` : ''
-                      : ` · due ${Math.max(1, Math.floor(Math.abs(ms) / 60000))}m ago`
+                      ? ms <= RESV_ARRIVING_MS ? ` · in ${resvCountdownLabel(ms)}` : ''
+                      : ` · due ${resvCountdownLabel(-ms)} ago`
                     : ''
                   return (
                     <button
@@ -6219,13 +6552,36 @@ function AllOrdersDialog({
                           {r.guestPhone ? ` · ${r.guestPhone}` : ''}
                           {liveTag && (
                             <span className={cn(
-                              'font-bold',
+                              'font-bold tabular-nums',
                               ms <= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-violet-600 dark:text-violet-400',
                             )}>
                               {liveTag}
                             </span>
                           )}
                         </span>
+                        {/* cross-module link mini-chips (user request):
+                            the banquet this booking expanded into + the
+                            in-house stay it belongs to */}
+                        {(r.banquetEvent || r.stay) && (
+                          <span className="mt-1 flex flex-wrap items-center gap-1">
+                            {r.banquetEvent && (
+                              <span
+                                title={`Banquet · ${r.banquetEvent.name} · ${r.banquetEvent.expectedPax} pax (${r.banquetEvent.status})`}
+                                className="inline-flex items-center gap-0.5 rounded-full border border-violet-300 bg-violet-50 px-1.5 py-px text-[9px] font-bold text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300"
+                              >
+                                <UtensilsCrossed className="size-2.5 shrink-0" />Banquet · {r.banquetEvent.expectedPax} pax
+                              </span>
+                            )}
+                            {r.stay && (
+                              <span
+                                title={`In-house stay · ${r.stay.guestName} · ${r.stay.confirmationNo}`}
+                                className="inline-flex items-center gap-0.5 rounded-full border border-emerald-300 bg-emerald-50 px-1.5 py-px text-[9px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                              >
+                                <BedDouble className="size-2.5 shrink-0" />Room {r.stay.roomNumber}
+                              </span>
+                            )}
+                          </span>
+                        )}
                       </span>
                       <span className={cn(
                         'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold capitalize',

@@ -45,7 +45,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   PartyPopper, CalendarDays, Users, MapPin, Search, X, Plus, Trash2, Pencil,
   DollarSign, ClipboardList, ChefHat, Monitor, Printer, Flower2, Utensils,
-  ChevronLeft, ChevronRight, Send, Loader2, CheckCircle2, XCircle, PlayCircle,
+  UtensilsCrossed, ChevronLeft, ChevronRight, Send, Loader2, CheckCircle2, XCircle, PlayCircle,
   Building2, Wallet, ChefHat as KitchenIcon, ClipboardCheck, CalendarClock,
   MoreHorizontal, Eye, Copy, UserCheck, Phone, Mail, UserPlus, CalendarRange,
   Clock, ShieldCheck, MoveRight, BarChart3,
@@ -110,6 +110,17 @@ interface EventItem {
   lastMoveReason?: string | null
   lastMovedAt?: string | null
   lastMovedBy?: string | null
+  // POS origin link (user request): when a restaurant table booking
+  // EXPANDED its pax into this banquet, /api/events enriches the row with
+  // the originating PosReservation (PosReservationBanquet relation)
+  linkedPosBooking?: {
+    reservationId: string
+    tableNumber: number | null
+    guestName: string
+    partySize: number
+    status: string
+    outletId: string
+  } | null
 }
 
 interface EventsResponse {
@@ -675,8 +686,20 @@ function EventsTab({ onCreateBeo }: { onCreateBeo: (e: EventItem) => void }) {
                             <p className="text-[10px] text-muted-foreground">{formatPhone(event.organizerPhone)}</p>
                           )}
                         </TableCell>
-                        {/* Venue */}
-                        <TableCell className="break-words align-top text-[11px] leading-snug">{event.venue ?? '—'}</TableCell>
+                        {/* Venue — violet origin chip beneath when this
+                            banquet expanded from a POS table booking */}
+                        <TableCell className="break-words align-top text-[11px] leading-snug">
+                          <p>{event.venue ?? '—'}</p>
+                          {event.linkedPosBooking && (
+                            <span
+                              title={`Expanded from POS table booking — ${event.linkedPosBooking.guestName} · ${event.linkedPosBooking.partySize} pax · status ${event.linkedPosBooking.status}`}
+                              className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300"
+                            >
+                              <UtensilsCrossed className="size-3" />
+                              POS · T{event.linkedPosBooking.tableNumber ?? '—'}
+                            </span>
+                          )}
+                        </TableCell>
                         {/* Schedule — start on top, end below */}
                         <TableCell className="align-top leading-tight">
                           <p className="text-[11px] font-medium">{fmtDateTime(event.startDate)}</p>
@@ -1603,6 +1626,20 @@ function EventDetailDialog({
             <DetailRow icon={<UserCheck className="size-3.5 text-emerald-600" />} label="CRM" value="Linked to Guest CRM profile" />
           ) : null}
         </div>
+
+        {/* POS origin (user request): this banquet expanded from a POS
+            restaurant table booking — trace back to the table & guest */}
+        {event.linkedPosBooking && (
+          <div className="mt-2">
+            <span
+              title={`Expanded from POS table booking — ${event.linkedPosBooking.guestName} · ${event.linkedPosBooking.partySize} pax · status ${event.linkedPosBooking.status}`}
+              className="inline-flex items-center gap-1 rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300"
+            >
+              <UtensilsCrossed className="size-3" />
+              From POS booking: T{event.linkedPosBooking.tableNumber ?? '—'} · {event.linkedPosBooking.guestName} · {event.linkedPosBooking.partySize} pax
+            </span>
+          </div>
+        )}
 
         <Separator />
 

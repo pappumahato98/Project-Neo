@@ -221,6 +221,26 @@ export interface PosReservation {
   status: string // booked | seated | completed | cancelled | no_show
   notes: string | null
   orderId: string | null
+  // ── cross-module links (user request: table reservations are logically
+  //    linked with the Banquet module and the Front Desk stay) ──
+  /** the banquet this party EXPANDED into when the pax outgrew the table */
+  banquetEvent?: {
+    id: string
+    name: string
+    eventType: string
+    venue: string | null
+    expectedPax: number
+    status: string
+    startDate: string
+  } | null
+  /** the in-house stay the table guest is checked into (room number) */
+  stay?: {
+    reservationId: string
+    confirmationNo: string
+    roomNumber: string
+    guestName: string
+    status: string
+  } | null
 }
 
 // ─── POS settings ─────────────────────────────────────────────────

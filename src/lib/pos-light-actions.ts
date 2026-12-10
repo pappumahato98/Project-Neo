@@ -31,6 +31,11 @@ export const LIGHT_POS_ACTIONS: ReadonlySet<string> = new Set([
   'update_reservation_status',
   'update_reservation',
   'force_take_table',
+  // cross-module links (banquet / front-desk stay) — only the terminal's
+  // reservation rows change
+  'expand_to_banquet',
+  'link_stay',
+  'unlink_stay',
   'transfer_table',
   'transfer_items',
   'move_items',

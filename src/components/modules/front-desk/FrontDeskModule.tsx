@@ -6,6 +6,7 @@ import {
   PlusCircle,
   CalendarDays,
   LogIn,
+  Layers,
   PlaneLanding,
   Users,
   PlaneTakeoff,
@@ -37,6 +38,7 @@ import { WaitlistView } from './WaitlistView'
 import { WakeUpCallsView } from './WakeUpCallsView'
 import { GuestDirectoryView } from './GuestDirectoryView'
 import { GuestLedgerView } from './GuestLedgerView'
+import { GroupCheckInView } from './GroupCheckInView'
 import { RoomRatePostingPage } from './RoomRatePostingPage'
 import { SettlementView } from './SettlementView'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -58,6 +60,7 @@ const SUB_MODULES: Record<string, TabDef> = {
   'new-reservation':{ label: 'New Res.',       icon: PlusCircle },
   reservations:     { label: 'Reservations',   icon: CalendarDays },
   'check-in':       { label: 'Check-In',       icon: LogIn },
+  'group-check-in': { label: 'Group Check-In', icon: Layers },
   arrivals:         { label: 'Arrivals',       icon: PlaneLanding },
   'in-house':       { label: 'In-House',       icon: Users },
   departures:       { label: 'Departures',     icon: PlaneTakeoff },
@@ -286,6 +289,8 @@ function StandardView({ subModule }: { subModule: string }) {
       return <ArrivalsView />
     case 'in-house':
       return <InHouseView />
+    case 'group-check-in':
+      return <GroupCheckInView />
     case 'departures':
       return <DeparturesView />
     case 'folio':

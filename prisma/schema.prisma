@@ -432,6 +432,13 @@ model Reservation {
   poNumber          String?
   notes             String?
   bookedBy          String?
+  // ── group / package-wise check-in (user request: room grouping or
+  //    package-wise check-in for stay) — several rooms checked in together
+  //    share one groupCode; groupName is the human label ("Sharma Wedding
+  //    Block"), packageName the rate package applied ("Family Getaway") ──
+  groupCode         String?
+  groupName         String?
+  packageName       String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -446,6 +453,8 @@ model Reservation {
   guestDocuments GuestDocument[]
   wakeUpCalls    WakeUpCall[]
   posOrders      PosOrder[]
+  // back-relation: POS table bookings linked to this in-house stay
+  posReservations PosReservation[] @relation("PosReservationStay")
 
   @@index([checkIn])
   @@index([checkOut])
@@ -822,6 +831,17 @@ model PosReservation {
   status      String   @default("booked") // booked | seated | completed | cancelled | no_show
   notes       String?
   orderId     String? // POS order created when the party is seated
+  // ── cross-module links (user request: table reservations are logically
+  //    linked with the Banquet module and the Front Desk stay) ──
+  // when a table party EXPANDS its pax into a banquet (10 → 50 pax), the
+  // booking links to the Event it became, and the banquet side can trace
+  // back to the originating table booking
+  banquetEventId   String?
+  banquetEvent     Event?   @relation("PosReservationBanquet", fields: [banquetEventId], references: [id])
+  // the in-house stay the table guest is checked into (Front Desk
+  // Reservation) — the booking popup shows the room number
+  stayReservationId String?
+  stayReservation   Reservation? @relation("PosReservationStay", fields: [stayReservationId], references: [id])
   createdAt   DateTime @default(now())
 
   propertyId String   @default("prop-001")
@@ -1064,6 +1084,9 @@ model Event {
   lastMoveReason  String?
   lastMovedAt     DateTime?
   lastMovedBy     String?
+  // back-relation: POS table bookings that expanded into this banquet
+  // (guest grew the pax and the booking became an Event)
+  posReservations PosReservation[] @relation("PosReservationBanquet")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   propertyId     String   @default("prop-001")

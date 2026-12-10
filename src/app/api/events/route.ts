@@ -37,12 +37,41 @@ async function GETHandler(request: NextRequest) {
 
     const total = await db.event.count({ where })
 
-    const totalRevenue = events.reduce((sum, e) => sum + e.totalRevenue, 0)
-    const totalDepositsPaid = events.reduce((sum, e) => sum + e.depositPaid, 0)
-    const totalDepositsPending = events.reduce((sum, e) => sum + (e.depositAmount - e.depositPaid), 0)
+    // ── POS origin link (user request): a restaurant table booking that
+    //    EXPANDED its pax into a banquet carries the link back to the Event
+    //    (PosReservation.banquetEventId — "PosReservationBanquet" relation).
+    //    One extra query picks up every linked table booking for the events
+    //    on this page, then each event is enriched with its origin ──
+    const linkedReservations = events.length
+      ? await db.posReservation.findMany({
+          where: { propertyId, banquetEventId: { in: events.map((e) => e.id) } },
+          select: { id: true, banquetEventId: true, tableNumber: true, guestName: true, partySize: true, status: true, outletId: true, reservedAt: true },
+        })
+      : []
+
+    const linkByEventId = new Map<string, (typeof linkedReservations)[number]>()
+    for (const r of linkedReservations) {
+      if (r.banquetEventId && !linkByEventId.has(r.banquetEventId)) {
+        linkByEventId.set(r.banquetEventId, r)
+      }
+    }
+
+    const enriched = events.map((e) => {
+      const link = linkByEventId.get(e.id)
+      return {
+        ...e,
+        linkedPosBooking: link
+          ? { reservationId: link.id, tableNumber: link.tableNumber, guestName: link.guestName, partySize: link.partySize, status: link.status, outletId: link.outletId }
+          : null,
+      }
+    })
+
+    const totalRevenue = enriched.reduce((sum, e) => sum + e.totalRevenue, 0)
+    const totalDepositsPaid = enriched.reduce((sum, e) => sum + e.depositPaid, 0)
+    const totalDepositsPending = enriched.reduce((sum, e) => sum + (e.depositAmount - e.depositPaid), 0)
 
     return cachedJson({
-      events,
+      events: enriched,
       total,
       summary: { totalRevenue, totalDepositsPaid, totalDepositsPending },
     }, request, { tier: 'medium' })
