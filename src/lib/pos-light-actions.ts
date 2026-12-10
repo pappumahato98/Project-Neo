@@ -29,6 +29,8 @@ export const LIGHT_POS_ACTIONS: ReadonlySet<string> = new Set([
   'seat_reservation',
   'create_reservation',
   'update_reservation_status',
+  'update_reservation',
+  'force_take_table',
   'transfer_table',
   'transfer_items',
   'move_items',

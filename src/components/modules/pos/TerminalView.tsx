@@ -322,7 +322,15 @@ function QtyBox({
  *  card blinks (resv-arriving) and counts down — the cashier cannot miss
  *  a commitment coming near its time. The commitment stands for the whole
  *  booked slot, so the card stays lit once the time is due too. */
-const RESV_ARRIVING_MS = 30 * 60 * 1000
+const RESV_ARRIVING_MS = 60 * 60 * 1000
+
+/** "Forcefully Take Table" grace window (user request): once the booked
+ *  time is this many minutes OVERDUE and the guest still has not been
+ *  seated, staff can take the committed table back for other guests
+ *  (the booking flips to no-show and the table releases). Before the
+ *  window the card + popup only show the red overdue alert. The server
+ *  re-checks the same gate on the force_take_table action. */
+const RESV_FORCE_TAKE_MS = 30 * 60 * 1000
 
 /** Date → "YYYY-MM-DDTHH:mm" in LOCAL time (the datetime-local input
  *  format — used by the reservation edit form's seed). */
@@ -729,6 +737,32 @@ export function TerminalView({
       .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime()),
     [outletReservations, startOfTodayMs],
   )
+  // EVERY today booking for the outlet, every status — the "All
+  // Reservations" list (user request) answers booked AND seated AND
+  // resolved bookings, unlike todayUpcoming which tracks live commitments
+  const todayAllReservations = React.useMemo(
+    () => outletReservations
+      .filter((r) => new Date(r.reservedAt).getTime() >= startOfTodayMs)
+      .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime()),
+    [outletReservations, startOfTodayMs],
+  )
+  // SEATED bookings by table (user request: "Re. Occupied") — an occupied
+  // table whose party came through a reservation keeps its booking
+  // identity on the card: an all-violet card with a "Re. Occupied" chip
+  // and the booking guest line, instead of a plain amber Occupied.
+  // Latest wins when several seated bookings passed through the table.
+  const seatedResvByTable = React.useMemo(() => {
+    const map = new Map<number, PosReservation>()
+    for (const r of todayAllReservations) {
+      if (r.status === 'seated' && r.tableNumber != null) {
+        const prev = map.get(r.tableNumber)
+        if (!prev || new Date(r.reservedAt).getTime() >= new Date(prev.reservedAt).getTime()) {
+          map.set(r.tableNumber, r)
+        }
+      }
+    }
+    return map
+  }, [todayAllReservations])
 
   /**
    * Live tables for the outlet — PosTable rows annotated with live
@@ -1019,11 +1053,22 @@ export function TerminalView({
     // a reserved table can only open ITS booking's ticket.
     const resv = todayBookedByTable.get(n)
     if (resv) {
-      toast.error(
-        `T${n} is booked — ${resv.guestName || 'Guest'} · ${resv.partySize} pax at ` +
-        `${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` +
-        'Seat them from ⋯ → Book Reservation, or pick another table.',
-      )
+      // 30m+ overdue (user request): the commitment can now be force-taken
+      // — point the cashier straight at the escape hatch instead of the
+      // generic "seat them" line
+      const overdueMs = Date.now() - new Date(resv.reservedAt).getTime()
+      if (overdueMs >= RESV_FORCE_TAKE_MS) {
+        toast.error(
+          `T${n} is ${Math.floor(overdueMs / 60000)}m overdue — ${resv.guestName || 'Guest'} never showed. ` +
+          'Double-click the card and hit "Forcefully Take Table" to free it for other guests.',
+        )
+      } else {
+        toast.error(
+          `T${n} is booked — ${resv.guestName || 'Guest'} · ${resv.partySize} pax at ` +
+          `${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. ` +
+          'Seat them from ⋯ → Book Reservation, or pick another table.',
+        )
+      }
       return
     }
     // out of order — equally blocked until staff re-opens it
@@ -1858,6 +1903,24 @@ export function TerminalView({
     )
   }
 
+  /** "Forcefully Take Table" (user request): a booking 30+ minutes overdue
+   *  with the guest still not seated releases its committed table to other
+   *  guests — the booking flips to no-show, the card stops blinking and the
+   *  floor row goes back to Open. The server re-checks the 30m grace
+   *  window, so a race (guest walks in mid-click) is rejected safely. */
+  function handleForceTakeTable(r: PosReservation) {
+    action.mutate(
+      { action: 'force_take_table', reservationId: r.id },
+      {
+        onSuccess: () =>
+          toast.success(
+            `T${r.tableNumber ?? '—'} taken back — ${r.guestName} marked no-show, table free for other guests`,
+          ),
+        onError: (e: Error) => toast.error(e.message || 'Could not take the table'),
+      },
+    )
+  }
+
   function handleSeatReservation(reservationId: string, tableNumber?: number) {
     action.mutate(
       {
@@ -2278,10 +2341,18 @@ export function TerminalView({
   function handleTableDoubleClick(t: PosTable) {
     // RESERVED card → the booking's detail popup (user request: guest
     // details + amount/billing summary + View / Edit / Cancel / More).
-    // Occupied tables keep the all-orders popup; free tables toast.
+    // A "Re. Occupied" card (an occupied table whose party came through a
+    // booking) opens the SAME popup — its billing rows mirror the table
+    // summary popup. Plain occupied tables keep the all-orders popup;
+    // free tables toast.
     const occ = occupiedByTable.get(t.number)
     if ((!occ || occ.length === 0) && todayBookedByTable.has(t.number)) {
       setResvDetailId(todayBookedByTable.get(t.number)!.id)
+      return
+    }
+    const seatedResv = seatedResvByTable.get(t.number)
+    if (occ && occ.length > 0 && seatedResv) {
+      setResvDetailId(seatedResv.id)
       return
     }
     openTableOrders(t.number)
@@ -2340,6 +2411,12 @@ export function TerminalView({
   function tableStatusMeta(t: PosTable): { label: string; cls: string } {
     const occ = occupiedByTable.get(t.number)
     if (occ && occ.length > 0) {
+      // occupied via a SEATED booking → "Re. Occupied" in violet (user
+      // request): the party came through a reservation, so the card keeps
+      // the booking identity instead of a plain amber Occupied
+      if (seatedResvByTable.has(t.number)) {
+        return { label: 'Re. Occupied', cls: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' }
+      }
       // every bill at the table already served → "Served"
       const allServed = occ.every((o) => o.status === 'served')
       return allServed

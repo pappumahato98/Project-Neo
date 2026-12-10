@@ -847,7 +847,9 @@ function ReservationPanel({
       <section aria-label="New booking">
         <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">New Booking</h4>
         <form onSubmit={submitBooking} className="space-y-2.5">
-          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-3">
+          {/* booking form columns (user request): 1 column on phones, 2
+              columns on tablet AND PC — verified at 390px / 768px / 1280px */}
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-name">
                 Guest name <span className="text-rose-500">*</span>

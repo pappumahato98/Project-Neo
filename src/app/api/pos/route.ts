@@ -29,7 +29,7 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
- *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation
+ *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation · force_take_table
  *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
  *   split_item_qty · transfer_items · move_items (multi-way item moves —
  *     N { fromOrderId, toOrderId, itemIds } in one call: multi-target item
@@ -65,6 +65,12 @@ const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
 /** Statuses that end a ticket's lifecycle — no further edits afterwards. */
 const TERMINAL_STATUSES = ['closed', 'voided', 'refunded', 'cancelled']
+
+/** "Forcefully Take Table" grace window (user request): a booked table
+ *  whose guest has not shown can be taken back for other guests only once
+ *  the booking is this many minutes OVERDUE. Enforced server-side so no
+ *  client can shortcut the commitment. */
+const RESV_FORCE_TAKE_MS = 30 * 60 * 1000
 
 function isTerminal(status: string): boolean {
   return TERMINAL_STATUSES.includes(status)
@@ -3404,6 +3410,37 @@ async function handlePosPost(request: NextRequest) {
         })
       }
       await logActivity(propertyId, reservation.orderId, 'reservation_updated', `${guestName} — booking edited`, postedBy)
+      return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
+    }
+
+    // ── force_take_table (user request: "Forcefully Take Table") ──
+    // A booked reservation 30+ minutes overdue (the guest never showed)
+    // releases its committed table to other guests: the booking flips to
+    // no_show and the floor row goes back to available. The 30-minute
+    // grace window is enforced HERE as well — before it the commitment
+    // stands and the caller gets a " Xm to go" message.
+    if (action === 'force_take_table') {
+      const reservationId = String(body.reservationId ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+      if (reservation.status !== 'booked') return bad('Only booked reservations can be force-taken')
+      const overdueMs = Date.now() - reservation.reservedAt.getTime()
+      if (overdueMs < RESV_FORCE_TAKE_MS) {
+        const toGo = Math.max(1, Math.ceil((RESV_FORCE_TAKE_MS - overdueMs) / 60000))
+        return bad(`The booking is only ${Math.floor(Math.max(0, overdueMs) / 60000)}m overdue — force-take unlocks ${toGo}m after that (30m grace)`)
+      }
+      const updated = await db.posReservation.update({ where: { id: reservationId }, data: { status: 'no_show' } })
+      if (reservation.tableNumber != null) {
+        await releaseTable(propertyId, reservation.outletId, reservation.tableNumber)
+      }
+      await logActivity(
+        propertyId,
+        reservation.orderId,
+        'reservation_force_taken',
+        `T${reservation.tableNumber ?? '—'} taken back — ${reservation.guestName} marked no-show (${Math.floor(overdueMs / 60000)}m overdue)`,
+        postedBy,
+      )
       return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
     }
 
