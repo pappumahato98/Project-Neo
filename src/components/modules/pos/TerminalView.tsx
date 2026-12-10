@@ -29,10 +29,13 @@
  *   │    "Add New Room   │      Take-Away Order" starter button (user request —
  *   │    Service Order" /│      a first OR additional ticket starts from the pre-order
  *   │    "New Take-Away  │      popup). Dine-in: double-click a table to see
- *   │    Order" button   │      ALL its open bills. Mobile stacks the columns
- *   │  · 2nd click on a  │      Table-first with a compact order bar at the
- *   │    table → all its │      module bottom.
- *   │    orders          │      “Generate Bill” opens the LOCKED final-bill settlement
+ *   │    Order" button   │      ALL its open bills; a RESERVED table's
+ *   │  · 2nd click on a  │      double-click opens the BOOKING DETAIL
+ *   │    table → all its │      popup (guest details + billing summary +
+ *   │    orders          │      View / Edit / Cancel / More). Mobile
+ *   │                    │      stacks the columns Table-first with a
+ *   │                    │      compact order bar at the module bottom.
+ *   │                    │      “Generate Bill” opens the LOCKED final-bill settlement
  *   │                    │      (no going backward — the bill settles on that page);
  *   │ Customer Info tab: │      the printable bill preview lives in the ⋯ menu.
  *   │  · Table · Waiter  │
@@ -56,8 +59,10 @@
  * only, user request). A booked table is COMMITTED to its fixed slot
  * (user request): another guest's order cannot open on it — seating
  * happens on the bookings tab, and the table card BLINKS with a live
- * "in Xm" countdown as the slot approaches ("due Xm ago" once overdue).
- * Table cards show the number LEFT and the live status (Open · Occupied
+ * "in Xm" countdown as the slot approaches; once the fixed time is DUE
+ * and the guest is not seated the blink escalates to a RED alert
+ * (resv-overdue + "guest not in" line). Table cards show the number
+ * LEFT and the live status (Open · Occupied
  * · Reserved · Out of Order · Cleaning) RIGHT; "Out of Order" is
  * flipped from Table Layout and equally blocks new orders. The context
  * strip carries an inline waiter picker (the pre-order popup's capture,
@@ -84,7 +89,7 @@ import {
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
-  Check, MonitorSmartphone, MousePointer2, Zap,
+  Check, MonitorSmartphone, MousePointer2, Zap, TriangleAlert, UserX,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -128,7 +133,7 @@ import {
 } from './TicketDialogs'
 import {
   PreOrderSetupDialog, type PreSetupMode, type PreSetupValues,
-  type ReservationCreatePayload, type ReservationStatus,
+  type ReservationCreatePayload, type ReservationUpdatePayload, type ReservationStatus,
 } from './PreOrderSetupDialog'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
@@ -319,6 +324,13 @@ function QtyBox({
  *  booked slot, so the card stays lit once the time is due too. */
 const RESV_ARRIVING_MS = 30 * 60 * 1000
 
+/** Date → "YYYY-MM-DDTHH:mm" in LOCAL time (the datetime-local input
+ *  format — used by the reservation edit form's seed). */
+function toLocalInputValue(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function buildLiveTables(
   allTables: PosTable[],
   outletId: string | undefined,
@@ -345,7 +357,11 @@ function buildLiveTables(
     let status = t.status
     if (occupiedByTable.has(t.number)) status = 'occupied'
     else if (todayBookedByTable.has(t.number)) status = 'reserved'
-    else if (status === 'occupied' || status === 'reserved') status = 'available'
+    // stale 'occupied' (order closed but the row was never released) falls
+    // back to open — but a MANUAL 'reserved' flip (Table Layout cycler)
+    // STAYS reserved (user request: a reserved table must never read as
+    // occupied/open on the card; booking cancel / release clears it)
+    else if (status === 'occupied') status = 'available'
     rows.push({ ...t, status })
   }
   // union in occupied / booked numbers that have no PosTable row so the
@@ -435,6 +451,11 @@ export function TerminalView({
   const [totalsOpen, setTotalsOpen] = React.useState(false)
   // all-orders dialog for one table (double-click / second click opens it)
   const [tableOrdersFor, setTableOrdersFor] = React.useState<number | null>(null)
+  /** the reservation whose detail popup is open (user request: double-click
+   *  a booked table card → guest details + billing summary + view / edit /
+   *  cancel / more). Stores the reservation ID so edits that MOVE the
+   *  booking keep the dialog tracking the right record. */
+  const [resvDetailId, setResvDetailId] = React.useState<string | null>(null)
   // ALL open orders of the outlet — double-click the Table tab, or click it
   // while already active, to browse every open ticket (tables, take-away,
   // room service) in one list
@@ -1823,6 +1844,20 @@ export function TerminalView({
     )
   }
 
+  /** Edit a booked reservation (user request: the double-click popup's
+   *  Edit form — name / phone / pax / fixed time / table / notes). The
+   *  server re-validates table conflicts and flips the floor status when
+   *  the booking moves tables. */
+  function handleUpdateReservation(payload: ReservationUpdatePayload) {
+    action.mutate(
+      { action: 'update_reservation', ...payload },
+      {
+        onSuccess: () => toast.success(`Reservation updated — ${payload.guestName}`),
+        onError: (e: Error) => toast.error(e.message || 'Could not update reservation'),
+      },
+    )
+  }
+
   function handleSeatReservation(reservationId: string, tableNumber?: number) {
     action.mutate(
       {
@@ -2241,6 +2276,14 @@ export function TerminalView({
   }
 
   function handleTableDoubleClick(t: PosTable) {
+    // RESERVED card → the booking's detail popup (user request: guest
+    // details + amount/billing summary + View / Edit / Cancel / More).
+    // Occupied tables keep the all-orders popup; free tables toast.
+    const occ = occupiedByTable.get(t.number)
+    if ((!occ || occ.length === 0) && todayBookedByTable.has(t.number)) {
+      setResvDetailId(todayBookedByTable.get(t.number)!.id)
+      return
+    }
     openTableOrders(t.number)
   }
 
@@ -2772,9 +2815,11 @@ export function TerminalView({
                       const isReserved = !isOccupied && !isOutOfOrder && (!!resv || t.status === 'reserved')
                       const isDirty = !isOccupied && !isReserved && !isOutOfOrder && t.status === 'dirty'
                       // booking countdown (user request): blink + "in Xm"
-                      // inside the arriving window; the commitment keeps
-                      // blinking ("due Xm ago") once the slot is overdue and
-                      // nobody sat
+                      // inside the arriving window; once the fixed time is
+                      // DUE and the guest has not been seated, the card
+                      // escalates to a RED alert blink (resv-overdue) with a
+                      // "guest not in" line — the commitment stands until
+                      // the party is seated or the booking is resolved
                       const msUntil = resv ? new Date(resv.reservedAt).getTime() - nowMs : Number.POSITIVE_INFINITY
                       const arriving = !!resv && !isOccupied && msUntil > 0 && msUntil <= RESV_ARRIVING_MS
                       const dueNow = !!resv && !isOccupied && msUntil <= 0
@@ -2805,7 +2850,7 @@ export function TerminalView({
                               : resv
                                 ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                                 : `Table ${t.number}`)
-                            + '\nDouble-click to see all orders for this table'
+                            + (resv && !isOccupied ? '\nDouble-click for the booking details' : '\nDouble-click to see all orders for this table')
                           }
                           className={cn(
                             'flex w-full min-h-[76px] flex-col rounded-xl border p-2.5 text-left transition-all',
@@ -2822,8 +2867,11 @@ export function TerminalView({
                                       ? 'border-border bg-muted/30 opacity-70'
                                       : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
                             // a today booking nearing its committed time
-                            // BLINKS the whole card (user request)
-                            (arriving || dueNow) && 'resv-arriving',
+                            // BLINKS the whole card (user request); once the
+                            // slot is OVERDUE and nobody sat, the blink
+                            // escalates to the red resv-overdue alert
+                            (arriving && !dueNow) && 'resv-arriving',
+                            dueNow && 'resv-overdue',
                           )}
                         >
                           {/* table number LEFT · live status RIGHT (user
@@ -2854,6 +2902,18 @@ export function TerminalView({
                                 <Timer className="size-3 shrink-0" />
                                 {newest ? elapsedMinutes(newest.createdAt) : 0}m · {fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}
                               </span>
+                              {/* an occupied table that ALSO holds a today
+                                  booking shows the commitment line (user
+                                  request — the card answers "who is this
+                                  table for next", not just "busy") */}
+                              {resv && (
+                                <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                                  <CalendarClock className="size-3 shrink-0" />
+                                  <span className="truncate">
+                                    Next: {resv.guestName} · {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                </span>
+                              )}
                             </span>
                           ) : isReserved && resv ? (
                             <span className="mt-1 block space-y-0.5">
@@ -2876,6 +2936,16 @@ export function TerminalView({
                                   )}
                                 </span>
                               </span>
+                              {/* OVERDUE alert (user request): the fixed time
+                                  arrived and the guest is NOT seated — a red
+                                  "guest not in" line joins the blink so staff
+                                  chase the booking immediately */}
+                              {dueNow && (
+                                <span className="flex items-center gap-1 rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                                  <TriangleAlert className="size-3 shrink-0 animate-pulse" />
+                                  Guest not in — call / chase
+                                </span>
+                              )}
                             </span>
                           ) : null}
                         </button>
@@ -2904,7 +2974,7 @@ export function TerminalView({
                           const ms = new Date(r.reservedAt).getTime() - nowMs
                           const tag = ms > 0 && ms <= RESV_ARRIVING_MS
                             ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m`
-                            : ms <= 0 ? ' · due' : ''
+                            : ms <= 0 ? ` · due ${Math.max(1, Math.floor(Math.abs(ms) / 60000))}m ago` : ''
                           return (
                             <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
                               <CalendarClock className="size-3 shrink-0" />
@@ -4628,6 +4698,32 @@ export function TerminalView({
         onPay={(o) => { setTableOrdersFor(null); setPayOrder(o); setPayOpen(true) }}
       />
 
+      {/* booking detail — DOUBLE-CLICK a reserved table card (user request):
+          the reserved guest's details, the table's amount/billing summary,
+          and the View / Edit / Cancel Reservation / More actions */}
+      <ReservationDetailDialog
+        open={resvDetailId != null}
+        onOpenChange={(v) => { if (!v) setResvDetailId(null) }}
+        reservation={resvDetailId != null ? allReservations.find((r) => r.id === resvDetailId) ?? null : null}
+        tables={liveTables}
+        occupiedByTable={occupiedByTable}
+        todayBookedByTable={todayBookedByTable}
+        nowMs={nowMs}
+        busy={busy}
+        onUpdate={handleUpdateReservation}
+        onUpdateStatus={handleUpdateReservationStatus}
+        onSeat={(id, table) => { setResvDetailId(null); handleSeatReservation(id, table) }}
+        onViewBookings={() => {
+          setResvDetailId(null)
+          // straight to the bookings tab — the ⋯ "Book Reservation" landing
+          setPreSetupTab('resv')
+          setPreSetup('dine_in')
+        }}
+        onOpenOrder={(o) => { setResvDetailId(null); loadTicket(o) }}
+        onPrintOrder={(o) => { setResvDetailId(null); openBillPrint(o, 'bill') }}
+        onPayOrder={(o) => { setResvDetailId(null); setPayOrder(o); setPayOpen(true) }}
+      />
+
       {/* every open order in this outlet — Table tab double-click / re-click */}
       <AllOrdersDialog
         open={allOrdersOpen}
@@ -5267,6 +5363,384 @@ function TableOrdersDialog({
             )
           })}
         </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// ─── Reservation detail dialog (double-click a RESERVED table card) ──
+
+/** The booked table's full picture (user request): the reserved guest's
+ *  details with the live countdown (red "guest not in" alert once the
+ *  fixed time is overdue), the table's amount summary with its running
+ *  billing (per-bill rows + combined total), and the actions — Seat ·
+ *  View · Edit · Cancel Reservation · More (No-Show / table orders). The
+ *  Edit form re-uses the booking fields; the server re-validates table
+ *  conflicts on save. Purely presentational — mutations run in the
+ *  terminal through usePosAction. */
+function ReservationDetailDialog({
+  open, onOpenChange, reservation, tables, occupiedByTable, todayBookedByTable,
+  nowMs, busy, onUpdate, onUpdateStatus, onSeat, onViewBookings,
+  onOpenOrder, onPrintOrder, onPayOrder,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  reservation: PosReservation | null
+  tables: PosTable[]
+  occupiedByTable: Map<number, PosOrder[]>
+  todayBookedByTable: Map<number, PosReservation>
+  nowMs: number
+  busy: boolean
+  onUpdate: (payload: ReservationUpdatePayload) => void
+  onUpdateStatus: (reservationId: string, status: ReservationStatus) => void
+  onSeat: (reservationId: string, tableNumber?: number) => void
+  onViewBookings: () => void
+  onOpenOrder: (order: PosOrder) => void
+  onPrintOrder: (order: PosOrder) => void
+  onPayOrder: (order: PosOrder) => void
+}) {
+  // edit form state — seeded fresh from the reservation whenever the popup
+  // opens (keyed by id so edits that MOVE tables re-seed correctly)
+  const [editing, setEditing] = React.useState(false)
+  const [editName, setEditName] = React.useState('')
+  const [editPhone, setEditPhone] = React.useState('')
+  const [editParty, setEditParty] = React.useState(2)
+  const [editWhen, setEditWhen] = React.useState('')
+  const [editTable, setEditTable] = React.useState('none')
+  const [editNotes, setEditNotes] = React.useState('')
+  const seededId = React.useRef<string | null>(null)
+
+  React.useEffect(() => {
+    if (!open || !reservation) return
+    if (seededId.current !== reservation.id) {
+      seededId.current = reservation.id
+      setEditing(false)
+    }
+    setEditName(reservation.guestName)
+    setEditPhone(reservation.guestPhone ?? '')
+    setEditParty(reservation.partySize)
+    setEditWhen(toLocalInputValue(new Date(reservation.reservedAt)))
+    setEditTable(reservation.tableNumber != null ? String(reservation.tableNumber) : 'none')
+    setEditNotes(reservation.notes ?? '')
+  }, [open, reservation])
+
+  if (!reservation) return null
+
+  const tableNumber = reservation.tableNumber
+  const orders = tableNumber != null ? occupiedByTable.get(tableNumber) ?? [] : []
+  const sorted = [...orders].sort((a, b) =>
+    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  const combined = sorted.reduce((s, o) => s + o.totalAmount, 0)
+  const msUntil = new Date(reservation.reservedAt).getTime() - nowMs
+  const arriving = reservation.status === 'booked' && msUntil > 0 && msUntil <= RESV_ARRIVING_MS
+  const overdue = reservation.status === 'booked' && msUntil <= 0
+
+  // Edit-form table options: the booking's own table + free tables (not
+  // occupied, no other booking, not out of order) — moving the commitment
+  // is a first-class edit
+  const editableTables = tables.filter(
+    (t) =>
+      t.number === tableNumber ||
+      (
+        !occupiedByTable.has(t.number) &&
+        !todayBookedByTable.has(t.number) &&
+        t.status !== 'out_of_order' &&
+        t.status !== 'reserved'
+      ),
+  )
+
+  function submitEdit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (!reservation) return
+    const name = editName.trim()
+    if (!name) { toast.error('Guest name is required'); return }
+    const party = Math.floor(Number(editParty) || 0)
+    if (party < 1) { toast.error('Party size must be at least 1'); return }
+    const when = new Date(editWhen)
+    if (Number.isNaN(when.getTime())) { toast.error('Pick a date and time'); return }
+    onUpdate({
+      reservationId: reservation.id,
+      guestName: name,
+      guestPhone: editPhone.trim() || undefined,
+      partySize: party,
+      reservedAt: when.toISOString(),
+      tableNumber: editTable !== 'none' ? Number(editTable) : undefined,
+      notes: editNotes.trim() || undefined,
+    })
+    setEditing(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) { onOpenChange(false); setEditing(false) } }}>
+      <DialogContent className="sm:max-w-md md:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
+            <CalendarClock className="size-4 text-violet-600" />
+            {tableNumber != null ? `T${tableNumber}` : 'Table —'} · {reservation.guestName}
+            <span className={cn(
+              'rounded-full px-2 py-0.5 text-[10px] font-bold capitalize',
+              reservation.status === 'booked' && 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+              reservation.status === 'seated' && 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+              reservation.status === 'cancelled' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+              reservation.status === 'no_show' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+              reservation.status === 'completed' && 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+            )}>
+              {reservation.status.replace('_', ' ')}
+            </span>
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Reserved booking{tableNumber != null ? ` for table T${tableNumber}` : ''} — details, billing summary and actions.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!editing ? (
+          <>
+            {/* ── guest details + live countdown ── */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="col-span-2 rounded-xl border border-border bg-muted/30 p-2.5 sm:col-span-3">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-[13px] font-bold text-foreground">{reservation.guestName}</span>
+                  <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                    <Users className="size-3" />{reservation.partySize} pax
+                  </span>
+                  {reservation.guestPhone && (
+                    <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                      <Phone className="size-3" />{reservation.guestPhone}
+                    </span>
+                  )}
+                  <span className="flex items-center gap-0.5 text-[11px] font-semibold text-violet-600 dark:text-violet-400">
+                    <CalendarClock className="size-3" />
+                    {new Date(reservation.reservedAt).toLocaleString([], {
+                      weekday: 'short', hour: '2-digit', minute: '2-digit',
+                    })}
+                  </span>
+                </p>
+                {/* live countdown — "in Xm" inside the window, a red
+                    "guest not in" alert once the fixed time is overdue */}
+                {reservation.status === 'booked' && (arriving || overdue) && (
+                  <p className={cn(
+                    'mt-1.5 flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold',
+                    overdue
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                      : 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+                  )}>
+                    <TriangleAlert className={cn('size-3.5 shrink-0', overdue && 'animate-pulse')} />
+                    {overdue
+                      ? `Guest not in — due ${Math.max(1, Math.floor(Math.abs(msUntil) / 60000))}m ago. Call / chase the booking.`
+                      : `Arriving in ${Math.max(1, Math.ceil(msUntil / 60000))}m.`}
+                  </p>
+                )}
+                {reservation.notes && (
+                  <p className="mt-1 text-[11px] italic text-muted-foreground">{reservation.notes}</p>
+                )}
+              </div>
+            </div>
+
+            {/* ── amount summary with billing ── */}
+            <section aria-label="Table amount summary">
+              <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Amount summary · billing
+              </h4>
+              {sorted.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+                  No bill yet — the party has not been seated. Seat them to open their ticket.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {sorted.map((o) => {
+                    const badge = queueBadge(o.status)
+                    return (
+                      <div key={o.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-sm">
+                        <button
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          onClick={() => onOpenOrder(o)}
+                          title="Open this ticket"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-semibold text-foreground">
+                              {o.billNo ?? 'Unbilled'} · {o.guestName || 'Walk-in'}
+                            </span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
+                            </span>
+                          </span>
+                          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
+                            {badge.label}
+                          </span>
+                        </button>
+                        <button
+                          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          aria-label={`Print bill ${o.billNo ?? ''}`}
+                          title="Print bill"
+                          onClick={() => onPrintOrder(o)}
+                        >
+                          <ReceiptText className="size-4" />
+                        </button>
+                        <button
+                          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          aria-label={`Take payment for ${o.billNo ?? ''}`}
+                          title="Take payment"
+                          onClick={() => onPayOrder(o)}
+                        >
+                          <Banknote className="size-4" />
+                        </button>
+                      </div>
+                    )
+                  })}
+                  <p className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs font-bold">
+                    <span className="text-muted-foreground">
+                      {sorted.length > 1 ? `${sorted.length} bills combined` : 'Bill total'}
+                    </span>
+                    <span className="text-foreground">{fmt(combined)}</span>
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* ── actions — Seat · View · Edit · Cancel Reservation · More ── */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                className="gap-1 bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                disabled={busy || reservation.status !== 'booked'}
+                onClick={() => onSeat(reservation.id, reservation.tableNumber ?? undefined)}
+              >
+                <Users className="size-3.5" /> Seat
+              </Button>
+              <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={onViewBookings}>
+                <BookOpen className="size-3.5" /> View
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-xs"
+                disabled={busy || reservation.status !== 'booked'}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="size-3.5" /> Edit
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 text-xs text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                disabled={busy || reservation.status !== 'booked'}
+                onClick={() => { onUpdateStatus(reservation.id, 'cancelled'); onOpenChange(false) }}
+              >
+                <X className="size-3.5" /> Cancel Reservation
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" variant="ghost" className="gap-1 text-xs" disabled={busy}>
+                    More <ChevronDown className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    disabled={busy || reservation.status !== 'booked'}
+                    onClick={() => { onUpdateStatus(reservation.id, 'no_show'); onOpenChange(false) }}
+                  >
+                    <UserX className="size-3.5" /> No-Show
+                  </DropdownMenuItem>
+                  {sorted.length > 0 && tableNumber != null && (
+                    <DropdownMenuItem onClick={() => { onOpenOrder(sorted[0]); }}>
+                      <ReceiptText className="size-3.5" /> Open table orders
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </>
+        ) : (
+          /* ── EDIT FORM (user request) — name / phone / pax / fixed time /
+                table / notes, saved through the update_reservation action ── */
+          <form onSubmit={submitEdit} className="space-y-2.5">
+            <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="resv-edit-name">
+                  Guest name <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="resv-edit-name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="resv-edit-phone">Phone</Label>
+                <Input
+                  id="resv-edit-phone"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="98…"
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="resv-edit-party">
+                  Party size <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="resv-edit-party"
+                  type="number"
+                  min={1}
+                  value={editParty}
+                  onChange={(e) => setEditParty(Number(e.target.value) || 0)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="resv-edit-when">
+                  Date &amp; time <span className="text-rose-500">*</span>
+                </Label>
+                <Input
+                  id="resv-edit-when"
+                  type="datetime-local"
+                  value={editWhen}
+                  onChange={(e) => setEditWhen(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Table</Label>
+                <Select value={editTable} onValueChange={setEditTable} disabled={busy}>
+                  <SelectTrigger className="h-8 text-xs" aria-label="Table for booking">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {editableTables.length === 0 && (
+                      <SelectItem value="none">Not assigned</SelectItem>
+                    )}
+                    {editableTables.map((t) => (
+                      <SelectItem key={t.id} value={String(t.number)}>
+                        T{t.number} · {t.seats} seats{t.number === tableNumber ? ' · current' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="resv-edit-notes">Notes</Label>
+                <Input
+                  id="resv-edit-notes"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Birthday, high chair…"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" size="sm" variant="ghost" className="text-xs" onClick={() => setEditing(false)}>
+                Discard changes
+              </Button>
+              <Button type="submit" size="sm" className="gap-1 bg-violet-600 text-xs text-white hover:bg-violet-700" disabled={busy}>
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                Save changes
+              </Button>
+            </div>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   )

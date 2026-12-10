@@ -29,7 +29,7 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
- *   print_kot · create_reservation · update_reservation_status · seat_reservation
+ *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation
  *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
  *   split_item_qty · transfer_items · move_items (multi-way item moves —
  *     N { fromOrderId, toOrderId, itemIds } in one call: multi-target item
@@ -3321,6 +3321,89 @@ async function handlePosPost(request: NextRequest) {
         await releaseTable(propertyId, reservation.outletId, reservation.tableNumber)
       }
       await logActivity(propertyId, updated.orderId, `reservation_${status}`, `${updated.guestName} → ${status}`, postedBy)
+      return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
+    }
+
+    // ── update_reservation (edit a booked reservation — user request:
+    //    guest details / time / table / notes are editable from the
+    //    double-click reservation popup) ──
+    if (action === 'update_reservation') {
+      const reservationId = String(body.reservationId ?? '')
+      if (!reservationId) return bad('reservationId is required')
+      const reservation = await db.posReservation.findFirst({ where: { id: reservationId, propertyId } })
+      if (!reservation) return bad('Reservation not found', 404)
+      if (reservation.status !== 'booked') return bad('Only booked reservations can be edited')
+
+      const guestName = body.guestName != null ? String(body.guestName).trim() : reservation.guestName
+      if (!guestName) return bad('Guest name cannot be empty')
+      const partySize = body.partySize != null
+        ? Math.max(1, Math.floor(Number(body.partySize) || 1))
+        : reservation.partySize
+      let reservedAt = reservation.reservedAt
+      if (body.reservedAt != null && String(body.reservedAt) !== '') {
+        const d = new Date(String(body.reservedAt))
+        if (Number.isNaN(d.getTime())) return bad('Invalid reservedAt date')
+        reservedAt = d
+      }
+      // table move — the new table must be free: no other booking, no open bill
+      let tableNumber = reservation.tableNumber
+      if (body.tableNumber !== undefined) {
+        if (body.tableNumber == null || String(body.tableNumber) === '') {
+          tableNumber = null
+        } else {
+          const n = Number(body.tableNumber)
+          if (!Number.isInteger(n) || n < 1) return bad('Invalid tableNumber')
+          if (n !== reservation.tableNumber) {
+            const clash = await db.posReservation.findFirst({
+              where: {
+                propertyId,
+                outletId: reservation.outletId,
+                tableNumber: n,
+                status: 'booked',
+                id: { not: reservationId },
+              },
+            })
+            if (clash) return bad(`T${n} already holds a booking — ${clash.guestName}`)
+            const openOrder = await db.posOrder.findFirst({
+              where: {
+                propertyId,
+                outletId: reservation.outletId,
+                tableNumber: n,
+                status: { notIn: TERMINAL_STATUSES },
+              },
+            })
+            if (openOrder) return bad(`T${n} is occupied right now`)
+          }
+          tableNumber = n
+        }
+      }
+      const updated = await db.posReservation.update({
+        where: { id: reservationId },
+        data: {
+          guestName,
+          guestPhone: body.guestPhone !== undefined
+            ? (body.guestPhone ? String(body.guestPhone) : null)
+            : reservation.guestPhone,
+          partySize,
+          reservedAt,
+          tableNumber,
+          notes: body.notes !== undefined
+            ? (body.notes ? String(body.notes) : null)
+            : reservation.notes,
+        },
+      })
+      // flip the floor status when the booking moved tables: the old
+      // table releases, the new one commits
+      if (reservation.tableNumber != null && reservation.tableNumber !== tableNumber) {
+        await releaseTable(propertyId, reservation.outletId, reservation.tableNumber)
+      }
+      if (tableNumber != null && tableNumber !== reservation.tableNumber) {
+        await db.posTable.updateMany({
+          where: { propertyId, outletId: reservation.outletId, number: tableNumber },
+          data: { status: 'reserved' },
+        })
+      }
+      await logActivity(propertyId, reservation.orderId, 'reservation_updated', `${guestName} — booking edited`, postedBy)
       return NextResponse.json({ reservation: updated }, { headers: NO_STORE })
     }
 

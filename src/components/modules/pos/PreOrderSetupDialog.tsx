@@ -85,6 +85,20 @@ export interface ReservationCreatePayload {
   notes?: string
 }
 
+/** Edit payload (user request: the double-click reservation popup edits a
+ *  booked reservation — name / phone / pax / time / table / notes). Only
+ *  'booked' reservations are editable; the server re-validates table
+ *  conflicts (another booking / an open bill on the new table). */
+export interface ReservationUpdatePayload {
+  reservationId: string
+  guestName: string
+  guestPhone?: string
+  partySize: number
+  reservedAt: string // ISO
+  tableNumber?: number
+  notes?: string
+}
+
 export type ReservationStatus = 'booked' | 'seated' | 'completed' | 'cancelled' | 'no_show'
 
 /** Nepali phone: 9–10 digits, or leading "+" for international (same rule
@@ -522,7 +536,11 @@ export function PreOrderSetupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn(isDineIn ? 'sm:max-w-lg' : 'sm:max-w-md')}>
+      <DialogContent className={cn(
+        // responsive width (user request): phones keep the near-full-width
+        // default, tablets get lg, PC gets 2xl for the two-tab workspace
+        isDineIn ? 'sm:max-w-lg md:max-w-xl lg:max-w-2xl' : 'sm:max-w-md',
+      )}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
@@ -538,11 +556,11 @@ export function PreOrderSetupDialog({
               tabs). The violet badge carries the outlet's today-count. ── */
           <Tabs value={tab} onValueChange={(v) => setTab(v as 'tables' | 'resv')}>
             <TabsList className="grid h-9 w-full grid-cols-2 rounded-lg">
-              <TabsTrigger value="tables" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px]">
+              <TabsTrigger value="tables" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px] md:text-[13px]">
                 <Armchair className="size-3.5 shrink-0 text-blue-600" />
                 <span className="truncate">Dine-in Tables</span>
               </TabsTrigger>
-              <TabsTrigger value="resv" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px]">
+              <TabsTrigger value="resv" className="min-w-0 gap-1 text-[11px] font-semibold sm:gap-1.5 sm:text-[12px] md:text-[13px]">
                 <CalendarClock className="size-3.5 shrink-0 text-violet-600" />
                 <span className="truncate">Table Reservation</span>
                 {resvTodayCount > 0 && (
@@ -666,6 +684,16 @@ function ReservationPanel({
   // new bookings only offer tables that are free right now (available / dirty)
   const bookableTables = outletTables.filter((t) => t.status === 'available' || t.status === 'dirty')
 
+  // TABLE PICK AT FIRST BOOKING (user request): the selector PRE-SELECTS
+  // the first free table so every booking carries its committed table —
+  // the countdown, the blink and the other-guest block all key off it.
+  // "Not assigned" only remains as the no-free-tables fallback.
+  function seedFormTable() {
+    setFormTable(bookableTables.length > 0 ? String(bookableTables[0].number) : 'none')
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useEffect(seedFormTable, [])
+
   const startOfToday = new Date()
   startOfToday.setHours(0, 0, 0, 0)
   const upcoming = reservations
@@ -691,6 +719,12 @@ function ReservationPanel({
     if (party < 1) { toast.error('Party size must be at least 1'); return }
     const when = new Date(formWhen)
     if (Number.isNaN(when.getTime())) { toast.error('Pick a date and time'); return }
+    // the booking must COMMIT a table while free ones exist (user request —
+    // "Not assigned" is only the fallback when the floor is full)
+    if (formTable === 'none' && bookableTables.length > 0) {
+      toast.error('Pick a table for the booking')
+      return
+    }
     onCreate({
       outletId,
       guestName: formName.trim(),
@@ -702,7 +736,8 @@ function ReservationPanel({
     })
     // reset for the next booking — the panel stays open for back-to-back entries
     setFormName(''); setFormPhone(''); setFormParty(2)
-    setFormWhen(defaultReservationDateTime()); setFormTable('none'); setFormNotes('')
+    setFormWhen(defaultReservationDateTime()); setFormNotes('')
+    seedFormTable()
   }
 
   return (
@@ -812,7 +847,7 @@ function ReservationPanel({
       <section aria-label="New booking">
         <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">New Booking</h4>
         <form onSubmit={submitBooking} className="space-y-2.5">
-          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-name">
                 Guest name <span className="text-rose-500">*</span>
@@ -861,13 +896,17 @@ function ReservationPanel({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Table (optional)</Label>
+              <Label className="text-xs">
+                Table {bookableTables.length > 0 && <span className="text-rose-500">*</span>}
+              </Label>
               <Select value={formTable} onValueChange={setFormTable} disabled={busy}>
                 <SelectTrigger className="h-8 text-xs" aria-label="Table for booking">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Not assigned</SelectItem>
+                  {bookableTables.length === 0 && (
+                    <SelectItem value="none">Not assigned — no free tables</SelectItem>
+                  )}
                   {bookableTables.map((t) => (
                     <SelectItem key={t.id} value={String(t.number)}>
                       T{t.number} · {t.seats} seats{t.status === 'dirty' ? ' · dirty' : ''}

@@ -234,8 +234,20 @@
 .resv-arriving {
   animation: resv-arriving 1.6s ease-in-out infinite;
 }
+/* OVERDUE commitment (user request): the booked slot's fixed time has
+   arrived and the guest is NOT seated — the card escalates to a
+   stronger RED alert blink so staff chase the booking. Reduced-motion
+   safe. */
+@keyframes resv-overdue {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); border-color: rgba(244, 63, 94, 0.45); }
+  50% { box-shadow: 0 0 16px 4px rgba(244, 63, 94, 0.75); border-color: rgba(244, 63, 94, 0.95); }
+}
+.resv-overdue {
+  animation: resv-overdue 1s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .resv-arriving { animation: none; }
+  .resv-overdue { animation: none; }
 }
 
 /* ─── Custom Scrollbar ─── */
