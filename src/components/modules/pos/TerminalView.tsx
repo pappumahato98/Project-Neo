@@ -90,6 +90,7 @@ import {
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
   Check, MonitorSmartphone, MousePointer2, Zap, TriangleAlert, UserX,
+  Hand, CalendarCheck, CalendarRange, Hourglass,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -468,6 +469,11 @@ export function TerminalView({
   // while already active, to browse every open ticket (tables, take-away,
   // room service) in one list
   const [allOrdersOpen, setAllOrdersOpen] = React.useState(false)
+  // landing tab for the All-orders dialog (user request: "All
+  // Reservations" opens it on the Reservation page; every open trigger
+  // sets it explicitly — ⋯ → All Orders lands on "all", the booking
+  // popup's "All Reservations" button lands on "reserved")
+  const [allOrdersTab, setAllOrdersTab] = React.useState<'all' | 'open' | 'occupied' | 'reserved' | 'oos'>('all')
   // Table Layout dialog (three-dots menu → Table Layout)
   const [tableLayoutOpen, setTableLayoutOpen] = React.useState(false)
   // quick-add waiter dialog ('+' beside the Waiter picker)
@@ -2900,6 +2906,18 @@ export function TerminalView({
                       const msUntil = resv ? new Date(resv.reservedAt).getTime() - nowMs : Number.POSITIVE_INFINITY
                       const arriving = !!resv && !isOccupied && msUntil > 0 && msUntil <= RESV_ARRIVING_MS
                       const dueNow = !!resv && !isOccupied && msUntil <= 0
+                      // "Re. Occupied" (user request): an occupied table whose
+                      // party came through a SEATED booking keeps the
+                      // reservation identity — an all-violet card with the
+                      // booking guest line
+                      const seatedResv = seatedResvByTable.get(t.number)
+                      const isResvOccupied = isOccupied && !!seatedResv
+                      // "Forcefully Take Table" (user request): 30+ minutes
+                      // overdue and the guest still not seated — the card
+                      // grows the red take-back button (before that the red
+                      // overdue blink alone stands)
+                      const overdueMs = dueNow ? Math.abs(msUntil) : 0
+                      const forceReady = dueNow && overdueMs >= RESV_FORCE_TAKE_MS
                       const selected = orderType === 'dine_in' && activeTable === t.number
                       const newest = isOccupied && occ ? occ[occ.length - 1] : null
                       const pax = isOccupied && occ ? occ.reduce((m, o) => Math.max(m, o.guestCount), 0) : 0
@@ -2915,27 +2933,48 @@ export function TerminalView({
                            shown on the floor plan any more (user request) —
                            the card carries the number, the live status and
                            the occupancy; the Table Layout dialog keeps the
-                           full registry with attributes */
-                        <button
+                           full registry with attributes.
+                           role=button (not a real <button>) so the card can
+                           carry the nested "Forcefully Take Table" button
+                           without invalid HTML nesting. */
+                        <div
                           key={t.id}
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={selected}
                           onClick={() => handleTableClick(t)}
                           onDoubleClick={() => handleTableDoubleClick(t)}
-                          aria-pressed={selected}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              handleTableClick(t)
+                            }
+                          }}
                           title={
                             (isOccupied && occ
                               ? occ.map((o) => `${o.billNo ?? o.id.slice(-6)} · ${fmt(o.totalAmount)}${o.serverName ? ` · ${o.serverName}` : ''}`).join('\n')
+                                + (seatedResv ? `\nBooking: ${seatedResv.guestName} (seated)` : '')
                               : resv
                                 ? `${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                                 : `Table ${t.number}`)
-                            + (resv && !isOccupied ? '\nDouble-click for the booking details' : '\nDouble-click to see all orders for this table')
+                            + (resv && !isOccupied
+                                ? '\nDouble-click for the booking details'
+                                : isResvOccupied
+                                  ? '\nDouble-click for the booking details'
+                                  : '\nDouble-click to see all orders for this table')
                           }
                           className={cn(
-                            'flex w-full min-h-[76px] flex-col rounded-xl border p-2.5 text-left transition-all',
+                            'flex w-full min-h-[76px] flex-col cursor-pointer rounded-xl border p-2.5 text-left transition-all',
                             selected
                               ? // selection glow — unmistakable pre-order feedback
                                 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/60 shadow-[0_0_16px_-2px_rgba(59,130,246,0.55)] dark:bg-blue-950/40'
                               : isOccupied
-                                ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
+                                ? // Re. Occupied (user request): the party came
+                                  // through a booking — the card stays ALL
+                                  // violet instead of the amber Occupied
+                                  isResvOccupied
+                                  ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
+                                  : 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
                                 : isOutOfOrder
                                   ? 'border-rose-300 bg-rose-50/60 dark:border-rose-800 dark:bg-rose-950/30'
                                   : isReserved
@@ -2965,10 +3004,27 @@ export function TerminalView({
 
                           {isOccupied && occ ? (
                             <span className="mt-1 block space-y-0.5">
-                              <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              <span className={cn(
+                                'flex items-center gap-1 text-[11px] font-semibold',
+                                isResvOccupied
+                                  ? 'text-violet-700 dark:text-violet-300'
+                                  : 'text-amber-700 dark:text-amber-300',
+                              )}>
                                 <Users className="size-3 shrink-0" /> Pax {pax}
                                 {occ.length > 1 && <span className="opacity-70">· {occ.length} bills</span>}
                               </span>
+                              {/* Re. Occupied (user request): this table's
+                                  party came through a booking — the violet
+                                  "Re:" line keeps that identity on the
+                                  card while the bills run */}
+                              {seatedResv && (
+                                <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                                  <CalendarCheck className="size-3 shrink-0" />
+                                  <span className="truncate">
+                                    Re: {seatedResv.guestName}
+                                  </span>
+                                </span>
+                              )}
                               {servingWaiters.length > 0 && (
                                 <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                                   <ConciergeBell className="size-3 shrink-0" />
@@ -3023,9 +3079,29 @@ export function TerminalView({
                                   Guest not in — call / chase
                                 </span>
                               )}
+                              {/* FORCEFULLY TAKE TABLE (user request): 30+
+                                  minutes overdue and the guest never showed
+                                  — the committed table can go back to other
+                                  guests. stopPropagation keeps the card
+                                  click / double-click from firing. */}
+                              {forceReady && (
+                                <span className="mt-1 block">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(e) => { e.stopPropagation(); e.preventDefault(); handleForceTakeTable(resv) }}
+                                    onDoubleClick={(e) => { e.stopPropagation(); e.preventDefault() }}
+                                    className="flex w-full items-center justify-center gap-1 rounded-md bg-rose-600 px-1.5 py-1 text-[10px] font-bold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                                    title={`Guest ${Math.floor(overdueMs / 60000)}m overdue — mark ${resv.guestName} no-show and free T${t.number} for other guests`}
+                                  >
+                                    <Hand className="size-3 shrink-0" />
+                                    Forcefully Take Table
+                                  </button>
+                                </span>
+                              )}
                             </span>
                           ) : null}
-                        </button>
+                        </div>
                       )
                     })}
                   </div>
@@ -3930,7 +4006,7 @@ export function TerminalView({
                 >
                   <BookOpen className="size-4" /> Open Order
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setAllOrdersOpen(true)}>
+                <DropdownMenuItem onClick={() => { setAllOrdersTab('all'); setAllOrdersOpen(true) }}>
                   <LayoutPanelLeft className="size-4" /> All Orders
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -4790,6 +4866,12 @@ export function TerminalView({
         onUpdate={handleUpdateReservation}
         onUpdateStatus={handleUpdateReservationStatus}
         onSeat={(id, table) => { setResvDetailId(null); handleSeatReservation(id, table) }}
+        onForceTake={(r) => handleForceTakeTable(r)}
+        onViewAllReservations={() => {
+          setResvDetailId(null)
+          setAllOrdersTab('reserved')
+          setAllOrdersOpen(true)
+        }}
         onViewBookings={() => {
           setResvDetailId(null)
           // straight to the bookings tab — the ⋯ "Book Reservation" landing
@@ -4807,12 +4889,16 @@ export function TerminalView({
         onOpenChange={setAllOrdersOpen}
         orders={openOrders.filter((o) => o.outletId === outlet?.id)}
         tables={liveTables}
-        reservations={todayUpcoming}
+        reservations={todayAllReservations}
         inHouseGuests={inHouseGuests}
+        nowMs={nowMs}
+        tab={allOrdersTab}
+        onTabChange={setAllOrdersTab}
         onOpen={(o) => { loadTicket(o); setAllOrdersOpen(false) }}
         onPrint={(o) => { setAllOrdersOpen(false); openBillPrint(o, 'bill') }}
         onPay={(o) => { setAllOrdersOpen(false); setPayOrder(o); setPayOpen(true) }}
         onPickTable={(n) => { setAllOrdersOpen(false); selectTable(n) }}
+        onPickReservation={(id) => { setAllOrdersOpen(false); setResvDetailId(id) }}
       />
 
       {/* floor-plan layout manager — three-dots → Table Layout */}
@@ -5360,6 +5446,63 @@ async function apiFetchMutate(url: string, body: Record<string, unknown>) {
 // ─── Table Orders dialog (double-click / second click on a table) ──
 
 /**
+ * ONE bill row — the exact "table summary" row shared by the table-orders
+ * popup AND the reservation detail popup's billing section (user request:
+ * the reservation popup's item orders render 1:1 like the table summary
+ * rows of the other table pop-up and can never drift apart — same sizes,
+ * same structure, same stable createdAt-desc order).
+ */
+function OrderBillRow({
+  o, onOpen, onPrint, onPay,
+}: {
+  o: PosOrder
+  onOpen: (order: PosOrder) => void
+  onPrint: (order: PosOrder) => void
+  onPay: (order: PosOrder) => void
+}) {
+  const badge = queueBadge(o.status)
+  return (
+    <div className="flex min-h-16 items-center gap-2.5 rounded-xl border border-border bg-card p-3 shadow-sm">
+      <button
+        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        onClick={() => onOpen(o)}
+        title="Open this ticket"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold text-foreground">
+            {o.billNo ?? 'Unbilled'} · {o.guestName || 'Walk-in'}
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
+          </span>
+        </span>
+        <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
+          {badge.label}
+        </span>
+      </button>
+      <div className="flex shrink-0 items-center gap-0.5">
+        <button
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label={`Print bill ${o.billNo ?? ''}`}
+          title="Print bill"
+          onClick={() => onPrint(o)}
+        >
+          <ReceiptText className="size-4" />
+        </button>
+        <button
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label={`Take payment for ${o.billNo ?? ''}`}
+          title="Take payment"
+          onClick={() => onPay(o)}
+        >
+          <Banknote className="size-4" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
  * Every open bill sitting at one table. Opens on table double-click or on a
  * second click of the already-active table — replacing the old "All Orders"
  * toolbar button with a per-table view (the search box covers take-away /
@@ -5394,51 +5537,9 @@ function TableOrdersDialog({
         </DialogHeader>
 
         <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-          {sorted.map((o) => {
-            const badge = queueBadge(o.status)
-            return (
-              <div
-                key={o.id}
-                className="flex min-h-16 items-center gap-2.5 rounded-xl border border-border bg-card p-3 shadow-sm"
-              >
-                <button
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  onClick={() => onOpen(o)}
-                  title="Open this ticket"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-foreground">
-                      {o.billNo ?? 'Unbilled'} · {o.guestName || 'Walk-in'}
-                    </span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
-                    </span>
-                  </span>
-                  <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
-                    {badge.label}
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    aria-label={`Print bill ${o.billNo ?? ''}`}
-                    title="Print bill"
-                    onClick={() => onPrint(o)}
-                  >
-                    <ReceiptText className="size-4" />
-                  </button>
-                  <button
-                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    aria-label={`Take payment for ${o.billNo ?? ''}`}
-                    title="Take payment"
-                    onClick={() => onPay(o)}
-                  >
-                    <Banknote className="size-4" />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+          {sorted.map((o) => (
+            <OrderBillRow key={o.id} o={o} onOpen={onOpen} onPrint={onPrint} onPay={onPay} />
+          ))}
         </div>
       </DialogContent>
     </Dialog>
@@ -5450,15 +5551,17 @@ function TableOrdersDialog({
 /** The booked table's full picture (user request): the reserved guest's
  *  details with the live countdown (red "guest not in" alert once the
  *  fixed time is overdue), the table's amount summary with its running
- *  billing (per-bill rows + combined total), and the actions — Seat ·
- *  View · Edit · Cancel Reservation · More (No-Show / table orders). The
- *  Edit form re-uses the booking fields; the server re-validates table
- *  conflicts on save. Purely presentational — mutations run in the
- *  terminal through usePosAction. */
+ *  billing (the SAME shared bill rows as the table-orders popup, user
+ *  request — item orders never drift from the table summary), and the
+ *  actions — Seat · View · All Reservations · Edit · Cancel Reservation ·
+ *  Forcefully Take Table (30m+ overdue only) · More (No-Show / table
+ *  orders). The Edit form re-uses the booking fields; the server
+ *  re-validates table conflicts on save. Purely presentational —
+ *  mutations run in the terminal through usePosAction. */
 function ReservationDetailDialog({
   open, onOpenChange, reservation, tables, occupiedByTable, todayBookedByTable,
-  nowMs, busy, onUpdate, onUpdateStatus, onSeat, onViewBookings,
-  onOpenOrder, onPrintOrder, onPayOrder,
+  nowMs, busy, onUpdate, onUpdateStatus, onSeat, onViewBookings, onForceTake,
+  onViewAllReservations, onOpenOrder, onPrintOrder, onPayOrder,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -5472,6 +5575,8 @@ function ReservationDetailDialog({
   onUpdateStatus: (reservationId: string, status: ReservationStatus) => void
   onSeat: (reservationId: string, tableNumber?: number) => void
   onViewBookings: () => void
+  onForceTake: (reservation: PosReservation) => void
+  onViewAllReservations: () => void
   onOpenOrder: (order: PosOrder) => void
   onPrintOrder: (order: PosOrder) => void
   onPayOrder: (order: PosOrder) => void
@@ -5511,6 +5616,12 @@ function ReservationDetailDialog({
   const msUntil = new Date(reservation.reservedAt).getTime() - nowMs
   const arriving = reservation.status === 'booked' && msUntil > 0 && msUntil <= RESV_ARRIVING_MS
   const overdue = reservation.status === 'booked' && msUntil <= 0
+  // "Forcefully Take Table" gate (user request): the booked slot must be
+  // 30+ minutes OVERDUE before the committed table can be taken back for
+  // other guests — before that the popup only counts down to the unlock
+  const overdueMs = overdue ? Math.abs(msUntil) : 0
+  const forceReady = overdue && overdueMs >= RESV_FORCE_TAKE_MS
+  const forceInM = Math.max(1, Math.ceil((RESV_FORCE_TAKE_MS - overdueMs) / 60000))
 
   // Edit-form table options: the booking's own table + free tables (not
   // occupied, no other booking, not out of order) — moving the commitment
@@ -5557,7 +5668,9 @@ function ReservationDetailDialog({
             <span className={cn(
               'rounded-full px-2 py-0.5 text-[10px] font-bold capitalize',
               reservation.status === 'booked' && 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-              reservation.status === 'seated' && 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+              // seated = "Re. Occupied" — violet, matching the all-violet
+              // card the table carries while the booking's party runs its bill
+              reservation.status === 'seated' && 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
               reservation.status === 'cancelled' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
               reservation.status === 'no_show' && 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
               reservation.status === 'completed' && 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
@@ -5613,7 +5726,10 @@ function ReservationDetailDialog({
               </div>
             </div>
 
-            {/* ── amount summary with billing ── */}
+            {/* ── amount summary with billing — the SAME shared bill rows
+                as the table-orders popup (user request: the reservation
+                popup's item orders match the table summary 1:1 and keep
+                their stable createdAt-desc order) ── */}
             <section aria-label="Table amount summary">
               <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Amount summary · billing
@@ -5624,46 +5740,15 @@ function ReservationDetailDialog({
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  {sorted.map((o) => {
-                    const badge = queueBadge(o.status)
-                    return (
-                      <div key={o.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-sm">
-                        <button
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          onClick={() => onOpenOrder(o)}
-                          title="Open this ticket"
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[12px] font-semibold text-foreground">
-                              {o.billNo ?? 'Unbilled'} · {o.guestName || 'Walk-in'}
-                            </span>
-                            <span className="block truncate text-[10px] text-muted-foreground">
-                              {o.items.length} item{o.items.length === 1 ? '' : 's'} · {fmt(o.totalAmount)} · {elapsedMinutes(o.createdAt)}m
-                            </span>
-                          </span>
-                          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', badge.cls)}>
-                            {badge.label}
-                          </span>
-                        </button>
-                        <button
-                          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          aria-label={`Print bill ${o.billNo ?? ''}`}
-                          title="Print bill"
-                          onClick={() => onPrintOrder(o)}
-                        >
-                          <ReceiptText className="size-4" />
-                        </button>
-                        <button
-                          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          aria-label={`Take payment for ${o.billNo ?? ''}`}
-                          title="Take payment"
-                          onClick={() => onPayOrder(o)}
-                        >
-                          <Banknote className="size-4" />
-                        </button>
-                      </div>
-                    )
-                  })}
+                  {sorted.map((o) => (
+                    <OrderBillRow
+                      key={o.id}
+                      o={o}
+                      onOpen={onOpenOrder}
+                      onPrint={onPrintOrder}
+                      onPay={onPayOrder}
+                    />
+                  ))}
                   <p className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs font-bold">
                     <span className="text-muted-foreground">
                       {sorted.length > 1 ? `${sorted.length} bills combined` : 'Bill total'}
@@ -5674,7 +5759,26 @@ function ReservationDetailDialog({
               )}
             </section>
 
-            {/* ── actions — Seat · View · Edit · Cancel Reservation · More ── */}
+            {/* ── force-take eligibility (user request): once the booked slot
+                is 30+ minutes overdue the committed table can be taken
+                back for other guests; before that the popup counts down to
+                the unlock ── */}
+            {reservation.status === 'booked' && overdue && (
+              <p className={cn(
+                'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
+                forceReady
+                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                  : 'bg-muted text-muted-foreground',
+              )}>
+                <Hourglass className="size-3.5 shrink-0" />
+                {forceReady
+                  ? `Booking ${Math.floor(overdueMs / 60000)}m overdue — the table can be taken back for other guests.`
+                  : `Force-take unlocks ${forceInM}m after the booked time (currently ${Math.floor(overdueMs / 60000)}m overdue).`}
+              </p>
+            )}
+
+            {/* ── actions — Seat · View · All Reservations · Edit · Cancel
+                Reservation · Forcefully Take Table · More ── */}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -5686,6 +5790,11 @@ function ReservationDetailDialog({
               </Button>
               <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={onViewBookings}>
                 <BookOpen className="size-3.5" /> View
+              </Button>
+              {/* ALL RESERVATIONS (user request) — every table's bookings for
+                  the outlet, every status, in one list */}
+              <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={onViewAllReservations}>
+                <CalendarRange className="size-3.5" /> All Reservations
               </Button>
               <Button
                 size="sm"
@@ -5704,6 +5813,20 @@ function ReservationDetailDialog({
                 onClick={() => { onUpdateStatus(reservation.id, 'cancelled'); onOpenChange(false) }}
               >
                 <X className="size-3.5" /> Cancel Reservation
+              </Button>
+              {/* FORCEFULLY TAKE TABLE (user request) — visible with the
+                  unlock countdown in its tooltip; enabled only once the
+                  booking is 30+ minutes overdue */}
+              <Button
+                size="sm"
+                className="gap-1 bg-rose-600 text-xs text-white hover:bg-rose-700"
+                disabled={busy || !forceReady}
+                title={forceReady
+                  ? `Mark ${reservation.guestName} no-show and free T${tableNumber ?? '—'} for other guests`
+                  : `Unlocks ${forceInM}m after the booked time (currently ${Math.floor(overdueMs / 60000)}m overdue)`}
+                onClick={() => { onForceTake(reservation); onOpenChange(false) }}
+              >
+                <Hand className="size-3.5" /> Forcefully Take Table
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -5825,15 +5948,26 @@ function ReservationDetailDialog({
 
 // ─── All Orders dialog (Table tab double-click) ─────────────
 
+/** Status chip for the All-Reservations rows — "seated" carries the
+ *  violet "Re. Occupied" identity like the floor card (user request). */
+const ALL_RESV_CHIP: Record<string, string> = {
+  booked: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  seated: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+  completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  cancelled: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+  no_show: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+}
+
 /**
  * Floor overview with filter pages — opens on a DOUBLE-CLICK of the
  * "Table" tab. Pages: All Orders (default — every open ticket: dine-in,
  * take-away, room service), Open (free tables), Occupied (tables with
- * running bills), Reservation (today's bookings) and Out of Service
- * (tables pulled from the floor — cleaning / maintenance).
+ * running bills), All Reservations (today's bookings, every status) and
+ * Out of Service (tables pulled from the floor — cleaning / maintenance).
  */
 function AllOrdersDialog({
-  open, onOpenChange, orders, tables, reservations, inHouseGuests, onOpen, onPrint, onPay, onPickTable,
+  open, onOpenChange, orders, tables, reservations, inHouseGuests, nowMs,
+  tab, onTabChange, onOpen, onPrint, onPay, onPickTable, onPickReservation,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
@@ -5841,10 +5975,17 @@ function AllOrdersDialog({
   tables: PosTable[]
   reservations: PosReservation[]
   inHouseGuests: InHouseGuest[]
+  nowMs: number
+  /** the ACTIVE page (user request: "All Reservations" opens the dialog on
+   *  the Reservation page) — fully controlled by the caller, which sets
+   *  the landing tab on every open trigger, so no internal reset state */
+  tab: 'all' | 'open' | 'occupied' | 'reserved' | 'oos'
+  onTabChange: (tab: 'all' | 'open' | 'occupied' | 'reserved' | 'oos') => void
   onOpen: (order: PosOrder) => void
   onPrint: (order: PosOrder) => void
   onPay: (order: PosOrder) => void
   onPickTable: (tableNumber: number) => void
+  onPickReservation?: (reservationId: string) => void
 }) {
   const sorted = [...orders].sort((a, b) =>
     new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
@@ -5858,7 +5999,6 @@ function AllOrdersDialog({
   const openTables = tables.filter((t) =>
     !ordersByTable.has(t.number) && t.status !== 'reserved' && t.status !== 'dirty')
   const occupiedTables = tables.filter((t) => ordersByTable.has(t.number))
-  const reservedTables = tables.filter((t) => t.status === 'reserved')
   const oosTables = tables.filter((t) => t.status === 'dirty')
 
   // roomy cards — the dialog is 2xl wide and every row is a proper card
@@ -5959,7 +6099,7 @@ function AllOrdersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="all" className="gap-3">
+        <Tabs value={tab} onValueChange={(v) => onTabChange(v as typeof tab)} className="gap-3">
           <TabsList className="h-auto w-full justify-start gap-1 bg-muted/40 p-1">
             <TabsTrigger value="all" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
               All Orders
@@ -5974,8 +6114,10 @@ function AllOrdersDialog({
               <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold leading-none text-white">{occupiedTables.length}</span>
             </TabsTrigger>
             <TabsTrigger value="reserved" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
-              Reservation
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">{reservedTables.length}</span>
+              {/* every today booking, every status — the badge counts the
+                  list below it, not the floor rows (user request) */}
+              All Reservations
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-violet-500 px-1 text-[9px] font-bold leading-none text-white">{reservations.length}</span>
             </TabsTrigger>
             <TabsTrigger value="oos" className="gap-1 rounded-lg px-2.5 text-[11px] font-semibold">
               Out of Service
@@ -6042,33 +6184,58 @@ function AllOrdersDialog({
             </div>
           </TabsContent>
 
-          {/* page 4 — today's table reservations */}
+          {/* page 4 — ALL today table reservations (user request: "All
+              Reservations" — every booking, every status; a row opens the
+              booking's detail popup) */}
           <TabsContent value="reserved" className="mt-0">
             <div className={gridCls}>
               {[...reservations]
                 .sort((a, b) => new Date(a.reservedAt).getTime() - new Date(b.reservedAt).getTime())
-                .map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-sm"
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                      <CalendarClock className="size-5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-semibold text-foreground">
-                        {r.tableNumber != null ? `T${r.tableNumber} · ` : ''}{r.guestName}
+                .map((r) => {
+                  // live countdown / due tag — matches the blinking card
+                  const ms = new Date(r.reservedAt).getTime() - nowMs
+                  const liveTag = r.status === 'booked'
+                    ? ms > 0
+                      ? ms <= RESV_ARRIVING_MS ? ` · in ${Math.max(1, Math.ceil(ms / 60000))}m` : ''
+                      : ` · due ${Math.max(1, Math.floor(Math.abs(ms) / 60000))}m ago`
+                    : ''
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onPickReservation?.(r.id)}
+                      title="Open the booking details"
+                      className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm transition-colors hover:border-violet-300 hover:bg-muted/40"
+                    >
+                      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                        <CalendarClock className="size-5" />
                       </span>
-                      <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
-                        {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.partySize} pax
-                        {r.guestPhone ? ` · ${r.guestPhone}` : ''}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-semibold text-foreground">
+                          {r.tableNumber != null ? `T${r.tableNumber} · ` : ''}{r.guestName}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                          {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.partySize} pax
+                          {r.guestPhone ? ` · ${r.guestPhone}` : ''}
+                          {liveTag && (
+                            <span className={cn(
+                              'font-bold',
+                              ms <= 0 ? 'text-rose-600 dark:text-rose-400' : 'text-violet-600 dark:text-violet-400',
+                            )}>
+                              {liveTag}
+                            </span>
+                          )}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                      {r.status}
-                    </span>
-                  </div>
-                ))}
+                      <span className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold capitalize',
+                        ALL_RESV_CHIP[r.status] ?? 'bg-muted text-muted-foreground',
+                      )}>
+                        {r.status === 'seated' ? 'Re. Occupied' : r.status.replace('_', ' ')}
+                      </span>
+                    </button>
+                  )
+                })}
               {reservations.length === 0 && (
                 <p className={cn(emptyCls, 'sm:col-span-2')}>No reservations for this outlet</p>
               )}

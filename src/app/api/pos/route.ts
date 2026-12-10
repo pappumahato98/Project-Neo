@@ -3278,6 +3278,36 @@ async function handlePosPost(request: NextRequest) {
 
       const partySize = Math.max(1, Math.floor(Number(body.partySize ?? 2)) || 2)
       const tableNumber = body.tableNumber != null && String(body.tableNumber) !== '' ? Number(body.tableNumber) : null
+      // table conflict validation (double-booking guard): a committed
+      // table must be free — no other booked reservation, no open bill,
+      // not out of order. Without this, back-to-back bookings from the
+      // panel's pre-selected table could silently land on the SAME table
+      // (the pre-select re-seeds from live data, but the first moments
+      // after a booking race the refetch).
+      if (tableNumber != null && Number.isFinite(tableNumber)) {
+        const clash = await db.posReservation.findFirst({
+          where: {
+            propertyId,
+            outletId,
+            tableNumber,
+            status: 'booked',
+          },
+        })
+        if (clash) return bad(`T${tableNumber} already holds a booking — ${clash.guestName}`)
+        const openOrder = await db.posOrder.findFirst({
+          where: {
+            propertyId,
+            outletId,
+            tableNumber,
+            status: { notIn: TERMINAL_STATUSES },
+          },
+        })
+        if (openOrder) return bad(`T${tableNumber} is occupied right now`)
+        const ooo = await db.posTable.findFirst({
+          where: { propertyId, outletId, number: tableNumber, status: 'out_of_order' },
+        })
+        if (ooo) return bad(`T${tableNumber} is out of order`)
+      }
       const reservation = await db.posReservation.create({
         data: {
           propertyId,

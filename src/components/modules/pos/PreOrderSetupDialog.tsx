@@ -694,6 +694,16 @@ function ReservationPanel({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(seedFormTable, [])
 
+  // keep the pre-select HONEST (double-booking guard): this panel stays
+  // open for back-to-back bookings, and the table committed a moment ago
+  // flips to 'reserved' in the live data — a stale pre-select must not
+  // offer it again. The effective value is derived at render so the very
+  // next booking re-seeds to the next free table without an effect race.
+  const effectiveFormTable =
+    formTable !== 'none' && !bookableTables.some((t) => String(t.number) === formTable)
+      ? (bookableTables.length > 0 ? String(bookableTables[0].number) : 'none')
+      : formTable
+
   const startOfToday = new Date()
   startOfToday.setHours(0, 0, 0, 0)
   const upcoming = reservations
@@ -721,7 +731,7 @@ function ReservationPanel({
     if (Number.isNaN(when.getTime())) { toast.error('Pick a date and time'); return }
     // the booking must COMMIT a table while free ones exist (user request —
     // "Not assigned" is only the fallback when the floor is full)
-    if (formTable === 'none' && bookableTables.length > 0) {
+    if (effectiveFormTable === 'none' && bookableTables.length > 0) {
       toast.error('Pick a table for the booking')
       return
     }
@@ -731,7 +741,7 @@ function ReservationPanel({
       guestPhone: formPhone.trim() || undefined,
       partySize: party,
       reservedAt: when.toISOString(),
-      tableNumber: formTable !== 'none' ? Number(formTable) : undefined,
+      tableNumber: effectiveFormTable !== 'none' ? Number(effectiveFormTable) : undefined,
       notes: formNotes.trim() || undefined,
     })
     // reset for the next booking — the panel stays open for back-to-back entries
@@ -901,7 +911,7 @@ function ReservationPanel({
               <Label className="text-xs">
                 Table {bookableTables.length > 0 && <span className="text-rose-500">*</span>}
               </Label>
-              <Select value={formTable} onValueChange={setFormTable} disabled={busy}>
+              <Select value={effectiveFormTable} onValueChange={setFormTable} disabled={busy}>
                 <SelectTrigger className="h-8 text-xs" aria-label="Table for booking">
                   <SelectValue />
                 </SelectTrigger>
