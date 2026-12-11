@@ -103,7 +103,7 @@ function PreviewBox({ label, children, className }: {
   className?: string
 }) {
   return (
-    <div className={cn('rounded-lg border border-border/60 bg-muted/30 p-3', className)}>
+    <div className={cn('rounded-lg bg-muted/40 p-3', className)}>
       {label && <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">{label}</p>}
       <div className="space-y-1">{children}</div>
     </div>
@@ -136,7 +136,7 @@ function CollapsibleSection({ title, icon: Icon, children, defaultOpen = false }
     <div>
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center justify-between w-full py-2 group"
+        className="flex items-center justify-between w-full py-2 group rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <div className="flex items-center gap-2">
           {Icon && <Icon className="size-4 text-muted-foreground" />}
@@ -271,7 +271,7 @@ export function NepalStandardsTab() {
   const currentFYShort = React.useMemo(() => getNepalFiscalYearShort(), [])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* ═══ 1. CURRENT DATE/TIME STATUS ═══ */}
       <Card>
         <CardHeader className="pb-3">
@@ -288,7 +288,7 @@ export function NepalStandardsTab() {
             <InfoRow icon={Calendar} label="Today (Nepali)" value={bsNow ? formatBSDateNepali(bsNow) : '—'} />
             <InfoRow icon={Clock} label="Current Time" value={`${formatTime(now)} / ${formatTimeDevanagari(now)}`} />
           </div>
-          <Separator />
+          <Separator className="ml-7" />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <InfoRow icon={Landmark} label="Fiscal Year (BS)" value={currentFY} />
             <InfoRow icon={Globe2} label="FY Short" value={currentFYShort} />
@@ -314,7 +314,7 @@ export function NepalStandardsTab() {
             checked={ns.dualCalendar}
             onCheckedChange={(v) => updateNS({ dualCalendar: v })}
           />
-          <Separator />
+          <Separator className="ml-7" />
           <SettingRow
             icon={Globe2}
             label="Date Prefix Style"
@@ -335,7 +335,7 @@ export function NepalStandardsTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-7" />
           <PreviewBox label="Live Preview — Today's Date">
             <DatePreviewRow label="AD Only" value={formatDateAD(now)} />
             <DatePreviewRow label="BS Only" value={formatDateBS(now)} />
@@ -364,7 +364,7 @@ export function NepalStandardsTab() {
             <InfoRow icon={Landmark} label="Currency Code" value={CURRENCY.code} />
             <InfoRow icon={Landmark} label="Currency Name" value={CURRENCY.name} />
           </div>
-          <Separator />
+          <Separator className="ml-7" />
           <SettingRow
             icon={Percent}
             label="Currency Display Style"
@@ -384,7 +384,7 @@ export function NepalStandardsTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-7" />
           <SettingRow
             icon={Calculator}
             label="Preview Amount"
@@ -431,7 +431,7 @@ export function NepalStandardsTab() {
             checked={ns.autoTaxRules}
             onCheckedChange={(v) => updateNS({ autoTaxRules: v })}
           />
-          <Separator />
+          <Separator className="ml-7" />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <SettingRow icon={Landmark} label="Tourism Fee / Night" description="Per-night tourism levy">
               <div className="flex items-center gap-1.5">
@@ -458,11 +458,11 @@ export function NepalStandardsTab() {
               </div>
             </SettingRow>
           </div>
-          <Separator />
+          <Separator className="ml-7" />
 
           {/* TDS Reference Table */}
           <CollapsibleSection title="TDS Rate Reference (Nepal Government)" icon={Percent} defaultOpen={false}>
-            <div className="rounded-lg border border-border/60 overflow-hidden">
+            <div className="rounded-lg overflow-hidden">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-muted/50">
@@ -470,7 +470,7 @@ export function NepalStandardsTab() {
                     <th className="text-right px-3 py-2 font-medium">TDS Rate</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/40">
+                <tbody className="divide-y divide-border/80">
                   {Object.entries(NEPAL_TDS_RATES).map(([key, rate]) => (
                     <tr key={key} className="hover:bg-muted/20">
                       <td className="px-3 py-1.5 capitalize">{key.replace(/([A-Z])/g, ' $1').trim()}</td>
@@ -481,7 +481,7 @@ export function NepalStandardsTab() {
               </table>
             </div>
           </CollapsibleSection>
-          <Separator />
+          <Separator className="ml-7" />
 
           {/* Tax Calculator */}
           <div className="space-y-2">
@@ -498,7 +498,7 @@ export function NepalStandardsTab() {
                 min="0"
               />
             </SettingRow>
-            <div className="rounded-lg bg-muted/30 border border-border/60 p-3 space-y-1.5">
+            <div className="rounded-lg bg-muted/40 p-3 space-y-1.5">
               <div className="flex justify-between text-xs">
                 <span className="text-muted-foreground">Base Amount</span>
                 <span className="font-mono">{formatNPR(taxResult.base)}</span>
@@ -550,9 +550,9 @@ export function NepalStandardsTab() {
             checked={ns.holidayAlerts}
             onCheckedChange={(v) => updateNS({ holidayAlerts: v })}
           />
-          <Separator />
+          <Separator className="ml-7" />
           <CollapsibleSection title={`All Public Holidays (${NEPAL_PROVINCES.length > 0 ? '21' : '20'} days)`} icon={Bell} defaultOpen={false}>
-            <div className="rounded-lg border border-border/60 overflow-hidden max-h-72 overflow-y-auto">
+            <div className="rounded-lg overflow-hidden max-h-72 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-muted/90 backdrop-blur-sm">
                   <tr>
@@ -561,7 +561,7 @@ export function NepalStandardsTab() {
                     <th className="text-left px-3 py-2 font-medium">English</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/40">
+                <tbody className="divide-y divide-border/80">
                   {getNepaliHolidays(bsNow?.year ?? 2082).map((h, i) => (
                     <tr key={i} className="hover:bg-muted/20">
                       <td className="px-3 py-1.5 font-mono">
@@ -575,7 +575,7 @@ export function NepalStandardsTab() {
               </table>
             </div>
           </CollapsibleSection>
-          <Separator />
+          <Separator className="ml-7" />
           <PreviewBox label="BS Month Lengths (Current Year)">
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
@@ -589,7 +589,7 @@ export function NepalStandardsTab() {
             </div>
             {bsNow && (
               <div className="flex items-center gap-2 mt-2">
-                <Badge variant="outline" className="text-[10px]">
+                <Badge variant="secondary" className="text-[10px]">
                   {isBsLeapYear(bsNow.year) ? '366 days (Leap)' : '365 days'}
                 </Badge>
                 <span className="text-[10px] text-muted-foreground">
@@ -745,7 +745,7 @@ export function NepalStandardsTab() {
                   {phoneResult.valid ? 'Valid Nepal Number' : 'Invalid Nepal Number'}
                 </span>
                 {phoneResult.valid && (
-                  <Badge variant="outline" className="text-[10px] capitalize">
+                  <Badge variant="secondary" className="text-[10px] capitalize">
                     {phoneResult.type}
                   </Badge>
                 )}
@@ -835,7 +835,7 @@ export function NepalStandardsTab() {
             <InfoRow icon={MapPin} label="Total Provinces" value="7" />
             <InfoRow icon={MapPin} label="Total Districts" value="77" />
           </div>
-          <Separator />
+          <Separator className="ml-7" />
           <SettingRow icon={MapPin} label="Select Province" description="View districts within a province">
             <Select value={selectedProvince} onValueChange={setSelectedProvince}>
               <SelectTrigger className="w-44 h-8 text-xs">
@@ -859,13 +859,13 @@ export function NepalStandardsTab() {
                 <MapPin className="size-3" />
                 <span>Capital: {NEPAL_PROVINCES.find(p => p.name === selectedProvince)?.capital ?? '—'}</span>
               </div>
-              <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
+              <div className="rounded-lg bg-muted/40 p-3">
                 <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-2">
                   Districts ({districts.length})
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {districts.map((d, i) => (
-                    <Badge key={i} variant="outline" className="text-[10px] font-normal">
+                    <Badge key={i} variant="secondary" className="text-[10px] font-normal">
                       {typeof d === 'string' ? d : d.name}
                     </Badge>
                   ))}
@@ -914,7 +914,7 @@ export function NepalStandardsTab() {
             checked={ns.foreignGuestRegistration}
             onCheckedChange={(v) => updateNS({ foreignGuestRegistration: v })}
           />
-          <Separator />
+          <Separator className="ml-7" />
           <div className="rounded-lg bg-muted/50 p-3">
             <div className="flex items-start gap-2">
               <Info className="size-4 text-muted-foreground mt-0.5 shrink-0" />
@@ -953,7 +953,7 @@ export function NepalStandardsTab() {
             <InfoRow icon={MapPin} label="Districts" value="77" />
             <InfoRow icon={Percent} label="TDS Categories" value={String(Object.keys(NEPAL_TDS_RATES).length)} />
           </div>
-          <Separator />
+          <Separator className="ml-7" />
           <PreviewBox label="Nepali Months Reference">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (

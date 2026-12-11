@@ -58,7 +58,8 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
+  /* zinc-50 page — groups separate from the surface (white cards), not lines */
+  --background: oklch(0.985 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -74,7 +75,9 @@
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
-  --input: oklch(0.75 0.1 240);
+  /* input outlines are the one border that stays — kept solid and dark
+     enough to clear 3:1 against the white card surface */
+  --input: oklch(0.55 0.08 240);
   --ring: oklch(0.5 0.15 250);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -134,8 +137,10 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(0.6 0.12 250 / 25%);
+  /* remaining dividers sit at 8% white — nearly invisible hairlines */
+  --border: oklch(1 0 0 / 8%);
+  /* solid (no alpha) so the outline clears 3:1 against the zinc-900 card */
+  --input: oklch(0.62 0.1 250);
   --ring: oklch(0.6 0.15 250);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -148,7 +153,7 @@
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: oklch(1 0 0 / 8%);
   --sidebar-ring: oklch(0.6 0.15 250);
 
   /* ─── Hotel Role Colors (Dark Mode — lighter) ─── */

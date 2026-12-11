@@ -57,7 +57,8 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "hover:bg-muted/40 data-[state=selected]:bg-muted border-b border-border/50 transition-colors group-[.table-zebra]:even:bg-muted/20",
+        // horizontal row hairlines only (6-8%); never vertical column lines
+        "hover:bg-muted/40 data-[state=selected]:bg-muted border-b border-border/80 transition-colors group-[.table-zebra]:even:bg-muted/20",
         className
       )}
       {...props}

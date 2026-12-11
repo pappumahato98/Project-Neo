@@ -337,7 +337,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={LogOut} label="Default Check-Out" description="Standard guest departure time">
             <Select
               value={checkOut}
@@ -353,7 +353,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={MoonStar} label="Night Audit Time" description="When the daily night audit runs">
             <Select
               value={nightAudit}
@@ -400,7 +400,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Globe} label="Timezone" description="Business operating timezone">
             <Select
               value={preferences.timezone}
@@ -530,7 +530,7 @@ function DisplayTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Coins} label="Currency" description="Default currency for all amounts">
             <Select
               value={preferences.currency}
@@ -551,7 +551,7 @@ function DisplayTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={MonitorSmartphone}
             label="Compact Mode"
@@ -674,7 +674,7 @@ function NotificationsTab() {
             onCheckedChange={(v) => handleToggle('checkInReminders', v)}
             disabled={!masterEnabled}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={LogOut}
             label="Check-out Reminders"
@@ -683,7 +683,7 @@ function NotificationsTab() {
             onCheckedChange={(v) => handleToggle('checkOutReminders', v)}
             disabled={!masterEnabled}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={AlertTriangle}
             label="Overbooking Alerts"
@@ -692,7 +692,7 @@ function NotificationsTab() {
             onCheckedChange={(v) => handleToggle('overbookingAlerts', v)}
             disabled={!masterEnabled}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={Package}
             label="Low Stock Alerts"
@@ -701,7 +701,7 @@ function NotificationsTab() {
             onCheckedChange={(v) => handleToggle('lowStockAlerts', v)}
             disabled={!masterEnabled}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={CreditCard}
             label="Payment Received"
@@ -710,7 +710,7 @@ function NotificationsTab() {
             onCheckedChange={(v) => handleToggle('paymentReceived', v)}
             disabled={!masterEnabled}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={MoonStar}
             label="Night Audit Alert"
@@ -778,7 +778,7 @@ function SecurityTab() {
           <Separator />
           <div className="flex items-center justify-between py-1">
             <span className="text-xs text-muted-foreground">Role</span>
-            <Badge variant="outline" className="text-[10px] capitalize">
+            <Badge variant="secondary" className="text-[10px] capitalize">
               {user?.role}
             </Badge>
           </div>
@@ -848,7 +848,7 @@ function SecurityTab() {
               toast.info('Two-Factor Authentication is coming soon!')
             }} disabled />
           </div>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Timer} label="Auto Logout" description="Automatically sign out after inactivity">
             <Select
               value={autoLogout}
@@ -943,7 +943,7 @@ function AboutTab() {
           <Separator />
           <div className="flex items-center justify-between py-1">
             <span className="text-xs text-muted-foreground">License</span>
-            <Badge variant="outline" className="text-[10px]">Property Management System</Badge>
+            <Badge variant="secondary" className="text-[10px]">Property Management System</Badge>
           </div>
           <Separator />
           <div className="flex items-center justify-between py-1">

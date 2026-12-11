@@ -127,6 +127,10 @@ function SectionHeader({
   )
 }
 
+// Dividers between setting rows start at the text label (ml-11 = 44px =
+// size-8 icon + gap-3), never at the leading icon column; their color comes
+// from the ~8% --border token. Separators between icon-less InfoRows stay
+// full-width, and groups themselves are separated by space + surface only.
 function SettingRow({
   icon: Icon, label, description, children,
 }: {
@@ -174,7 +178,7 @@ function InfoRow({ label, value, badge }: {
     <div className="flex items-center justify-between py-2">
       <span className="text-xs text-muted-foreground">{label}</span>
       {badge ? (
-        <Badge variant="outline" className="text-[10px] capitalize">{value as React.ReactNode}</Badge>
+        <Badge variant="secondary" className="text-[10px] capitalize">{value as React.ReactNode}</Badge>
       ) : (
         <span className="text-sm font-medium">{value as React.ReactNode}</span>
       )}
@@ -247,7 +251,7 @@ function GeneralTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Property Switcher — for admin & super users only */}
       {showPropSwitch && properties.length > 1 && (
         <Card>
@@ -255,13 +259,13 @@ function GeneralTab() {
             <SectionHeader icon={Building2} title="Switch Property" description="Select a different property to manage" />
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50/50 p-2.5">
+            <div className="flex items-center gap-3 rounded-lg bg-amber-50/50 dark:bg-amber-950/20 p-2.5">
               <Building2 className="h-5 w-5 text-amber-600" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium">{activeProperty.name}</p>
                 <p className="text-xs text-muted-foreground">{activeProperty.city} • {activeProperty.code}</p>
               </div>
-              <Badge variant="outline" className="border-amber-200 bg-amber-100 text-amber-700 text-[10px]">
+              <Badge variant="secondary" className="bg-amber-100 text-amber-700 text-[10px]">
                 Active
               </Badge>
             </div>
@@ -372,7 +376,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={LogOut} label="Default Check-Out" description="Standard guest departure time">
             <Select value={checkOut} onValueChange={async (v) => { setCheckOut(v); await handleSaveField('defaultCheckOut', v) }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -383,7 +387,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={MoonStar} label="Night Audit Time" description="When the daily night audit runs">
             <Select value={nightAudit} onValueChange={async (v) => { setNightAudit(v); await handleSaveField('nightAuditTime', v) }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -414,7 +418,7 @@ function GeneralTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Globe} label="Timezone" description="Business operating timezone">
             <Select value={preferences.timezone} onValueChange={(v) => { updatePreferences({ timezone: v }); toast.success('Timezone updated') }}>
               <SelectTrigger className="w-40 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -446,7 +450,7 @@ function DisplayTab() {
   React.useEffect(() => setMounted(true), [])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Theme */}
       <Card>
         <CardHeader className="pb-3">
@@ -508,7 +512,7 @@ function DisplayTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Coins} label="Currency" description="Default currency for all amounts">
             <Select value={preferences.currency} onValueChange={(v) => { updatePreferences({ currency: v }); toast.success('Currency updated') }}>
               <SelectTrigger className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -521,7 +525,7 @@ function DisplayTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={MonitorSmartphone} label="Compact Mode"
             description="Reduce spacing in tables and lists for denser view"
@@ -560,7 +564,7 @@ function DisplayTab() {
               </Button>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           {/* module-row click behaviour (user request): single click navigates
               without expanding; the group only expands on a double-click or a
               click on its drop-down chevron. The classic expanding click can
@@ -615,7 +619,7 @@ function TaxFeesTab() {
   }, [settings.taxRate, settings.serviceCharge, settings.tourismTax])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Tax Configuration */}
       <Card>
         <CardHeader className="pb-3">
@@ -635,7 +639,7 @@ function TaxFeesTab() {
               <span className="text-xs text-muted-foreground">%</span>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={CircleDollarSign} label="Service Charge" description="Additional service charge applied to guest folios">
             <div className="flex items-center gap-1.5">
               <Input
@@ -649,7 +653,7 @@ function TaxFeesTab() {
               <span className="text-xs text-muted-foreground">%</span>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Landmark} label="Tourism / Local Tax" description="Local government tourism levy per night">
             <div className="flex items-center gap-1.5">
               <Input
@@ -737,7 +741,7 @@ function BookingPoliciesTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Cancellation Policy */}
       <Card>
         <CardHeader className="pb-3">
@@ -751,9 +755,9 @@ function BookingPoliciesTab() {
                 <button
                   key={p.value}
                   className={cn(
-                    'flex flex-col items-start rounded-lg border p-3 text-left transition-all',
+                    'flex flex-col items-start rounded-lg border border-transparent p-3 text-left transition-all',
                     cancelPolicy === p.value
-                      ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30 ring-1 ring-amber-500/20'
+                      ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30'
                       : 'hover:bg-muted/50'
                   )}
                   onClick={() => { setCancelPolicy(p.value); handleSave('cancellationPolicy', p.value) }}
@@ -805,7 +809,7 @@ function BookingPoliciesTab() {
           >
             <Switch checked={guaranteeRequired} onCheckedChange={(v) => { setGuaranteeRequired(v); handleSave('guaranteeRequired', v) }} />
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow
             icon={CreditCard}
             label="Deposit Required"
@@ -815,7 +819,7 @@ function BookingPoliciesTab() {
           </SettingRow>
           {depositRequired && (
             <>
-              <Separator />
+              <Separator className="ml-11" />
               <SettingRow
                 icon={Percent}
                 label="Deposit Percentage"
@@ -835,7 +839,7 @@ function BookingPoliciesTab() {
               </SettingRow>
             </>
           )}
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow
             icon={AlertTriangle}
             label="No-Show Charge"
@@ -879,7 +883,7 @@ function BookingPoliciesTab() {
               />
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow
             icon={LogOut}
             label="Late Checkout Fee"
@@ -920,7 +924,7 @@ function PaymentMethodsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Accepted Methods */}
       <Card>
         <CardHeader className="pb-3">
@@ -931,22 +935,22 @@ function PaymentMethodsTab() {
             icon={CircleDollarSign} label="Cash" description="Accept cash payments at front desk"
             checked={settings.acceptCash} onCheckedChange={(v) => handleToggleMethod('acceptCash', v)}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={CreditCard} label="Credit / Debit Card" description="Accept card payments via POS terminal"
             checked={settings.acceptCard} onCheckedChange={(v) => handleToggleMethod('acceptCard', v)}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={Landmark} label="Bank Transfer" description="Accept direct bank transfers and wire transfers"
             checked={settings.acceptBankTransfer} onCheckedChange={(v) => handleToggleMethod('acceptBankTransfer', v)}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={Wallet} label="Digital Wallet" description="Accept eSewa, Khalti, IME Pay, and other digital wallets"
             checked={settings.acceptDigitalWallet} onCheckedChange={(v) => handleToggleMethod('acceptDigitalWallet', v)}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={FileText} label="Cheque" description="Accept company and personal cheques"
             checked={settings.acceptCheque} onCheckedChange={(v) => handleToggleMethod('acceptCheque', v)}
@@ -968,7 +972,7 @@ function PaymentMethodsTab() {
                   <label
                     key={card.value}
                     className={cn(
-                      'flex items-center gap-3 rounded-lg border p-3 cursor-pointer transition-all',
+                      'flex items-center gap-3 rounded-lg border border-transparent p-3 cursor-pointer transition-all',
                       checked
                         ? 'border-primary bg-primary/5'
                         : 'hover:bg-muted/50'
@@ -1040,7 +1044,7 @@ function RoomDefaultsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Occupancy & Floor */}
       <Card>
         <CardHeader className="pb-3">
@@ -1060,7 +1064,7 @@ function RoomDefaultsTab() {
               <span className="text-xs text-muted-foreground">guests</span>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Building2} label="Default Floor Assignment" description="Floor number for new rooms by default">
             <div className="flex items-center gap-1.5">
               <Input
@@ -1074,14 +1078,14 @@ function RoomDefaultsTab() {
               <span className="text-xs text-muted-foreground">floor</span>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={Zap} label="Auto-Assign Room on Reservation"
             description="Automatically assign best available room when a booking is made"
             checked={settings.autoAssignRoom}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoAssignRoom: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={CheckCircle2} label="Auto Room Status Update After Checkout"
             description="Automatically set room to dirty/vacant after guest checkout"
@@ -1110,7 +1114,7 @@ function RoomDefaultsTab() {
               <span className="text-xs text-muted-foreground">nights</span>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Calendar} label="Maximum Nights Default" description="Longest allowed stay duration">
             <div className="flex items-center gap-1.5">
               <Input
@@ -1158,7 +1162,7 @@ function EmailTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* SMTP Configuration */}
       <Card>
         <CardHeader className="pb-3">
@@ -1263,14 +1267,14 @@ function EmailTab() {
             checked={settings.sendBookingConfirmation}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { sendBookingConfirmation: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={LogOut} label="Send Checkout Reminder"
             description="Remind guests about checkout time on day of departure"
             checked={settings.sendCheckoutReminder}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { sendCheckoutReminder: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={BarChart3} label="Send Promotional Emails"
             description="Send marketing and promotional offers to guests"
@@ -1305,7 +1309,7 @@ function PrintingTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Auto-Print */}
       <Card>
         <CardHeader className="pb-3">
@@ -1318,7 +1322,7 @@ function PrintingTab() {
             checked={settings.autoPrintReceipt}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { autoPrintReceipt: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={FileDown} label="Auto-Print Folio at Checkout"
             description="Automatically print guest folio when checkout is completed"
@@ -1358,7 +1362,7 @@ function PrintingTab() {
               onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { showLogoOnPrint: v }) }}
             />
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={FileText} label="Invoice Format" description="Level of detail on printed invoices">
             <Select value={invoiceFormat} onValueChange={(v) => { setInvoiceFormat(v); handleSave('invoiceFormat', v) }}>
               <SelectTrigger className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -1369,7 +1373,7 @@ function PrintingTab() {
               </SelectContent>
             </Select>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Printer} label="Number of Receipt Copies" description="How many copies to print per receipt">
             <Select value={receiptCopies} onValueChange={(v) => { setReceiptCopies(v); handleSave('receiptCopies', parseInt(v)) }}>
               <SelectTrigger className="w-20 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -1463,7 +1467,7 @@ function NotificationsTab() {
   ]
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Master Toggle */}
       <Card>
         <CardContent className="pt-4 space-y-3">
@@ -1474,7 +1478,7 @@ function NotificationsTab() {
             onCheckedChange={handleMasterToggle}
           />
           {!masterEnabled && (
-            <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 dark:bg-amber-950/30 dark:border-amber-800">
+            <div className="rounded-lg bg-amber-50 p-3 dark:bg-amber-950/30">
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 Notifications are currently disabled. Enable the master switch to receive alerts.
               </p>
@@ -1503,7 +1507,7 @@ function NotificationsTab() {
                     onCheckedChange={(v) => handleToggle(item.key, v)}
                     disabled={!masterEnabled}
                   />
-                  {i < group.items.length - 1 && <Separator />}
+                  {i < group.items.length - 1 && <Separator className="ml-11" />}
                 </React.Fragment>
               )
             })}
@@ -1547,7 +1551,7 @@ function IntegrationsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* API Configuration */}
       <Card>
         <CardHeader className="pb-3">
@@ -1560,7 +1564,7 @@ function IntegrationsTab() {
             checked={settings.apiEnabled}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { apiEnabled: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Key} label="API Key" description="Unique key for API authentication">
             <div className="flex items-center gap-1.5">
               <Input
@@ -1595,7 +1599,7 @@ function IntegrationsTab() {
               </Button>
             </div>
           </SettingRow>
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Timer} label="Channel Sync Interval" description="How often to sync with connected channels">
             <Select value={channelSync} onValueChange={async (v) => { setChannelSync(v); await saveWithFeedback(saveToBackend, { channelSyncInterval: parseInt(v) }) }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -1625,7 +1629,7 @@ function IntegrationsTab() {
           />
           {settings.webhooksEnabled && (
             <>
-              <Separator />
+              <Separator className="ml-11" />
               <SettingRow icon={ExternalLink} label="Webhook URL" description="Endpoint to receive webhook payloads">
                 <Input
                   value={webhookUrl}
@@ -1652,7 +1656,7 @@ function IntegrationsTab() {
             checked={settings.posIntegration}
             onCheckedChange={async (v) => { await saveWithFeedback(saveToBackend, { posIntegration: v }) }}
           />
-          <Separator />
+          <Separator className="ml-11" />
           <ToggleRow
             icon={Users} label="CRM Integration"
             description="Sync guest data with your CRM platform"
@@ -1672,7 +1676,7 @@ function IntegrationsTab() {
             {CONNECTED_CHANNELS.map((channel) => (
               <div
                 key={channel.name}
-                className="flex items-center gap-3 rounded-lg border p-3"
+                className="flex items-center gap-3 rounded-lg bg-muted/40 p-3"
               >
                 <div className={cn('size-3 rounded-full shrink-0', channel.status === 'connected' ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600')} />
                 <div className="flex items-center gap-2 min-w-0">
@@ -1781,7 +1785,7 @@ function SecurityTab() {
   const roleBadge = roleColorMap[user?.role ?? 'staff'] ?? roleColorMap.staff
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* User Info */}
       <Card>
         <CardHeader className="pb-3">
@@ -1898,7 +1902,7 @@ function SecurityTab() {
           <InfoRow label="Last Login" value={formatDateTime(loginTime)} />
           <Separator />
           <InfoRow label="Session Duration" value={sessionDuration} />
-          <Separator />
+          <Separator className="ml-11" />
           <SettingRow icon={Timer} label="Auto Logout" description="Automatically sign out after inactivity">
             <Select value={settings.autoLogout} onValueChange={async (v) => { const ok = await saveWithFeedback(saveToBackend, { autoLogout: v }); if (ok) toast.success('Auto-logout updated') }}>
               <SelectTrigger className="w-24 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -2061,7 +2065,7 @@ function BackupTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Auto Backup */}
       <Card>
         <CardHeader className="pb-3">
@@ -2076,7 +2080,7 @@ function BackupTab() {
           />
           {settings.autoBackup && (
             <>
-              <Separator />
+              <Separator className="ml-11" />
               <SettingRow icon={Timer} label="Backup Frequency" description="How often automatic backups are created">
                 <Select value={backupInterval} onValueChange={async (v) => { setBackupInterval(v); await saveWithFeedback(saveToBackend, { autoBackupInterval: v }) }}>
                   <SelectTrigger className="w-32 h-7 text-xs"><SelectValue /></SelectTrigger>
@@ -2130,7 +2134,7 @@ function BackupTab() {
             ].map((item) => (
               <button
                 key={item.label}
-                className="flex flex-col items-center gap-2 rounded-lg border p-4 text-center transition-all hover:bg-muted/50"
+                className="flex flex-col items-center gap-2 rounded-lg p-4 text-center transition-all hover:bg-muted/50"
                 onClick={() => handleExportData(item.label)}
               >
                 <div className="flex size-10 items-center justify-center rounded-lg bg-muted shrink-0">
@@ -2221,7 +2225,7 @@ function AboutTab() {
   const storagePercent = Math.min(Math.round((storageUsed / storageTotal) * 100), 100)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* System Info */}
       <Card>
         <CardHeader className="pb-3">
@@ -2232,7 +2236,7 @@ function AboutTab() {
           <Separator />
           <InfoRow label="Build" value={<span className="font-mono">2024.01</span>} />
           <Separator />
-          <InfoRow label="License" value={<Badge variant="outline" className="text-[10px]">Property Management System</Badge>} badge />
+          <InfoRow label="License" value={<Badge variant="secondary" className="text-[10px]">Property Management System</Badge>} badge />
           <Separator />
           <InfoRow label="Framework" value="Next.js 16 + React 19" />
           <Separator />
@@ -2383,7 +2387,7 @@ export function SettingsModule() {
           layout bug from the mobile screenshot). */}
       <div className="flex flex-col md:flex-row flex-1 min-h-0 gap-0">
         {/* Left Sidebar — Tab Navigation (scroll only on hover) */}
-        <div className="group hidden md:flex flex-col w-60 shrink-0 bg-muted/40 dark:bg-slate-800/40 border-r border-border self-stretch">
+        <div className="group hidden md:flex flex-col w-60 shrink-0 bg-muted/40 dark:bg-slate-800/40 self-stretch">
           <div className="flex-1 overflow-hidden group-hover:overflow-y-auto transition-[overflow] duration-200 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/60 group-hover:[&::-webkit-scrollbar-thumb]:bg-border rounded-md">
             <nav className="p-3 space-y-1">
               {SETTINGS_TABS.map((tab) => {
@@ -2393,7 +2397,7 @@ export function SettingsModule() {
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
                     className={cn(
-                      'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-all',
+                      'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       isActive
                         ? 'bg-primary/10 text-primary font-medium shadow-sm ring-1 ring-primary/20'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-muted/60 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-slate-100'

@@ -7,7 +7,10 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="card"
       className={cn(
-        "bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm overflow-hidden",
+        // borderless by design — a group's boundary is drawn by its surface
+      // (bg-card over the page), not by an outline; borders are reserved
+      // for state (danger/selection) and are opted into per usage
+      "bg-card text-card-foreground flex flex-col gap-6 rounded-xl py-6 shadow-sm overflow-hidden",
         className
       )}
       {...props}
