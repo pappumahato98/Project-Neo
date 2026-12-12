@@ -405,7 +405,7 @@ export function LoyaltyView() {
         )}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {REDEMPTIONS.map((item) => (
-            <Card key={item.name} className="transition-all hover:shadow-md hover:border-primary/20">
+            <Card key={item.name} className="transition-all hover:shadow-md">
               <CardContent className="p-2.5 space-y-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 dark:bg-purple-950/40">
                   <item.icon className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />

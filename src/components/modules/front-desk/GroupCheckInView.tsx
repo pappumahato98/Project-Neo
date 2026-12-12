@@ -425,7 +425,7 @@ export function GroupCheckInView() {
   if (result) {
     return (
       <div className="max-w-6xl mx-auto space-y-6 pb-4">
-        <Card className="border-violet-200 dark:border-violet-900">
+        <Card className="border border-violet-200 dark:border-violet-900">
           <CardContent className="p-6 space-y-5">
             <div className="flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-full bg-violet-100 dark:bg-violet-950 shrink-0">

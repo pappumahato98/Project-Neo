@@ -137,7 +137,7 @@ function OrderCard({
   }, [order.status])
 
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-2 pt-4 px-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

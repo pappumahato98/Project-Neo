@@ -205,6 +205,30 @@ async function releaseTable(
 }
 
 /**
+ * Lifecycle resolution for a SEATED booking whose ticket just ended:
+ * settling the bill completes the booking's service, while cancelling or
+ * voiding the whole ticket releases it back to cancelled — the reservation
+ * must never stay "seated" (Re. Occupied) with no live bill behind it.
+ * The orderId link is kept for history either way.
+ */
+async function resolveSeatedReservation(
+  orderId: string,
+  next: 'completed' | 'cancelled',
+  note: string,
+): Promise<void> {
+  const resv = await db.posReservation.findFirst({ where: { orderId, status: 'seated' } })
+  if (!resv) return
+  await db.posReservation.update({ where: { id: resv.id }, data: { status: next } })
+  await logActivity(
+    resv.propertyId,
+    orderId,
+    next === 'completed' ? 'reservation_completed' : 'reservation_cancelled',
+    `${resv.guestName} — ${note}`,
+    'system',
+  )
+}
+
+/**
  * Sequential bill number — assigned on first settlement, kept forever after
  * (unsettle → resettle reuses the same number). Read-then-increment is fine.
  */
@@ -1537,6 +1561,9 @@ async function handlePosPost(request: NextRequest) {
         },
       })
       await releaseTable(propertyId, order.outletId, order.tableNumber)
+      // a SEATED booking whose bill settled has finished its service —
+      // the reservation completes with the ticket (never stays Re. Occupied)
+      await resolveSeatedReservation(order.id, 'completed', `bill ${billNo} settled`)
       await logActivity(
         propertyId,
         order.id,
@@ -1637,6 +1664,9 @@ async function handlePosPost(request: NextRequest) {
       })
       await db.orderItem.updateMany({ where: { orderId }, data: { status: 'voided' } })
       await releaseTable(propertyId, order.outletId, order.tableNumber)
+      // the whole ticket was voided — a seated booking behind it never
+      // really dined; release it back so the card/list don't say Re. Occupied
+      await resolveSeatedReservation(orderId, 'cancelled', 'ticket voided')
       await logActivity(propertyId, orderId, 'order_voided', reason, postedBy)
       afterMutation('operations') // open-order count + revenue changed
       return NextResponse.json({ ok: true }, { headers: NO_STORE })
@@ -2879,6 +2909,8 @@ async function handlePosPost(request: NextRequest) {
         data: { status: 'voided', cancelKotNo: kotRound.kotSeq },
       })
       await releaseTable(propertyId, order.outletId, order.tableNumber)
+      // same logic as void — the cancelled ticket ends the seated booking
+      await resolveSeatedReservation(orderId, 'cancelled', `ticket cancelled (${reason})`)
       await logActivity(propertyId, orderId, 'order_cancelled', reason, postedBy)
       await logActivity(
         propertyId,
@@ -3033,6 +3065,8 @@ async function handlePosPost(request: NextRequest) {
       // comped items still consume stock; NO PosPayment rows, NO journal
       await decrementInventoryForOrder(orderId)
       await releaseTable(propertyId, order.outletId, order.tableNumber)
+      // service was rendered (and closed) — the seated booking completes
+      await resolveSeatedReservation(orderId, 'completed', `ticket comped (${reason})`)
       await logActivity(propertyId, orderId, 'comp_applied', `Comped by ${approvedBy} — ${reason}`, postedBy)
       afterMutation('operations') // ticket closed — audit checklists change
       const updated = await loadOrder(orderId)

@@ -643,7 +643,7 @@ const KANBAN_COLUMNS: { id: string; label: string; color: string }[] = [
 
 function TaskCard({ task, onClick }: { task: HkTask; onClick: () => void }) {
   return (
-    <Card className="cursor-pointer transition-all hover:shadow-md hover:border-primary/20 group" onClick={onClick}>
+    <Card className="cursor-pointer transition-all hover:shadow-md group" onClick={onClick}>
       <CardContent className="p-3 space-y-2">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">

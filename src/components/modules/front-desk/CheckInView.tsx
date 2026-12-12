@@ -832,7 +832,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
         {/* Currently assigned room (if any) */}
         {activeReservation?.room && activeReservation.room.id === selectedRoomId && (
-          <Card className="border-green-300 bg-green-50/50 dark:bg-green-950/20">
+          <Card className="border border-green-300 bg-green-50/50 dark:bg-green-950/20">
             <CardContent className="p-3 flex items-center gap-3">
               <div className="flex size-10 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950">
                 <Check className="size-5 text-green-600" />
@@ -1346,7 +1346,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
         </Card>
 
         {/* Confirmation summary */}
-        <Card className="border-primary/30 bg-primary/5">
+        <Card className="border border-primary/30 bg-primary/5">
           <CardContent className="p-2.5">
             <p className="text-xs font-medium mb-1.5 flex items-center gap-1.5">
               <Hotel className="size-3.5 text-primary" />
@@ -1555,7 +1555,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                 <p className="text-lg font-bold tracking-wide">{keyCardRoomNumber}</p>
                 <p className="text-xs opacity-80">{keyCardGuestName}</p>
               </div>
-              <div className="mt-4 pt-3 border-t border-white/20 flex items-center justify-between text-[10px] opacity-60">
+              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-[10px] opacity-60">
                 <span>Check-out: {keyCardCheckOut}</span>
                 <span className="font-mono">{keyCardRoomNumber}</span>
               </div>

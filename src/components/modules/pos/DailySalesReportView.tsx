@@ -216,7 +216,7 @@ function SalesByOutlet({ outlets, totalRevenue }: { outlets: DailyReportData['by
   const maxRevenue = outlets.length > 0 ? Math.max(...outlets.map((o) => o.revenue)) : 1
 
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-3 px-3 pt-3">
         <CardTitle className="text-sm">Sales by Outlet</CardTitle>
       </CardHeader>
@@ -258,12 +258,12 @@ function SalesByOutlet({ outlets, totalRevenue }: { outlets: DailyReportData['by
 // ─── Sales by Category ───────────────────────────────────────────────
 function SalesByCategory({ categories }: { categories: DailyReportData['byCategory'] }) {
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-3 px-3 pt-3">
         <CardTitle className="text-sm">Sales by Category</CardTitle>
       </CardHeader>
       <CardContent className="px-3 pb-3">
-        <div className="rounded-lg border overflow-hidden">
+        <div className="rounded-lg overflow-hidden">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-muted/50 border-b">
@@ -299,7 +299,7 @@ function PaymentBreakdown({ payments }: { payments: DailyReportData['byPayment']
 
   if (payments.length === 0) {
     return (
-      <Card className="rounded-lg border">
+      <Card className="rounded-lg">
         <CardHeader className="pb-3 px-3 pt-3">
           <CardTitle className="text-sm">Payment Method Breakdown</CardTitle>
         </CardHeader>
@@ -311,7 +311,7 @@ function PaymentBreakdown({ payments }: { payments: DailyReportData['byPayment']
   }
 
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-3 px-3 pt-3">
         <CardTitle className="text-sm">Payment Method Breakdown</CardTitle>
       </CardHeader>
@@ -355,7 +355,7 @@ function PaymentBreakdown({ payments }: { payments: DailyReportData['byPayment']
 function TopSellingItems({ items }: { items: DailyReportData['topItems'] }) {
   if (items.length === 0) {
     return (
-      <Card className="rounded-lg border">
+      <Card className="rounded-lg">
         <CardHeader className="pb-3 px-3 pt-3">
           <CardTitle className="text-sm">Top 5 Selling Items</CardTitle>
         </CardHeader>
@@ -367,12 +367,12 @@ function TopSellingItems({ items }: { items: DailyReportData['topItems'] }) {
   }
 
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-3 px-3 pt-3">
         <CardTitle className="text-sm">Top 5 Selling Items</CardTitle>
       </CardHeader>
       <CardContent className="px-3 pb-3">
-        <div className="rounded-lg border overflow-hidden">
+        <div className="rounded-lg overflow-hidden">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-muted/50 border-b">
@@ -407,7 +407,7 @@ function TopSellingItems({ items }: { items: DailyReportData['topItems'] }) {
 function HourlySalesTrend({ hourly }: { hourly: DailyReportData['hourlySales'] }) {
   if (hourly.length === 0) {
     return (
-      <Card className="rounded-lg border">
+      <Card className="rounded-lg">
         <CardHeader className="pb-3 px-3 pt-3">
           <CardTitle className="text-sm">Hourly Sales Trend</CardTitle>
         </CardHeader>
@@ -421,7 +421,7 @@ function HourlySalesTrend({ hourly }: { hourly: DailyReportData['hourlySales'] }
   const maxRevenue = hourly.length > 0 ? Math.max(...hourly.map((h) => h.revenue)) : 1
 
   return (
-    <Card className="rounded-lg border">
+    <Card className="rounded-lg">
       <CardHeader className="pb-3 px-3 pt-3">
         <CardTitle className="text-sm">Hourly Sales Trend</CardTitle>
       </CardHeader>

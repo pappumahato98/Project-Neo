@@ -315,7 +315,7 @@ export function RoomRatePostingDialog({
               )}
 
               {/* Posting Schedule Table */}
-              <div className="rounded-lg border overflow-hidden">
+              <div className="rounded-lg overflow-hidden">
                 <div className="max-h-[320px] overflow-y-auto">
                   <Table>
                     <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">

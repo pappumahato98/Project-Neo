@@ -483,7 +483,7 @@ export function SettingsView() {
                 Your POS Terminal opens with this outlet. Picking an outlet in the terminal also saves it here.
               </p>
             </div>
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/40 px-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-xs font-semibold">Collapse sidebar on POS</p>
                 <p className="text-[10px] leading-snug text-muted-foreground">
@@ -588,7 +588,7 @@ export function SettingsView() {
                 const meta = TABLE_STATUSES.find((s) => s.id === t.status) ?? TABLE_STATUSES[0]
                 const open = hasOpenTicket(t)
                 return (
-                  <div key={t.id} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2">
+                  <div key={t.id} className="flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2">
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-1.5 text-xs font-semibold">
                         Table {t.number}
@@ -856,7 +856,7 @@ function OutletsCard({
           {outlets.map((o) => {
             const typeMeta = OUTLET_TYPES.find((t) => t.value === o.type)
             return (
-              <div key={o.id} className={cn('flex items-center gap-2 rounded-xl border border-border px-3 py-2', o.active === false && 'opacity-60')}>
+              <div key={o.id} className={cn('flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2', o.active === false && 'opacity-60')}>
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-xs font-semibold">
                     {o.name}
@@ -1215,11 +1215,11 @@ function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; o
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+          <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
             <span className="text-xs font-medium">Active</span>
             <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="Active" />
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+          <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
             <span className="text-xs font-medium">Default for new items</span>
             <Switch checked={isDefault} onCheckedChange={setIsDefault} aria-label="Default" />
           </div>
@@ -1418,7 +1418,7 @@ function MenuCard({
           <>
             <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
               {items.map((m) => (
-                <div key={m.id} className={cn('flex items-center gap-2 rounded-xl border border-border px-3 py-2', !m.available && 'opacity-60')}>
+                <div key={m.id} className={cn('flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2', !m.available && 'opacity-60')}>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold">
                       {m.name}
@@ -1499,7 +1499,7 @@ function MenuCard({
         ) : (
           <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
             {categories.map(([cat, count]) => (
-              <div key={cat} className="flex items-center gap-2 rounded-xl border border-border px-3 py-2">
+              <div key={cat} className="flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold">{cat}</p>
                   <p className="text-[10px] text-muted-foreground">{count} item{count === 1 ? '' : 's'}</p>

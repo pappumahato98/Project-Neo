@@ -535,7 +535,7 @@ export function CashierView() {
           </CardContent>
         </Card>
       ) : (
-        <Card className="border-muted py-0">
+        <Card className="py-0">
           <CardContent className="p-4">
             <EmptyState
               icon={Banknote}

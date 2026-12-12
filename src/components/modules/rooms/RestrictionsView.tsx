@@ -548,11 +548,11 @@ export function RestrictionsView() {
           </div>
 
           {/* Restrictions Grid */}
-          <div className="rounded-lg border overflow-hidden">
+          <div className="rounded-lg overflow-hidden">
             {/* Date headers row */}
             <div className="flex bg-muted/50 border-b">
               {/* Room type column */}
-              <div className="w-36 shrink-0 p-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider border-r">
+              <div className="w-36 shrink-0 p-2 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                 Room Type
               </div>
               {/* Date columns */}
@@ -591,7 +591,7 @@ export function RestrictionsView() {
             {data.roomTypes.map((roomType) => (
               <div key={roomType.id} className="flex border-b last:border-b-0 hover:bg-muted/20 transition-colors">
                 {/* Room type label */}
-                <div className="w-36 shrink-0 p-2.5 border-r flex flex-col justify-center">
+                <div className="w-36 shrink-0 p-2.5 flex flex-col justify-center">
                   <p className="text-xs font-semibold truncate">{roomType.name}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {roomType.code} · {roomType.roomCount} rooms

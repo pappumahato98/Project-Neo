@@ -817,7 +817,7 @@ export function LoginPage() {
   const gradientBg = 'bg-gradient-to-br from-purple-700 via-pink-600 to-orange-400'
 
   /* ─── Left Panel Form Wrapper ─────────────────────────────── */
-  const leftPanelBase = 'relative overflow-hidden rounded-[2.5rem] bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl'
+  const leftPanelBase = 'relative overflow-hidden rounded-[2.5rem] bg-white/10 backdrop-blur-md shadow-2xl'
 
   /* ─── Right Testimonial Panel ─────────────────────────────── */
   const rightPanelBase = 'relative overflow-hidden rounded-[2rem] bg-slate-900/95 backdrop-blur-sm shadow-2xl'
@@ -1036,7 +1036,7 @@ export function LoginPage() {
 
               {/* Demo credentials hint — only in development */}
               {process.env.NODE_ENV === 'development' && (
-                <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2">
+                <div className="rounded-xl bg-white/5 p-3 space-y-2">
                   <p className="text-xs text-gray-400 text-center">
                     <span className="font-medium text-gray-300">Demo:</span>{' '}
                     <span className="font-mono">admin@meridian.com</span> / <span className="font-mono">admin123</span>
@@ -1074,13 +1074,13 @@ export function LoginPage() {
                 <div className="flex items-center gap-1 text-[10px] text-gray-500 font-medium">
                   <Lock className="size-3" /> Secured
                 </div>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5 border-white/10 text-gray-400">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
                   <Shield className="size-2.5" /> JWT
                 </Badge>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5 border-white/10 text-gray-400">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
                   <ShieldCheck className="size-2.5" /> CSRF
                 </Badge>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-0.5 border-white/10 text-gray-400">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
                   <Timer className="size-2.5" /> Rate Limit
                 </Badge>
               </div>
@@ -1288,7 +1288,7 @@ export function LoginPage() {
               </div>
               <Button
                 onClick={() => { setView('signin'); setSignUpSuccess(false); setError('') }}
-                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white"
                 variant="outline"
               >
                 <ArrowLeft className="size-4 mr-2" />
@@ -1366,7 +1366,7 @@ export function LoginPage() {
                       'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-medium transition-all '
                       + (selectedGender === 'male'
                         ? 'border-pink-400 bg-pink-400/20 text-pink-200'
-                        : 'border-white/10 hover:border-white/20 text-gray-400 hover:text-gray-200')
+                        : 'border-transparent bg-white/5 hover:bg-white/10 text-gray-400 hover:text-gray-200')
                     }
                   >
                     <img src="/avatars/boy.png" alt="" className="size-6 rounded-full" />
@@ -1379,7 +1379,7 @@ export function LoginPage() {
                       'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-medium transition-all '
                       + (selectedGender === 'female'
                         ? 'border-pink-400 bg-pink-400/20 text-pink-200'
-                        : 'border-white/10 hover:border-white/20 text-gray-400 hover:text-gray-200')
+                        : 'border-transparent bg-white/5 hover:bg-white/10 text-gray-400 hover:text-gray-200')
                     }
                   >
                     <img src="/avatars/girl.png" alt="" className="size-6 rounded-full" />
@@ -1544,7 +1544,7 @@ export function LoginPage() {
               </div>
               <Button
                 onClick={goBackToSignIn}
-                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white"
                 variant="outline"
               >
                 <ArrowLeft className="size-4 mr-2" />
@@ -1650,7 +1650,7 @@ export function LoginPage() {
               </div>
               <Button
                 onClick={goBackToSignIn}
-                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                className="mt-4 rounded-full bg-white/10 hover:bg-white/20 text-white"
                 variant="outline"
               >
                 <ArrowLeft className="size-4 mr-2" />

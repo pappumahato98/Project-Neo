@@ -107,7 +107,7 @@ function RoomInspectionCard({
   onInspect: (task: HkTask) => void
 }) {
   return (
-    <Card className="transition-all hover:shadow-md hover:border-primary/20 cursor-pointer"
+    <Card className="transition-all hover:shadow-md cursor-pointer"
       onClick={() => onInspect(task)}
     >
       <CardContent className="p-4">

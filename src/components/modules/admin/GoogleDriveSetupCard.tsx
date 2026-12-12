@@ -156,7 +156,7 @@ export function GoogleDriveSetupCard() {
   // ─── Render: Connected State ────────────────────────────────────────
   if (isConnected) {
     return (
-      <Card className="border-emerald-300 bg-emerald-50/30 dark:border-emerald-800 dark:bg-emerald-950/20">
+      <Card className="border border-emerald-300 bg-emerald-50/30 dark:border-emerald-800 dark:bg-emerald-950/20">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-base">
@@ -228,7 +228,7 @@ export function GoogleDriveSetupCard() {
 
   // ─── Render: Setup Wizard ───────────────────────────────────────────
   return (
-    <Card className="border-amber-300 bg-amber-50/30 dark:border-amber-800 dark:bg-amber-950/20">
+    <Card className="border border-amber-300 bg-amber-50/30 dark:border-amber-800 dark:bg-amber-950/20">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
