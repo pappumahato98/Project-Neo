@@ -17,7 +17,6 @@ import {
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from '@/components/ui/sheet'
-import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Progress } from '@/components/ui/progress'
 import {
@@ -62,13 +61,13 @@ interface Guest extends GuestProfileInput {
 function vipColor(level: string): string {
   switch (level) {
     case 'platinum':
-      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-border'
     case 'gold':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-300 dark:border-amber-700'
     case 'silver':
-      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-gray-300 dark:border-gray-600'
+      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-border'
     default:
-      return 'bg-muted text-muted-foreground border-muted-foreground/20'
+      return 'bg-muted text-muted-foreground border-border'
   }
 }
 
@@ -152,7 +151,7 @@ function GuestProfileSheet({
           <SheetDescription>Guest/Company Profile Details</SheetDescription>
         </SheetHeader>
 
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 space-y-6">
           {/* Profile Info */}
           <section className="space-y-2">
             <h3 className="text-sm font-semibold flex items-center gap-2">
@@ -171,7 +170,7 @@ function GuestProfileSheet({
                 { icon: Globe, label: 'Nationality', value: guest.nationality },
                 { icon: CalendarDays, label: 'Member Since', value: fmt(guest.createdAt) },
               ].map((item) => (
-                <div key={item.label} className="rounded-lg border p-3">
+                <div key={item.label} className="rounded-lg bg-muted/50 p-3">
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1">
                     <item.icon className="h-3 w-3" />
                     {item.label}
@@ -190,8 +189,6 @@ function GuestProfileSheet({
             </Button>
           </section>
 
-          <Separator />
-
           {/* Quick Stats */}
           <section className="space-y-2">
             <h3 className="text-sm font-semibold flex items-center gap-2">
@@ -199,22 +196,20 @@ function GuestProfileSheet({
               Lifetime Value
             </h3>
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-lg border p-2.5 text-center">
+              <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Total Stays</p>
                 <p className="text-xl font-bold">{guest.totalStays ?? 0}</p>
               </div>
-              <div className="rounded-lg border p-2.5 text-center">
+              <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Revenue</p>
                 <p className="text-xl font-bold">{formatNPR(guest.totalRevenue ?? 0)}</p>
               </div>
-              <div className="rounded-lg border p-2.5 text-center">
+              <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                 <p className="text-xs text-muted-foreground">Points</p>
                 <p className="text-xl font-bold">{points.toLocaleString()}</p>
               </div>
             </div>
           </section>
-
-          <Separator />
 
           {/* Loyalty */}
           {guest.loyaltyTier && guest.loyaltyTier !== 'none' && (
@@ -223,7 +218,7 @@ function GuestProfileSheet({
                 <Heart className="h-4 w-4" />
                 Loyalty Program
               </h3>
-              <div className="rounded-lg border p-2 space-y-2">
+              <div className="rounded-lg bg-muted/50 p-2 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <VipBadge level={guest.loyaltyTier} />
@@ -243,7 +238,6 @@ function GuestProfileSheet({
 
           {prefs.length > 0 && (
             <>
-              <Separator />
               <section className="space-y-2">
                 <h3 className="text-sm font-semibold flex items-center gap-2">
                   <Heart className="h-4 w-4" />
@@ -260,8 +254,6 @@ function GuestProfileSheet({
             </>
           )}
 
-          <Separator />
-
           {/* Stay History */}
           <section className="space-y-2">
             <h3 className="text-sm font-semibold flex items-center gap-2">
@@ -271,7 +263,7 @@ function GuestProfileSheet({
             {!guest.reservations || guest.reservations.length === 0 ? (
               <p className="text-sm text-muted-foreground">No stays recorded</p>
             ) : (
-              <div className="rounded-lg border divide-y overflow-hidden">
+              <div className="rounded-lg divide-y divide-border overflow-hidden">
                 {guest.reservations.map((res) => (
                   <div key={res.id} className="flex items-center justify-between p-3">
                     <div className="space-y-0.5">

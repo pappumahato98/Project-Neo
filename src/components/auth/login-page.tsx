@@ -949,7 +949,7 @@ export function LoginPage() {
                       id="remember"
                       checked={rememberMe}
                       onCheckedChange={(checked) => setRememberMe(checked === true)}
-                      className="data-[state=checked]:bg-pink-500 data-[state=checked]:border-pink-500 border-gray-500"
+                      className="data-[state=checked]:bg-pink-500 data-[state=checked]:border-pink-500 border-input"
                     />
                     <Label htmlFor="remember" className="text-xs text-gray-300 cursor-pointer select-none">
                       Keep me logged in

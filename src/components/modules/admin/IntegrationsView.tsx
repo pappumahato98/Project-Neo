@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Globe, CreditCard, Calculator, MessageSquare, RefreshCw, Link2, Unlink,
@@ -202,7 +201,7 @@ export function IntegrationsView() {
                 { url: 'https://api.example.com/webhooks/payment', events: ['payment.received', 'payment.failed'], active: true },
                 { url: 'https://api.example.com/webhooks/guest', events: ['guest.checked_in', 'guest.checked_out'], active: false },
               ].map((wh, i) => (
-                <div key={i} className="flex items-center gap-3 rounded-lg border p-3">
+                <div key={i} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
                   <Switch
                     checked={wh.active}
                     onCheckedChange={() => {
@@ -239,7 +238,7 @@ export function IntegrationsView() {
                   { integration: 'Agoda', event: 'Rate Update', status: 'failed', time: '1 hr ago', detail: 'API rate limit exceeded' },
                   { integration: 'SendGrid', event: 'Email Batch', status: 'success', time: '2 hr ago', detail: '25 confirmation emails sent' },
                 ].map((log, i) => (
-                  <div key={i} className="flex items-center gap-3 rounded-lg border p-3">
+                  <div key={i} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
                     {log.status === 'success' ? <CheckCircle className="size-4 text-emerald-500" /> : <XCircle className="size-4 text-red-500" />}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -259,7 +258,7 @@ export function IntegrationsView() {
 
       {/* Config Dialog */}
       {selected && (
-        <Card className="border-sky-300 bg-sky-50/50 dark:bg-sky-900/10">
+        <Card className="bg-sky-50/50 dark:bg-sky-900/10">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Settings2 className="size-4 text-sky-600" /> {selected.name} Configuration

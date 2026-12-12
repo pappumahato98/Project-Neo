@@ -80,7 +80,7 @@ const BADGE_STYLES = {
   rose: 'bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800',
   teal: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-400 dark:border-teal-800',
   orange: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-800',
-  slate: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  slate: 'bg-slate-100 text-slate-700 border-border dark:bg-slate-800 dark:text-slate-300',
 } as const
 
 /** HTTP method → badge colour */
@@ -487,7 +487,7 @@ export function AuditLogView() {
                                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                                         Old Value
                                       </p>
-                                      <pre className="mt-1 whitespace-pre-wrap rounded-md border bg-background p-2 text-xs">
+                                      <pre className="mt-1 whitespace-pre-wrap rounded-md bg-background p-2 text-xs">
                                         {prettyValue(entry.oldValue)}
                                       </pre>
                                     </div>
@@ -497,7 +497,7 @@ export function AuditLogView() {
                                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                                         New Value
                                       </p>
-                                      <pre className="mt-1 whitespace-pre-wrap rounded-md border bg-background p-2 text-xs">
+                                      <pre className="mt-1 whitespace-pre-wrap rounded-md bg-background p-2 text-xs">
                                         {prettyValue(entry.newValue)}
                                       </pre>
                                     </div>
@@ -507,7 +507,7 @@ export function AuditLogView() {
                                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                                         Metadata
                                       </p>
-                                      <pre className="mt-1 whitespace-pre-wrap rounded-md border bg-background p-2 text-xs">
+                                      <pre className="mt-1 whitespace-pre-wrap rounded-md bg-background p-2 text-xs">
                                         {prettyValue(entry.metadata)}
                                       </pre>
                                     </div>

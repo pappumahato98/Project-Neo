@@ -10,7 +10,6 @@ import { Button } from '@/components/ui/button'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { Separator } from '@/components/ui/separator'
 import {
   DollarSign, TrendingUp, TrendingDown, Wallet, FileText,
   AlertTriangle, Clock, ArrowUpRight, ArrowDownRight,
@@ -468,7 +467,7 @@ export function FinancialDashboardView() {
                     </div>
                     <span className="text-[10px] font-medium w-24 text-right shrink-0">{formatNPR(data?.frontDesk ?? 0)}</span>
                   </div>
-                  <div className="flex items-center justify-between border-t pt-1">
+                  <div className="flex items-center justify-between border-t border-border pt-1">
                     <span className="text-[10px] text-muted-foreground">Total sales{(data?.posToRoom ?? 0) > 0 && <span className="text-muted-foreground/70"> · incl. {formatNPR(data?.posToRoom ?? 0)} POS → room</span>}</span>
                     <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{formatNPR(data?.total ?? 0)}</span>
                   </div>
@@ -740,10 +739,8 @@ export function FinancialDashboardView() {
         </CardContent>
       </Card>
 
-      <Separator />
-
       {/* ── Quick Actions ────────────────────────────────────── */}
-      <div>
+      <div className="mt-4">
         <p className="text-xs font-semibold text-muted-foreground mb-2">Quick Actions</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {quickActions.map((action) => {

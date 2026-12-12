@@ -149,7 +149,7 @@ export function ImportExportView() {
                   { name: 'Inventory Import Template', format: 'CSV', fields: 10 },
                   { name: 'Chart of Accounts Template', format: 'CSV', fields: 6 },
                 ].map((t) => (
-                  <div key={t.name} className="flex items-center justify-between rounded-lg border p-3">
+                  <div key={t.name} className="flex items-center justify-between rounded-lg bg-muted/50 p-3">
                     <div className="flex items-center gap-2">
                       <FileSpreadsheet className="size-4 text-emerald-500" />
                       <div>
@@ -188,7 +188,7 @@ export function ImportExportView() {
               </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {EXPORT_TYPES.map((t) => (
-                  <div key={t.id} className="flex items-center gap-3 rounded-lg border p-4">
+                  <div key={t.id} className="flex items-center gap-3 rounded-lg bg-muted/50 p-4">
                     <span className="text-2xl">{t.icon}</span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{t.name}</p>

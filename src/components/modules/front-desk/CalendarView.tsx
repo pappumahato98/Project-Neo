@@ -1342,7 +1342,7 @@ export function CalendarView() {
     <TooltipProvider delayDuration={300}>
       <div ref={containerRef} className="flex flex-col flex-1 min-h-0 overflow-hidden">
         {/* ─── Header Toolbar (Google Calendar-style) ────────────────── */}
-        <div className="flex items-center justify-between gap-2 px-2 py-1 shrink-0 flex-wrap bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800">
+        <div className="flex items-center justify-between gap-2 px-2 py-1 shrink-0 flex-wrap bg-white dark:bg-gray-950 border-b border-border">
           {/* Left side: Title */}
           <div className="flex items-center gap-2 shrink-0 min-w-0">
             <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Reservation Calendar</h2>
@@ -1425,7 +1425,7 @@ export function CalendarView() {
               </Tooltip>
             ) : (
               <Select value={floorFilter} onValueChange={setFloorFilter}>
-                <SelectTrigger className="w-[90px] h-7 text-[11px] border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-full">
+                <SelectTrigger className="w-[90px] h-7 text-[11px] border-input bg-gray-50 dark:bg-gray-900 rounded-full">
                   <SelectValue placeholder="All Floors" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1488,7 +1488,7 @@ export function CalendarView() {
           <div className="flex-1 min-h-0 bg-white dark:bg-gray-950">
             <div className="flex">
               {/* Skeleton room labels */}
-              <div className="shrink-0 bg-white dark:bg-gray-950 border-r border-gray-200 dark:border-gray-800" style={{ width: roomColWidth }}>
+              <div className="shrink-0 bg-white dark:bg-gray-950 border-r border-border" style={{ width: roomColWidth }}>
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="flex items-center gap-2 px-3" style={{ height: ROW_HEIGHT }}>
                     <Skeleton className="size-2.5 rounded-full" />
@@ -1503,14 +1503,13 @@ export function CalendarView() {
               <div className="flex-1 flex">
                 {Array.from({ length: numDays }).map((_, i) => (
                   <div key={i} className="flex-1">
-                    <div className="flex flex-col items-center justify-center border-r border-gray-100 last:border-r-0" style={{ height: HEADER_HEIGHT }}>
+                    <div className="flex flex-col items-center justify-center" style={{ height: HEADER_HEIGHT }}>
                       <Skeleton className="h-3 w-5 rounded mb-1" />
                       <Skeleton className="h-5 w-5 rounded-full" />
                     </div>
                     {Array.from({ length: 8 }).map((_, j) => (
                       <div
                         key={j}
-                        className="border-r border-gray-100 last:border-r-0"
                         style={{ height: ROW_HEIGHT }}
                       >
                         <Skeleton className="mx-1 mt-2 h-5 w-[90%] rounded" />
@@ -1539,10 +1538,10 @@ export function CalendarView() {
             >
               <div style={{ width: `${actualGridWidth}px`, minWidth: '100%' }}>
                 {/* ─── Day Column Headers (white, clean) ──────────────────── */}
-                <div className="flex sticky top-0 z-30 bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800">
+                <div className="flex sticky top-0 z-30 bg-white dark:bg-gray-950 border-b border-border">
                   {/* Corner cell — always fixed at top-left corner */}
                   <div
-                    className="sticky left-0 z-40 bg-white dark:bg-gray-950 border-r border-gray-200 dark:border-gray-800 shrink-0 flex items-center justify-center"
+                    className="sticky left-0 z-40 bg-white dark:bg-gray-950 border-r border-border shrink-0 flex items-center justify-center"
                     style={{ width: roomColWidth, height: HEADER_HEIGHT }}
                   >
                     <span className="text-[10px] sm:text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Room</span>
@@ -1561,7 +1560,7 @@ export function CalendarView() {
                           <TooltipTrigger asChild>
                             <div
                               className={cn(
-                                'relative flex flex-row items-center justify-center gap-1 border-r last:border-r-0 select-none shrink-0',
+                                'relative flex flex-row items-center justify-center gap-1 select-none shrink-0',
                                 'bg-white dark:bg-gray-950',
                                 !isTodayCol && weekend && 'bg-gray-50/80 dark:bg-gray-900/40',
                                 !isTodayCol && isHoliday && HOLIDAY_HEADER_BG,
@@ -1629,7 +1628,7 @@ export function CalendarView() {
                       <div
                         key={room.id}
                         className={cn(
-                          'flex border-b border-gray-100 dark:border-gray-800 last:border-b-0 shrink-0',
+                          'flex border-b border-border last:border-b-0 shrink-0',
                           roomIdx % 2 === 0 ? 'bg-white dark:bg-gray-950' : 'bg-gray-50/50 dark:bg-gray-900/20',
                         )}
                         style={{ height: ROW_HEIGHT }}
@@ -1637,7 +1636,7 @@ export function CalendarView() {
                         {/* ─── Room Label (sticky left, below header) ──────────────── */}
                         <div
                           className={cn(
-                            'sticky left-0 z-20 border-r border-gray-200 dark:border-gray-800 shrink-0 flex items-center gap-1.5 sm:gap-2.5 px-1.5 sm:px-3',
+                            'sticky left-0 z-20 border-r border-border shrink-0 flex items-center gap-1.5 sm:gap-2.5 px-1.5 sm:px-3',
                             roomIdx % 2 === 0
                               ? 'bg-white dark:bg-gray-950'
                               : 'bg-gray-50 dark:bg-gray-900/50',
@@ -1718,7 +1717,7 @@ export function CalendarView() {
                               <div
                                 key={dayIdx}
                                 className={cn(
-                                  'relative border-r border-gray-100 dark:border-gray-800 last:border-r-0 cursor-pointer group shrink-0',
+                                  'relative cursor-pointer group shrink-0',
                                   isTodayCell && 'bg-blue-50/40 dark:bg-blue-950/20',
                                   !isTodayCell && weekend && 'bg-gray-100/30 dark:bg-gray-900/30',
                                   cellHoliday.isHoliday && !isTodayCell && !weekend && HOLIDAY_CELL_BG,
@@ -1846,7 +1845,7 @@ export function CalendarView() {
                 {/* Grid width is handled by CSS flex — no spacer needed */}
 
                 {/* ─── Bottom Legend Bar (clean, light) ────────────────── */}
-                <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-950 border-t border-gray-200 dark:border-gray-800 text-[10px] shrink-0 sticky bottom-0 z-20">
+                <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-950 border-t border-border text-[10px] shrink-0 sticky bottom-0 z-20">
                   <div className="flex items-center gap-2">
                     {LEGEND_ITEMS.map((item) => (
                       <div key={item.key} className="flex items-center gap-1">

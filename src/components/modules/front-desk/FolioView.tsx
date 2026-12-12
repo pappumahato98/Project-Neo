@@ -1999,9 +1999,11 @@ function FolioDetailPanel({
               </div>
             ) : (
               <div className="max-h-96 overflow-y-auto">
-                <div className="divide-y">
-                  {activityTimeline.map((item) => (
-                    <div key={item.id} className="flex items-start gap-3 px-4 py-3">
+                <div>
+                  {activityTimeline.map((item, i) => (
+                    <React.Fragment key={item.id}>
+                      {i > 0 && <Separator className="ml-[22px]" />}
+                      <div className="flex items-start gap-3 px-4 py-3">
                       <div className="mt-1 shrink-0">
                         <div className={cn(
                           'size-2.5 rounded-full',
@@ -2039,6 +2041,7 @@ function FolioDetailPanel({
                         </div>
                       </div>
                     </div>
+                    </React.Fragment>
                   ))}
                 </div>
               </div>

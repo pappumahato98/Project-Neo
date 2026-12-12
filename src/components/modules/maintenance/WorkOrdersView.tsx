@@ -65,7 +65,7 @@ const priorityConfig: Record<string, { color: string; label: string; icon: React
   emergency: { color: 'border-red-400 bg-red-500 text-white', label: 'Emergency', icon: <AlertTriangle className="h-3 w-3" /> },
   high: { color: 'border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300', label: 'High', icon: <ArrowRight className="h-3 w-3" /> },
   normal: { color: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300', label: 'Normal', icon: <Clock className="h-3 w-3" /> },
-  low: { color: 'border-gray-300 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400', label: 'Low', icon: <Clock className="h-3 w-3" /> },
+  low: { color: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400', label: 'Low', icon: <Clock className="h-3 w-3" /> },
 }
 
 const CATEGORIES = ['electrical', 'plumbing', 'hvac', 'furniture', 'painting', 'general'] as const
@@ -260,7 +260,7 @@ export function WorkOrdersView() {
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className={cn('h-9 rounded-md border bg-background px-3 text-sm appearance-none', filterStatus && 'pr-8')}
+            className={cn('h-9 rounded-md border border-input bg-background px-3 text-sm appearance-none', filterStatus && 'pr-8')}
           >
             <option value="">All Status</option>
             <option value="open">Open</option>
@@ -283,7 +283,7 @@ export function WorkOrdersView() {
           <select
             value={filterPriority}
             onChange={(e) => setFilterPriority(e.target.value)}
-            className={cn('h-9 rounded-md border bg-background px-3 text-sm appearance-none', filterPriority && 'pr-8')}
+            className={cn('h-9 rounded-md border border-input bg-background px-3 text-sm appearance-none', filterPriority && 'pr-8')}
           >
             <option value="">All Priority</option>
             <option value="emergency">Emergency</option>
@@ -305,7 +305,7 @@ export function WorkOrdersView() {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className={cn('h-9 rounded-md border bg-background px-3 text-sm appearance-none', filterCategory && 'pr-8')}
+            className={cn('h-9 rounded-md border border-input bg-background px-3 text-sm appearance-none', filterCategory && 'pr-8')}
           >
             <option value="">All Categories</option>
             {CATEGORIES.map((c) => (

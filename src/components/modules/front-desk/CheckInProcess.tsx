@@ -887,7 +887,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               {canEdit ? (
                 <Input value={guestFirstName} onChange={e => setGuestFirstName(e.target.value)} className="h-9 text-sm" />
               ) : (
-                <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm font-medium">
+                <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm font-medium">
                   {reservationData?.guest?.firstName || '—'}
                 </div>
               )}
@@ -897,7 +897,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               {canEdit ? (
                 <Input value={guestLastName} onChange={e => setGuestLastName(e.target.value)} className="h-9 text-sm" />
               ) : (
-                <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm font-medium">
+                <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm font-medium">
                   {reservationData?.guest?.lastName || '—'}
                 </div>
               )}
@@ -907,7 +907,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               {canEdit ? (
                 <Input type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="h-9 text-sm" />
               ) : (
-                <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm">
+                <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                   {reservationData?.guest?.email || '—'}
                 </div>
               )}
@@ -917,7 +917,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               {canEdit ? (
                 <Input value={guestPhone} onChange={e => setGuestPhone(e.target.value)} className="h-9 text-sm" />
               ) : (
-                <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm">
+                <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                   {reservationData?.guest?.phone || '—'}
                 </div>
               )}
@@ -933,11 +933,11 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
           </div>
           {isReservation && !isDirectWalkIn ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm">
+              <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                 <CalendarDays className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
                 {formatDate(checkInDate)}
               </div>
-              <div className="h-9 flex items-center px-3 rounded-md border bg-muted/30 text-sm">
+              <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                 <CalendarDays className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
                 {formatDate(checkOutDate)}
               </div>
@@ -980,7 +980,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
             <NumberStepper label="Adults" value={adults} min={1} max={10} onChange={setAdults} />
             <NumberStepper label="Children" value={children} min={0} max={10} onChange={setChildren} />
           </div>
-          <div className="flex items-center h-10 rounded-lg border border-border bg-muted/40 px-3 mt-2">
+          <div className="flex items-center h-10 rounded-lg bg-muted/40 px-3 mt-2">
             <span className="text-xs text-muted-foreground font-medium">Nights:</span>
             <span className="ml-auto text-sm font-semibold tabular-nums">{nightsDisplay}</span>
           </div>

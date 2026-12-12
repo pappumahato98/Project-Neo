@@ -51,8 +51,8 @@ const THR = 'whitespace-nowrap px-3 py-2 text-right text-[10px] font-semibold up
 const TD = 'whitespace-nowrap px-3 py-2'
 const TDR = 'whitespace-nowrap px-3 py-2 text-right tabular-nums'
 const TF = 'sticky bottom-0 z-10 whitespace-nowrap bg-card px-3 py-2 text-right text-[11px] font-bold tabular-nums border-t border-border'
-/** subtle group separator for the cashier method columns */
-const GL = ' border-l border-border/70'
+/** column-group template composition hook; vertical group separators removed — tables carry row hairlines only */
+const GL = ''
 
 function isoStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -291,7 +291,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
   const shell = (table: React.ReactNode, header?: React.ReactNode, footer?: React.ReactNode) => (
     <div className="flex flex-col gap-2">
       {header}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
         <div className="max-h-[calc(100vh-360px)] min-h-[240px] overflow-auto">{table}</div>
       </div>
       {footer}
@@ -342,7 +342,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{naFmtDay(r.date)}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.bsDate || '—'}</td>
                 <td className={TDR + ' text-muted-foreground'}>{r.totalRooms}</td>
@@ -428,7 +428,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{naFmtDay(r.date)}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.bsDate || '—'}</td>
                 <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? r.arrivals : '—'}</td>
@@ -513,7 +513,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.cashier} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.cashier} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.cashier}</td>
                 <td className={TDR + ' text-muted-foreground'}>{r.shifts}</td>
                 <td className={TDR + GL}>{r.folioPayments}</td>
@@ -610,7 +610,7 @@ function AuditRunsCard({ runs }: { runs: NAAuditRun[] }) {
               </thead>
               <tbody>
                 {runs.map((r) => (
-                  <tr key={r.businessDate} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                  <tr key={r.businessDate} className="border-b border-border last:border-0 hover:bg-muted/40">
                     <td className={TD + ' font-medium'}>{naFmtDate(r.businessDate)}</td>
                     <td className={TD + ' text-muted-foreground'}>{r.bsDate || '—'}</td>
                     <td className={TD}><AuditStatusBadge status={r.status} /></td>

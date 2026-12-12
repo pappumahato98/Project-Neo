@@ -342,15 +342,13 @@ function ProfitLossReport({ data }: { data: PLResponse }) {
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between py-2 mt-2 border-t border-dashed">
+          <div className="flex items-center justify-between py-2 mt-2 border-t border-dashed border-border">
             <span className="text-sm font-bold">Total Revenue</span>
             <span className="text-sm font-bold tabular-nums">{formatNPR(data.totalRevenue)}</span>
           </div>
 
-          <Separator className="my-3" />
-
           {/* Expenses Section */}
-          <p className="text-xs font-semibold text-red-600 uppercase tracking-wider mb-2">Expenses</p>
+          <p className="text-xs font-semibold text-red-600 uppercase tracking-wider mt-6 mb-2">Expenses</p>
           <div className="pl-3 space-y-1">
             {expItems.map((item) => (
               <div key={item.label} className="flex items-center justify-between py-1.5 text-sm">
@@ -359,15 +357,13 @@ function ProfitLossReport({ data }: { data: PLResponse }) {
               </div>
             ))}
           </div>
-          <div className="flex items-center justify-between py-2 mt-2 border-t border-dashed">
+          <div className="flex items-center justify-between py-2 mt-2 border-t border-dashed border-border">
             <span className="text-sm font-bold">Total Expenses</span>
             <span className="text-sm font-bold tabular-nums text-red-600">{formatNPR(data.totalExpenses)}</span>
           </div>
 
-          <Separator className="my-3" />
-
           {/* Bottom Line */}
-          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/30 p-4 space-y-2">
+          <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/30 p-4 space-y-2 mt-6">
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold">Gross Operating Profit</span>
               <div className="text-right">
@@ -439,7 +435,7 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold text-emerald-600 uppercase tracking-wider">Assets</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-6">
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Current Assets</p>
               <div className="pl-3 space-y-1">
@@ -456,13 +452,11 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed">
+              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed border-border">
                 <span className="text-sm font-medium">Total Current Assets</span>
                 <span className="text-sm font-medium tabular-nums">{formatNPR(totalCurrentAssets)}</span>
               </div>
             </div>
-
-            <Separator />
 
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Non-Current Assets</p>
@@ -480,13 +474,11 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed">
+              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed border-border">
                 <span className="text-sm font-medium">Total Non-Current Assets</span>
                 <span className="text-sm font-medium tabular-nums">{formatNPR(totalNonCurrentAssets)}</span>
               </div>
             </div>
-
-            <Separator />
 
             <div className="flex items-center justify-between py-2 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-3">
               <span className="text-sm font-bold">Total Assets</span>
@@ -500,7 +492,7 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold text-red-600 uppercase tracking-wider">Liabilities & Equity</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-6">
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Current Liabilities</p>
               <div className="pl-3 space-y-1">
@@ -517,13 +509,11 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed">
+              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed border-border">
                 <span className="text-sm font-medium">Total Current Liabilities</span>
                 <span className="text-sm font-medium tabular-nums text-red-600">{formatNPR(totalCurrentLiabilities)}</span>
               </div>
             </div>
-
-            <Separator />
 
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Non-Current Liabilities</p>
@@ -533,13 +523,11 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
                   <span className="font-medium tabular-nums text-red-600">{formatNPR(ncl.loans)}</span>
                 </div>
               </div>
-              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed">
+              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed border-border">
                 <span className="text-sm font-medium">Total Non-Current Liabilities</span>
                 <span className="text-sm font-medium tabular-nums text-red-600">{formatNPR(totalNonCurrentLiabilities)}</span>
               </div>
             </div>
-
-            <Separator />
 
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wider">Equity</p>
@@ -554,13 +542,11 @@ function BalanceSheetReport({ data }: { data: BalanceSheetResponse }) {
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed">
+              <div className="flex items-center justify-between py-1.5 mt-1 border-t border-dashed border-border">
                 <span className="text-sm font-medium">Total Equity</span>
                 <span className="text-sm font-medium tabular-nums">{formatNPR(totalEquity)}</span>
               </div>
             </div>
-
-            <Separator />
 
             <div className="flex items-center justify-between py-2 bg-amber-50 dark:bg-amber-950/30 rounded-md px-3">
               <span className="text-sm font-bold">Total Liabilities + Equity</span>
@@ -643,7 +629,7 @@ function NightAuditReport({ data }: { data: NightAuditResponse }) {
           </CardHeader>
           <CardContent className="space-y-4">
             {/* Outstanding Folios */}
-            <div className="rounded-md border p-3 space-y-1">
+            <div className="rounded-md bg-muted/50 p-3 space-y-1">
               <p className="text-xs text-muted-foreground">Outstanding Folios</p>
               <div className="flex items-center justify-between">
                 <span className="text-2xl font-bold tabular-nums">{data.outstandingFolios.count}</span>
@@ -652,11 +638,11 @@ function NightAuditReport({ data }: { data: NightAuditResponse }) {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-md border p-3">
+              <div className="rounded-md bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground">AR Total</p>
                 <p className="text-lg font-bold tabular-nums text-red-600">{formatNPR(data.arTotal)}</p>
               </div>
-              <div className="rounded-md border p-3">
+              <div className="rounded-md bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground">Cash on Hand</p>
                 <p className="text-lg font-bold tabular-nums text-emerald-600">{formatNPR(data.cashOnHand)}</p>
               </div>

@@ -65,7 +65,7 @@ function StatusBadge({ status }: { status: string }) {
     : status === 'Rejected'
       ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300'
       : status === 'Cancelled'
-        ? 'bg-slate-100 text-slate-600 border-slate-200'
+        ? 'bg-slate-100 text-slate-600 border-border'
         : 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
@@ -274,7 +274,7 @@ export function ShiftExchangeView() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
+            className="h-7 rounded-md border border-input bg-background px-3 text-xs"
           >
             <option value="all">All Statuses</option>
             <option value="Pending">Pending</option>

@@ -572,8 +572,8 @@ export function ProfitCenterView() {
               <div
                 key={center.id}
                 className={cn(
-                  'flex items-center gap-3 p-3 rounded-lg border transition-colors cursor-pointer hover:bg-muted/50',
-                  idx === 0 && 'border-green-300 dark:border-green-700 bg-green-50/50 dark:bg-green-950/20',
+                  'flex items-center gap-3 p-3 rounded-lg transition-colors cursor-pointer hover:bg-muted/50',
+                  idx === 0 && 'border border-green-300 dark:border-green-700 bg-green-50/50 dark:bg-green-950/20',
                 )}
                 onClick={() => handleRowClick(center)}
               >
@@ -734,7 +734,7 @@ export function ProfitCenterView() {
                       const totalCost = selectedCenter.costBreakdown.labor + selectedCenter.costBreakdown.materials + selectedCenter.costBreakdown.overhead
                       const pct = totalCost > 0 ? (item.value / totalCost * 100) : 0
                       return (
-                        <div key={item.label} className="p-3 rounded-lg border">
+                        <div key={item.label} className="p-3 rounded-lg bg-muted/50">
                           <p className="text-xs text-muted-foreground">{item.label}</p>
                           <p className="text-sm font-bold mt-1">{formatNPR(item.value)}</p>
                           <div className="mt-2 h-1.5 bg-muted rounded-full overflow-hidden">

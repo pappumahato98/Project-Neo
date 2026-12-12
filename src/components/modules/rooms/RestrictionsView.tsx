@@ -507,7 +507,7 @@ export function RestrictionsView() {
           </div>
 
           {/* Legend */}
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2.5">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2.5">
             <span className="text-xs font-medium text-muted-foreground">Legend:</span>
             {Object.entries(RESTRICTION_TYPES).map(([key, config]) => {
               const Icon = config.icon
@@ -564,7 +564,7 @@ export function RestrictionsView() {
                     <div
                       key={date.toISOString()}
                       className={cn(
-                        'flex-1 min-w-[52px] p-1.5 text-center border-r last:border-r-0',
+                        'flex-1 min-w-[52px] p-1.5 text-center',
                         isToday && 'bg-primary/5',
                         isWeekend && 'bg-amber-50/50 dark:bg-amber-950/20',
                       )}
@@ -610,7 +610,7 @@ export function RestrictionsView() {
                       <div
                         key={date.toISOString()}
                         className={cn(
-                          'flex-1 min-w-[52px] p-1.5 flex items-center justify-center border-r last:border-r-0',
+                          'flex-1 min-w-[52px] p-1.5 flex items-center justify-center',
                           isToday && 'bg-primary/5',
                           isWeekend && 'bg-amber-50/30 dark:bg-amber-950/10',
                         )}

@@ -23,7 +23,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Separator } from '@/components/ui/separator'
 import {
   Search, Users, Plus, Pencil, Trash2, Building2, DollarSign,
   UserCheck, UserX, X, Mail, Phone, Calendar, Briefcase, Eye, UserCog,
@@ -233,7 +232,7 @@ export function EmployeesView() {
     const variant = status === 'active'
       ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
       : status === 'inactive'
-        ? 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-300'
+        ? 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-300'
         : status === 'on_leave'
           ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300'
           : 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300'
@@ -486,7 +485,7 @@ export function EmployeesView() {
             <DialogDescription>View employee information</DialogDescription>
           </DialogHeader>
           {detailEmployee && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               {/* Avatar & Name */}
               <div className="flex items-center gap-3">
                 <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
@@ -500,8 +499,6 @@ export function EmployeesView() {
                 </div>
                 <div className="ml-auto">{getEmpStatusBadge(detailEmployee.status)}</div>
               </div>
-
-              <Separator />
 
               {/* Contact Info */}
               <div className="space-y-2">
@@ -527,8 +524,6 @@ export function EmployeesView() {
                   )}
                 </div>
               </div>
-
-              <Separator />
 
               {/* Employment Info */}
               <div className="space-y-2">
@@ -569,8 +564,6 @@ export function EmployeesView() {
                   </div>
                 </div>
               </div>
-
-              <Separator />
 
               {/* Compensation */}
               <div className="space-y-2">

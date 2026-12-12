@@ -391,9 +391,9 @@ export function WorkflowView() {
 
       {/* Loading skeleton */}
       {isLoading && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-lg border bg-card p-4 space-y-3">
+            <div key={i} className="rounded-lg bg-card p-4 space-y-3">
               <Skeleton className="h-5 w-40" />
               {Array.from({ length: 2 }).map((_, j) => (
                 <Skeleton key={j} className="h-10 w-full" />
@@ -405,7 +405,7 @@ export function WorkflowView() {
 
       {/* Grouped Sections */}
       {!isLoading && (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {statusOrder.map((status) => {
             const statusCfg = STATUS_CONFIG[status]
             const statusItems = groupedItems[status] || []
@@ -416,7 +416,7 @@ export function WorkflowView() {
             const StatusIcon = statusCfg.icon
 
             return (
-              <div key={status} className="rounded-lg border bg-card overflow-hidden">
+              <div key={status} className="rounded-lg bg-card shadow-sm overflow-hidden">
                 {/* Section Header */}
                 <button
                   onClick={() => toggleSection(status)}

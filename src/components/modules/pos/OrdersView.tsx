@@ -244,7 +244,7 @@ export function OrdersView({ serverName }: { serverName?: string }) {
       </div>
 
       {/* floor status — live table occupancy, independent of the list filters */}
-      <div className="rounded-2xl border border-border bg-card px-3.5 py-2.5 shadow-sm">
+      <div className="rounded-2xl bg-card px-3.5 py-2.5 shadow-sm">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
             <Armchair className="size-3.5" /> Floor status
@@ -296,7 +296,7 @@ export function OrdersView({ serverName }: { serverName?: string }) {
           {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}
         </div>
       ) : (
-        <ScrollArea className="min-h-0 flex-1 rounded-2xl border border-border bg-card">
+        <ScrollArea className="min-h-0 flex-1 rounded-2xl bg-card shadow-sm">
           <div className="divide-y divide-border">
             {orders.map((o) => {
               const isOpen = expanded === o.id

@@ -20,7 +20,6 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Separator } from '@/components/ui/separator'
 import {
   Search, Users, Plus, Pencil, Key, KeyRound, MoreVertical,
   UserCheck, UserX, CheckCircle, XCircle, ChevronLeft, ChevronRight,
@@ -319,7 +318,7 @@ export function UserManagementView() {
       </div>
 
       {/* ── User Staffs Card ── */}
-      <div className="rounded-lg border bg-card p-4">
+      <div className="rounded-xl bg-card shadow-sm p-4">
         <div className="mb-3 flex items-center gap-2">
           <div className="flex size-6 items-center justify-center rounded bg-blue-100 dark:bg-blue-900/30">
             <Users className="size-3.5 text-blue-600 dark:text-blue-400" />
@@ -618,7 +617,7 @@ export function UserManagementView() {
             <DialogTitle>Add New User</DialogTitle>
             <DialogDescription>Create a new user account with login credentials.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
+          <div className="grid gap-6 py-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label className="text-xs">First Name *</Label>
@@ -663,7 +662,6 @@ export function UserManagementView() {
               />
               {showAddErrors && <FieldError>{addErrors.password}</FieldError>}
             </div>
-            <Separator />
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label className="text-xs">Role</Label>
@@ -746,7 +744,7 @@ export function UserManagementView() {
             <DialogTitle>Edit User</DialogTitle>
             <DialogDescription>Update user details for {selectedUser?.email}</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
+          <div className="grid gap-6 py-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label className="text-xs">First Name</Label>
@@ -763,7 +761,6 @@ export function UserManagementView() {
                 />
               </div>
             </div>
-            <Separator />
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label className="text-xs">Role</Label>

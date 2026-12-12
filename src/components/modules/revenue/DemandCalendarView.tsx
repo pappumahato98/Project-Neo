@@ -118,7 +118,7 @@ export function DemandCalendarView() {
           {isLoading ? (
             <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-10 gap-1.5 sm:gap-2">
               {Array.from({ length: 30 }).map((_, i) => (
-                <div key={i} className="h-16 rounded-lg border bg-muted animate-pulse" />
+                <div key={i} className="h-16 rounded-lg bg-muted animate-pulse" />
               ))}
             </div>
           ) : (

@@ -91,7 +91,7 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
           <div className="space-y-4 text-sm pb-4 pr-1">
             {/* Description */}
             {item.description && (
-              <div className="rounded-lg border p-3">
+              <div className="rounded-lg bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground mb-1">Description</p>
                 <p>{item.description}</p>
               </div>
@@ -99,14 +99,14 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
 
             {/* Found Details */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg border p-3">
+              <div className="rounded-lg bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground mb-1">Found By</p>
                 <p className="font-medium flex items-center gap-1.5">
                   <User className="h-3.5 w-3.5" />
                   {item.foundBy}
                 </p>
               </div>
-              <div className="rounded-lg border p-3">
+              <div className="rounded-lg bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground mb-1">Found Date & Time</p>
                 <p className="font-medium flex items-center gap-1.5">
                   <CalendarDays className="h-3.5 w-3.5" />
@@ -114,7 +114,7 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
                 </p>
               </div>
               {item.roomId && (
-                <div className="rounded-lg border p-3">
+                <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-xs text-muted-foreground mb-1">Room</p>
                   <p className="font-medium flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5" />
@@ -123,7 +123,7 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
                 </div>
               )}
               {item.storageLocation && (
-                <div className="rounded-lg border p-3">
+                <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-xs text-muted-foreground mb-1">Storage Location</p>
                   <p className="font-medium flex items-center gap-1.5">
                     <Warehouse className="h-3.5 w-3.5" />
@@ -143,14 +143,14 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
                     Claim Details
                   </p>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-lg border p-3">
+                    <div className="rounded-lg bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground mb-1">Claimed By</p>
                       <p className="font-medium flex items-center gap-1.5">
                         <User className="h-3.5 w-3.5" />
                         {item.claimedBy}
                       </p>
                     </div>
-                    <div className="rounded-lg border p-3">
+                    <div className="rounded-lg bg-muted/50 p-3">
                       <p className="text-xs text-muted-foreground mb-1">Claim Date</p>
                       <p className="font-medium flex items-center gap-1.5">
                         <CalendarDays className="h-3.5 w-3.5" />
@@ -174,7 +174,7 @@ function ViewItemDialog({ item, open, onOpenChange }: { item: LostFoundItem | nu
                   {item.identityVerified && item.claimAttachment && (
                     <div className="space-y-1.5">
                       <p className="text-xs text-muted-foreground font-medium">ID Proof Attachment</p>
-                      <div className="rounded-lg border overflow-hidden">
+                      <div className="rounded-lg border border-border overflow-hidden">
                         <img src={item.claimAttachment} alt="ID Proof" className="w-full h-auto max-h-40 object-contain" />
                       </div>
                     </div>
@@ -311,7 +311,7 @@ export function LostFoundView() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Stats */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {[
@@ -576,7 +576,7 @@ export function LostFoundView() {
           </div>
           <ScrollArea className="flex-1 min-h-0 overflow-y-auto px-6">
             <div className="space-y-4 py-4 pr-1">
-              <div className="rounded-lg border p-3 space-y-2 text-sm">
+              <div className="rounded-lg bg-muted/50 p-3 space-y-2 text-sm">
                 <div className="flex items-center gap-2">
                   <Package className="h-4 w-4 text-muted-foreground" />
                   <span className="font-medium">{selectedItem.itemName}</span>
@@ -606,7 +606,7 @@ export function LostFoundView() {
                 )}
               </div>
 
-              <div className="flex items-start gap-3 rounded-lg border p-3">
+              <div className="flex items-start gap-3 rounded-lg bg-muted/50 p-3">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Checkbox
                     checked={claimForm.identityVerified}
@@ -649,7 +649,7 @@ export function LostFoundView() {
                   )}
                 </div>
                 {claimForm.claimAttachment && (
-                  <div className="rounded-md border overflow-hidden">
+                  <div className="rounded-md border border-border overflow-hidden">
                     <img src={claimForm.claimAttachment} alt="ID Proof" className="w-full h-auto max-h-32 object-contain bg-muted/30" />
                   </div>
                 )}
@@ -658,7 +658,7 @@ export function LostFoundView() {
               )}
             </div>
           </ScrollArea>
-          <div className="shrink-0 px-6 pb-4 pt-2 border-t">
+          <div className="shrink-0 px-6 pb-4 pt-2 border-t border-border">
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setClaimOpen(false)}>Cancel</Button>
               <Button onClick={() => claimMutation.mutate({

@@ -61,14 +61,14 @@ const STATUS_META: Record<ModuleStatus, { label: string; badge: string; dot: str
   degraded: { label: 'Degraded', badge: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-900', dot: 'bg-amber-500' },
   isolated: { label: 'Isolated', badge: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 border-orange-200 dark:border-orange-900', dot: 'bg-orange-500' },
   down: { label: 'Down', badge: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 border-red-200 dark:border-red-900', dot: 'bg-red-500' },
-  idle: { label: 'Idle', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-slate-200 dark:border-slate-800', dot: 'bg-slate-400' },
+  idle: { label: 'Idle', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-border', dot: 'bg-slate-400' },
 }
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 border-red-200 dark:border-red-900',
   high: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 border-orange-200 dark:border-orange-900',
   medium: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-900',
-  low: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-slate-200 dark:border-slate-800',
+  low: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-border',
 }
 
 function timeAgo(iso: string | number | null): string {
@@ -176,7 +176,7 @@ function ModuleCard({
       : 'breaker half-open (probing)'
 
   return (
-    <Card className={cn('gap-2 py-4', mod.status === 'isolated' && 'border-orange-300 dark:border-orange-900', mod.status === 'down' && 'border-red-300 dark:border-red-900')}>
+    <Card className={cn('gap-2 py-4', mod.status === 'isolated' && 'border border-orange-300 dark:border-orange-900', mod.status === 'down' && 'border border-red-300 dark:border-red-900')}>
       <CardHeader className="px-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -259,7 +259,7 @@ function ModuleCard({
         </div>
 
         {expanded && (
-          <div className="rounded-lg border bg-muted/40 p-2.5 space-y-2">
+          <div className="rounded-lg bg-muted/40 p-2.5 space-y-2">
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
               <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Total errors</dt><dd>{mod.runtime.errors}</dd></div>
               <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Consecutive 5xx</dt><dd>{mod.runtime.consecutive5xx}</dd></div>
@@ -509,7 +509,7 @@ function SchemaCard({ visible }: { visible: boolean }) {
                       <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
                       Missing tables ({audit.missingTables.length})
                     </p>
-                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md border bg-muted/40 px-2.5 py-1.5">
+                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md bg-muted/40 px-2.5 py-1.5">
                       {audit.missingTables.map((t) => (
                         <p key={t} className="text-[11px] font-mono">{t}</p>
                       ))}
@@ -522,7 +522,7 @@ function SchemaCard({ visible }: { visible: boolean }) {
                       <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
                       Missing columns ({missingColCount})
                     </p>
-                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md border bg-muted/40 px-2.5 py-1.5 space-y-0.5">
+                    <div className="mt-1 max-h-24 overflow-y-auto rounded-md bg-muted/40 px-2.5 py-1.5 space-y-0.5">
                       {audit.missingColumns.map((t) => (
                         <p key={t.table} className="text-[11px] font-mono truncate">
                           {t.table}: {t.columns.join(', ')}
@@ -717,7 +717,7 @@ export function SystemHealthView() {
           <CardContent className="px-4">
             <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
               {diagnostics.moduleProbes.map((p) => (
-                <div key={p.key} className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-2.5 py-1.5">
+                <div key={p.key} className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
                   <span className="text-xs truncate">{p.name}</span>
                   <span className={cn('text-[11px] font-medium shrink-0', p.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400')}>
                     {p.ok ? `OK ${p.latencyMs}ms` : 'FAIL'}
@@ -791,7 +791,7 @@ export function SystemHealthView() {
             Incidents
             <Badge variant="secondary" className="text-[10px]">{incidentsQuery.data?.incidents.length ?? 0}</Badge>
           </h2>
-          <div className="flex items-center gap-1 rounded-lg border p-0.5" role="tablist" aria-label="Incident filter">
+          <div className="flex items-center gap-1 rounded-lg border border-border p-0.5" role="tablist" aria-label="Incident filter">
             {(['open', 'all', 'resolved'] as const).map((f) => (
               <button
                 key={f}
@@ -808,7 +808,7 @@ export function SystemHealthView() {
           </div>
         </div>
         {incidents.length === 0 ? (
-          <div className="rounded-lg border border-dashed p-6">
+          <div className="rounded-xl bg-muted/40 p-6">
             <p className="text-sm text-muted-foreground text-center">
               {incidentsFilterEmpty(incidentFilter)}
             </p>

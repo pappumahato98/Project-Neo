@@ -844,7 +844,7 @@ export function SettlementView() {
           {selectedReservation && (
             <div className="flex flex-col gap-4">
               {/* Guest Info */}
-              <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
+              <div className="rounded-lg bg-muted/30 p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">
                     {selectedReservation.guest ? `${selectedReservation.guest.firstName} ${selectedReservation.guest.lastName}` : 'Unknown Guest'}
@@ -989,7 +989,7 @@ export function SettlementView() {
 
           <div className="flex flex-col gap-4">
             {/* Summary */}
-            <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+            <div className="rounded-lg bg-muted/30 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Accounts to Settle</span>
                 <span className="text-sm font-semibold">{allOutstanding.length}</span>

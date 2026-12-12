@@ -31,7 +31,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
@@ -736,7 +735,7 @@ export function JournalView() {
 
   return (
     <TooltipProvider delayDuration={300}>
-    <div className="flex flex-1 flex-col gap-4 p-4 md:p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-6 p-4 md:p-6 overflow-y-auto">
       {/* ── Header ────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -956,7 +955,7 @@ export function JournalView() {
                         {isExpanded && (
                           <TableRow className="bg-muted/20">
                             <TableCell colSpan={8} className="px-6 py-3">
-                              <div className="rounded-lg border bg-background">
+                              <div className="rounded-lg bg-background">
                                 <Table>
                                   <TableHeader>
                                     <TableRow>
@@ -1009,7 +1008,7 @@ export function JournalView() {
 
           {/* ── Pagination ─────────────────────────────────── */}
             {pagination && pagination.totalPages > 1 && (
-              <div className="flex items-center justify-between px-4 py-2.5 border-t">
+              <div className="flex items-center justify-between px-4 py-2.5 border-t border-border">
                 <p className="text-[11px] text-muted-foreground">
                   Showing {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
                 </p>
@@ -1032,7 +1031,7 @@ export function JournalView() {
           ═══════════════════════════════════════════════════════════════ */}
       {isFormOpen && (
         <div className="fixed inset-0 z-50 bg-background overflow-y-auto">
-          <div className="mx-auto max-w-5xl w-full p-4 md:p-6 space-y-4">
+          <div className="mx-auto max-w-5xl w-full p-4 md:p-6 space-y-6">
             {/* Header — Correction 9: Single Close button with red circle X */}
             <div className="flex items-center justify-between">
               <div>
@@ -1055,9 +1054,7 @@ export function JournalView() {
               </button>
             </div>
 
-            <Separator />
-
-            {/* Row 1: Metadata Fields — Correction 11: Compulsory * markers */}
+                        {/* Row 1: Metadata Fields — Correction 11: Compulsory * markers */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {/* Fiscal Year * */}
               <div className="space-y-1.5">
@@ -1127,8 +1124,8 @@ export function JournalView() {
             {/* Correction 2: Description and Reference fields REMOVED */}
 
             {/* Row 2: Entry Lines Table — Correction 10: Renamed labels, Correction 6: Drag-and-drop, Correction 11: * marker */}
-            <div className="rounded-md border">
-              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
+            <div className="rounded-md">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
                   <p className="text-xs font-semibold">Entry Lines <span className="text-red-500">*</span></p>
                   <Badge variant="secondary" className="h-5 text-[10px] px-1.5 gap-1">
@@ -1237,7 +1234,7 @@ export function JournalView() {
                                   {rfStatementData?.entries && rfStatementData.entries.length > 0 ? (
                                     <div className="max-h-40 overflow-y-auto space-y-1">
                                       {rfStatementData.entries.map((entry, eIdx) => (
-                                        <div key={eIdx} className="text-[10px] border-b border-border/50 pb-1 last:border-0">
+                                        <div key={eIdx} className="text-[10px] border-b border-border pb-1 last:border-0">
                                           <div className="flex justify-between">
                                             <span className="text-muted-foreground">{formatDateShort(entry.date)}</span>
                                             <span className="font-medium truncate ml-2">{entry.description}</span>
@@ -1305,7 +1302,7 @@ export function JournalView() {
               </ScrollArea>
 
               {/* Totals Section */}
-              <div className="flex items-center justify-between px-3 py-2.5 border-t">
+              <div className="flex items-center justify-between px-3 py-2.5 border-t border-border">
                 <div className="flex items-center gap-4 text-[11px]">
                   <span>Total Debit: <strong className="font-mono">Rs {totalDebit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
                   <span>Total Credit: <strong className="font-mono">Rs {totalCredit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
@@ -1341,7 +1338,7 @@ export function JournalView() {
             {/* Row 5: Attachments — Correction 5: 1MB limit & supported types */}
             <div className="space-y-2">
               <Label className="text-xs">Attached documents:</Label>
-              <div className="rounded-md border border-dashed p-4">
+              <div className="rounded-md bg-muted/40 p-4">
                 {formAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mb-3">
                     {formAttachments.map((name, idx) => (
@@ -1368,9 +1365,7 @@ export function JournalView() {
               </div>
             </div>
 
-            <Separator />
-
-            {/* Footer Buttons */}
+                        {/* Footer Buttons */}
             <div className="flex items-center justify-end gap-2">
               <Button variant="outline" className="h-8 text-xs gap-1" onClick={handleDraft} disabled={isSaving}>
                 {isSaving && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -1428,7 +1423,7 @@ export function JournalView() {
                   <p>{savedEntry.narration}</p>
                 </div>
               )}
-              <div className="rounded-md border overflow-x-auto">
+              <div className="rounded-md overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -1503,7 +1498,7 @@ export function JournalView() {
                 </SheetDescription>
               </SheetHeader>
 
-              <div className="p-4 space-y-4">
+              <div className="p-4 space-y-6">
                 {/* Description & metadata */}
                 <div>
                   <p className="text-sm font-medium">{viewingEntry.description}</p>
@@ -1525,16 +1520,14 @@ export function JournalView() {
 
                 {/* Narration */}
                 {viewingEntry.narration && (
-                  <div className="rounded-md border bg-muted/20 px-3 py-2">
+                  <div className="rounded-md bg-muted/20 px-3 py-2">
                     <p className="text-[10px] font-medium text-muted-foreground mb-0.5">Narration</p>
                     <p className="text-xs">{viewingEntry.narration}</p>
                   </div>
                 )}
 
-                <Separator />
-
                 {/* Lines table — Correction 10: renamed labels */}
-                <div className="rounded-md border overflow-x-auto">
+                <div className="rounded-md overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1574,7 +1567,7 @@ export function JournalView() {
                 </div>
 
                 {/* Totals */}
-                <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
+                <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2">
                   <div className="space-y-0.5">
                     <p className="text-[11px]">Total Debit: <strong className="font-mono">Rs {(viewingEntry.totalDebit ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
                     <p className="text-[11px]">Total Credit: <strong className="font-mono">Rs {(viewingEntry.totalCredit ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></p>
@@ -1613,15 +1606,13 @@ export function JournalView() {
 
                 {/* Posting audit info */}
                 {viewingEntry.postedBy && (
-                  <div className="rounded-md border bg-muted/20 px-3 py-2 space-y-0.5">
+                  <div className="rounded-md bg-muted/20 px-3 py-2 space-y-0.5">
                     <p className="text-[11px] text-muted-foreground">Posted by: <span className="font-medium text-foreground">{viewingEntry.postedBy}</span></p>
                     {viewingEntry.postedAt && (
                       <p className="text-[11px] text-muted-foreground">Posted at: <span className="font-medium text-foreground">{formatDateTime(viewingEntry.postedAt)}</span></p>
                     )}
                   </div>
                 )}
-
-                <Separator />
 
                 {/* Actions */}
                 <div className="flex items-center gap-2 flex-wrap">

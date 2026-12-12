@@ -546,7 +546,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
               </CardHeader>
               <CardContent className="space-y-1.5">
                 {t.byStatus.map((s) => (
-                  <div key={s.status} className="flex items-center justify-between rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                  <div key={s.status} className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
                     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', FD_STATUS_TONE[s.status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
                       {FD_STATUS_LABEL[s.status] ?? s.status}
                     </span>
@@ -665,7 +665,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
   const shell = (table: React.ReactNode, header?: React.ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
         <div className="min-h-0 flex-1 overflow-auto">{table}</div>
       </div>
     </div>
@@ -705,7 +705,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.vipLevel && r.vipLevel !== 'none' ? r.vipLevel.toUpperCase() : '—'}</td>
@@ -766,7 +766,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD}>{r.roomNumber ?? '—'}</td>
@@ -826,7 +826,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.vipLevel && r.vipLevel !== 'none' ? r.vipLevel.toUpperCase() : '—'}</td>
@@ -885,7 +885,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' text-muted-foreground'}>{r.date}</td>
                 <td className={TD}>{r.bsDate}</td>
                 <td className={TDR}>{r.totalRooms}</td>
@@ -949,7 +949,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' text-muted-foreground'}>{r.date}</td>
                 <td className={TD}>{r.bsDate}</td>
                 <td className={TDR + ' text-violet-600 dark:text-violet-400'}>{r.room > 0 ? fdFmt(r.room) : '—'}</td>
@@ -1004,7 +1004,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.roomType} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.roomType} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.roomType}</td>
                 <td className={TDR}>{r.rooms}</td>
                 <td className={TDR}>{r.reservations}</td>
@@ -1060,7 +1060,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.source} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.source} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{FD_SOURCE_LABEL[r.source] ?? r.source}</td>
                 <td className={TDR}>{r.reservations}</td>
                 <td className={TDR}>{r.roomNights}</td>
@@ -1115,7 +1115,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.folioNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.folioType}</td>
@@ -1148,7 +1148,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       const rows = data.rows as FDPaymentRow[]
       const sum = (fn: (r: FDPaymentRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
       const totals = data.totals as { byMethod: Record<string, number> }
-      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const chip = 'rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
       const header = (
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1181,7 +1181,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{fdFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -1257,7 +1257,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className={cn('border-b border-border/60 last:border-0 hover:bg-muted/40', r.isVoided && 'opacity-50 line-through')}>
+              <tr key={r.id} className={cn('border-b border-border last:border-0 hover:bg-muted/40', r.isVoided && 'opacity-50 line-through')}>
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{fdFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -1328,7 +1328,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD}>{r.roomNumber ?? '—'}</td>
@@ -1381,7 +1381,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{fdFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -1432,7 +1432,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
         total: number; users: number; firstAt: string | null; lastAt: string | null
         byAction: Record<string, number>
       }
-      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const chip = 'rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
       const topActions = Object.entries(totals.byAction ?? {})
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
@@ -1471,7 +1471,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{fdFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -1537,7 +1537,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.cashier} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.cashier} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-[9px] uppercase">
@@ -1614,7 +1614,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.date}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.bsDate || '—'}</td>
                 <td className={TDR + ' font-semibold'}>{r.roomsOnBooks}</td>
@@ -1651,7 +1651,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       const rows = data.rows as FDFlashRoomTypeRow[]
       const sum = (fn: (r: FDFlashRoomTypeRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
       const t = data.totals as unknown as FDFlashTotals
-      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const chip = 'rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
       const header = (
         <div className="flex flex-col gap-1.5">
           {t?.kpis && (
@@ -1690,7 +1690,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.roomType} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.roomType} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.roomType}</td>
                 <td className={TDR}>{r.rooms}</td>
                 <td className={TDR}>{r.occupied}</td>
@@ -1759,7 +1759,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' text-muted-foreground'}>{r.date}</td>
                 <td className={TD}>{r.bsDate}</td>
                 <td className={TDR}>{r.roomsSold}</td>
@@ -1838,7 +1838,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.center} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.center} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.center}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.category}</td>
                 <td className={TDR}>{r.transactions}</td>
@@ -1913,7 +1913,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-semibold'}>{r.roomNumber ?? '—'}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.folioNo}</td>
@@ -1976,7 +1976,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.confirmationNo}</td>
                 <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.reservationNumber ?? '—'}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
@@ -2040,7 +2040,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.folioNo}</td>
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD}>{r.roomNumber ?? '—'}</td>
@@ -2104,7 +2104,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.date} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.date} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' text-muted-foreground'}>{r.date}</td>
                 <td className={TD}>{r.bsDate}</td>
                 <td className={TDR + ' text-emerald-600'}>{r.arrivals > 0 ? `+${r.arrivals}` : '—'}</td>
@@ -2149,7 +2149,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
     case 'concierge': {
       const rows = data.rows as FDConciergeRow[]
       const totals = data.totals as { total: number; byCategory: Record<string, number>; value: number }
-      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const chip = 'rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
       const header = (
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2186,7 +2186,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{fdFmtDateTime(r.dateTime)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -2520,7 +2520,7 @@ function EmptyRow({ colSpan }: { colSpan: number }) {
 
 function Kpi({ icon: Icon, label, value, accent, sub }: { icon: React.ElementType; label: string; value: string; accent: string; sub?: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+    <div className="rounded-2xl bg-card p-3 shadow-sm">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         <Icon className={cn('size-3.5', accent)} /> {label}
       </div>

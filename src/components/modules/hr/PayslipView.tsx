@@ -240,7 +240,7 @@ function PayslipDocument({ data }: { data: PayslipData }) {
       </div>
 
       {/* Net Pay Summary */}
-      <Card className="mb-4 border-2">
+      <Card className="mb-4">
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
             <div>
@@ -334,7 +334,7 @@ export function PayslipView() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4 md:p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-6 p-4 md:p-6 overflow-y-auto">
       {/* Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>

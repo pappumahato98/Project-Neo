@@ -499,7 +499,7 @@ function RegisterSection({
           {cancelTarget && (
             <>
               {/* Invoice summary */}
-              <div className="grid gap-1.5 rounded-md border p-3 text-xs">
+              <div className="grid gap-1.5 rounded-md bg-muted/50 p-3 text-xs">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">Invoice No</span>
                   <span className="font-mono font-medium">{cancelTarget.invoiceNumber}</span>

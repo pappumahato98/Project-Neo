@@ -226,7 +226,7 @@ export function DataManagementView() {
           ) : (
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {data?.domains.map((domain) => (
-                <div key={domain.id} className="rounded-lg border p-3">
+                <div key={domain.id} className="rounded-lg bg-muted/50 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className={cn('rounded-md px-2 py-0.5 text-[11px] font-semibold', DOMAIN_COLORS[domain.id] ?? 'bg-muted text-muted-foreground')}>
@@ -274,7 +274,7 @@ export function DataManagementView() {
                     ? seedCoreMutation.isPending
                     : seedScriptMutation.isPending && seedScriptMutation.variables === seed.id
                   return (
-                    <div key={seed.id} className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                    <div key={seed.id} className="flex items-start justify-between gap-3 rounded-lg bg-muted/50 p-3">
                       <div className="min-w-0">
                         <p className="text-sm font-medium">{seed.label}</p>
                         <p className="mt-0.5 text-xs text-muted-foreground">{seed.description}</p>
@@ -297,7 +297,7 @@ export function DataManagementView() {
                   )
                 })}
             {seedOutput && (
-              <div className="rounded-md border bg-muted/40 p-2">
+              <div className="rounded-md bg-muted/40 p-2">
                 <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
                   <CheckCircle2 className="size-3 text-emerald-500" />
                   {seedOutput.label} — output:

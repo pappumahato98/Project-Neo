@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect, useRef, useCallback, type ComponentType } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback, Fragment, type ComponentType } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { invalidate } from '@/lib/queryKeys'
@@ -135,8 +135,8 @@ const COUNTRIES = [
 const ID_TYPES = ['Passport', 'National ID', "Driver's License"]
 
 const VIP_LEVELS = [
-  { value: 'none', label: 'None', color: 'bg-slate-100 text-slate-600 border-slate-200', dot: 'bg-slate-300' },
-  { value: 'silver', label: 'Silver', color: 'bg-slate-50 text-slate-700 border-slate-300', dot: 'bg-slate-400' },
+  { value: 'none', label: 'None', color: 'bg-slate-100 text-slate-600 border-border', dot: 'bg-slate-300' },
+  { value: 'silver', label: 'Silver', color: 'bg-slate-50 text-slate-700 border-border', dot: 'bg-slate-400' },
   { value: 'gold', label: 'Gold', color: 'bg-amber-50 text-amber-700 border-amber-300', dot: 'bg-amber-400' },
   { value: 'platinum', label: 'Platinum', color: 'bg-violet-50 text-violet-700 border-violet-300', dot: 'bg-violet-400' },
 ]
@@ -769,7 +769,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-all',
                   isCompleted && 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
                   isCurrent && 'border-primary/50 bg-primary/15 text-primary',
-                  isUpcoming && 'border-border/40 bg-muted/30 text-muted-foreground',
+                  isUpcoming && 'border-border bg-muted/30 text-muted-foreground',
                 )}
               >
                 {isCompleted ? (
@@ -958,10 +958,10 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                   className={cn(
                     'relative h-auto w-full text-left p-4 rounded-xl border-2 transition-all',
                     isReserved
-                      ? 'cursor-not-allowed border-border/40 bg-muted/40 opacity-70'
+                      ? 'cursor-not-allowed border-border bg-muted/40 opacity-70'
                       : isSelected
                         ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
-                        : 'border-border/60 hover:border-border bg-card',
+                        : 'border-border hover:border-border bg-card',
                   )}
                 >
                   {isReserved && (
@@ -1021,7 +1021,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
 
                     {/* Price */}
                     {baseRate > 0 && (
-                      <div className="flex items-baseline justify-between pt-1 border-t border-border/40">
+                      <div className="flex items-baseline justify-between pt-1 border-t border-border">
                         <span className="text-xs text-muted-foreground">{formatCurrency(baseRate)} / night</span>
                         <span className="text-sm font-semibold text-primary">
                           total {formatCurrency(baseRate * nights)}
@@ -1227,7 +1227,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                     'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all',
                     isActive
                       ? 'border-primary/50 bg-primary/15 text-primary'
-                      : 'border-border/60 bg-muted/30 text-muted-foreground hover:bg-muted/50',
+                      : 'border-border bg-muted/30 text-muted-foreground hover:bg-muted/50',
                   )}
                 >
                   <ChipIcon className="h-3 w-3" />
@@ -1288,12 +1288,13 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
               )}
               {guestSearchOpen && !guestsLoading && guestSearchResults.length > 0 && (
                 <div className="absolute z-50 w-full mt-1 bg-popover border rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                  {guestSearchResults.map((guest) => (
-                    <button
-                      key={guest.id}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-accent text-left border-b border-border/50 last:border-0 transition-colors"
-                      onClick={() => handleGuestSelect(guest)}
-                    >
+                  {guestSearchResults.map((guest, i) => (
+                    <Fragment key={guest.id}>
+                      {i > 0 && <Separator className="ml-11" />}
+                      <button
+                        className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-accent text-left transition-colors"
+                        onClick={() => handleGuestSelect(guest)}
+                      >
                       <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
                         <User className="h-4 w-4 text-muted-foreground" />
                       </div>
@@ -1307,6 +1308,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                       </div>
                       <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
                     </button>
+                    </Fragment>
                   ))}
                 </div>
               )}
@@ -1348,7 +1350,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
         </div>
 
         {/* Right: Booking review panel */}
-        <div className="rounded-xl border border-border/60 bg-secondary/30 p-4">
+        <div className="rounded-xl bg-secondary/30 p-4">
           <h4 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground mb-3">
             REVIEW BOOKING
           </h4>
@@ -1402,7 +1404,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 {guestDisplayName}
               </dd>
             </div>
-            <Separator className="my-1 border-border/40" />
+            <Separator className="my-1 ml-5" />
             <div className="flex justify-between items-center">
               <dt className="text-muted-foreground inline-flex items-center gap-1.5">
                 <Briefcase className="h-3.5 w-3.5" />
@@ -1465,7 +1467,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
             )}
           </dl>
 
-          <Separator className="my-3 border-border/60" />
+          <Separator className="my-3 ml-5" />
 
           {/* Price breakdown */}
           <div className="space-y-1.5 text-sm">
@@ -1490,7 +1492,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
               </span>
               <span>{formatCurrency(serviceAmount)}</span>
             </div>
-            <Separator className="border-border/60" />
+            <Separator className="ml-5" />
             <div className="flex justify-between items-center font-bold">
               <span className="inline-flex items-center gap-1.5">
                 <Wallet className="h-4 w-4" />

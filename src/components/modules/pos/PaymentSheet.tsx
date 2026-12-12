@@ -319,7 +319,7 @@ export function PaymentSheet({
                 single-column layout keeps the payment pane full-width. */}
             <div className="grid min-h-0 grid-rows-[minmax(0,1fr)] max-h-[min(75dvh,calc(100dvh-11rem))] md:grid-cols-[240px_minmax(0,1fr)]">
               {/* ── order summary ── */}
-              <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/30 md:flex">
+              <aside className="hidden min-h-0 flex-col bg-muted/30 md:flex">
                 <ScrollArea className="min-h-0 flex-1 p-4">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Ticket</p>
                   <div className="mt-2 space-y-1.5">
@@ -678,7 +678,7 @@ export function PaymentSheet({
               </div>
             </ScrollArea>
 
-            <div className="flex flex-col gap-2 border-l border-border bg-muted/30 p-4">
+            <div className="flex flex-col gap-2 bg-muted/30 p-4">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Next</p>
               <Button className="gap-1.5 bg-orange-500 text-white hover:bg-orange-600" onClick={() => { onOpenChange(false); onNewSale?.() }}>
                 New sale
@@ -752,14 +752,14 @@ function ReceiptBody({
           <p className="text-[10px] text-gray-500">PAN/VAT: {order.customerPanVat}</p>
         ) : null}
       </div>
-      <div className="my-2 border-t border-dashed border-gray-300" />
+      <div className="my-2 border-t border-dashed border-border" />
       {items.map((i) => (
         <div key={i.id} className="flex justify-between gap-2">
           <span className="truncate">{i.quantity}× {i.name}</span>
           <span className="tabular-nums">{i.totalPrice.toFixed(2)}</span>
         </div>
       ))}
-      <div className="my-2 border-t border-dashed border-gray-300" />
+      <div className="my-2 border-t border-dashed border-border" />
       {order.discountAmount > 0 && (
         <div className="flex justify-between"><span>Discount</span><span className="tabular-nums">-{order.discountAmount.toFixed(2)}</span></div>
       )}
@@ -767,7 +767,7 @@ function ReceiptBody({
       <div className="flex justify-between text-sm font-bold">
         <span>TOTAL</span><span className="tabular-nums">Rs {order.totalAmount.toFixed(2)}</span>
       </div>
-      <div className="my-2 border-t border-dashed border-gray-300" />
+      <div className="my-2 border-t border-dashed border-border" />
       <p className="font-semibold">Paid by</p>
       {payments.map((p, i) => {
         const Meta = PAYMENT_METHODS.find((m) => m.id === p.method)
@@ -789,7 +789,7 @@ function ReceiptBody({
           <span className="tabular-nums">{payments.reduce((s, p) => s + (p.changeAmount ?? 0), 0).toFixed(2)}</span>
         </div>
       )}
-      <div className="my-2 border-t border-dashed border-gray-300" />
+      <div className="my-2 border-t border-dashed border-border" />
       <div className="text-center text-[10px] text-gray-500">
         <p>Cashier: {cashier ?? order.serverName ?? '—'}</p>
         <p className="mt-1">VAT incl. · Net Rs {net.toFixed(2)}</p>

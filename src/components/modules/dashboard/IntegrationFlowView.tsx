@@ -34,7 +34,7 @@ const MODULE_CONFIG: Record<string, { label: string; icon: React.ElementType; co
   'pos': { label: 'Point of Sale', icon: UtensilsCrossed, color: 'text-orange-600', bg: 'bg-orange-50', border: 'border-orange-200' },
   'rooms': { label: 'Room Mgmt', icon: BedDouble, color: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-200' },
   'accounting': { label: 'Accounting', icon: Calculator, color: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-200' },
-  'night-audit': { label: 'Night Audit', icon: Moon, color: 'text-slate-600', bg: 'bg-slate-50', border: 'border-slate-200' },
+  'night-audit': { label: 'Night Audit', icon: Moon, color: 'text-slate-600', bg: 'bg-slate-50', border: 'border-border' },
 }
 
 // ─── Status Items ────────────────────────────────────────────────────────

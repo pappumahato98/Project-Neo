@@ -134,7 +134,7 @@ export function LoadingState({
       <div role="status" aria-busy="true" aria-label="Loading terminal" className={cn('flex h-full min-h-0 flex-col gap-3', className)}>
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4">
           {/* left — tabs + table grid */}
-          <div className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
+          <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
             <div className="flex shrink-0 gap-1 border-b border-border bg-muted/40 p-1.5">
               <div className="h-8 w-[86px] animate-pulse rounded-lg bg-muted" />
               <div className="h-8 w-[132px] animate-pulse rounded-lg bg-muted" />
@@ -184,7 +184,7 @@ export function LoadingState({
             </div>
           </div>
           {/* right — order details (≈35%) */}
-          <div className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm">
+          <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
             <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div className="space-y-1.5">
                 <div className="h-4 w-24 animate-pulse rounded bg-muted" />
@@ -194,7 +194,7 @@ export function LoadingState({
             </div>
             <div className="flex-1 space-y-2 px-4 py-3.5">
               {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border p-2">
+                <div key={i} className="flex items-center gap-2.5 rounded-xl bg-muted/40 p-2">
                   <div className="size-10 shrink-0 animate-pulse rounded-lg bg-muted" />
                   <div className="flex-1 space-y-1.5">
                     <div className="h-3 animate-pulse rounded bg-muted" style={{ maxWidth: '72%' }} />

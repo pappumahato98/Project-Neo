@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -515,7 +514,7 @@ function CompensationStep({
           Compensation & Banking
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label className="text-xs">Base Salary (NPR) <span className="text-red-500">*</span></Label>
@@ -542,8 +541,6 @@ function CompensationStep({
             </Select>
           </div>
         </div>
-
-        <Separator />
 
         <div className="space-y-3">
           <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Bank Details</Label>
@@ -577,8 +574,6 @@ function CompensationStep({
             </div>
           </div>
         </div>
-
-        <Separator />
 
         <div className="space-y-3">
           <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Allowances (NPR/month)</Label>
@@ -630,10 +625,8 @@ function CompensationStep({
           </div>
         </div>
 
-        <Separator />
-
         {/* Total Compensation */}
-        <div className="flex items-center justify-between p-3 rounded-lg bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800">
+        <div className="flex items-center justify-between p-3 rounded-lg bg-pink-50 dark:bg-pink-900/20">
           <span className="text-xs font-semibold text-pink-700 dark:text-pink-300">Total Annual Compensation</span>
           <span className="text-lg font-bold text-pink-600 dark:text-pink-400">
             {formatNPR(totalCompensation)}
@@ -661,7 +654,7 @@ function DocumentsReviewStep({
   const payFrequencyLabel = PAY_FREQUENCIES.find((f) => f.value === form.compensation.payFrequency)?.label || form.compensation.payFrequency
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Document Checklist */}
       <Card>
         <CardHeader className="pb-3">
@@ -707,7 +700,7 @@ function DocumentsReviewStep({
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-medium">Review & Submit</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-6">
           {/* Personal Info Review */}
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -727,8 +720,6 @@ function DocumentsReviewStep({
             </div>
           </div>
 
-          <Separator />
-
           {/* Job Details Review */}
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -745,8 +736,6 @@ function DocumentsReviewStep({
               <ReviewField label="Work Location" value={form.job.workLocation || '—'} />
             </div>
           </div>
-
-          <Separator />
 
           {/* Compensation Review */}
           <div>
@@ -765,13 +754,11 @@ function DocumentsReviewStep({
               <ReviewField label="Account No." value={form.compensation.bankAccountNumber || '—'} />
               <ReviewField label="PF Number" value={form.compensation.pfNumber || '—'} />
             </div>
-            <div className="mt-3 p-3 rounded-lg bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800 flex items-center justify-between">
+            <div className="mt-3 p-3 rounded-lg bg-pink-50 dark:bg-pink-900/20 flex items-center justify-between">
               <span className="text-xs font-semibold text-pink-700 dark:text-pink-300">Total Annual Compensation</span>
               <span className="text-lg font-bold text-pink-600 dark:text-pink-400">{formatNPR(totalCompensation)}</span>
             </div>
           </div>
-
-          <Separator />
 
           {/* Documents Review */}
           <div>
@@ -1044,7 +1031,7 @@ export function OnboardingWizard({ onComplete, onCancel }: OnboardingWizardProps
       </div>
 
       {/* Navigation Footer */}
-      <div className="shrink-0 sticky bottom-0 z-10 border-t bg-card/95 backdrop-blur-sm p-3 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
+      <div className="shrink-0 sticky bottom-0 z-10 border-t border-border bg-card/95 backdrop-blur-sm p-3 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]">
         <div className="max-w-3xl mx-auto flex items-center justify-between">
           <div>
             {currentStep > 1 ? (

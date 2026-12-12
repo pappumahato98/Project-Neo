@@ -216,7 +216,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
   const shell = (table: React.ReactNode, header?: React.ReactNode) => (
     <div className="flex flex-col gap-2">
       {header}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
         <div className="max-h-[calc(100vh-360px)] min-h-[240px] overflow-auto">{table}</div>
       </div>
     </div>
@@ -241,7 +241,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
       return shell(
         <table className="w-full text-xs">
           <thead className="sticky top-0 z-10 bg-card">
-            <tr className="border-b">
+            <tr className="border-b border-border">
               <th className={TH}>Item</th>
               <th className={TH}>Category</th>
               <th className={TH}>Unit</th>
@@ -258,7 +258,7 @@ function ReportPanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>
                   {r.item}
                   {r.lowStock && (

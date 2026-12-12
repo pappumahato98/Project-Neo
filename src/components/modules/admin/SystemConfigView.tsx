@@ -282,7 +282,7 @@ export function SystemConfigView() {
                   {clearCacheMutation.isPending ? 'Running...' : 'Clear'}
                 </Button>
               </div>
-              <Separator />
+              <Separator className="ml-6" />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Download className="size-4 text-emerald-500" />
@@ -300,7 +300,7 @@ export function SystemConfigView() {
                   {backupMutation.isPending ? 'Running...' : 'Backup'}
                 </Button>
               </div>
-              <Separator />
+              <Separator className="ml-6" />
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Zap className="size-4 text-amber-500" />
@@ -376,7 +376,7 @@ export function SystemConfigView() {
                     'flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors',
                     flag.enabled
                       ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-800 dark:bg-emerald-900/10'
-                      : 'border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/10',
+                      : 'bg-muted/50',
                   )}
                 >
                   <div className="min-w-0 flex-1">

@@ -639,7 +639,7 @@ export function SuccessState({
       data-state="success" className={className}
     >
       {details && details.length > 0 && (
-        <dl className="w-full max-w-sm divide-y divide-border rounded-xl border border-border bg-muted/30 text-left">
+        <dl className="w-full max-w-sm divide-y divide-border rounded-xl bg-muted/30 text-left">
           {details.map((d) => (
             <div key={d.label} className="flex items-center justify-between gap-3 px-3.5 py-2">
               <dt className="text-xs text-muted-foreground">{d.label}</dt>

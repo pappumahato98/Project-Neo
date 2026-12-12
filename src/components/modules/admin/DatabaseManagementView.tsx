@@ -117,15 +117,15 @@ export function DatabaseManagementView() {
                 </div>
                 <Progress value={((data?.connectionPool.active ?? 0) / (data?.connectionPool.max ?? 1)) * 100} className="h-2" />
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-lg border p-2 text-center">
+                  <div className="rounded-lg bg-muted/50 p-2 text-center">
                     <p className="text-lg font-semibold text-emerald-600">{data?.connectionPool.idle}</p>
                     <p className="text-[10px] text-muted-foreground">Idle</p>
                   </div>
-                  <div className="rounded-lg border p-2 text-center">
+                  <div className="rounded-lg bg-muted/50 p-2 text-center">
                     <p className="text-lg font-semibold text-amber-600">{data?.connectionPool.active}</p>
                     <p className="text-[10px] text-muted-foreground">Active</p>
                   </div>
-                  <div className="rounded-lg border p-2 text-center">
+                  <div className="rounded-lg bg-muted/50 p-2 text-center">
                     <p className="text-lg font-semibold text-red-600">{data?.connectionPool.waiting}</p>
                     <p className="text-[10px] text-muted-foreground">Waiting</p>
                   </div>
@@ -219,7 +219,7 @@ export function DatabaseManagementView() {
         </CardHeader>
         <CardContent>
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border p-4">
+            <div className="rounded-lg bg-muted/50 p-4">
               <div className="flex items-center gap-2">
                 <HardDrive className="size-4 text-amber-600" />
                 <span className="text-sm font-semibold">VACUUM</span>
@@ -230,7 +230,7 @@ export function DatabaseManagementView() {
                 Run
               </Button>
             </div>
-            <div className="rounded-lg border p-4">
+            <div className="rounded-lg bg-muted/50 p-4">
               <div className="flex items-center gap-2">
                 <Search className="size-4 text-amber-600" />
                 <span className="text-sm font-semibold">REINDEX</span>
@@ -241,7 +241,7 @@ export function DatabaseManagementView() {
                 Run
               </Button>
             </div>
-            <div className="rounded-lg border p-4">
+            <div className="rounded-lg bg-muted/50 p-4">
               <div className="flex items-center gap-2">
                 <Activity className="size-4 text-amber-600" />
                 <span className="text-sm font-semibold">ANALYZE</span>

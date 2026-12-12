@@ -55,7 +55,7 @@ const CATEGORIES: ShortcutCategory[] = [
 
 function KbdBadge({ label }: { label: string }) {
   return (
-    <kbd className="inline-flex items-center rounded border bg-muted px-2 py-1 text-xs font-mono font-medium shadow-sm">
+    <kbd className="inline-flex items-center rounded bg-muted px-2 py-1 text-xs font-mono font-medium shadow-sm">
       {label}
     </kbd>
   )

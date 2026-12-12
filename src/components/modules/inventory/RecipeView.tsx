@@ -25,7 +25,6 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import {
   ChefHat, Search, Plus, Pencil, Trash2, DollarSign, Package,
   Calculator, X, UtensilsCrossed, GlassWater, Sparkles,
@@ -305,7 +304,7 @@ export function RecipeView() {
 
   // ── Render ──────────────────────────────────────────────────
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
@@ -475,7 +474,7 @@ export function RecipeView() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="space-y-6">
             {/* Recipe Details */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1 col-span-2">
@@ -526,8 +525,6 @@ export function RecipeView() {
               <Label className="text-xs">Instructions</Label>
               <Textarea value={formInstructions} onChange={e => setFormInstructions(e.target.value)} placeholder="Cooking / preparation instructions..." rows={3} className="text-xs" />
             </div>
-
-            <Separator />
 
             {/* Ingredients */}
             <div className="space-y-2">

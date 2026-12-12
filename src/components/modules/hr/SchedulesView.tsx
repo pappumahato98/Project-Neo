@@ -49,7 +49,7 @@ const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 const SHIFT_CONFIG: Record<ShiftType, { label: string; time: string; color: string; icon: typeof Sun }> = {
   morning: { label: 'Morning', time: '06:00–14:00', color: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800', icon: Sun },
   evening: { label: 'Evening', time: '14:00–22:00', color: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 dark:border-orange-800', icon: Coffee },
-  night: { label: 'Night', time: '22:00–06:00', color: 'bg-slate-700 text-white dark:bg-slate-600 dark:text-slate-100 border-slate-600 dark:border-slate-500', icon: Moon },
+  night: { label: 'Night', time: '22:00–06:00', color: 'bg-slate-700 text-white dark:bg-slate-600 dark:text-slate-100 border-border', icon: Moon },
   off: { label: 'Off', time: '—', color: 'bg-muted text-muted-foreground border-muted', icon: Clock },
   leave: { label: 'Leave', time: '—', color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800', icon: Clock },
 }
@@ -466,7 +466,7 @@ export function SchedulesView() {
         <select
           value={filterDept}
           onChange={(e) => setFilterDept(e.target.value)}
-          className="h-7 rounded-md border bg-background px-3 text-xs max-w-xs"
+          className="h-7 rounded-md border border-input bg-background px-3 text-xs max-w-xs"
         >
           {departments.map((d) => (
             <option key={d} value={d}>{d}</option>
@@ -483,7 +483,7 @@ export function SchedulesView() {
             <div className="overflow-x-auto">
             <div className="min-w-[900px]">
               {/* Day Headers */}
-              <div className="grid grid-cols-[200px_repeat(7,1fr)] border-b bg-muted/50 sticky top-0 z-10">
+              <div className="grid grid-cols-[200px_repeat(7,1fr)] border-b border-border bg-muted/50 sticky top-0 z-10">
                 <div className="p-3 text-xs font-medium text-muted-foreground flex items-center">Employee</div>
                 {DAY_SHORT.map((day, i) => (
                   <div key={day} className="p-3 text-center">
@@ -513,7 +513,7 @@ export function SchedulesView() {
                 )
               ) : (
                 filteredSchedule.map((entry) => (
-                  <div key={entry.employeeId} className="grid grid-cols-[200px_repeat(7,1fr)] border-b last:border-b-0 hover:bg-muted/30 transition-colors">
+                  <div key={entry.employeeId} className="grid grid-cols-[200px_repeat(7,1fr)] border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors">
                     <div className="p-3 flex flex-col justify-center">
                       <p className="text-sm font-medium truncate">{entry.name}</p>
                       <p className="text-[10px] text-muted-foreground truncate">{entry.position}</p>

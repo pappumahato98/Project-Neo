@@ -454,7 +454,7 @@ export function GroupCheckInView() {
               </div>
             )}
 
-            <div className="rounded-lg border overflow-x-auto">
+            <div className="rounded-lg overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -771,7 +771,7 @@ export function GroupCheckInView() {
                 ))}
               </div>
             ) : filteredRooms.length === 0 ? (
-              <p className="text-sm text-muted-foreground rounded-lg border border-dashed p-4 text-center">
+              <p className="text-sm text-muted-foreground rounded-lg bg-muted/40 p-4 text-center">
                 No vacant clean rooms{typeFilter !== 'all' ? ' for this room type' : ''} right now.
               </p>
             ) : (
@@ -1047,7 +1047,7 @@ function InHouseGroupsSection({
           ))}
         </div>
       ) : groups.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl bg-muted/40 p-6 text-center text-sm text-muted-foreground">
           No group stays in house right now.
         </div>
       ) : (
@@ -1098,7 +1098,7 @@ function InHouseGroupsSection({
                   </div>
 
                   {isOpen && (
-                    <div className="rounded-lg border overflow-x-auto">
+                    <div className="rounded-lg overflow-x-auto">
                       <Table>
                         <TableHeader>
                           <TableRow>

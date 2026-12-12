@@ -1,7 +1,7 @@
 'use client'
 import { toast } from 'sonner'
 
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, Fragment } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { optimisticOptions } from '@/lib/optimistic'
@@ -115,7 +115,7 @@ function hkStatusBadge(status: string) {
     occupied: { classes: 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-900/40 dark:text-sky-300 dark:border-sky-800', label: 'Occupied' },
     out_of_order: { classes: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800', label: 'Out of Order' },
   }
-  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700', label: status }
+  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: status }
   return <Badge variant="outline" className={cn('text-[11px] font-semibold px-2 py-0', s.classes)}>{s.label}</Badge>
 }
 
@@ -126,10 +126,10 @@ function resStatusBadge(status: string) {
     vacant: { classes: 'bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800', label: 'Vacant' },
     due_in: { classes: 'bg-cyan-100 text-cyan-700 border-cyan-200 dark:bg-cyan-900/40 dark:text-cyan-300 dark:border-cyan-800', label: 'Due In' },
     confirmed: { classes: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/40 dark:text-teal-300 dark:border-teal-800', label: 'Confirmed' },
-    checked_out: { classes: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700', label: 'Checked Out' },
+    checked_out: { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: 'Checked Out' },
     no_show: { classes: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800', label: 'No Show' },
   }
-  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700', label: status }
+  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: status }
   return <Badge variant="outline" className={cn('text-[11px] font-semibold px-2 py-0', s.classes)}>{s.label}</Badge>
 }
 
@@ -173,7 +173,7 @@ function priorityColor(priority: string): string {
     case 'vip': return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-800'
     case 'rush': return 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border-red-200 dark:border-red-800'
     case 'high': return 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 border-orange-200 dark:border-orange-800'
-    default: return 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border-gray-200 dark:border-gray-700'
+    default: return 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border-border'
   }
 }
 
@@ -530,7 +530,7 @@ function TaskDetailDialog({
           </div>
 
           {task.notes && (
-            <div className="rounded-lg border p-3 text-sm">
+            <div className="rounded-lg bg-muted/50 p-3 text-sm">
               <p className="text-muted-foreground text-xs mb-1">Notes</p>
               <p>{task.notes}</p>
             </div>
@@ -538,12 +538,15 @@ function TaskDetailDialog({
 
           <div>
             <p className="text-sm font-semibold mb-2">Cleaning Checklist</p>
-            <div className="rounded-lg border divide-y max-h-48 overflow-y-auto">
+            <div className="rounded-lg max-h-48 overflow-y-auto">
               {CLEANING_CHECKLIST.map((item, i) => (
-                <label key={i} className="flex items-center gap-3 px-3 py-2 text-xs hover:bg-muted/50 cursor-pointer">
-                  <Checkbox checked={checked[i] || false} onCheckedChange={() => setChecked((p) => ({ ...p, [i]: !p[i] }))} />
-                  <span>{item}</span>
-                </label>
+                <Fragment key={i}>
+                  {i > 0 && <Separator className="ml-10" />}
+                  <label className="flex items-center gap-3 px-3 py-2 text-xs hover:bg-muted/50 cursor-pointer">
+                    <Checkbox checked={checked[i] || false} onCheckedChange={() => setChecked((p) => ({ ...p, [i]: !p[i] }))} />
+                    <span>{item}</span>
+                  </label>
+                </Fragment>
               ))}
             </div>
           </div>
@@ -615,7 +618,7 @@ function AttendantView({ tasks }: { tasks: HkTask[] }) {
               </div>
             </div>
             {attTasks.map((task) => (
-              <div key={task.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
+              <div key={task.id} className="flex items-center justify-between rounded-md bg-muted/50 p-2 text-sm">
                 <div className="flex items-center gap-2">
                   <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="font-medium">Room {task.room?.number ?? 'N/A'}</span>
@@ -1276,7 +1279,7 @@ export function TaskBoardView() {
       )}
 
       {/* Data Table with sticky header */}
-      <div className="rounded-lg border bg-card overflow-hidden">
+      <div className="rounded-lg bg-card shadow-sm overflow-hidden">
         <div className="max-h-[calc(100vh-280px)] overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
@@ -1438,7 +1441,7 @@ export function TaskBoardView() {
         return (
           <div
             key={column.id}
-            className={cn('rounded-lg border-2 border-t-4 bg-card', column.color)}
+            className={cn('rounded-lg border-t-4 bg-card', column.color)}
           >
             <button
               className="flex w-full items-center justify-between p-3 text-left"

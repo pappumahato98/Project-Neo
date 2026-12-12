@@ -270,7 +270,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
   const shell = (table: React.ReactNode, header?: React.ReactNode) => (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {header}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
         <div className="min-h-0 flex-1 overflow-auto">{table}</div>
       </div>
     </div>
@@ -302,7 +302,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       return shell(
         <table className="w-full min-w-[980px] text-xs">
           <thead className="sticky top-0 z-10 bg-card">
-            <tr className="border-b">
+            <tr className="border-b border-border last:border-0">
               <th className={TH}>Room</th>
               <th className={THR}>Floor</th>
               <th className={TH}>Wing</th>
@@ -319,7 +319,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-mono text-[11px] font-semibold'}>{r.number}</td>
                 <td className={TDR + ' text-muted-foreground'}>{r.floor}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.wing ?? '—'}</td>
@@ -371,13 +371,13 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       const header = (
         <div className="flex flex-col gap-1.5">
           <div className="grid gap-2 sm:grid-cols-2">
-            <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+            <div className="rounded-2xl bg-card p-3 shadow-sm">
               <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <Wine className="size-3.5" /> Top rooms by minibar spend
               </p>
               <MiniBars rows={totals.topRooms.map((r) => ({ key: r.room, label: `Room ${r.room}`, amount: r.total }))} />
             </div>
-            <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+            <div className="rounded-2xl bg-card p-3 shadow-sm">
               <p className="mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <UserCog className="size-3.5" /> Posted by
               </p>
@@ -390,7 +390,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       return shell(
         <table className="w-full min-w-[900px] text-xs">
           <thead className="sticky top-0 z-10 bg-card">
-            <tr className="border-b">
+            <tr className="border-b border-border last:border-0">
               <th className={TH}>Date &amp; Time</th>
               <th className={TH}>Room</th>
               <th className={TH}>Guest</th>
@@ -405,7 +405,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className={cn('border-b border-border/60 last:border-0 hover:bg-muted/40', r.isVoided && 'opacity-50 line-through')}>
+              <tr key={r.id} className={cn('border-b border-border last:border-0 hover:bg-muted/40', r.isVoided && 'opacity-50 line-through')}>
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{hkFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -446,7 +446,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       const rows = data.rows as HKAttendantRow[]
       const totals = data.totals as unknown as HKAttendantTotals
       const sum = (fn: (r: HKAttendantRow) => number) => rows.reduce((s, r) => s + fn(r), 0)
-      const chip = 'rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
+      const chip = 'rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground'
       const dayCount = Math.max(1, Math.round(
         (new Date(data.meta.to).getTime() - new Date(data.meta.from).getTime()) / (24 * 60 * 60 * 1000),
       ) + 1)
@@ -468,7 +468,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
       return shell(
         <table className="w-full min-w-[1020px] text-xs">
           <thead className="sticky top-0 z-10 bg-card">
-            <tr className="border-b">
+            <tr className="border-b border-border last:border-0">
               <th className={TH}>Attendant</th>
               <th className={THR}>Tasks</th>
               <th className={THR}>Completed</th>
@@ -485,7 +485,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.attendant} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.attendant} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}><UserChip name={r.attendant} /></td>
                 <td className={TDR + ' font-semibold'}>{r.tasksTotal}</td>
                 <td className={TDR}>{r.completed}</td>
@@ -634,7 +634,7 @@ function EmptyRow({ colSpan }: { colSpan: number }) {
 /** census strip card — one glanceable housekeeping KPI */
 function Census({ icon: Icon, label, value, accent, sub }: { icon: React.ElementType; label: string; value: string; accent?: string; sub?: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-2.5 shadow-sm">
+    <div className="rounded-2xl bg-card p-2.5 shadow-sm">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         <Icon className={cn('size-3.5', accent)} /> {label}
       </div>

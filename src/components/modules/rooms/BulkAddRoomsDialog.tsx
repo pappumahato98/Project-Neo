@@ -293,7 +293,7 @@ export function BulkAddRoomsDialog({
               <Label className="text-xs text-muted-foreground">
                 Preview — {previewRooms.length} room(s) will be created
               </Label>
-              <ScrollArea className="h-20 rounded-md border bg-muted/30 p-2">
+              <ScrollArea className="h-20 rounded-md bg-muted/30 p-2">
                 <div className="flex flex-wrap gap-1.5">
                   {previewRooms.map((num) => {
                     const roomResult = results.find(r => r.number === num)

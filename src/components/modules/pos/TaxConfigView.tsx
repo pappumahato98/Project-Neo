@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -67,10 +68,12 @@ export function TaxConfigView() {
           <Loader2 className="size-5 animate-spin" /> Loading tax setup…
         </div>
       ) : (
-        <ScrollArea className="min-h-0 flex-1 rounded-2xl border border-border bg-card">
-          <div className="divide-y divide-border">
-            {configs.map((c) => (
-              <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+        <ScrollArea className="min-h-0 flex-1 rounded-2xl bg-card">
+          <div>
+            {configs.map((c, i) => (
+              <React.Fragment key={c.id}>
+                {i > 0 && <Separator className="ml-16" />}
+              <div className="flex items-center gap-3 px-4 py-3">
                 <div className={cn(
                   'flex size-9 shrink-0 items-center justify-center rounded-full',
                   c.isActive ? 'bg-orange-100 text-orange-600 dark:bg-orange-950 dark:text-orange-400' : 'bg-muted text-muted-foreground',
@@ -107,6 +110,7 @@ export function TaxConfigView() {
                   </button>
                 </div>
               </div>
+              </React.Fragment>
             ))}
             {configs.length === 0 && (
               <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground">

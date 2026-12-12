@@ -148,7 +148,7 @@ export function AssetRegisterView() {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className={cn('h-7 rounded-md border bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
+            className={cn('h-7 rounded-md border border-input bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
           >
             <option value="">All Categories</option>
             {(data as any)?.categories?.map((cat: string) => (

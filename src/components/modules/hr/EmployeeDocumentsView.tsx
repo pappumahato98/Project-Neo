@@ -149,9 +149,9 @@ function DocTypeBadge({ type }: { type: string }) {
     appraisal: 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800',
     warning_letter: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-950 dark:text-orange-300 dark:border-orange-800',
     resignation: 'bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:border-rose-800',
-    tax_form: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-600',
+    tax_form: 'bg-slate-100 text-slate-700 border-border dark:bg-slate-800 dark:text-slate-300',
     bank_detail: 'bg-cyan-100 text-cyan-700 border-cyan-200 dark:bg-cyan-950 dark:text-cyan-300 dark:border-cyan-800',
-    other: 'bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600',
+    other: 'bg-gray-100 text-gray-700 border-border dark:bg-gray-800 dark:text-gray-300',
   }
   const cls = colorMap[type] || colorMap.other
   return (

@@ -58,7 +58,7 @@ interface PeriodData {
 // ── Config ───────────────────────────────────────────────────
 const statusColors: Record<string, string> = {
   open: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
-  closed: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700',
+  closed: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-border',
 }
 
 const typeLabels: Record<string, string> = {
@@ -293,7 +293,7 @@ export function PeriodCloseView() {
           <p className="text-xs font-semibold mb-2">Audit Trail</p>
           <div className="max-h-48 overflow-y-auto space-y-1">
             {data.periods.filter(p => p.status === 'closed').map(p => (
-              <div key={p.id} className="flex justify-between text-xs py-1.5 border-b last:border-0">
+              <div key={p.id} className="flex justify-between text-xs py-1.5 border-b border-border last:border-0">
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="text-[10px]">{typeLabels[p.periodType]}</Badge>
                   <span className="font-medium">{p.period}</span>

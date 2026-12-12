@@ -1128,7 +1128,7 @@ export function DeparturesView() {
                   <Receipt className="size-3.5" />
                   Charges Breakdown
                 </h4>
-                <div className="rounded-lg border p-3 space-y-1.5 text-sm">
+                <div className="rounded-lg bg-muted/50 p-3 space-y-1.5 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">
                       Room Charge
@@ -1155,7 +1155,7 @@ export function DeparturesView() {
                   <CreditCard className="size-3.5" />
                   Payments
                 </h4>
-                <div className="rounded-lg border p-3 space-y-1.5 text-sm">
+                <div className="rounded-lg bg-muted/50 p-3 space-y-1.5 text-sm">
                   {receiptData.paidAmount > 0 && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Advance Payment</span>

@@ -498,7 +498,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
               remaining space — the 100vh math overflowed by the browser
               URL bar on phones and cut off the drawer’s bottom. */}
           <ScrollArea className="min-h-0 flex-1">
-            <div className="p-4 pt-2 space-y-3">
+            <div className="p-4 pt-2 space-y-6">
 
               {/* ── Edit Mode ─────────────────────────── */}
               {editMode ? (
@@ -631,7 +631,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                       ].map((item) => {
                         const Icon = item.icon
                         return (
-                          <div key={item.label} className="rounded-md border bg-muted/30 p-2">
+                          <div key={item.label} className="rounded-md bg-muted/30 p-2">
                             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-medium">
                               <Icon className="size-3" />
                               {item.label}
@@ -657,15 +657,13 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                     )}
                   </section>
 
-                  <Separator />
-
                   {/* ── Guest Info (if occupied) ─────────────── */}
                   {room.status === 'occupied' && room.guest && room.reservation && (
                     <section>
                       <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
                         Current Guest
                       </h3>
-                      <div className="rounded-lg border bg-card p-3 space-y-2">
+                      <div className="rounded-lg bg-card p-3 space-y-2">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <div className="flex size-8 items-center justify-center rounded-full bg-primary/10 text-primary font-bold text-xs">
@@ -698,7 +696,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                             </div>
                           )}
                         </div>
-                        <Separator className="my-1" />
+                        <Separator className="my-1 ml-5" />
                         <div className="grid grid-cols-2 gap-2 text-xs">
                           <div>
                             <p className="text-[10px] text-muted-foreground font-medium">Confirmation</p>
@@ -736,8 +734,6 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                       </div>
                     </section>
                   )}
-
-                  {room.status === 'occupied' && <Separator />}
 
                   {/* ── Status Timeline ───────────────────────── */}
                   <section>
@@ -786,8 +782,6 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                       </div>
                     </div>
                   </section>
-
-                  <Separator />
 
                   {/* ── Quick Actions ────────────────────────── */}
                   <section>
@@ -978,7 +972,6 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                   {/* ── Housekeeping Workflow Tasks ────────── */}
                   {(workflowLoading || workflowTasks.length > 0) && (
                     <>
-                      <Separator />
                       <section>
                         <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
                           <div className="flex items-center gap-1.5">
@@ -997,7 +990,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                             {workflowTasks.map((task) => {
                               const wfStatus = WF_STATUS_CONFIG[task.status] || WF_STATUS_CONFIG.open
                               return (
-                                <div key={task.id} className="flex items-start gap-2 rounded-md border bg-muted/30 p-2">
+                                <div key={task.id} className="flex items-start gap-2 rounded-md bg-muted/30 p-2">
                                   <div className="flex-1 min-w-0">
                                     <p className="text-xs font-medium truncate">{task.title}</p>
                                     <div className="flex items-center gap-1.5 mt-0.5">
@@ -1028,7 +1021,6 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
               {/* ── Delete Room (only if not occupied) ── */}
               {!editMode && room.status !== 'occupied' && (
                 <>
-                  <Separator />
                   <section>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>

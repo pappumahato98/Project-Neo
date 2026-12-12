@@ -962,29 +962,29 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                 {/* Header Row */}
                 <thead>
                   <tr className="bg-gray-100 dark:bg-gray-800/60">
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[40px] whitespace-nowrap">SN</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[70px] whitespace-nowrap">Title</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[140px] whitespace-nowrap">
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[40px] whitespace-nowrap">SN</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[70px] whitespace-nowrap">Title</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[140px] whitespace-nowrap">
                       First Name
                     </th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Last Name</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[120px] whitespace-nowrap">Nationality</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Email</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Address</th>
-                    <th className="border border-gray-300 dark:border-gray-600 px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Contact No</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Last Name</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[120px] whitespace-nowrap">Nationality</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Email</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Address</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Contact No</th>
                   </tr>
                 </thead>
                 {/* Data Row */}
                 <tbody>
                   <tr>
                     {/* SN */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-2 py-1">
+                    <td className="px-2 py-1">
                       <span className="text-xs font-medium text-gray-500">1</span>
                     </td>
                     {/* Title dropdown */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <Select value={regTitle} onValueChange={setRegTitle}>
-                        <SelectTrigger className="h-8 w-full border-gray-300 dark:border-gray-600 text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
+                        <SelectTrigger className="h-8 w-full border-input text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
                           <SelectValue placeholder="—" />
                         </SelectTrigger>
                         <SelectContent>
@@ -995,14 +995,14 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                       </Select>
                     </td>
                     {/* First Name with search icon */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <div className="relative">
                         <input
                           type="text"
                           value={regFirstName}
                           onChange={(e) => setRegFirstName(e.target.value)}
                           placeholder="First name"
-                          className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 pr-7 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                          className="h-8 w-full border border-input rounded-sm px-2 pr-7 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                         />
                         <button
                           type="button"
@@ -1014,19 +1014,19 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                       </div>
                     </td>
                     {/* Last Name */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <input
                         type="text"
                         value={regLastName}
                         onChange={(e) => setRegLastName(e.target.value)}
                         placeholder="Last name"
-                        className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Nationality dropdown */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <Select value={regNationality} onValueChange={setRegNationality}>
-                        <SelectTrigger className="h-8 w-full border-gray-300 dark:border-gray-600 text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
+                        <SelectTrigger className="h-8 w-full border-input text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
                           <SelectValue placeholder="Select" />
                         </SelectTrigger>
                         <SelectContent className="max-h-48 overflow-y-auto">
@@ -1037,33 +1037,33 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                       </Select>
                     </td>
                     {/* Email */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <input
                         type="email"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         placeholder="Email address"
-                        className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Address */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <input
                         type="text"
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
                         placeholder="Street address"
-                        className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Contact No */}
-                    <td className="border border-gray-300 dark:border-gray-600 px-1 py-1">
+                    <td className="px-1 py-1">
                       <input
                         type="text"
                         value={regContactNo}
                         onChange={(e) => setRegContactNo(e.target.value)}
                         placeholder="Phone number"
-                        className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                   </tr>
@@ -1086,7 +1086,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
               <div className="grid gap-1.5">
                 <Label className="text-xs">ID Type</Label>
                 <Select value={regIdType} onValueChange={setRegIdType}>
-                  <SelectTrigger className="w-full h-8 border-gray-300 dark:border-gray-600 text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
+                  <SelectTrigger className="w-full h-8 border-input text-xs rounded-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1103,7 +1103,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regIdNumber}
                   onChange={(e) => setRegIdNumber(e.target.value)}
                   placeholder="Enter ID or passport number"
-                  className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
             </div>
@@ -1115,7 +1115,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regCity}
                   onChange={(e) => setRegCity(e.target.value)}
                   placeholder="City"
-                  className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
               <div className="grid gap-1.5">
@@ -1125,7 +1125,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regCountry}
                   onChange={(e) => setRegCountry(e.target.value)}
                   placeholder="Country"
-                  className="h-8 w-full border border-gray-300 dark:border-gray-600 rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
             </div>
@@ -1544,7 +1544,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-lg border bg-muted/30 p-4 space-y-3">
+          <div className="rounded-lg bg-muted/30 p-4 space-y-3">
             {/* Key Card Visual */}
             <div className="relative mx-auto w-full max-w-[280px] rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 p-4 text-white shadow-lg">
               <div className="flex items-center justify-between mb-6">

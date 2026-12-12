@@ -2403,8 +2403,16 @@ export function TerminalView({
   }
 
   function handleTableClick(t: PosTable) {
-    // second click on the active table → show all its orders
-    if (orderType === 'dine_in' && activeTable === t.number) {
+    // second click on the active table → show all its orders — EXCEPT a
+    // "Re. Occupied" table (an occupied table whose party came through a
+    // booking): its DOUBLE-click opens the booking popup (user request),
+    // so the first click must stay inert for the native dblclick to
+    // complete. The table's orders stay reachable from the booking
+    // popup's billing summary.
+    const seatedResv = seatedResvByTable.get(t.number)
+    const isResvOccupied =
+      (occupiedByTable.get(t.number)?.length ?? 0) > 0 && !!seatedResv
+    if (orderType === 'dine_in' && activeTable === t.number && !isResvOccupied) {
       openTableOrders(t.number)
       return
     }
@@ -2541,7 +2549,7 @@ export function TerminalView({
         {/* ── LEFT COLUMN · TABLE / CUSTOMER INFO TABS ── */}
         <section
           aria-label="Table and customer info"
-          className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
+          className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:h-full"
         >
           {/* Table + Customer Info tabs — visible for EVERY order type
               (user request: take-away & room service keep the Table tab so
@@ -2912,7 +2920,7 @@ export function TerminalView({
                         </div>
                       )}
                       {tableQuery && searchedTypeOrders.length === 0 && (
-                        <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                        <p className="rounded-xl bg-muted/40 p-4 text-center text-xs text-muted-foreground">
                           Nothing matches “{tableSearch.trim()}” — try a room no., guest, rider or bill no.
                         </p>
                       )}
@@ -2921,7 +2929,7 @@ export function TerminalView({
                   <>
                   {/* search matches — open take-away / room-service tickets */}
                   {tableQuery && searchedTickets.length > 0 && (
-                    <div className="mb-3 rounded-xl border border-border bg-card p-2">
+                    <div className="mb-3 rounded-xl bg-card p-2 shadow-sm">
                       <p className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                         Open tickets — “{tableSearch.trim()}”
                       </p>
@@ -3163,7 +3171,7 @@ export function TerminalView({
                   </div>
 
                   {searchedTables.length === 0 && searchedTickets.length === 0 && (
-                    <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    <p className="rounded-xl bg-muted/40 p-4 text-center text-xs text-muted-foreground">
                       {tableQuery
                         ? `Nothing matches “${tableSearch.trim()}” — try a table number, room or bill no.`
                         : 'No tables for this outlet yet.'}
@@ -3722,7 +3730,7 @@ export function TerminalView({
             toolbar row below the app header now) ── */}
         <section
           aria-label="Menu list"
-          className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:flex-1"
+          className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:flex-1"
         >
             <div className="flex items-center gap-2 px-4 py-3">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Menu List</h3>
@@ -4027,7 +4035,7 @@ export function TerminalView({
         <section
           ref={orderSectionRef}
           aria-label="Order details"
-          className="flex scroll-mt-2 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
+          className="flex scroll-mt-2 flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:h-full"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
             <div className="min-w-0">
@@ -4318,7 +4326,7 @@ export function TerminalView({
                 })}
 
                 {itemCount === 0 && (
-                  <div className="rounded-xl border border-dashed border-border p-5 text-center">
+                  <div className="rounded-xl bg-muted/40 p-5 text-center">
                     <UtensilsCrossed className="mx-auto size-6 text-muted-foreground/50" aria-hidden />
                     <p className="mt-2 text-[13px] font-medium text-foreground">No items yet</p>
                   </div>
@@ -5471,7 +5479,7 @@ function MenuManagerDialog({
 
         <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
           {items.map((m) => (
-            <div key={m.id} className="flex items-center gap-2 rounded-lg border border-border p-2">
+            <div key={m.id} className="flex items-center gap-2 rounded-lg bg-muted/40 p-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium">{m.name}</p>
                 <p className="text-[10px] text-muted-foreground">{m.category} · {fmt(m.price)}</p>
@@ -5489,7 +5497,7 @@ function MenuManagerDialog({
             </div>
           ))}
           {items.length === 0 && (
-            <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+            <p className="rounded-lg bg-muted/40 p-4 text-center text-xs text-muted-foreground">
               No menu items for this outlet yet
             </p>
           )}
@@ -5858,7 +5866,7 @@ function ReservationDetailDialog({
           <>
             {/* ── guest details + live countdown ── */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div className="col-span-2 rounded-xl border border-border bg-muted/30 p-2.5 sm:col-span-3">
+              <div className="col-span-2 rounded-xl bg-muted/30 p-2.5 sm:col-span-3">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-[13px] font-bold text-foreground">{reservation.guestName}</span>
                   <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground">
@@ -6338,7 +6346,7 @@ function AllOrdersDialog({
   // keep an even, comfortable size (user request: fix the card size).
   const listCls = 'max-h-[26rem] space-y-2.5 overflow-y-auto pr-1'
   const gridCls = 'max-h-[26rem] grid gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2'
-  const emptyCls = 'rounded-lg border border-dashed border-border p-5 text-center text-xs text-muted-foreground'
+  const emptyCls = 'rounded-lg bg-muted/40 p-5 text-center text-xs text-muted-foreground'
 
   function OrderRow({ o }: { o: PosOrder }) {
     const badge = queueBadge(o.status)
@@ -7083,7 +7091,7 @@ function RunningTicketCard({
           captures it). The name slides on narrow cards, same as the
           take-away rider. */}
       {rs && (
-        <span className="flex items-center gap-1 border-t border-border/70 pt-1 dark:border-border">
+        <span className="flex items-center gap-1 border-t border-border pt-1">
           <ConciergeBell className="size-3 shrink-0 text-violet-600 dark:text-violet-400" />
           <MarqueeText
             text={order.serverName?.trim() || 'No waiter assigned'}
@@ -7094,7 +7102,7 @@ function RunningTicketCard({
       {/* take-away only — the delivery person; the name slides when the
           card is too narrow (MarqueeText measures the real overflow) */}
       {!rs && (
-        <span className="flex items-center gap-1 border-t border-border/70 pt-1 dark:border-border">
+        <span className="flex items-center gap-1 border-t border-border pt-1">
           <Bike className="size-3 shrink-0 text-amber-600 dark:text-amber-400" />
           <MarqueeText
             text={order.deliveryPersonName?.trim() || 'No rider assigned'}

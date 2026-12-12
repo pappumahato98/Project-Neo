@@ -73,7 +73,7 @@ const statusColors: Record<string, string> = {
   Paid: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
   'Partially Paid': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800',
   Overdue: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800',
-  Cancelled: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700',
+  Cancelled: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-border',
 }
 
 const typeLabels: Record<string, string> = {
@@ -491,10 +491,10 @@ export function InvoicesView() {
               </div>
             </div>
             {/* Totals */}
-            <div className="border-t pt-2 space-y-1 text-xs">
+            <div className="border-t border-border pt-2 space-y-1 text-xs">
               <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatNPR(subtotal)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">Tax</span><span>{formatNPR(totalTax)}</span></div>
-              <div className="flex justify-between font-semibold text-sm border-t pt-1"><span>Total</span><span>{formatNPR(total)}</span></div>
+              <div className="flex justify-between font-semibold text-sm border-t border-border pt-1"><span>Total</span><span>{formatNPR(total)}</span></div>
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Notes</Label>
@@ -542,11 +542,11 @@ export function InvoicesView() {
                   </TableBody>
                 </Table>
               )}
-              <div className="border-t pt-2 space-y-1 text-xs">
+              <div className="border-t border-border pt-2 space-y-1 text-xs">
                 <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatNPR(detailInvoice.subtotal)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Tax</span><span>{formatNPR(detailInvoice.taxAmount)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">Paid</span><span className="text-green-600">{formatNPR(detailInvoice.paidAmount)}</span></div>
-                <div className="flex justify-between font-semibold text-sm border-t pt-1"><span>Total</span><span>{formatNPR(detailInvoice.totalAmount)}</span></div>
+                <div className="flex justify-between font-semibold text-sm border-t border-border pt-1"><span>Total</span><span>{formatNPR(detailInvoice.totalAmount)}</span></div>
               </div>
               {detailInvoice.notes && <div className="text-xs"><span className="text-muted-foreground">Notes: </span>{detailInvoice.notes}</div>}
               {detailInvoice.status !== 'Paid' && detailInvoice.status !== 'Cancelled' && (

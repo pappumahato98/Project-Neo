@@ -278,7 +278,7 @@ const categoryIcons: Record<AssetCategory, React.ReactNode> = {
 
 const statusColors: Record<AssetStatus, string> = {
   Active: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
-  Disposed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  Disposed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-border',
   'Under Review': 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-800',
 }
 
@@ -1698,7 +1698,7 @@ export function FixedAssetsView() {
                     <span className="font-semibold text-amber-600">{depPreview.summary.skipped}</span>
                   </div>
                 </div>
-                <div className="flex justify-between border-t pt-1 mt-1">
+                <div className="flex justify-between border-t border-border pt-1 mt-1">
                   <span className="font-medium">Total Depreciation:</span>
                   <span className="font-bold">{formatNPR(depPreview.summary.totalDepreciation)}</span>
                 </div>
@@ -1918,7 +1918,7 @@ export function FixedAssetsView() {
                         )}
                         aria-hidden="true"
                       />
-                      <div className="rounded-md border p-2 text-xs space-y-1">
+                      <div className="rounded-md bg-muted/50 p-2 text-xs space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant="outline" className={cn('text-[10px]', conditionColor(log.fromCondition))}>
                             {conditionLabel(log.fromCondition)}

@@ -159,7 +159,7 @@ function FloorCard({
               const Icon = STATUS_ICONS[status] || Home
               const color = STATUS_COLORS[status] || 'bg-gray-300'
               return (
-                <div key={status} className="flex items-center gap-1 rounded-md border bg-card px-2 py-1">
+                <div key={status} className="flex items-center gap-1 rounded-md bg-muted/50 px-2 py-1">
                   <div className={STATUS_COLORS[status] ? '' : ''}>
                     <div className={cn('size-2 rounded-sm', color)} />
                   </div>
@@ -178,7 +178,7 @@ function FloorCard({
           <p className="text-[11px] font-medium text-muted-foreground mb-1.5 uppercase tracking-wider">By Type</p>
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(typeCounts).map(([typeName, count]) => (
-              <div key={typeName} className="flex items-center gap-1 rounded-md border bg-card px-2 py-1">
+              <div key={typeName} className="flex items-center gap-1 rounded-md bg-muted/50 px-2 py-1">
                 <BedDouble className="size-3 text-teal-600" />
                 <span className="text-[11px] font-medium">{typeName}</span>
                 <Badge variant="secondary" className="text-[10px] px-1 py-0 h-3.5 font-bold ml-0.5">
@@ -360,7 +360,7 @@ export function FloorsView() {
       <div className="p-4 sm:p-6 space-y-4">
         {/* Floor Statistics Summary */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div className="rounded-lg border bg-card p-3 flex items-center gap-3">
+          <div className="rounded-lg bg-card shadow-sm p-3 flex items-center gap-3">
             <div className="size-9 rounded-lg bg-teal-50 dark:bg-teal-950/30 flex items-center justify-center shrink-0">
               <Building2 className="size-4 text-teal-600" />
             </div>
@@ -369,7 +369,7 @@ export function FloorsView() {
               <p className="text-xl font-bold text-teal-600">{floorStats.totalFloors}</p>
             </div>
           </div>
-          <div className="rounded-lg border bg-card p-3 flex items-center gap-3">
+          <div className="rounded-lg bg-card shadow-sm p-3 flex items-center gap-3">
             <div className="size-9 rounded-lg bg-green-50 dark:bg-green-950/30 flex items-center justify-center shrink-0">
               <BedDouble className="size-4 text-green-600" />
             </div>
@@ -378,7 +378,7 @@ export function FloorsView() {
               <p className="text-xl font-bold text-green-600">{floorStats.totalRooms}</p>
             </div>
           </div>
-          <div className="rounded-lg border bg-card p-3 flex items-center gap-3">
+          <div className="rounded-lg bg-card shadow-sm p-3 flex items-center gap-3">
             <div className="size-9 rounded-lg bg-amber-50 dark:bg-amber-950/30 flex items-center justify-center shrink-0">
               <LayoutGrid className="size-4 text-amber-600" />
             </div>

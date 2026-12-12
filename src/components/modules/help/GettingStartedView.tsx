@@ -73,9 +73,9 @@ export function GettingStartedView() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Progress Header */}
-      <Card className="border-dashed">
+      <Card>
         <CardContent className="p-4">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
@@ -118,7 +118,7 @@ export function GettingStartedView() {
               key={step.id}
               className={cn(
                 'transition-all duration-200',
-                isCompleted && 'bg-emerald-50/50 border-emerald-200/60 dark:bg-emerald-950/20 dark:border-emerald-800/40'
+                isCompleted && 'border bg-emerald-50/50 border-emerald-200/60 dark:bg-emerald-950/20 dark:border-emerald-800/40'
               )}
             >
               <CardContent className="p-3">

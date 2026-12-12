@@ -554,7 +554,7 @@ export function ArrivalsView() {
 
         {/* ─── Left Panel: Arrivals List ─── */}
         <div className={cn(
-          'flex flex-col min-h-0 border rounded-lg bg-card overflow-hidden',
+          'flex flex-col min-h-0 rounded-lg bg-card shadow-sm overflow-hidden',
           'w-full lg:w-[42%] xl:w-[38%]',
           mobileShowDetail && selectedArrival && 'hidden lg:flex',
         )}>
@@ -637,7 +637,7 @@ export function ArrivalsView() {
 
         {/* ─── Right Panel: Arrival Detail ─── */}
         <div className={cn(
-          'flex flex-col min-h-0 border rounded-lg bg-card',
+          'flex flex-col min-h-0 rounded-lg bg-card shadow-sm',
           'w-full lg:flex-1',
           (!selectedArrival || !mobileShowDetail) && 'hidden lg:flex',
         )}>
@@ -1288,7 +1288,7 @@ export function ArrivalsView() {
             </div>
 
             {/* Key Card Issued Checkbox */}
-            <div className="flex items-start gap-3 p-3 rounded-lg border">
+            <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
               <Checkbox
                 id="key-card-issued"
                 checked={keyCardIssued}

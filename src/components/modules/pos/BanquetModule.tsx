@@ -2648,7 +2648,7 @@ function CalendarTab() {
                       setCreateOpen(true)
                     }}
                     className={cn(
-                      'min-h-[76px] border-b border-r border-border p-1 last:border-r-0 transition-colors',
+                      'min-h-[76px] border-b border-border p-1 transition-colors',
                       !inMonth && 'bg-muted/20',
                       inMonth && 'bg-card',
                       isDropTarget && 'bg-orange-50 ring-2 ring-inset ring-orange-400 dark:bg-orange-950/40',

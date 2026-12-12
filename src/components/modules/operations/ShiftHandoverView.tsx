@@ -454,7 +454,7 @@ export function ShiftHandoverView() {
                 {sections.specialNotes.map((note, idx) => (
                   <li
                     key={idx}
-                    className="flex items-start gap-2 rounded-lg border p-3 text-sm"
+                    className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm"
                   >
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
                       {idx + 1}
@@ -593,7 +593,7 @@ export function ShiftHandoverView() {
 // ─── Mini Stat Sub-Component ────────────────────────────────────
 function MiniStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border bg-muted/30 p-3 text-center">
+    <div className="rounded-lg bg-muted/30 p-3 text-center">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-0.5 text-lg font-bold">{value}</p>
     </div>
@@ -603,7 +603,7 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 // ─── Detail Row Sub-Component ────────────────────────────────────
 function DetailRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <div className="flex items-center justify-between rounded-lg border p-3">
+    <div className="flex items-center justify-between rounded-lg bg-muted/50 p-3">
       <span className="text-xs text-muted-foreground">{label}</span>
       <span className={`font-mono font-medium text-sm ${highlight ? 'text-emerald-600' : ''}`}>
         {value}

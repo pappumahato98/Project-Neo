@@ -187,7 +187,7 @@ function GettingStartedPage() {
       </div>
       <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
         {steps.map((step) => (
-          <div key={step.number} className="rounded-lg border">
+          <div key={step.number} className="rounded-lg bg-muted/30">
             <button
               className="flex w-full items-center justify-between p-3 text-left hover:bg-muted/50 transition-colors"
               onClick={() => setExpandedStep(expandedStep === step.number ? null : step.number)}
@@ -293,7 +293,7 @@ function KeyboardShortcutsPage() {
       </div>
       <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
         {shortcutCategories.map((cat) => (
-          <div key={cat.id} className="rounded-lg border">
+          <div key={cat.id} className="rounded-lg bg-muted/30">
             <button
               className="flex w-full items-center justify-between p-3 text-left hover:bg-muted/50 transition-colors"
               onClick={() => setExpandedCat(expandedCat === cat.id ? null : cat.id)}
@@ -348,7 +348,7 @@ function UserManualPage() {
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon
           return (
-            <div key={item.id} className="rounded-lg border">
+            <div key={item.id} className="rounded-lg bg-muted/30">
               <div
                 role="button"
                 tabIndex={0}

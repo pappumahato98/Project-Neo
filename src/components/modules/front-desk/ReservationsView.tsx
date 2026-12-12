@@ -1102,7 +1102,7 @@ export function ReservationsView() {
               <PopoverContent className="w-auto p-0" align="start">
                 <div className="flex">
                   {/* Quick presets */}
-                  <div className="flex flex-col gap-0.5 p-2 border-r bg-muted/30 min-w-[100px]">
+                  <div className="flex flex-col gap-0.5 p-2 bg-muted/30 min-w-[100px]">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1.5 pb-1">Quick</p>
                     {[
                       { key: 'today', label: 'Today' },
@@ -1613,7 +1613,7 @@ export function ReservationsView() {
             {/* Room info (read-only with room assignment shown) */}
             <div className="space-y-3">
               <h4 className="text-sm font-semibold">Room Assignment</h4>
-              <div className="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/30">
                 <BedDouble className="size-5 text-muted-foreground" />
                 <div className="text-sm">
                   {selectedReservation?.room ? (
@@ -1688,7 +1688,7 @@ export function ReservationsView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Estimated Total (incl. 13% VAT + 10% SC)</Label>
-                  <div className="flex items-center h-9 px-3 rounded-md border bg-muted/50 text-sm font-medium">
+                  <div className="flex items-center h-9 px-3 rounded-md bg-muted/50 text-sm font-medium">
                     {formatCurrency(editTotal)}
                   </div>
                 </div>
@@ -1843,7 +1843,7 @@ export function ReservationsView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Rate / Night</Label>
-                  <div className="flex items-center h-9 px-3 rounded-md border bg-muted/50 text-sm font-medium">
+                  <div className="flex items-center h-9 px-3 rounded-md bg-muted/50 text-sm font-medium">
                     {formatCurrency(ROOM_TYPES.find((rt) => rt.id === duplicateForm.roomTypeId)?.baseRate ?? 5000)}
                   </div>
                 </div>

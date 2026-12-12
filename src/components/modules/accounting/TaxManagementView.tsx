@@ -91,7 +91,7 @@ interface TdsDeductionData {
 const taxStatusConfig: Record<string, { label: string; className: string }> = {
   draft: {
     label: 'Draft',
-    className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+    className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-border',
   },
   filed: {
     label: 'Filed',

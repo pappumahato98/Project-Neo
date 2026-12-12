@@ -508,10 +508,10 @@ function ReservationSummaryCard({
   const roomNumber = reservation.room?.number ?? 'Unassigned'
 
   return (
-    <Card className="bg-muted/30 border-dashed overflow-hidden">
+    <Card className="bg-muted/30 overflow-hidden">
       <CardContent className="p-0">
         {/* Top row: Guest + Room + Confirmation — 3 equal columns (stacked with horizontal dividers on phones) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-x divide-border/60">
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y divide-border">
           {/* Guest */}
           <div className="px-4 py-3 flex flex-col justify-center">
             <div className="flex items-center gap-1.5 mb-1">
@@ -546,7 +546,7 @@ function ReservationSummaryCard({
         </div>
 
         {/* Bottom row: Stay dates + Rate/Night + Posting stats */}
-        <div className="border-t border-border/60 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-x divide-border/60">
+        <div className="border-t border-border grid grid-cols-1 sm:grid-cols-3 divide-y divide-border">
           {/* Stay Period */}
           <div className="px-4 py-2.5 flex items-center gap-2 text-xs">
             <span className="text-muted-foreground">Stay:</span>
@@ -601,7 +601,7 @@ function StatusBadge({ status }: { status: 'posted' | 'pending' | 'future' }) {
       )
     case 'future':
       return (
-        <Badge className="bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-100 text-[10px] h-5 gap-0.5 px-1.5">
+        <Badge className="bg-gray-100 text-gray-500 border-border hover:bg-gray-100 text-[10px] h-5 gap-0.5 px-1.5">
           <AlertCircle className="size-2.5" />
           Future
         </Badge>

@@ -617,7 +617,7 @@ export function LedgerView() {
                                           'text-[10px] px-1.5 py-0',
                                           account.active
                                             ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                                            : 'border-gray-300 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400',
+                                            : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400',
                                         )}>
                                           {account.active ? 'Active' : 'Inactive'}
                                         </Badge>
@@ -749,21 +749,21 @@ export function LedgerView() {
                     <CardContent className="space-y-3">
                       {/* Balance Summary */}
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div className="rounded-md border p-2.5">
+                        <div className="rounded-md bg-muted/50 p-2.5">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Opening Balance</p>
                           <p className={cn('text-sm font-semibold font-mono', statementData.openingBalance >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')}>
                             {formatNPR(statementData.openingBalance)}
                           </p>
                         </div>
-                        <div className="rounded-md border p-2.5">
+                        <div className="rounded-md bg-muted/50 p-2.5">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Total Debits</p>
                           <p className="text-sm font-semibold font-mono">{formatNPR(statementData.totalDebits)}</p>
                         </div>
-                        <div className="rounded-md border p-2.5">
+                        <div className="rounded-md bg-muted/50 p-2.5">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Total Credits</p>
                           <p className="text-sm font-semibold font-mono">{formatNPR(statementData.totalCredits)}</p>
                         </div>
-                        <div className="rounded-md border p-2.5">
+                        <div className="rounded-md bg-muted/50 p-2.5">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Closing Balance</p>
                           <p className={cn('text-sm font-semibold font-mono', statementData.closingBalance >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')}>
                             {formatNPR(statementData.closingBalance)}

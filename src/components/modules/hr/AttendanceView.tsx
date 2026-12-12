@@ -303,7 +303,7 @@ export function AttendanceView() {
     }
     if (record.checkIn && record.checkOut) {
       return (
-        <Badge variant="outline" className="border-gray-300 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 text-xs">
+        <Badge variant="outline" className="border-border bg-gray-50 text-gray-700 dark:bg-gray-900 dark:text-gray-300 text-xs">
           Clocked Out
         </Badge>
       )
@@ -776,14 +776,14 @@ export function AttendanceView() {
                         'flex items-center gap-3 p-2 rounded-lg border cursor-pointer transition-colors',
                         bulkSelectedIds.has(emp.id)
                           ? 'bg-primary/5 border-primary/30'
-                          : 'bg-card hover:bg-muted/30',
+                          : 'bg-card border-border hover:bg-muted/30',
                       )}
                     >
                       <input
                         type="checkbox"
                         checked={bulkSelectedIds.has(emp.id)}
                         onChange={() => toggleBulkSelect(emp.id)}
-                        className="rounded border-gray-300"
+                        className="rounded border-input"
                       />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium">{emp.firstName} {emp.lastName}</p>

@@ -679,7 +679,7 @@ export function RoomRatePostingPage() {
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              className="h-8 w-[220px] pl-8 pr-8 text-xs bg-background border-border/80"
+              className="h-8 w-[220px] pl-8 pr-8 text-xs bg-background border-input"
             />
             {search && (
               <button
@@ -697,7 +697,7 @@ export function RoomRatePostingPage() {
               <Button
                 variant="outline"
                 className={cn(
-                  'h-8 gap-1.5 text-xs font-normal justify-start border-border/80',
+                  'h-8 gap-1.5 text-xs font-normal justify-start border-border',
                   dateFilter ? 'text-foreground' : 'text-muted-foreground'
                 )}
               >
@@ -963,7 +963,7 @@ export function RoomRatePostingPage() {
           </DialogHeader>
           {postTarget && (
             <div className="space-y-4 py-2">
-              <div className="rounded-lg border bg-muted/30 p-3">
+              <div className="rounded-lg bg-muted/30 p-3">
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <DetailItem label="Room" value={postTarget.room?.number || '—'} />
                   <DetailItem label="Guest" value={postTarget.guest ? `${postTarget.guest.firstName} ${postTarget.guest.lastName}` : '—'} />
@@ -980,7 +980,7 @@ export function RoomRatePostingPage() {
                     <p className="text-[10px] text-emerald-600 font-medium uppercase">Posted</p>
                     <p className="font-bold text-emerald-700">{postTarget.postedNights.length}</p>
                   </div>
-                  <div className="rounded-md bg-gray-50 border border-gray-200 py-1.5 px-2">
+                  <div className="rounded-md bg-muted/50 py-1.5 px-2">
                     <p className="text-[10px] text-gray-500 font-medium uppercase">Future</p>
                     <p className="font-bold text-gray-600">{postTarget.futureNights.length}</p>
                   </div>

@@ -246,7 +246,7 @@ export function AccountsReceivableView() {
           </div>
           <div className="max-h-48 overflow-y-auto space-y-1">
             {data.unpaidInvoices.map((inv, idx) => (
-              <div key={idx} className="flex justify-between text-xs py-1 border-b last:border-0">
+              <div key={idx} className="flex justify-between text-xs py-1 border-b border-border last:border-0">
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="text-[10px]">{inv.type === 'invoice' ? 'Inv' : 'Folio'}</Badge>
                   <span>{inv.reference} — {inv.guestName}</span>

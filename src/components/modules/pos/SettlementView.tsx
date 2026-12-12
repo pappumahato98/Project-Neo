@@ -199,11 +199,11 @@ export function SettlementView({ serverName }: { serverName?: string }) {
 
         {/* ── Pending ── */}
         <TabsContent value="pending" className="mt-3 min-h-0 flex-1">
-          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 z-10 bg-card">
-                  <tr className="border-b text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b border-border text-left text-[10px] uppercase tracking-wider text-muted-foreground">
                     <th className="py-2 pl-3 pr-3 font-semibold">Ticket</th>
                     <th className="py-2 pr-3 font-semibold">Items</th>
                     <th className="py-2 pr-3 font-semibold">Age</th>
@@ -318,11 +318,11 @@ export function SettlementView({ serverName }: { serverName?: string }) {
               </Badge>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="w-full text-xs">
                   <thead className="sticky top-0 z-10 bg-card">
-                    <tr className="border-b text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <tr className="border-b border-border text-left text-[10px] uppercase tracking-wider text-muted-foreground">
                       <th className="py-2 pl-3 pr-3 font-semibold">Bill No</th>
                       <th className="py-2 pr-3 font-semibold">Time</th>
                       <th className="py-2 pr-3 font-semibold">Outlet</th>
@@ -568,7 +568,7 @@ function StatCard({ icon: Icon, label, value, sub, tone }: {
   tone: string
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+    <div className="rounded-2xl bg-card p-3 shadow-sm">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         <Icon className={cn('size-3.5', tone)} /> {label}
       </div>

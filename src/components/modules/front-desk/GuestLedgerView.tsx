@@ -217,7 +217,7 @@ function SummarySkeleton() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
       {/* Guest card skeleton */}
-      <Card className="rounded-xl border bg-card shadow-sm">
+      <Card className="rounded-xl bg-card shadow-sm">
         <CardContent className="p-4 md:p-6">
           <div className="flex items-center gap-4">
             <Skeleton className="h-14 w-14 rounded-full" />
@@ -238,7 +238,7 @@ function SummarySkeleton() {
       {/* Summary cards skeleton */}
       <div className="lg:col-span-2 grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Card key={i} className="rounded-xl border bg-card shadow-sm">
+          <Card key={i} className="rounded-xl bg-card shadow-sm">
             <CardContent className="p-4">
               <Skeleton className="h-4 w-24 mb-2" />
               <Skeleton className="h-7 w-20" />
@@ -268,7 +268,7 @@ function GuestInfoCard({ guest }: { guest: GuestInfo }) {
   const initials = getInitials(guest.firstName, guest.lastName)
 
   return (
-    <Card className="rounded-xl border bg-card shadow-sm h-full">
+    <Card className="rounded-xl bg-card shadow-sm h-full">
       <CardContent className="p-4 md:p-6">
         <div className="flex items-center gap-4 mb-4">
           <div className="h-14 w-14 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
@@ -332,7 +332,7 @@ function SummaryStatCard({
   progressValue?: number
 }) {
   return (
-    <Card className="rounded-xl border bg-card shadow-sm">
+    <Card className="rounded-xl bg-card shadow-sm">
       <CardContent className="p-4">
         <div className="flex items-center gap-2 mb-2">
           <Icon className="h-4 w-4 text-muted-foreground" />
@@ -404,7 +404,7 @@ function AgingTab({ summary, stays, onNavigateToFolio, onNavigateToReservation }
   return (
     <div className="space-y-6">
       {/* Horizontal bar chart */}
-      <Card className="rounded-xl border bg-card shadow-sm">
+      <Card className="rounded-xl bg-card shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold">Aging Summary</CardTitle>
         </CardHeader>
@@ -1202,7 +1202,7 @@ export function GuestLedgerView() {
                         open={!isCollapsed}
                         onOpenChange={() => toggleGroup(reservationId)}
                       >
-                        <Card className="rounded-xl border bg-card shadow-sm overflow-hidden">
+                        <Card className="rounded-xl bg-card shadow-sm overflow-hidden">
                           <CollapsibleTrigger className="w-full">
                             <div className="flex items-center justify-between px-4 py-3 hover:bg-accent/50 transition-colors">
                               <div className="flex items-center gap-3">
@@ -1314,7 +1314,7 @@ export function GuestLedgerView() {
                   {Array.from(paymentsByMethod.entries()).map(([method, txns]) => {
                     const methodTotal = txns.reduce((sum, tx) => sum + tx.totalAmount, 0)
                     return (
-                      <Card key={method} className="rounded-xl border bg-card shadow-sm">
+                      <Card key={method} className="rounded-xl bg-card shadow-sm">
                         <div className="flex items-center justify-between px-4 py-3 border-b">
                           <div className="flex items-center gap-2">
                             <CreditCard className="h-4 w-4 text-muted-foreground" />
@@ -1394,7 +1394,7 @@ export function GuestLedgerView() {
 
       {/* ─── Full Transaction Table (all, below tabs) ─────── */}
       {selectedGuestId && ledger && (ledger.transactions ?? []).length > 0 && (
-        <Card className="rounded-xl border bg-card shadow-sm">
+        <Card className="rounded-xl bg-card shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">All Transactions</CardTitle>
           </CardHeader>
@@ -1756,7 +1756,7 @@ export function GuestLedgerView() {
                   Are you sure you want to void this transaction? This action cannot be undone.
                 </p>
                 {voidTarget && (
-                  <div className="rounded-lg border bg-muted/50 p-3 space-y-1.5 text-xs">
+                  <div className="rounded-lg bg-muted/50 p-3 space-y-1.5 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Type</span>
                       <span className="font-medium capitalize">{voidTarget.type}</span>

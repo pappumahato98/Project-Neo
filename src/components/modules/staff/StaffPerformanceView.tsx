@@ -12,7 +12,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Separator } from '@/components/ui/separator'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -263,7 +262,7 @@ export function StaffPerformanceView() {
 
       {/* Performance Alerts */}
       {alerts.length > 0 && (
-        <Card className="border-amber-200">
+        <Card className="border border-amber-200 bg-amber-50/50">
           <CardHeader className="pb-2">
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <AlertTriangle className="size-5 text-amber-600" />

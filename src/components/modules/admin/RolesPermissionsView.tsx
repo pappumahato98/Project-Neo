@@ -146,7 +146,7 @@ const ROLE_COLORS: Record<string, string> = {
   gm: 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-400',
   manager: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-400',
   supervisor: 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400',
-  staff: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-900/30 dark:text-slate-400',
+  staff: 'bg-slate-100 text-slate-600 border-border dark:bg-slate-900/30 dark:text-slate-400',
 }
 
 const ROLE_BADGE_COLORS: Record<string, string> = {
@@ -446,7 +446,7 @@ export function RolesPermissionsView() {
       </div>
 
       {/* ── 2. Staff Members Section ── */}
-      <div className="rounded-lg border bg-card p-4">
+      <div className="rounded-xl bg-card shadow-sm p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="flex size-6 items-center justify-center rounded bg-blue-100 dark:bg-blue-900/30">
@@ -536,7 +536,7 @@ export function RolesPermissionsView() {
         </ScrollArea>
 
         {selectedUser && (
-          <div className="mt-2 flex items-center gap-2 border-t pt-2 text-xs text-muted-foreground">
+          <div className="mt-2 flex items-center gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
             <span>Selected: <strong className="text-foreground">{selectedUser.firstName} {selectedUser.lastName}</strong></span>
             <Separator orientation="vertical" className="h-3" />
             <span>Role: <strong className="text-foreground">{ROLE_DISPLAY[selectedUser.role] ?? selectedUser.role}</strong></span>
@@ -589,7 +589,7 @@ export function RolesPermissionsView() {
           <Card className="overflow-hidden">
             <CardContent className="p-0">
               {/* Permission table toolbar */}
-              <div className="flex items-center justify-between border-b px-4 py-3">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <div className="flex items-center gap-3">
                   <UserCog className="size-4 text-muted-foreground" />
                   <span className="text-sm font-semibold">Permission Matrix</span>
@@ -624,7 +624,7 @@ export function RolesPermissionsView() {
               </div>
 
               {/* Search + CRUD toggle header row */}
-              <div className="flex items-center justify-between border-b bg-slate-50/50 px-4 py-2 dark:bg-slate-900/30">
+              <div className="flex items-center justify-between border-b border-border bg-slate-50/50 px-4 py-2 dark:bg-slate-900/30">
                 <div className="relative w-64">
                   <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -713,7 +713,7 @@ export function RolesPermissionsView() {
                                       className={cn(
                                         'relative flex items-center justify-center w-16 h-6 rounded-md border transition-all',
                                         allOn && 'bg-emerald-500 border-emerald-500',
-                                        allOff && 'bg-slate-100 border-slate-200 dark:bg-slate-800 dark:border-slate-700',
+                                        allOff && 'bg-slate-100 border-input dark:bg-slate-800',
                                         isIndeterminate && 'bg-amber-100 border-amber-300 dark:bg-amber-900/30 dark:border-amber-700',
                                         isAdmin && 'cursor-not-allowed opacity-60',
                                         !isAdmin && 'cursor-pointer hover:opacity-80',
@@ -779,7 +779,7 @@ export function RolesPermissionsView() {
                                             'flex items-center justify-center w-16 h-7 rounded-md border transition-all duration-150',
                                             isOn
                                               ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-700'
-                                              : 'bg-slate-50 border-slate-200 dark:bg-slate-800 dark:border-slate-700',
+                                              : 'bg-slate-50 border-input dark:bg-slate-800',
                                             isAdmin && 'cursor-not-allowed opacity-50',
                                             !isAdmin && 'cursor-pointer hover:scale-105',
                                           )}
@@ -810,22 +810,22 @@ export function RolesPermissionsView() {
               </ScrollArea>
 
               {/* Legend */}
-              <div className="flex items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
                 <span className="font-medium">Legend:</span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-flex items-center justify-center size-5 rounded bg-emerald-50 border border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-700">
+                  <span className="inline-flex items-center justify-center size-5 rounded bg-emerald-50 dark:bg-emerald-900/20">
                     <CheckCircle className="size-3 text-emerald-600 dark:text-emerald-400" />
                   </span>
                   Enabled
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-flex items-center justify-center size-5 rounded bg-slate-50 border border-slate-200 dark:bg-slate-800 dark:border-slate-700">
+                  <span className="inline-flex items-center justify-center size-5 rounded bg-muted dark:bg-slate-800">
                     <XCircle className="size-3 text-slate-300 dark:text-slate-600" />
                   </span>
                   Disabled
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-flex items-center justify-center size-5 rounded bg-blue-50 border border-blue-200 dark:bg-blue-900/20 dark:border-blue-700">
+                  <span className="inline-flex items-center justify-center size-5 rounded bg-blue-50 dark:bg-blue-900/20">
                     <span className="flex size-1.5 rounded-full bg-blue-500" />
                   </span>
                   Custom Override
@@ -836,7 +836,7 @@ export function RolesPermissionsView() {
         ) : null
       ) : (
         /* No user selected */
-        <div className="rounded-lg border border-dashed border-border bg-muted/10">
+        <div className="rounded-xl bg-muted/40">
           <EmptyState
             icon={UserCog}
             title="Select a staff member to manage permissions"

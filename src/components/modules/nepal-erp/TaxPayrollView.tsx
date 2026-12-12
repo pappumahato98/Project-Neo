@@ -383,7 +383,7 @@ export function TaxPayrollView() {
                 ) : (
                   <>
                     {/* Headline figures */}
-                    <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
+                    <div className="space-y-3 rounded-lg bg-muted/30 p-4">
                       <div>
                         <p className="text-xs text-muted-foreground">Total annual income tax</p>
                         <p className="text-2xl font-bold tracking-tight text-rose-600 dark:text-rose-400">
@@ -497,8 +497,8 @@ export function TaxPayrollView() {
                     { title: 'Unmarried', data: unmarriedSlabsQuery.data },
                     { title: 'Married', data: marriedSlabsQuery.data },
                   ].map(({ title, data }) => (
-                    <div key={title} className="overflow-x-auto rounded-lg border">
-                      <div className="border-b bg-muted/40 px-3 py-2">
+                    <div key={title} className="overflow-x-auto rounded-lg">
+                      <div className="border-b border-border bg-muted/40 px-3 py-2">
                         <p className="text-xs font-semibold">{title}</p>
                       </div>
                       <Table>
@@ -681,7 +681,7 @@ export function TaxPayrollView() {
 
                     {/* Stat cards */}
                     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                      <Card className="col-span-2 border-emerald-200 p-4 dark:border-emerald-900">
+                      <Card className="col-span-2 border border-emerald-200 p-4 dark:border-emerald-900">
                         <p className="text-xs text-muted-foreground">Net Salary (monthly)</p>
                         <p className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
                           {formatNPR(breakdown.netSalary)}
@@ -704,7 +704,7 @@ export function TaxPayrollView() {
                     </div>
 
                     {/* Detailed breakdown table */}
-                    <div className="overflow-x-auto rounded-lg border">
+                    <div className="overflow-x-auto rounded-lg">
                       <Table>
                         <TableBody>
                           <BreakdownSection title="Earnings (monthly)" />

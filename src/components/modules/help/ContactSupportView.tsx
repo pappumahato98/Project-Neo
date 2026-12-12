@@ -310,7 +310,7 @@ export function ContactSupportView() {
     user?.role === 'admin' || user?.role === 'manager'
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* ── New Ticket Form ──────────────────────────────── */}
       <Card>
         <CardHeader className="pb-3">
@@ -442,7 +442,7 @@ export function ContactSupportView() {
           </div>
 
           {/* Ticket Table */}
-          <div className="rounded-lg border">
+          <div className="rounded-lg">
             <ScrollArea className="max-h-[500px]">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
@@ -574,7 +574,7 @@ export function ContactSupportView() {
                                     </span>
                                     <p className="mt-1">{ticket.description}</p>
                                   </div>
-                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t">
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border">
                                     <div>
                                       <span className="text-xs text-muted-foreground">
                                         Created By

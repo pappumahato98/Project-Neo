@@ -206,7 +206,7 @@ function ChartTooltipContent({ active, payload, label }: {
 }) {
   if (!active || !payload) return null
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-lg">
+    <div className="rounded-xl border border-border bg-white p-3 shadow-lg">
       <p className="mb-1 text-xs font-medium text-gray-500">{label}</p>
       {payload.map((item) => (
         <div key={item.name} className="flex items-center gap-2 text-sm">
@@ -226,7 +226,7 @@ function OccupancyTooltipContent({ active, payload, label }: {
 }) {
   if (!active || !payload) return null
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-lg">
+    <div className="rounded-xl border border-border bg-white p-3 shadow-lg">
       <p className="mb-1 text-xs font-medium text-gray-500">{label}</p>
       {payload.map((item) => (
         <div key={item.name} className="flex items-center gap-2 text-sm">
@@ -427,7 +427,7 @@ function DashboardHeader({
           <button
             onClick={() => setShowCustom(true)}
             className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-gray-50"
-            style={{ borderColor: '#E5E7EB', color: '#6B7280' }}
+            style={{ color: '#6B7280' }}
           >
             <Calendar className="size-3" />
             Custom
@@ -436,7 +436,6 @@ function DashboardHeader({
         <button
           onClick={onRefresh}
           className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-gray-50"
-          style={{ borderColor: '#E5E7EB' }}
           aria-label="Refresh"
         >
           <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
@@ -512,7 +511,7 @@ function DashboardDateFilter({
         <button
           onClick={() => setShowCustom(true)}
           className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-gray-50"
-          style={{ borderColor: '#E5E7EB', color: '#6B7280' }}
+          style={{ color: '#6B7280' }}
         >
           <Calendar className="size-3" />
           Custom
@@ -521,7 +520,6 @@ function DashboardDateFilter({
       <button
         onClick={onRefresh}
         className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-gray-50"
-        style={{ borderColor: '#E5E7EB' }}
         aria-label="Refresh"
       >
         <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
@@ -1102,7 +1100,7 @@ function ReservationsTable({ data }: { data: DashboardData }) {
       }}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b p-6 pb-4" style={{ borderColor: '#E5E7EB' }}>
+      <div className="flex items-center justify-between border-b p-6 pb-4">
         <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>
           Recent Reservations
         </h3>
@@ -1132,9 +1130,11 @@ function ReservationsTable({ data }: { data: DashboardData }) {
         </div>
       ) : (
         <>
-          <div className="divide-y md:hidden" style={{ borderColor: '#F3F4F6' }}>
-            {reservations.map((res) => (
-              <div key={res.id} className="flex items-center gap-3 px-4 py-3">
+          <div className="md:hidden">
+            {reservations.map((res, i) => (
+              <React.Fragment key={res.id}>
+                {i > 0 && <Separator className="ml-11" />}
+                <div className="flex items-center gap-3 px-4 py-3">
                 <div
                   className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
                   style={{ backgroundColor: '#10B981' }}
@@ -1161,7 +1161,8 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                 <span className="shrink-0 text-sm font-semibold" style={{ color: '#111827' }}>
                   {formatNPR(res.amount)}
                 </span>
-              </div>
+                </div>
+              </React.Fragment>
             ))}
           </div>
 
@@ -1169,7 +1170,7 @@ function ReservationsTable({ data }: { data: DashboardData }) {
           <div className="hidden max-h-96 overflow-y-auto custom-scrollbar md:block">
             <table className="w-full">
               <thead>
-                <tr className="border-b" style={{ borderColor: '#E5E7EB' }}>
+                <tr className="border-b">
                   <th className="px-6 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
                     GUEST
                   </th>
@@ -1195,7 +1196,6 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                   <tr
                     key={res.id}
                     className="border-b transition-colors last:border-0 hover:bg-gray-50"
-                    style={{ borderColor: '#F3F4F6' }}
                   >
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-3">
@@ -1694,7 +1694,7 @@ export function DashboardModule() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {/* Dashboard View Tabs */}
-            <div className="flex items-center rounded-full border border-gray-200 bg-gray-100 p-0.5">
+            <div className="flex items-center rounded-full border border-border bg-gray-100 p-0.5">
               <button
                 onClick={() => handleViewChange('overview')}
                 className={cn(

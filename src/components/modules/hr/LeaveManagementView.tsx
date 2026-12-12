@@ -38,7 +38,6 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { formatDate, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
@@ -96,7 +95,7 @@ function LeaveStatusBadge({ status }: { status: LeaveEntry['status'] }) {
     : status === 'Rejected'
       ? 'bg-red-100 text-red-700 border-red-200'
       : status === 'Cancelled'
-        ? 'bg-gray-100 text-gray-600 border-gray-200'
+        ? 'bg-gray-100 text-gray-600 border-border'
         : 'bg-amber-100 text-amber-700 border-amber-200'
 
   return (

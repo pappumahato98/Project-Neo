@@ -193,7 +193,7 @@ export function RateIntelligenceView() {
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
-                  <tr className="border-b">
+                  <tr className="border-b border-border last:border-0">
                     <th className="text-left text-xs font-medium text-muted-foreground p-2.5">Hotel</th>
                     <th className="text-right text-xs font-medium text-muted-foreground p-2.5">Standard</th>
                     <th className="text-right text-xs font-medium text-muted-foreground p-2.5">Deluxe (BAR)</th>
@@ -206,7 +206,7 @@ export function RateIntelligenceView() {
                     return (
                       <tr
                         key={comp.hotel}
-                        className={`border-b last:border-0 ${isOurs ? 'bg-primary/5 dark:bg-primary/10' : ''}`}
+                        className={`border-b border-border last:border-0 ${isOurs ? 'bg-primary/5 dark:bg-primary/10' : ''}`}
                       >
                         <td className="p-2.5">
                           <div className="flex items-center gap-2">
@@ -241,7 +241,7 @@ export function RateIntelligenceView() {
       </Card>
 
       {/* Positioning Note */}
-      <Card className="border-dashed">
+      <Card>
         <CardContent className="p-2.5 flex items-start gap-2">
           <BarChart3 className="h-3.5 w-3.5 text-muted-foreground mt-0.5" />
           <div className="text-sm text-muted-foreground">

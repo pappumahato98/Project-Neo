@@ -148,7 +148,7 @@ function GettingStartedSection() {
       </CardHeader>
       <CardContent className="space-y-2">
         {steps.map((step) => (
-          <div key={step.number} className="rounded-lg border">
+          <div key={step.number} className="rounded-lg bg-muted/30">
             <button
               className="flex w-full items-center justify-between p-3 text-left hover:bg-muted/50 transition-colors"
               onClick={() => setExpandedStep(expandedStep === step.number ? null : step.number)}
@@ -171,7 +171,7 @@ function GettingStartedSection() {
               )} />
             </button>
             {expandedStep === step.number && (
-              <div className="border-t px-3 pb-3 pt-2 bg-muted/20">
+              <div className="border-t border-border px-3 pb-3 pt-2 bg-muted/20">
                 <ul className="space-y-1.5">
                   {step.details.map((detail, i) => (
                     <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -260,7 +260,7 @@ function KeyboardShortcutsSection() {
       </CardHeader>
       <CardContent className="space-y-2">
         {shortcutCategories.map((cat) => (
-          <div key={cat.id} className="rounded-lg border">
+          <div key={cat.id} className="rounded-lg bg-muted/30">
             <button
               className="flex w-full items-center justify-between p-3 text-left hover:bg-muted/50 transition-colors"
               onClick={() => setExpandedCat(expandedCat === cat.id ? null : cat.id)}
@@ -276,7 +276,7 @@ function KeyboardShortcutsSection() {
               )} />
             </button>
             {expandedCat === cat.id && (
-              <div className="border-t px-3 pb-3 pt-2 bg-muted/20 space-y-1.5">
+              <div className="border-t border-border px-3 pb-3 pt-2 bg-muted/20 space-y-1.5">
                 {cat.shortcuts.map((s, i) => (
                   <div key={i} className="flex items-center justify-between py-1">
                     <span className="text-xs text-muted-foreground">{s.desc}</span>
@@ -321,7 +321,7 @@ function UserManualSection() {
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon
           return (
-            <div key={item.id} className="rounded-lg border">
+            <div key={item.id} className="rounded-lg bg-muted/30">
               <div
                 role="button"
                 tabIndex={0}
@@ -360,7 +360,7 @@ function UserManualSection() {
                 </div>
               </div>
               {expandedModule === item.id && item.children && (
-                <div className="border-t px-3 pb-3 pt-2 bg-muted/20 space-y-1">
+                <div className="border-t border-border px-3 pb-3 pt-2 bg-muted/20 space-y-1">
                   {item.children.map((child) => {
                     const ChildIcon = child.icon
                     return (
@@ -407,7 +407,7 @@ function ContactSupportSection() {
       </CardHeader>
       <CardContent className="space-y-3">
         {/* Primary Contact */}
-        <div className="rounded-lg border p-4 space-y-3">
+        <div className="rounded-lg bg-muted/50 p-4 space-y-3">
           <h4 className="text-sm font-semibold flex items-center gap-2">
             <Headset className="size-4 text-rose-600" />
             Primary Support
@@ -429,7 +429,7 @@ function ContactSupportSection() {
         </div>
 
         {/* Support Hours */}
-        <div className="rounded-lg border p-4 space-y-3">
+        <div className="rounded-lg bg-muted/50 p-4 space-y-3">
           <h4 className="text-sm font-semibold flex items-center gap-2">
             <Clock className="size-4 text-amber-600" />
             Support Hours
@@ -455,7 +455,7 @@ function ContactSupportSection() {
         </div>
 
         {/* Quick Fixes */}
-        <div className="rounded-lg border p-4 space-y-3">
+        <div className="rounded-lg bg-muted/50 p-4 space-y-3">
           <h4 className="text-sm font-semibold flex items-center gap-2">
             <Zap className="size-4 text-emerald-600" />
             Quick Fixes

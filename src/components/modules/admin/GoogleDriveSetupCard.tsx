@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { Separator } from '@/components/ui/separator'
 import { Progress } from '@/components/ui/progress'
 import {
   HardDrive, CheckCircle, XCircle, AlertCircle, Loader2,
@@ -172,7 +171,7 @@ export function GoogleDriveSetupCard() {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-6">
           {/* Service Account Info */}
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs">
@@ -190,7 +189,6 @@ export function GoogleDriveSetupCard() {
             )}
           </div>
 
-          <Separator />
 
           {/* Folder Structure */}
           <div className="space-y-2">
@@ -207,7 +205,6 @@ export function GoogleDriveSetupCard() {
             )}
           </div>
 
-          <Separator />
 
           {/* Quick Actions */}
           <div className="flex flex-wrap gap-2">
@@ -244,7 +241,7 @@ export function GoogleDriveSetupCard() {
         </div>
         <CardDescription>2 steps to connect — key is already configured!</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-6">
         {/* Progress Steps */}
         <div className="space-y-2">
           <Progress value={(activeStep / 2) * 100} className="h-1.5" />
@@ -253,8 +250,6 @@ export function GoogleDriveSetupCard() {
             <span className={cn(activeStep >= 2 && 'text-emerald-600 font-medium')}>Add Service Account</span>
           </div>
         </div>
-
-        <Separator />
 
         {/* Step 1: Create Shared Drive */}
         <div className={cn('space-y-3 rounded-lg border p-3 transition-colors', 'border-amber-300 bg-amber-50/50 dark:border-amber-700 dark:bg-amber-900/20')}>
@@ -265,7 +260,7 @@ export function GoogleDriveSetupCard() {
           <p className="text-xs text-muted-foreground">
             Service accounts <strong>must use a Shared Drive</strong> (not My Drive) — they have no personal storage quota.
           </p>
-          <div className="space-y-1.5 rounded-md border p-2 text-[10px] text-muted-foreground">
+          <div className="space-y-1.5 rounded-md bg-muted/50 p-2 text-[10px] text-muted-foreground">
             <p>1. Open Google Drive → <strong>Shared Drives</strong> → Click <strong>&quot;+ New&quot;</strong></p>
             <p>2. Name it <code className="bg-muted px-1 rounded">Meridian ERP Data</code></p>
             <p>3. Click <strong>Create</strong></p>
@@ -283,7 +278,7 @@ export function GoogleDriveSetupCard() {
             <Shield className="size-4 text-amber-500" />
             <p className="text-sm font-medium">Step 2: Add Service Account as Member</p>
           </div>
-          <div className="space-y-1.5 rounded-md border p-2 text-[10px] text-muted-foreground">
+          <div className="space-y-1.5 rounded-md bg-muted/50 p-2 text-[10px] text-muted-foreground">
             <p>1. Open the Shared Drive → Click <strong>&quot;Manage members&quot;</strong> (or Add members)</p>
             <p>2. Add the email below with <Badge variant="outline" className="text-[9px] mx-0.5">Contributor</Badge> or <Badge variant="outline" className="text-[9px] mx-0.5">Editor</Badge> access</p>
             <p>3. That&apos;s it! Backups, documents, and reports will be stored there automatically</p>
@@ -299,8 +294,6 @@ export function GoogleDriveSetupCard() {
             </Button>
           </div>
         </div>
-
-        <Separator />
 
         {/* Key file section (collapsible) */}
         <details className="group">

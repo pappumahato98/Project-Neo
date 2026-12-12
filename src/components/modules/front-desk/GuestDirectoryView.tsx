@@ -70,7 +70,7 @@ function VipBadge({ level }: { level: VipLevel }) {
   if (level === 'none') return <span className="text-xs text-muted-foreground">—</span>
 
   const styles: Record<string, string> = {
-    silver: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-600',
+    silver: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-border',
     gold: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700',
     platinum: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300 border-violet-300 dark:border-violet-700',
   }
@@ -301,7 +301,7 @@ export function GuestDirectoryView() {
                 <button
                   type="button"
                   className={cn(
-                    'inline-flex items-center justify-center size-7 transition-colors border-l',
+                    'inline-flex items-center justify-center size-7 transition-colors',
                     viewMode === 'table' ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:text-foreground'
                   )}
                   onClick={() => setViewMode('table')}

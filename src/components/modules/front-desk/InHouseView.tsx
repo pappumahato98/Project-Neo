@@ -897,7 +897,7 @@ export function InHouseView() {
 
                                 {/* Folio & Credit bar */}
                                 <div className="flex flex-col sm:flex-row gap-2">
-                                  <div className="flex-1 rounded-md border p-2.5">
+                                  <div className="flex-1 rounded-md bg-muted/50 p-2.5">
                                     <div className="flex items-center justify-between mb-1">
                                       <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Folio Balance</p>
                                       <StatusBadge status={res.folios[0]?.status || 'open'} />
@@ -930,7 +930,7 @@ export function InHouseView() {
                                     )}
                                   </div>
                                   {/* Notes preview */}
-                                  <div className="flex-1 rounded-md border p-2.5">
+                                  <div className="flex-1 rounded-md bg-muted/50 p-2.5">
                                     <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Notes</p>
                                     {res.notes ? (
                                       <p className="text-xs text-muted-foreground italic whitespace-pre-wrap line-clamp-3">
@@ -1083,7 +1083,7 @@ export function InHouseView() {
 
                   {/* Folio & Credit */}
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-md border p-3">
+                    <div className="rounded-md bg-muted/50 p-3">
                       <p className="text-muted-foreground text-[10px] uppercase tracking-wider mb-1">Folio Balance</p>
                       <p className={cn('text-xl font-bold', credit.color)}>{formatCurrency(balance)}</p>
                       <div className="flex items-center gap-2 mt-1.5">
@@ -1109,7 +1109,7 @@ export function InHouseView() {
                         </p>
                       )}
                     </div>
-                    <div className="rounded-md border p-3">
+                    <div className="rounded-md bg-muted/50 p-3">
                       <p className="text-muted-foreground text-[10px] uppercase tracking-wider mb-1">Folio Status</p>
                       <div className="mt-0.5">
                         <StatusBadge status={selectedReservation.folios[0]?.status || 'open'} />
@@ -1409,7 +1409,7 @@ export function InHouseView() {
               </div>
 
               {extendNightsDiff > 0 && (
-                <div className="rounded-md border p-3 text-sm space-y-1.5 bg-muted/30">
+                <div className="rounded-md bg-muted/30 p-3 text-sm space-y-1.5">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Additional Nights</span>
                     <span className="font-medium">{extendNightsDiff} night{extendNightsDiff > 1 ? 's' : ''}</span>
@@ -1497,7 +1497,7 @@ export function InHouseView() {
               </div>
 
               {earlyCheckoutRefund > 0 && (
-                <div className="rounded-md border p-3 text-sm space-y-1.5 bg-muted/30">
+                <div className="rounded-md bg-muted/30 p-3 text-sm space-y-1.5">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Nights Being Removed</span>
                     <span className="font-medium">
@@ -1619,7 +1619,7 @@ export function InHouseView() {
               {selectedReservation.notes && (
                 <div>
                   <Label className="text-xs text-muted-foreground mb-1 block">Existing Notes</Label>
-                  <div className="rounded-md border p-2 text-xs text-muted-foreground max-h-24 overflow-y-auto whitespace-pre-wrap">
+                  <div className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground max-h-24 overflow-y-auto whitespace-pre-wrap">
                     {selectedReservation.notes}
                   </div>
                 </div>

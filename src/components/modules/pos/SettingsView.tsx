@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -1076,9 +1077,11 @@ function TaxSetupCard({ pid }: { pid: string | undefined }) {
             {Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-14 rounded-xl" />)}
           </div>
         ) : (
-          <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-xl border border-border pr-1">
-            {configs.map((c) => (
-              <div key={c.id} className="flex items-center gap-3 px-3 py-2.5">
+          <div className="max-h-72 overflow-y-auto rounded-xl bg-muted/30 pr-1">
+            {configs.map((c, i) => (
+              <React.Fragment key={c.id}>
+                {i > 0 && <Separator className="ml-14" />}
+                <div className="flex items-center gap-3 px-3 py-2.5">
                 <div className={cn(
                   'flex size-8 shrink-0 items-center justify-center rounded-full',
                   c.isActive ? 'bg-orange-100 text-orange-600 dark:bg-orange-950 dark:text-orange-400' : 'bg-muted text-muted-foreground',
@@ -1115,6 +1118,7 @@ function TaxSetupCard({ pid }: { pid: string | undefined }) {
                   </button>
                 </div>
               </div>
+              </React.Fragment>
             ))}
             {configs.length === 0 && (
               <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">

@@ -576,7 +576,7 @@ export function ReservationCalendarView() {
             key={i}
             data-today={isTodayCol ? true : undefined}
             className={cn(
-              'flex-shrink-0 flex flex-col items-center justify-center border-r border-border text-center select-none',
+              'flex-shrink-0 flex flex-col items-center justify-center text-center select-none',
               isTodayCol && 'bg-primary/5',
               isWeekendCol && 'bg-muted/30',
             )}
@@ -669,7 +669,7 @@ export function ReservationCalendarView() {
               <div
                 key={dayIdx}
                 className={cn(
-                  'flex-shrink-0 border-r border-border relative select-none',
+                  'flex-shrink-0 relative select-none',
                   isTodayCol && 'bg-primary/5',
                   isWeekendCol && !isTodayCol && 'bg-muted/30',
                   isDragOver && 'bg-primary/10 ring-1 ring-primary/30 ring-inset',

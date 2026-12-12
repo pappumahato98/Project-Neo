@@ -265,7 +265,7 @@ export function TrainingView() {
           <select
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
+            className="h-7 rounded-md border border-input bg-background px-3 text-xs"
           >
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>{c}</option>
@@ -274,7 +274,7 @@ export function TrainingView() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
+            className="h-7 rounded-md border border-input bg-background px-3 text-xs"
           >
             {STATUS_OPTIONS.map((s) => (
               <option key={s} value={s}>{s}</option>

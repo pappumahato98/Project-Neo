@@ -470,7 +470,7 @@ export function NepalStandardsTab() {
                     <th className="text-right px-3 py-2 font-medium">TDS Rate</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/80">
+                <tbody className="divide-y divide-border">
                   {Object.entries(NEPAL_TDS_RATES).map(([key, rate]) => (
                     <tr key={key} className="hover:bg-muted/20">
                       <td className="px-3 py-1.5 capitalize">{key.replace(/([A-Z])/g, ' $1').trim()}</td>
@@ -561,7 +561,7 @@ export function NepalStandardsTab() {
                     <th className="text-left px-3 py-2 font-medium">English</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/80">
+                <tbody className="divide-y divide-border">
                   {getNepaliHolidays(bsNow?.year ?? 2082).map((h, i) => (
                     <tr key={i} className="hover:bg-muted/20">
                       <td className="px-3 py-1.5 font-mono">

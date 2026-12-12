@@ -11,7 +11,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import {
   Megaphone, Pin, Bell, BellOff, Plus, Eye, Clock,
   Filter, Send, MessageSquare, Check, AlertCircle,
@@ -207,14 +206,14 @@ export function StaffCommunicationView() {
         )
       ) : (
       <ScrollArea className="max-h-[600px]">
-        <div className="space-y-4">
+        <div className="space-y-6">
           {sorted.map((announcement) => {
             const catConfig = categoryColors[announcement.category] ?? categoryColors.general
             return (
               <Card key={announcement.id} className={cn(
                 'hover:shadow-md transition-shadow',
-                announcement.pinned && 'border-sky-200 bg-sky-50/30',
-                announcement.category === 'urgent' && 'border-rose-200'
+                announcement.pinned && 'border border-sky-200 bg-sky-50/30',
+                announcement.category === 'urgent' && 'border border-rose-200'
               )}>
                 <CardContent className="p-4 sm:p-5">
                   <div className="flex items-start gap-4">
@@ -274,7 +273,6 @@ export function StaffCommunicationView() {
       )}
 
       {/* Message Templates */}
-      <Separator />
       <div>
         <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
           <MessageSquare className="size-5 text-sky-600" />

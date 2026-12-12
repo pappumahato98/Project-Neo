@@ -187,7 +187,7 @@ export function PaymentsView() {
             const stat = totals.byMethod.find((x) => x.method === m.id)
             const Icon = METHOD_ICONS[m.id]
             return (
-              <div key={m.id} className="rounded-xl border border-border bg-card p-3 shadow-sm">
+              <div key={m.id} className="rounded-xl bg-card p-3 shadow-sm">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <Icon className={cn('size-3.5', m.id === 'cash' && 'text-emerald-500', m.id === 'card' && 'text-teal-500', m.id === 'wallet_bank' && 'text-cyan-500', m.id === 'credit' && 'text-amber-500', m.id === 'room_charge' && 'text-violet-500')} />
                   {m.label}
@@ -324,7 +324,7 @@ export function PaymentsView() {
 
 function Card({ children }: { children: React.ReactNode }) {
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-card shadow-sm">
       {children}
     </section>
   )
@@ -389,7 +389,7 @@ function PaymentDetailDialog({
           </div>
 
           {/* method-specific details */}
-          <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border p-3 text-[11px]">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted/50 p-3 text-[11px]">
             <Detail icon={CalendarClock} label="Time" value={new Date(payment.createdAt).toLocaleString()} wide />
             {payment.tenderedAmount != null && <Detail label="Cash received" value={fmt(payment.tenderedAmount)} />}
             {payment.changeAmount != null && <Detail label="Change given" value={fmt(payment.changeAmount)} accent />}
@@ -406,7 +406,7 @@ function PaymentDetailDialog({
 
           {/* order items */}
           {order && order.items.length > 0 && (
-            <div className="rounded-lg border border-border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Order</p>
               {order.items.map((i, idx) => (
                 <div key={idx} className="flex justify-between gap-2 text-[11px]">
@@ -428,7 +428,7 @@ function PaymentDetailDialog({
               <Loader2 className="size-3 animate-spin" /> loading split lines…
             </p>
           ) : allOfOrder.length > 1 ? (
-            <div className="rounded-lg border border-border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Split settlement — {allOfOrder.length} payments</p>
               {allOfOrder.map((p) => {
                 const M = PAYMENT_METHOD_MAP[p.method]

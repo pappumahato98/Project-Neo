@@ -138,7 +138,7 @@ const BED_CONFIG_OPTIONS = [
 // ─── Rate Tag ──────────────────────────────────────────────────
 function RateTag({ name, rate, channel }: { name: string; rate: number; channel: string | null }) {
   return (
-    <div className="flex items-center justify-between rounded-md border bg-muted/30 px-2 py-1.5">
+    <div className="flex items-center justify-between rounded-md bg-muted/30 px-2 py-1.5">
       <div className="min-w-0">
         <p className="text-[11px] font-medium truncate">{name}</p>
         {channel && (
@@ -158,7 +158,7 @@ function BedConfigField({ bedConfig }: { bedConfig: string }) {
   const isSofa = lower.includes('sofa')
   const isTwin = lower.includes('twin') || lower.includes('double')
   return (
-    <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
+    <div className="flex items-center gap-2 rounded-md bg-muted/30 p-2">
       {isSofa ? <Sofa className="size-4 text-muted-foreground" /> : isTwin ? <Bed className="size-4 text-muted-foreground" /> : <BedDouble className="size-4 text-muted-foreground" />}
       <div className="min-w-0">
         <p className="text-[10px] text-muted-foreground font-medium">Bed Config</p>
@@ -232,7 +232,7 @@ function RoomTypeCard({
         {/* Key specs */}
         <div className="grid grid-cols-2 gap-2">
           <BedConfigField bedConfig={roomType.bedConfig} />
-          <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
+          <div className="flex items-center gap-2 rounded-md bg-muted/30 p-2">
             <Users className="size-4 text-muted-foreground" />
             <div className="min-w-0">
               <p className="text-[10px] text-muted-foreground font-medium">Occupancy</p>
@@ -240,7 +240,7 @@ function RoomTypeCard({
             </div>
           </div>
           {roomType.areaSqFt && (
-            <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
+            <div className="flex items-center gap-2 rounded-md bg-muted/30 p-2">
               <Maximize className="size-4 text-muted-foreground" />
               <div className="min-w-0">
                 <p className="text-[10px] text-muted-foreground font-medium">Area</p>
@@ -249,7 +249,7 @@ function RoomTypeCard({
             </div>
           )}
           {roomType.view && (
-            <div className="flex items-center gap-2 rounded-md border bg-muted/30 p-2">
+            <div className="flex items-center gap-2 rounded-md bg-muted/30 p-2">
               <Eye className="size-4 text-muted-foreground" />
               <div className="min-w-0">
                 <p className="text-[10px] text-muted-foreground font-medium">View</p>
@@ -605,7 +605,7 @@ function RoomTypesSkeleton() {
     >
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="rounded-xl border p-6 space-y-4">
+          <div key={i} className="rounded-xl bg-card p-6 space-y-4">
             <Skeleton className="h-5 w-3/4" />
             <Skeleton className="h-4 w-full" />
             <div className="grid grid-cols-2 gap-2">

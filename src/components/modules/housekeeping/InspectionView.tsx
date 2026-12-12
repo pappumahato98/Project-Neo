@@ -1,7 +1,7 @@
 'use client'
 import { toast } from 'sonner'
 
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, Fragment } from 'react'
 import { apiFetch } from '@/lib/api'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { invalidate } from '@/lib/queryKeys'
@@ -201,7 +201,7 @@ function PhotoCaptureSection({
 
       {/* Camera Preview */}
       {cameraOpen && (
-        <div className="relative rounded-lg border overflow-hidden bg-black">
+        <div className="relative rounded-lg border border-border overflow-hidden bg-black">
           <video
             ref={videoRef}
             autoPlay
@@ -220,7 +220,7 @@ function PhotoCaptureSection({
             <Button
               size="sm"
               variant="outline"
-              className="gap-1.5 bg-white/90 text-black hover:bg-gray-200 border-gray-300"
+              className="gap-1.5 bg-white/90 text-black hover:bg-gray-200 border-border"
               onClick={stopCamera}
             >
               <X className="h-4 w-4" /> Cancel
@@ -239,7 +239,7 @@ function PhotoCaptureSection({
       {photos.length > 0 && (
         <div className="grid grid-cols-3 gap-2">
           {photos.map((photo, idx) => (
-            <div key={idx} className="relative group rounded-md border overflow-hidden aspect-square">
+            <div key={idx} className="relative group rounded-md border border-border overflow-hidden aspect-square">
               <img src={photo} alt={`Evidence ${idx + 1}`} className="w-full h-full object-cover" />
               <button
                 onClick={() => onRemove(idx)}
@@ -329,7 +329,7 @@ function AuditTrailSection({ roomId }: { roomId: string }) {
       {audits.map((audit) => {
         const { label, color } = formatAuditAction(audit.action)
         return (
-          <div key={audit.id} className="rounded-md border p-2.5 text-xs space-y-1">
+          <div key={audit.id} className="rounded-md bg-muted/50 p-2.5 text-xs space-y-1">
             <div className="flex items-center justify-between">
               <Badge variant="outline" className={cn('text-[10px] font-semibold', color)}>
                 {label}
@@ -515,7 +515,7 @@ function InspectionDialog({
         <ScrollArea className="flex-1 min-h-0 px-6 py-4">
           <div className="space-y-4 pr-2">
             {/* Progress */}
-            <div className="rounded-lg border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <div className="flex items-center justify-between mb-2">
                 <p className="text-sm font-medium">Inspection Progress</p>
                 <span className="text-sm text-muted-foreground">{checkedCount}/{passCount} items</span>
@@ -534,26 +534,28 @@ function InspectionDialog({
             {/* Checklist */}
             <div className="space-y-1">
               <p className="text-sm font-semibold mb-2">Inspection Checklist</p>
-              <div className="rounded-lg border divide-y">
-                {INSPECTION_ITEMS.map((item) => (
-                  <label
-                    key={item.id}
-                    className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors"
-                  >
-                    <Checkbox
-                      checked={checkedItems[item.id] || false}
-                      onCheckedChange={() => toggleCheck(item.id)}
-                    />
-                    <span className={cn(
-                      'flex-1',
-                      checkedItems[item.id] && 'text-green-700 dark:text-green-400'
-                    )}>
-                      {item.label}
-                    </span>
-                    {checkedItems[item.id] && (
-                      <Check className="h-4 w-4 text-green-600" />
-                    )}
-                  </label>
+              <div className="rounded-lg">
+                {INSPECTION_ITEMS.map((item, idx) => (
+                  <Fragment key={item.id}>
+                    {idx > 0 && <Separator className="ml-11" />}
+                    <label
+                      className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors"
+                    >
+                      <Checkbox
+                        checked={checkedItems[item.id] || false}
+                        onCheckedChange={() => toggleCheck(item.id)}
+                      />
+                      <span className={cn(
+                        'flex-1',
+                        checkedItems[item.id] && 'text-green-700 dark:text-green-400'
+                      )}>
+                        {item.label}
+                      </span>
+                      {checkedItems[item.id] && (
+                        <Check className="h-4 w-4 text-green-600" />
+                      )}
+                    </label>
+                  </Fragment>
                 ))}
               </div>
             </div>
@@ -593,7 +595,7 @@ function InspectionDialog({
                 <ChevronRight className={cn('h-4 w-4 transition-transform', showAuditTrail && 'rotate-90')} />
               </button>
               {showAuditTrail && (
-                <div className="mt-2 rounded-lg border p-3">
+                <div className="mt-2 rounded-lg bg-muted/50 p-3">
                   <AuditTrailSection roomId={task.roomId} />
                 </div>
               )}
@@ -702,7 +704,7 @@ export function InspectionView() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Stats Bar */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[

@@ -73,7 +73,7 @@ interface LedgerAccount {
 // ── Status config ────────────────────────────────────────────
 const statusColors: Record<string, string> = {
   Active: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
-  Closed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  Closed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-border',
   Archived: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-800',
 }
 

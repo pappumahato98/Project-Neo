@@ -82,7 +82,7 @@ function StatusBadge({ status }: { status: string }) {
   const variant = status === 'Open'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Closed'
-      ? 'bg-slate-100 text-slate-600 border-slate-200'
+      ? 'bg-slate-100 text-slate-600 border-border'
       : 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
@@ -348,7 +348,7 @@ export function RecruitmentView() {
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
+            className="h-7 rounded-md border border-input bg-background px-3 text-xs"
           >
             {DEPARTMENTS.map((d) => (
               <option key={d} value={d}>{d}</option>
@@ -357,7 +357,7 @@ export function RecruitmentView() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-7 rounded-md border bg-background px-3 text-xs"
+            className="h-7 rounded-md border border-input bg-background px-3 text-xs"
           >
             {STATUS_OPTIONS.map((s) => (
               <option key={s} value={s}>{s}</option>

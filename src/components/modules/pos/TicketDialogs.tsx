@@ -1862,7 +1862,7 @@ export function RenameItemsDialog({
               <form
                 key={i.id}
                 onSubmit={(e) => submitOne(e, i.id)}
-                className="rounded-xl border border-border bg-card p-2.5"
+                className="rounded-xl bg-muted/30 p-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate text-[12px] font-semibold text-foreground" title={i.name}>
@@ -2091,7 +2091,7 @@ export function CrmProfileCard({
     : ''
   return (
     <div className="space-y-3.5">
-      <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+      <div className="rounded-xl bg-muted/30 p-3.5">
         <div className="flex items-center gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-blue-600/10 text-sm font-bold text-blue-700 dark:text-blue-300">
             {initials || 'P'}

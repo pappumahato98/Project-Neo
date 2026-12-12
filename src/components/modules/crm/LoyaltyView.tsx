@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -69,7 +69,6 @@ const TIERS = [
     max: 5000,
     color: 'text-gray-600 dark:text-gray-400',
     bg: 'bg-gray-100 dark:bg-gray-900',
-    border: 'border-gray-300 dark:border-gray-700',
     progressBg: 'bg-gray-400',
     icon: Award,
   },
@@ -80,7 +79,6 @@ const TIERS = [
     max: 20000,
     color: 'text-amber-600 dark:text-amber-400',
     bg: 'bg-amber-50 dark:bg-amber-950/30',
-    border: 'border-amber-300 dark:border-amber-700',
     progressBg: 'bg-amber-500',
     icon: Star,
   },
@@ -91,7 +89,6 @@ const TIERS = [
     max: 50000,
     color: 'text-slate-700 dark:text-slate-300',
     bg: 'bg-slate-50 dark:bg-slate-900',
-    border: 'border-slate-300 dark:border-slate-600',
     progressBg: 'bg-slate-500',
     icon: Crown,
   },
@@ -112,7 +109,7 @@ function TierCard({ tier }: { tier: typeof TIERS[number] }) {
   const pid = activeProperty?.id
 
   return (
-    <Card className={cn('border', tier.border)}>
+    <Card>
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -278,7 +275,7 @@ export function LoyaltyView() {
           </h2>
           <Card className="py-0">
             <ScrollArea className="max-h-[400px]">
-              <div className="divide-y">
+              <div>
                 {leaderboard.length === 0 ? (
                   <EmptyState
                     size="sm"
@@ -288,7 +285,9 @@ export function LoyaltyView() {
                   />
                 ) : (
                   leaderboard.map((guest, idx) => (
-                    <div key={guest.id} className="flex items-center gap-2 px-3 py-2">
+                    <Fragment key={guest.id}>
+                      {idx > 0 && <Separator className="ml-9" />}
+                      <div className="flex items-center gap-2 px-3 py-2">
                       <div className={cn(
                         'flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold',
                         idx === 0 && 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
@@ -314,7 +313,8 @@ export function LoyaltyView() {
                         <p className="text-sm font-bold">{(guest.loyaltyPoints ?? 0).toLocaleString()}</p>
                         <p className="text-xs text-muted-foreground">pts</p>
                       </div>
-                    </div>
+                      </div>
+                    </Fragment>
                   ))
                 )}
               </div>
@@ -330,7 +330,7 @@ export function LoyaltyView() {
           </h2>
           <Card className="py-0">
             <ScrollArea className="max-h-[400px]">
-              <div className="divide-y">
+              <div>
                 {activity.length === 0 ? (
                   <EmptyState
                     size="sm"
@@ -339,8 +339,10 @@ export function LoyaltyView() {
                     description="Earn and redeem transactions will show up here."
                   />
                 ) : (
-                  activity.map((act) => (
-                    <div key={act.id} className="flex items-center gap-2 px-3 py-2">
+                  activity.map((act, idx) => (
+                    <Fragment key={act.id}>
+                      {idx > 0 && <Separator className="ml-8" />}
+                      <div className="flex items-center gap-2 px-3 py-2">
                       <div className={cn(
                         'flex h-6 w-6 items-center justify-center rounded-full',
                         act.type === 'earned'
@@ -363,7 +365,8 @@ export function LoyaltyView() {
                       )}>
                         {(act.points ?? 0) > 0 ? '+' : ''}{(act.points ?? 0).toLocaleString()}
                       </p>
-                    </div>
+                      </div>
+                    </Fragment>
                   ))
                 )}
               </div>
@@ -449,11 +452,11 @@ export function LoyaltyView() {
 function vipColor(level: string): string {
   switch (level) {
     case 'platinum':
-      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-border'
     case 'gold':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-300 dark:border-amber-700'
     case 'silver':
-      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-gray-300 dark:border-gray-600'
+      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-border'
     default:
       return 'bg-muted text-muted-foreground'
   }

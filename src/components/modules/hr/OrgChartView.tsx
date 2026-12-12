@@ -60,7 +60,7 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
         'flex flex-col items-center gap-1.5 p-3 rounded-lg border-2 transition-all',
         isHead
           ? 'border-emerald-300 bg-emerald-50/50 dark:border-emerald-700 dark:bg-emerald-950/20 min-w-[140px]'
-          : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900 min-w-[120px]',
+          : 'border-border bg-white dark:bg-slate-900 min-w-[120px]',
         onClick && 'cursor-pointer hover:shadow-md hover:border-primary/40',
         person.status !== 'active' && 'opacity-50',
       )}
@@ -300,7 +300,7 @@ export function OrgChartView() {
                       {dept.head ? (
                         <PersonCard person={dept.head} isHead />
                       ) : (
-                        <div className="flex flex-col items-center gap-1.5 p-3 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 min-w-[140px]">
+                        <div className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-muted/40 min-w-[140px]">
                           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
                             <Building2 className="h-5 w-5 text-slate-400" />
                           </div>
@@ -384,7 +384,7 @@ export function OrgChartView() {
                 )}
 
                 {expandedDepts.has(dept.name) && members.length > 0 && (
-                  <div className="border-t pt-2 mt-1 space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="border-t border-border pt-2 mt-1 space-y-1.5 max-h-48 overflow-y-auto">
                     {members.map((m) => (
                       <div key={m.id} className="flex items-center gap-2 text-xs">
                         <div className={cn(

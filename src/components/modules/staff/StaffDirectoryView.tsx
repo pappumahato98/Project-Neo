@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { Fragment, useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -181,7 +181,7 @@ export function StaffDirectoryView() {
             ))}
           </SelectContent>
         </Select>
-        <div className="flex border rounded-lg overflow-hidden">
+        <div className="flex rounded-lg overflow-hidden bg-muted">
           <Button
             variant={viewMode === 'grid' ? 'default' : 'ghost'}
             size="sm"
@@ -282,13 +282,14 @@ export function StaffDirectoryView() {
         /* List View */
         <Card>
           <ScrollArea className="max-h-[600px]">
-            <div className="divide-y">
-              {filtered.map((emp) => (
-                <div
-                  key={emp.id}
-                  className="flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors cursor-pointer"
-                  onClick={() => setSelectedEmployee(emp)}
-                >
+            <div>
+              {filtered.map((emp, idx) => (
+                <Fragment key={emp.id}>
+                  {idx > 0 && <Separator className="ml-14" />}
+                  <div
+                    className="flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors cursor-pointer"
+                    onClick={() => setSelectedEmployee(emp)}
+                  >
                   <Avatar className="size-10 shrink-0">
                     <AvatarImage src={emp.avatarUrl} />
                     <AvatarFallback className="bg-sky-100 text-sky-700 font-semibold text-sm">
@@ -310,6 +311,7 @@ export function StaffDirectoryView() {
                   </div>
                   <ChevronRight className="size-4 text-muted-foreground" />
                 </div>
+                </Fragment>
               ))}
             </div>
           </ScrollArea>
@@ -341,7 +343,6 @@ export function StaffDirectoryView() {
                     </Badge>
                   </div>
                 </div>
-                <Separator />
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
@@ -374,7 +375,6 @@ export function StaffDirectoryView() {
                     </div>
                   )}
                 </div>
-                <Separator />
                 <div className="space-y-2">
                   <Button className="w-full justify-start" variant="outline" size="sm">
                     <Briefcase className="size-4 mr-2" /> View Schedule

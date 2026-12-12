@@ -174,7 +174,7 @@ export function TerminalLeftPanel(props: {
   return (
     <section
       aria-label="Tables and customer info"
-      className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:h-full"
+      className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:h-full"
     >
       {/* outlet context — always visible above the tabs */}
       <div className="border-b border-border px-3 pb-2.5 pt-3.5">
@@ -625,7 +625,7 @@ function CustomerInfoTab({
 
       {/* Pax (dine-in) */}
       {orderType === 'dine_in' && (
-        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+        <div className="flex items-center justify-between rounded-lg bg-muted/30 px-2.5 py-1.5">
           <Label className="text-[11px] font-medium text-muted-foreground">Pax (guests)</Label>
           <div className="flex items-center gap-1.5">
             <Button

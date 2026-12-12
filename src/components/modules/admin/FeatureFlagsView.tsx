@@ -172,7 +172,7 @@ export function FeatureFlagsView() {
           {filteredFlags.map(flag => {
             const colors = CATEGORY_COLORS[flag.category] ?? CATEGORY_COLORS.general
             return (
-              <Card key={flag.id} className={cn('transition-colors', flag.enabled ? 'border-l-4 border-l-emerald-400' : 'border-l-4 border-l-slate-200')}>
+              <Card key={flag.id} className={cn('transition-colors', flag.enabled ? 'border-l-4 border-l-emerald-400' : 'border-l-4 border-l-border')}>
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">

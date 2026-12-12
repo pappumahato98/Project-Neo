@@ -717,8 +717,8 @@ export function SecretsManagementView() {
               {/* Version history */}
               <div>
                 <h4 className="mb-2 text-sm font-semibold flex items-center gap-1.5"><RotateCw className="size-3.5" /> Version history</h4>
-                <ScrollArea className="max-h-32 rounded-md border">
-                  <div className="divide-y">
+                <ScrollArea className="max-h-32 rounded-md">
+                  <div className="divide-y divide-border">
                     {detail.versions.map(v => (
                       <div key={v.id} className="flex items-center justify-between px-3 py-2 text-xs">
                         <span className="font-mono font-medium">v{v.version}</span>
@@ -735,8 +735,8 @@ export function SecretsManagementView() {
               {/* Access audit */}
               <div>
                 <h4 className="mb-2 text-sm font-semibold flex items-center gap-1.5"><History className="size-3.5" /> Access audit (last 50)</h4>
-                <ScrollArea className="max-h-48 rounded-md border">
-                  <div className="divide-y">
+                <ScrollArea className="max-h-48 rounded-md">
+                  <div className="divide-y divide-border">
                     {detail.accessLogs.length === 0 && (
                       <p className="px-3 py-3 text-xs text-muted-foreground">No access recorded yet.</p>
                     )}
@@ -788,14 +788,14 @@ export function SecretsManagementView() {
             <div className="space-y-2 p-2">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-md border bg-muted/40 p-3 text-xs">
+              <div className="rounded-md bg-muted/40 p-3 text-xs">
                 <p><span className="font-medium">Provider:</span> {keysData.provider}</p>
                 {keysData.providerDetail.keyArn && <p className="truncate font-mono"><span className="font-medium">KMS key:</span> {keysData.providerDetail.keyArn}</p>}
                 {keysData.providerDetail.region && <p><span className="font-medium">Region:</span> {keysData.providerDetail.region}</p>}
                 {keysData.providerDetail.source && <p><span className="font-medium">Source:</span> {keysData.providerDetail.source}</p>}
               </div>
-              <ScrollArea className="max-h-56 rounded-md border">
-                <div className="divide-y">
+              <ScrollArea className="max-h-56 rounded-md">
+                <div className="divide-y divide-border">
                   {keysData.keys.map(k => (
                     <div key={k.id} className="flex items-center justify-between px-3 py-2.5 text-xs">
                       <div>

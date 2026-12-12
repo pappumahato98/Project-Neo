@@ -506,7 +506,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
               </CardHeader>
               <CardContent className="space-y-1.5">
                 {t.byStatus.map((s) => (
-                  <div key={s.status} className="flex items-center justify-between rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                  <div key={s.status} className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
                     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', BQ_STATUS_TONE[s.status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
                       {BQ_STATUS_LABEL[s.status] ?? s.status}
                     </span>
@@ -541,7 +541,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
               </CardHeader>
               <CardContent className="space-y-1.5">
                 {t.topOrganizers.map((o, i) => (
-                  <div key={o.name} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                  <div key={o.name} className="flex items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
                     <span className={cn(
                       'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
                       i === 0 ? 'bg-violet-500 text-white' : 'bg-muted text-muted-foreground',
@@ -656,7 +656,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' max-w-[180px] truncate font-medium'} title={r.name}>{r.name}</td>
                 <td className={TD}>{r.organizerName}</td>
                 <td className={TD + ' font-mono text-[11px] text-muted-foreground'}>{r.organizerPhone ?? '—'}</td>
@@ -730,7 +730,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={`${r.eventId}-${i}`} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={`${r.eventId}-${i}`} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="text-muted-foreground">{r.orderDate}</div>
                   <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>
@@ -785,7 +785,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.venue} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.venue} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{r.venue}</td>
                 <td className={TDR}>{r.events}</td>
                 <td className={TDR}>{r.pax}</td>
@@ -839,7 +839,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.eventType} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.eventType} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' font-medium'}>{BQ_EVENT_TYPE_LABEL[r.eventType] ?? r.eventType}</td>
                 <td className={TDR}>{r.events}</td>
                 <td className={TDR}>{r.pax}</td>
@@ -883,7 +883,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.status} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.status} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}><StatusBadge status={r.status} /></td>
                 <td className={TDR}>{r.events}</td>
                 <td className={TDR}>{r.pax}</td>
@@ -929,7 +929,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <div className="font-medium tabular-nums">{bqFmtDateTime(r.createdAt)}</div>
                   {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}
@@ -990,7 +990,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD + ' max-w-[180px] truncate font-medium'} title={r.name}>{r.name}</td>
                 <td className={TD + ' text-muted-foreground'}>{r.organizerName}</td>
                 <td className={TD}>
@@ -1052,7 +1052,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.handler} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+              <tr key={r.handler} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-bold text-[9px] uppercase">
@@ -1134,7 +1134,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
             {rows.map((r) => {
               const meta = bqActionMeta(r.action)
               return (
-                <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-muted/40">
+                <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                   <td className={TD}>
                     <div className="font-medium tabular-nums">{bqFmtDateTime(r.createdAt)}</div>
                     {r.bsDate && <div className="text-[10px] text-muted-foreground">{r.bsDate} BS</div>}

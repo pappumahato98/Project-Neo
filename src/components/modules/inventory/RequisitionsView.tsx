@@ -23,7 +23,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import {
   ClipboardList, AlertTriangle, CheckCircle, Plus, Eye, Pencil,
   ThumbsUp, ThumbsDown, PackageCheck, Trash2, Search, X, MinusCircle, PlusCircle,
@@ -254,7 +253,7 @@ export function RequisitionsView() {
 
   const priorityColors: Record<string, string> = {
     high: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
-    normal: 'border-gray-300 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400',
+    normal: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400',
     low: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
   }
 
@@ -722,7 +721,7 @@ export function RequisitionsView() {
             <DialogDescription>Full requisition information.</DialogDescription>
           </DialogHeader>
           {selectedReq && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <div className="grid gap-3 sm:grid-cols-2 text-sm">
                 <div>
                   <span className="text-muted-foreground">ID:</span>{' '}
@@ -754,8 +753,6 @@ export function RequisitionsView() {
                 </div>
               </div>
 
-              <Separator />
-
               <div>
                 <h4 className="text-sm font-medium mb-2">Items ({selectedReq.items.length})</h4>
                 <Table>
@@ -780,7 +777,6 @@ export function RequisitionsView() {
 
               {selectedReq.notes && (
                 <>
-                  <Separator />
                   <div>
                     <h4 className="text-sm font-medium mb-1">Notes</h4>
                     <p className="text-sm text-muted-foreground">{selectedReq.notes}</p>
@@ -790,7 +786,6 @@ export function RequisitionsView() {
 
               {(selectedReq.approvedBy || selectedReq.approvedAt) && (
                 <>
-                  <Separator />
                   <div className="text-sm space-y-1">
                     <h4 className="font-medium">Approval History</h4>
                     {selectedReq.approvedBy && (

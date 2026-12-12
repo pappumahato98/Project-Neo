@@ -202,7 +202,7 @@ export function CashFlowView() {
 
                 {/* Expandable detail lines */}
                 {isExpanded && (
-                  <div className="grid md:grid-cols-2 gap-3 pt-2 border-t">
+                  <div className="grid md:grid-cols-2 gap-3 pt-2 border-t border-border">
                     <div>
                       <p className="text-xs text-green-600 font-medium mb-1">Inflows</p>
                       {inflows.length === 0 ? <p className="text-xs text-muted-foreground/60 py-1">No inflows</p> : (
@@ -290,7 +290,7 @@ export function CashFlowView() {
           </div>
 
           {/* Net summary row */}
-          <div className="mt-3 pt-2 border-t flex justify-between items-center">
+          <div className="mt-3 pt-2 border-t border-border flex justify-between items-center">
             <span className="text-xs text-muted-foreground">Period: {periodLabels[data.period] ?? data.period}</span>
             <span className={cn('text-xs font-semibold', data.netCashFlow >= 0 ? 'text-green-600' : 'text-red-600')}>
               Net Change: {data.netCashFlow >= 0 ? '+' : ''}{formatNPR(data.netCashFlow)}

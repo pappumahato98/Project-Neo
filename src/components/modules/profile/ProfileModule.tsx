@@ -162,7 +162,7 @@ export function ProfileModule() {
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Page Header */}
-      <div className="shrink-0 border-b bg-background px-3 sm:px-6 py-3 sm:py-4">
+      <div className="shrink-0 border-b border-border bg-background px-3 sm:px-6 py-3 sm:py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
           <div className="flex items-center gap-3">
             <Avatar className="h-10 w-10 sm:h-14 sm:w-14 border-2 border-violet-200 bg-violet-50 shrink-0">
@@ -189,7 +189,7 @@ export function ProfileModule() {
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 min-h-0 flex flex-col">
         {/* Mobile Tab Selector (Select dropdown) */}
-        <div className="sm:hidden shrink-0 border-b bg-background px-3 py-2">
+        <div className="sm:hidden shrink-0 border-b border-border bg-background px-3 py-2">
           <Select value={activeTab} onValueChange={handleTabChange}>
             <SelectTrigger className="w-full h-10">
               <SelectValue />
@@ -215,7 +215,7 @@ export function ProfileModule() {
         </div>
 
         {/* Desktop Two-Tier Tab Bar */}
-        <div className="hidden sm:block shrink-0 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div className="hidden sm:block shrink-0 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
           {/* Tier 1: Main group tabs */}
           <div className="px-3 sm:px-6 pt-3 pb-1">
             <div className="flex items-center gap-2">
@@ -451,7 +451,7 @@ function PersonalInfoTab() {
     : 'U'
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Avatar Card */}
       <Card>
         <CardHeader>
@@ -504,7 +504,7 @@ function PersonalInfoTab() {
           <CardTitle className="text-sm">Basic Information</CardTitle>
           <CardDescription>Your personal and contact details</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-6">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="firstName">First Name</Label>
@@ -548,8 +548,6 @@ function PersonalInfoTab() {
               />
             </div>
           </div>
-
-          <Separator />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
@@ -619,8 +617,6 @@ function PersonalInfoTab() {
               />
             </div>
           </div>
-
-          <Separator />
 
           <CardTitle className="text-sm pt-2">Identification</CardTitle>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -693,7 +689,7 @@ function EmploymentDetailsTab() {
   const hireDate = (profileData as any)?.user?.hireDate
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Employment Info */}
       <Card>
         <CardHeader>
@@ -708,10 +704,13 @@ function EmploymentDetailsTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="divide-y">
+          <div>
             <InfoRow icon={Building2} label="Department" value={user?.department ?? 'Management'} color="text-amber-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={User} label="Position" value={user?.position ?? 'Staff'} color="text-amber-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={Shield} label="Role / Access Level" value={(user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : '') || 'Staff'} color="text-amber-600" />
+            <Separator className="ml-12" />
             <InfoRow
               icon={Calendar}
               label="Hire Date"
@@ -722,10 +721,13 @@ function EmploymentDetailsTab() {
               )}
               color="text-amber-600"
             />
+            <Separator className="ml-12" />
             <InfoRow icon={CreditCard} label="Employee ID" value={`EMP-${user?.id?.slice(-6).toUpperCase() ?? '000000'}`} color="text-amber-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={ChevronRight} label="Reporting To" value={
               ({ admin: 'CEO', gm: 'Director', manager: 'General Manager', supervisor: 'Manager', staff: 'Supervisor' })[user?.role?.toLowerCase() ?? ''] ?? 'General Manager'
             } color="text-amber-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={CheckCircle2} label="Work Status" value={
               <Badge variant="outline" className={(user as any)?.active !== false ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700'}>
                 {(user as any)?.active !== false ? <CheckCircle2 className="mr-1 h-3 w-3" /> : <XCircle className="mr-1 h-3 w-3" />}
@@ -750,10 +752,13 @@ function EmploymentDetailsTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="divide-y">
+          <div>
             <InfoRow icon={Building2} label="Property Name" value={activeProperty?.name ?? '—'} color="text-teal-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={CreditCard} label="Property Code" value={activeProperty?.code ?? '—'} color="text-teal-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={MapPin} label="Location" value={activeProperty?.city ?? '—'} color="text-teal-600" />
+            <Separator className="ml-12" />
             <InfoRow icon={Globe} label="Country" value={settings.country ?? 'Nepal'} color="text-teal-600" />
           </div>
         </CardContent>
@@ -921,7 +926,7 @@ function SecurityTab() {
   })
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Property Access — for admin & super users only */}
       {showPropSwitch && (
         <Card>
@@ -1195,7 +1200,7 @@ function DevicesSessionsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Active Sessions */}
       <Card>
         <CardHeader>
@@ -1217,8 +1222,8 @@ function DevicesSessionsTab() {
             const os = ua.includes('Windows') ? 'Windows' : ua.includes('Mac') ? 'macOS' : ua.includes('Linux') ? 'Linux' : ua.includes('Android') ? 'Android' : ua.includes('iOS') || ua.includes('iPhone') ? 'iOS' : 'Unknown'
             return (
               <div key={session.id} className={cn(
-                "flex items-center gap-3 rounded-lg border p-2.5",
-                isCurrent ? "bg-emerald-50/50 border-emerald-200" : "bg-muted/30"
+                "flex items-center gap-3 rounded-lg p-2.5",
+                isCurrent ? "bg-emerald-50/50 border border-emerald-200" : "bg-muted/30"
               )}>
                 <Monitor className="h-5 w-5 text-emerald-600 shrink-0" />
                 <div className="flex-1 min-w-0">
@@ -1238,7 +1243,7 @@ function DevicesSessionsTab() {
             )
           })}
           {sessions.length === 0 && (
-            <div className="flex items-center gap-3 rounded-lg border bg-emerald-50/50 p-2.5">
+            <div className="flex items-center gap-3 rounded-lg bg-emerald-50/50 p-2.5">
               <Monitor className="h-5 w-5 text-emerald-600" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -1255,7 +1260,7 @@ function DevicesSessionsTab() {
           )}
 
           {/* Logout All Devices button */}
-          <div className="flex items-center justify-between rounded-lg border border-dashed p-2.5">
+          <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
             <div className="space-y-0.5">
               <p className="text-sm font-medium flex items-center gap-2">
                 <Wifi className="h-4 w-4 text-muted-foreground" />
@@ -1296,20 +1301,24 @@ function DevicesSessionsTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="divide-y">
+          <div>
             <InfoRow
               icon={Clock}
               label="Auto-Logout Policy"
               value={autoLogoutLabel}
               color="text-amber-600"
             />
+            <Separator className="ml-12" />
             {sessionExpiryEstimate && (
-              <InfoRow
-                icon={Clock}
-                label="Session Expires At (estimated)"
-                value={sessionExpiryEstimate}
-                color="text-amber-600"
-              />
+              <>
+                <InfoRow
+                  icon={Clock}
+                  label="Session Expires At (estimated)"
+                  value={sessionExpiryEstimate}
+                  color="text-amber-600"
+                />
+                <Separator className="ml-12" />
+              </>
             )}
             <InfoRow
               icon={Clock}
@@ -1335,19 +1344,21 @@ function DevicesSessionsTab() {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="divide-y">
+          <div>
             <InfoRow
               icon={Clock}
               label="Last Login"
               value={user?.lastLoginAt ? formatDateTime(user.lastLoginAt) : '—'}
               color="text-slate-600"
             />
+            <Separator className="ml-12" />
             <InfoRow
               icon={Clock}
               label="Previous Login"
               value={previousLogin ? formatDateTime(previousLogin.createdAt) : '—'}
               color="text-slate-600"
             />
+            <Separator className="ml-12" />
             <InfoRow
               icon={MapPin}
               label="Login IP Address"
@@ -1408,12 +1419,12 @@ function SecurityEventsTab() {
                     <TableRow key={event.id}>
                       <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDateTime(event.createdAt)}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('text-[10px] font-medium', event.type === 'auth_success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : event.type === 'auth_failure' ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200 bg-slate-50 text-slate-700')}>
+                        <Badge variant="outline" className={cn('text-[10px] font-medium', event.type === 'auth_success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : event.type === 'auth_failure' ? 'border-red-200 bg-red-50 text-red-700' : 'border-border bg-slate-50 text-slate-700')}>
                           {event.type.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('text-[10px]', event.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700' : event.level === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-slate-50 text-slate-700')}>
+                        <Badge variant="outline" className={cn('text-[10px]', event.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700' : event.level === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-border bg-slate-50 text-slate-700')}>
                           {event.level}
                         </Badge>
                       </TableCell>
@@ -1451,7 +1462,7 @@ function PreferencesTab() {
   const isDarkMode = mounted ? (resolvedTheme === 'dark') : false
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Language & Region */}
       <Card>
         <CardHeader>
@@ -1676,10 +1687,10 @@ function PreferencesTab() {
 function getActionColor(action: string) {
   const colors: Record<string, string> = {
     Login: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-    Logout: 'border-slate-200 bg-slate-50 text-slate-700',
+    Logout: 'border-border bg-slate-50 text-slate-700',
     Create: 'border-blue-200 bg-blue-50 text-blue-700',
     Update: 'border-amber-200 bg-amber-50 text-amber-700',
-    View: 'border-slate-200 bg-slate-50 text-slate-700',
+    View: 'border-border bg-slate-50 text-slate-700',
     Check: 'border-violet-200 bg-violet-50 text-violet-700',
     Post: 'border-orange-200 bg-orange-50 text-orange-700',
     Assign: 'border-teal-200 bg-teal-50 text-teal-700',
@@ -1691,7 +1702,7 @@ function getActionColor(action: string) {
     Clear: 'border-rose-200 bg-rose-50 text-rose-700',
   }
   const prefix = action.split(' ')[0]
-  return colors[prefix] ?? colors[action] ?? 'border-slate-200 bg-slate-50 text-slate-700'
+  return colors[prefix] ?? colors[action] ?? 'border-border bg-slate-50 text-slate-700'
 }
 
 function getModuleBadgeColor(module: string) {
@@ -1738,7 +1749,7 @@ function ActivityLogTab() {
   const modules = (data as any)?.modules ?? []
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Summary Cards */}
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
         <Card>
@@ -2037,7 +2048,7 @@ function NotificationsTab() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Summary Cards */}
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
         <Card>
@@ -2171,16 +2182,17 @@ function NotificationsTab() {
             </div>
           ) : (
             <ScrollArea className="max-h-[600px]">
-              <div className="divide-y">
-                {filteredNotifications.map((notif) => (
-                  <div
-                    key={notif.id}
-                    className={cn(
-                      'flex items-start gap-3 px-4 py-3 transition-colors cursor-pointer',
-                      !notif.read ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/50',
-                    )}
-                    onClick={() => handleNotificationClick(notif.id, notif.action)}
-                  >
+              <div>
+                {filteredNotifications.map((notif, idx) => (
+                  <React.Fragment key={notif.id}>
+                    {idx > 0 && <Separator className="ml-20" />}
+                    <div
+                      className={cn(
+                        'flex items-start gap-3 px-4 py-3 transition-colors cursor-pointer',
+                        !notif.read ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/50',
+                      )}
+                      onClick={() => handleNotificationClick(notif.id, notif.action)}
+                    >
                     {/* Severity dot */}
                     <span className={cn(
                       'flex h-2 w-2 rounded-full mt-2 shrink-0',
@@ -2218,7 +2230,7 @@ function NotificationsTab() {
                         <Badge variant="outline" className="text-[9px] h-4 px-1">
                           {notif.category}
                         </Badge>
-                        <Badge variant="outline" className={cn('text-[9px] h-4 px-1', notif.severity === 'error' ? 'border-red-200 text-red-600' : notif.severity === 'warning' ? 'border-amber-200 text-amber-600' : notif.severity === 'success' ? 'border-emerald-200 text-emerald-600' : 'border-slate-200 text-slate-600')}>
+                        <Badge variant="outline" className={cn('text-[9px] h-4 px-1', notif.severity === 'error' ? 'border-red-200 text-red-600' : notif.severity === 'warning' ? 'border-amber-200 text-amber-600' : notif.severity === 'success' ? 'border-emerald-200 text-emerald-600' : 'border-border text-slate-600')}>
                           {notif.severity}
                         </Badge>
                       </div>
@@ -2257,6 +2269,7 @@ function NotificationsTab() {
                       </Button>
                     </div>
                   </div>
+                  </React.Fragment>
                 ))}
               </div>
             </ScrollArea>
@@ -2283,7 +2296,7 @@ function NotificationsTab() {
               const isEnabled = !disabledCategories.includes(cat.value)
               const Icon = cat.icon
               return (
-                <div key={cat.value} className="flex items-center justify-between rounded-lg border px-3 py-2.5">
+                <div key={cat.value} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2.5">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/50">
                       <Icon className="size-4 text-muted-foreground" />

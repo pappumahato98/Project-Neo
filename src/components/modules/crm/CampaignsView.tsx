@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card } from '@/components/ui/card'
@@ -19,6 +19,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
 import {
   Plus, Megaphone, Users, BarChart3, Play, Pause,
   Mail, Target, TrendingUp, CalendarDays, Clock, Zap, Search,
@@ -489,24 +490,26 @@ export function CampaignsView() {
           </DialogHeader>
           <div className="space-y-2">
             <p className="text-sm text-muted-foreground">Select a target segment for your campaign:</p>
-            <div className="rounded-lg border divide-y max-h-80 overflow-y-auto">
-              {SEGMENT_OPTIONS.map((seg) => (
-                <label
-                  key={seg.value}
-                  className={cn(
-                    'flex items-center justify-between px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors',
-                    selectedSegment === seg.value && 'bg-muted',
-                  )}
-                  onClick={() => setSelectedSegment(seg.value)}
-                >
-                  <div className="flex items-center gap-2">
-                    <Target className={cn('h-4 w-4', selectedSegment === seg.value ? 'text-primary' : 'text-muted-foreground')} />
-                    <span className="font-medium">{seg.label}</span>
-                  </div>
-                  {selectedSegment === seg.value && (
-                    <Badge variant="default" className="text-xs">Selected</Badge>
-                  )}
-                </label>
+            <div className="rounded-lg max-h-80 overflow-y-auto">
+              {SEGMENT_OPTIONS.map((seg, idx) => (
+                <Fragment key={seg.value}>
+                  {idx > 0 && <Separator className="ml-6" />}
+                  <label
+                    className={cn(
+                      'flex items-center justify-between px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors',
+                      selectedSegment === seg.value && 'bg-muted',
+                    )}
+                    onClick={() => setSelectedSegment(seg.value)}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Target className={cn('h-4 w-4', selectedSegment === seg.value ? 'text-primary' : 'text-muted-foreground')} />
+                      <span className="font-medium">{seg.label}</span>
+                    </div>
+                    {selectedSegment === seg.value && (
+                      <Badge variant="default" className="text-xs">Selected</Badge>
+                    )}
+                  </label>
+                </Fragment>
               ))}
             </div>
           </div>

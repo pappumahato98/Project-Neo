@@ -773,7 +773,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                       </Card>
                     ) : (
                       /* Empty state for right column */
-                      <Card className="p-6 border-dashed flex flex-col items-center justify-center text-center">
+                      <Card className="p-6 bg-muted/40 flex flex-col items-center justify-center text-center">
                         <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
                           <Search className="w-5 h-5 text-muted-foreground" />
                         </div>

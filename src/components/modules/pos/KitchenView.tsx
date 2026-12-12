@@ -122,7 +122,7 @@ export function KitchenView() {
 
       <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-3">
         {columns.map((col) => (
-          <section key={col.key} className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm" aria-label={col.title}>
+          <section key={col.key} className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm" aria-label={col.title}>
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <h3 className="flex items-center gap-1.5 text-xs font-semibold">
                 <col.icon className={cn('size-4', col.accent)} /> {col.title}

@@ -20,7 +20,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
 import {
   Download, DollarSign, TrendingUp, TrendingDown, Users, Banknote,
   Loader2, FileText, Receipt, Calculator, Eye, Search, CheckCircle,
@@ -431,7 +430,7 @@ export function PayrollView() {
             <DialogDescription>{detailEmployee?.name} — {formatMonthLabel(selectedMonth)}</DialogDescription>
           </DialogHeader>
           {detailEmployee && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Earnings</p>
                 <div className="space-y-2">
@@ -439,19 +438,17 @@ export function PayrollView() {
                   {detailEmployee.variablePay > 0 && <div className="flex items-center justify-between"><span className="text-xs text-green-600">Allowances & Benefits</span><span className="text-xs font-medium text-green-600">+{formatNPR(detailEmployee.variablePay)}</span></div>}
                   {detailEmployee.overtime > 0 && <div className="flex items-center justify-between"><span className="text-xs text-amber-600">Overtime (approved)</span><span className="text-xs font-medium text-amber-600">+{formatNPR(detailEmployee.overtime)}</span></div>}
                 </div>
-                <div className="flex items-center justify-between mt-2 pt-2 border-t"><span className="text-xs font-semibold">Gross Pay</span><span className="text-xs font-bold">{formatNPR(detailEmployee.baseSalary + detailEmployee.variablePay + detailEmployee.overtime)}</span></div>
+                <div className="flex items-center justify-between mt-2 pt-2 border-t border-border"><span className="text-xs font-semibold">Gross Pay</span><span className="text-xs font-bold">{formatNPR(detailEmployee.baseSalary + detailEmployee.variablePay + detailEmployee.overtime)}</span></div>
               </div>
-              <Separator />
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">Deductions (Nepal compliance engine)</p>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between"><span className="text-xs text-red-600">SSF / EPF + TDS + CIT + misc</span><span className="text-xs font-medium text-red-600">-{formatNPR(detailEmployee.deductions)}</span></div>
                   <p className="text-[10px] text-muted-foreground">Itemized on the payslip (Payslip view) — FY 2081/82 slabs, SSF 31% split, EPF 10%+10%.</p>
                 </div>
-                <div className="flex items-center justify-between mt-2 pt-2 border-t"><span className="text-xs font-semibold text-red-600">Total Deductions</span><span className="text-xs font-bold text-red-600">-{formatNPR(detailEmployee.deductions)}</span></div>
+                <div className="flex items-center justify-between mt-2 pt-2 border-t border-border"><span className="text-xs font-semibold text-red-600">Total Deductions</span><span className="text-xs font-bold text-red-600">-{formatNPR(detailEmployee.deductions)}</span></div>
               </div>
-              <Separator />
-              <div className="flex items-center justify-between p-3 rounded-lg bg-primary/5 border"><span className="text-sm font-bold">Net Pay</span><span className="text-sm font-bold">{formatNPR(detailEmployee.netPay)}</span></div>
+              <div className="flex items-center justify-between p-3 rounded-lg bg-primary/5"><span className="text-sm font-bold">Net Pay</span><span className="text-sm font-bold">{formatNPR(detailEmployee.netPay)}</span></div>
             </div>
           )}
         </DialogContent>

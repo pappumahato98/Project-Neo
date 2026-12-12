@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -292,29 +291,29 @@ export function BackupRestoreView() {
             ) : (
               <>
                 <div className="grid gap-2 text-sm sm:grid-cols-2">
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Environment</span>
                     <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${ENV_BADGE[status.environment]}`}>
                       {status.environment}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Write mode</span>
                     <Badge variant={status.writeMode === 'allowed' ? 'secondary' : status.writeMode === 'denied' ? 'destructive' : 'outline'} className="text-[10px]">
                       {status.writeMode}
                     </Badge>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Guard armed</span>
                     <Badge variant={status.guardArmed ? 'destructive' : 'default'} className="text-[10px]">
                       {status.guardArmed ? 'YES — writes denied' : 'no (non-prod)'}
                     </Badge>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Provider</span>
                     <span className="text-xs font-medium">{status.provider}</span>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Denied writes</span>
                     <span className="text-xs font-semibold">
                       {status.deniedAttempts}
@@ -323,7 +322,7 @@ export function BackupRestoreView() {
                       ) : null}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 p-2.5">
                     <span className="text-xs text-muted-foreground">Prod override</span>
                     <Badge variant={status.allowOverrideSet ? 'outline' : 'secondary'} className="text-[10px]">
                       {status.allowOverrideSet ? `ALLOW_PROD_WRITES=1 (${status.overrideWriteCount} writes)` : 'not set'}
@@ -383,7 +382,6 @@ export function BackupRestoreView() {
                 </SelectContent>
               </Select>
             </div>
-            <Separator />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p>Storage: <span className="font-mono">{data?.config.location ?? 'backups/'}</span></p>
               <p>
@@ -526,7 +524,7 @@ export function BackupRestoreView() {
             <LoadingState variant="detail" rows={3} />
           ) : lastDrill ? (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-3">
                 {lastDrill.verified ? (
                   <CheckCircle className="size-4 text-emerald-500" />
                 ) : (
@@ -546,7 +544,7 @@ export function BackupRestoreView() {
                   { label: 'Snapshot', value: lastDrill.snapshotName },
                   { label: 'Cadence target', value: 'monthly' },
                 ].map((row) => (
-                  <div key={row.label} className="rounded-lg border p-2.5">
+                  <div key={row.label} className="rounded-lg bg-muted/50 p-2.5">
                     <p className="text-xs text-muted-foreground">{row.label}</p>
                     <p className="truncate font-mono text-xs font-semibold" title={row.value}>{row.value}</p>
                   </div>

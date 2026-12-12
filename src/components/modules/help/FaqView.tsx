@@ -265,7 +265,7 @@ export function FaqView() {
                     </button>
                     {isExpanded && (
                       <div className="px-2.5 pb-2.5">
-                        <div className="border-t pt-2">
+                        <div className="border-t border-border pt-2">
                           <p className="text-xs text-muted-foreground leading-relaxed">
                             {item.answer}
                           </p>

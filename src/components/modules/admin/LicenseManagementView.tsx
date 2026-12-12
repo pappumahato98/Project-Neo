@@ -4,7 +4,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
 import {
   Shield, Key, CalendarDays, CheckCircle, XCircle, Users, Building2,
   BedDouble, CreditCard, Headphones, Info, Package, ArrowUpRight,
@@ -98,15 +97,15 @@ export function LicenseManagementView() {
             </div>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <p className="text-xs text-muted-foreground">License Key</p>
               <p className="mt-1 font-mono text-xs font-semibold">{LICENSE_INFO.key}</p>
             </div>
-            <div className="rounded-lg border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <p className="text-xs text-muted-foreground">Activated</p>
               <p className="mt-1 text-sm font-semibold">{new Date(LICENSE_INFO.activatedAt).toLocaleDateString()}</p>
             </div>
-            <div className="rounded-lg border p-3">
+            <div className="rounded-lg bg-muted/50 p-3">
               <p className="text-xs text-muted-foreground">Support Plan</p>
               <p className="mt-1 text-sm font-semibold">Priority 24/7</p>
             </div>
@@ -132,7 +131,7 @@ export function LicenseManagementView() {
           <CardContent>
             <div className="grid gap-2 sm:grid-cols-2">
               {MODULES_INCLUDED.map(m => (
-                <div key={m.name} className={cn('flex items-center gap-2 rounded-lg border p-2.5', !m.included && 'opacity-50')}>
+                <div key={m.name} className={cn('flex items-center gap-2 rounded-lg bg-muted/50 p-2.5', !m.included && 'opacity-50')}>
                   <span className="text-lg">{m.icon}</span>
                   <span className="flex-1 text-sm font-medium">{m.name}</span>
                   {m.included ? <CheckCircle className="size-4 text-emerald-500" /> : <XCircle className="size-4 text-red-400" />}
@@ -185,7 +184,7 @@ export function LicenseManagementView() {
               { label: 'Node.js', value: SYSTEM_INFO.nodeVersion, icon: Key },
               { label: 'Database', value: SYSTEM_INFO.database, icon: Shield },
             ].map(item => (
-              <div key={item.label} className="flex items-center gap-3 rounded-lg border p-3">
+              <div key={item.label} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
                 <item.icon className="size-4 text-amber-600" />
                 <div>
                   <p className="text-xs text-muted-foreground">{item.label}</p>

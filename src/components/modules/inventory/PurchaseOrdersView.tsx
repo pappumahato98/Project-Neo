@@ -26,7 +26,6 @@ import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import {
   FileText, Plus, Eye, Search, CheckCircle, XCircle, Truck,
   Clock, DollarSign, AlertCircle, Package, ThumbsUp, ThumbsDown,
@@ -139,7 +138,7 @@ const STATUS_WORKFLOW: Record<string, string[]> = {
 
 // ── Status / Priority badge colors ────────────────────────────
 const STATUS_COLORS: Record<string, string> = {
-  draft: 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400',
+  draft: 'border-border bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-400',
   pending: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
   approved: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
   ordered: 'border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-300',
@@ -149,14 +148,14 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 const GRN_STATUS_COLORS: Record<string, string> = {
-  draft: 'border-gray-300 bg-gray-100 text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400',
+  draft: 'border-border bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-400',
   verified: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
   approved: 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300',
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
   high: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
-  normal: 'border-gray-300 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400',
+  normal: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400',
   low: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
 }
 
@@ -909,7 +908,7 @@ export function PurchaseOrdersView() {
                 </div>
               ))}
               {form.items.some((i) => i.name) && (
-                <div className="flex justify-end pt-2 border-t">
+                <div className="flex justify-end pt-2 border-t border-border">
                   <div className="text-sm">
                     <span className="text-muted-foreground">Estimated Total: </span>
                     <span className="font-bold">{formatNPR(form.items.reduce((sum, i) => sum + i.quantity * i.unitPrice, 0))}</span>
@@ -944,7 +943,7 @@ export function PurchaseOrdersView() {
             <DialogDescription>Full purchase order information.</DialogDescription>
           </DialogHeader>
           {selectedPO && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <div className="grid gap-3 sm:grid-cols-2 text-sm">
                 <div>
                   <span className="text-muted-foreground">PO #:</span>{' '}
@@ -987,8 +986,6 @@ export function PurchaseOrdersView() {
                 )}
               </div>
 
-              <Separator />
-
               <div>
                 <h4 className="text-sm font-medium mb-2">Items ({selectedPO.items.length})</h4>
                 <Table>
@@ -1013,7 +1010,7 @@ export function PurchaseOrdersView() {
                     ))}
                   </TableBody>
                 </Table>
-                <div className="flex justify-end mt-2 border-t pt-2">
+                <div className="flex justify-end mt-2 border-t border-border pt-2">
                   <div className="text-sm">
                     <span className="text-muted-foreground">Total: </span>
                     <span className="text-lg font-bold">{formatNPR(selectedPO.totalAmount)}</span>
@@ -1023,7 +1020,6 @@ export function PurchaseOrdersView() {
 
               {selectedPO.notes && (
                 <>
-                  <Separator />
                   <div>
                     <h4 className="text-sm font-medium mb-1">Notes</h4>
                     <p className="text-sm text-muted-foreground">{selectedPO.notes}</p>
@@ -1033,7 +1029,6 @@ export function PurchaseOrdersView() {
 
               {(selectedPO.approvedBy || selectedPO.approvedAt) && (
                 <>
-                  <Separator />
                   <div className="text-sm space-y-1">
                     <h4 className="font-medium">Approval History</h4>
                     {selectedPO.approvedBy && (
@@ -1063,7 +1058,7 @@ export function PurchaseOrdersView() {
             </DialogDescription>
           </DialogHeader>
           {selectedPO && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               {/* PO Info */}
               <div className="grid gap-3 sm:grid-cols-3 text-sm bg-muted/30 rounded-lg p-3">
                 <div>
@@ -1083,7 +1078,7 @@ export function PurchaseOrdersView() {
               {/* GRN Lines Table */}
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Line Items</Label>
-                <div className="border rounded-lg overflow-hidden">
+                <div className="rounded-lg overflow-hidden">
                   <ScrollArea className="max-h-[300px]">
                     <Table>
                       <TableHeader>
@@ -1178,8 +1173,6 @@ export function PurchaseOrdersView() {
                 </div>
               </div>
 
-              <Separator />
-
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Received By</Label>
@@ -1254,8 +1247,6 @@ export function PurchaseOrdersView() {
                 </div>
               </div>
 
-              <Separator />
-
               <div>
                 <h4 className="text-sm font-medium mb-2">Received Items ({selectedGRN.lines.length})</h4>
                 <Table>
@@ -1284,7 +1275,7 @@ export function PurchaseOrdersView() {
                     ))}
                   </TableBody>
                 </Table>
-                <div className="flex justify-end mt-2 border-t pt-2">
+                <div className="flex justify-end mt-2 border-t border-border pt-2">
                   <div className="text-sm">
                     <span className="text-muted-foreground">Total: </span>
                     <span className="text-lg font-bold">{formatNPR(selectedGRN.lines.reduce((sum, l) => sum + l.acceptedQty * l.unitPrice, 0))}</span>
@@ -1294,7 +1285,6 @@ export function PurchaseOrdersView() {
 
               {selectedGRN.notes && (
                 <>
-                  <Separator />
                   <div>
                     <h4 className="text-sm font-medium mb-1">Notes</h4>
                     <p className="text-sm text-muted-foreground">{selectedGRN.notes}</p>

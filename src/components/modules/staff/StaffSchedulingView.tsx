@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import {
   CalendarDays, ChevronLeft, ChevronRight, Users, AlertTriangle,
   Sun, Sunset, Moon, GripVertical, Eye, EyeOff, Check, X,
@@ -29,11 +28,11 @@ interface ShiftAssignment {
   status: string
 }
 
-const shiftColors: Record<string, { bg: string; text: string; border: string }> = {
-  Morning: { bg: 'bg-amber-100', text: 'text-amber-800', border: 'border-amber-300' },
-  Afternoon: { bg: 'bg-sky-100', text: 'text-sky-800', border: 'border-sky-300' },
-  Night: { bg: 'bg-slate-200', text: 'text-slate-800', border: 'border-slate-400' },
-  Split: { bg: 'bg-violet-100', text: 'text-violet-800', border: 'border-violet-300' },
+const shiftColors: Record<string, { bg: string; text: string }> = {
+  Morning: { bg: 'bg-amber-100', text: 'text-amber-800' },
+  Afternoon: { bg: 'bg-sky-100', text: 'text-sky-800' },
+  Night: { bg: 'bg-slate-200', text: 'text-slate-800' },
+  Split: { bg: 'bg-violet-100', text: 'text-violet-800' },
 }
 
 const shiftIcons: Record<string, React.ReactNode> = {
@@ -231,7 +230,7 @@ export function StaffSchedulingView() {
 
       {/* Conflicts Alert */}
       {conflicts.length > 0 && (
-        <Card className="border-rose-200 bg-rose-50">
+        <Card className="border border-rose-200 bg-rose-50">
           <CardContent className="p-4">
             <div className="flex items-start gap-3">
               <AlertTriangle className="size-5 text-rose-600 mt-0.5" />
@@ -278,7 +277,7 @@ export function StaffSchedulingView() {
                 return (
                   <div key={date} className="space-y-1.5 min-h-[120px]">
                     {morning.length > 0 && (
-                      <div className={cn('rounded-md border p-1.5', shiftColors.Morning.bg, shiftColors.Morning.border)}>
+                      <div className={cn('rounded-md p-1.5', shiftColors.Morning.bg)}>
                         <div className="flex items-center gap-1 text-xs font-medium text-amber-800">
                           <Sun className="size-3" /> {morning.length}
                         </div>
@@ -286,7 +285,7 @@ export function StaffSchedulingView() {
                       </div>
                     )}
                     {afternoon.length > 0 && (
-                      <div className={cn('rounded-md border p-1.5', shiftColors.Afternoon.bg, shiftColors.Afternoon.border)}>
+                      <div className={cn('rounded-md p-1.5', shiftColors.Afternoon.bg)}>
                         <div className="flex items-center gap-1 text-xs font-medium text-sky-800">
                           <Sunset className="size-3" /> {afternoon.length}
                         </div>
@@ -294,7 +293,7 @@ export function StaffSchedulingView() {
                       </div>
                     )}
                     {night.length > 0 && (
-                      <div className={cn('rounded-md border p-1.5', shiftColors.Night.bg, shiftColors.Night.border)}>
+                      <div className={cn('rounded-md p-1.5', shiftColors.Night.bg)}>
                         <div className="flex items-center gap-1 text-xs font-medium text-slate-800">
                           <Moon className="size-3" /> {night.length}
                         </div>
@@ -326,8 +325,8 @@ export function StaffSchedulingView() {
                 const colors = shiftColors[t.type]
                 return (
                   <div key={t.name} className={cn(
-                    'flex items-center gap-3 p-3 rounded-lg border',
-                    colors.bg, colors.border
+                    'flex items-center gap-3 p-3 rounded-lg',
+                    colors.bg
                   )}>
                     <div className="shrink-0">
                       {shiftIcons[t.type]}
@@ -372,7 +371,7 @@ export function StaffSchedulingView() {
                           <p className="text-sm font-medium truncate">{shift.employeeName}</p>
                           <p className="text-xs text-muted-foreground">{shift.department}</p>
                         </div>
-                        <Badge className={cn('text-xs', colors.bg, colors.text, colors.border)}>
+                        <Badge className={cn('text-xs', colors.bg, colors.text)}>
                           {shift.shiftType}
                         </Badge>
                       </div>

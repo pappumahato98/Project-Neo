@@ -611,7 +611,7 @@ export function HrDashboardView() {
               <button
                 type="button"
                 onClick={() => navigateTo('hr', 'employees')}
-                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+                className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-950 shrink-0">
                   <UserPlus className="h-4 w-4 text-blue-600" />
@@ -625,7 +625,7 @@ export function HrDashboardView() {
               <button
                 type="button"
                 onClick={() => navigateTo('hr', 'leave')}
-                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+                className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950 shrink-0">
                   <CalendarDays className="h-4 w-4 text-amber-600" />
@@ -641,7 +641,7 @@ export function HrDashboardView() {
               <button
                 type="button"
                 onClick={() => navigateTo('hr', 'payslip')}
-                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+                className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-100 dark:bg-green-950 shrink-0">
                   <FileText className="h-4 w-4 text-green-600" />
@@ -655,7 +655,7 @@ export function HrDashboardView() {
               <button
                 type="button"
                 onClick={() => navigateTo('hr', 'attendance')}
-                className="flex items-center gap-2 p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors text-left"
+                className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors text-left"
               >
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-100 dark:bg-purple-950 shrink-0">
                   <UserCheck className="h-4 w-4 text-purple-600" />
@@ -795,7 +795,7 @@ export function HrDashboardView() {
                       const stageKey = pos.status === 'Open' ? 'open' : pos.status === 'Filled' ? 'hired' : 'open'
                       const stageMeta = PIPELINE_STAGES.find((s) => s.key === stageKey)
                       return (
-                        <div key={pos.id} className="flex items-center gap-2 p-2 rounded-lg border bg-card">
+                        <div key={pos.id} className="flex items-center gap-2 p-2 rounded-lg bg-muted/50">
                           <div className={cn('h-2 w-2 rounded-full shrink-0', stageMeta?.color || 'bg-gray-400')} />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-medium truncate">{pos.position}</p>
@@ -832,7 +832,7 @@ export function HrDashboardView() {
               ) : (
                 <div className="space-y-2">
                   {recentActivity.map((activity) => (
-                    <div key={activity.id} className="flex items-center gap-2 p-2 rounded-lg border bg-card">
+                    <div key={activity.id} className="flex items-center gap-2 p-2 rounded-lg bg-muted/50">
                       <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-950 shrink-0">
                         <Users className="h-3.5 w-3.5 text-blue-600" />
                       </div>
@@ -880,7 +880,7 @@ export function HrDashboardView() {
               ) : (
                 <div className="space-y-2">
                   {leaveSummary.map((item) => (
-                    <div key={item.type} className="flex items-center justify-between p-2 rounded-lg border bg-card">
+                    <div key={item.type} className="flex items-center justify-between p-2 rounded-lg bg-muted/50">
                       <div className="flex items-center gap-2">
                         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-950 shrink-0">
                           <Clock className="h-3.5 w-3.5 text-amber-600" />
@@ -941,17 +941,17 @@ export function HrDashboardView() {
 
                 {/* Legend */}
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg border bg-card">
+                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-muted/50">
                     <div className="h-3 w-3 rounded-full bg-blue-500" />
                     <p className="text-[10px] text-muted-foreground">Male</p>
                     <p className="text-sm font-bold">{genderRatio.male}</p>
                   </div>
-                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg border bg-card">
+                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-muted/50">
                     <div className="h-3 w-3 rounded-full bg-pink-500" />
                     <p className="text-[10px] text-muted-foreground">Female</p>
                     <p className="text-sm font-bold">{genderRatio.female}</p>
                   </div>
-                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg border bg-card">
+                  <div className="flex flex-col items-center gap-1 p-2 rounded-lg bg-muted/50">
                     <div className="h-3 w-3 rounded-full bg-purple-500" />
                     <p className="text-[10px] text-muted-foreground">Other</p>
                     <p className="text-sm font-bold">{genderRatio.other}</p>

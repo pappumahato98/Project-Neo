@@ -168,7 +168,7 @@ function latencyTextClass(ms: number | null): string {
 
 function MetricCell({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border bg-muted/40 px-2 py-1.5">
+    <div className="rounded-md bg-muted/40 px-2 py-1.5">
       <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className="truncate text-xs font-semibold" title={value}>{value}</p>
     </div>
@@ -250,7 +250,7 @@ function ServiceCard({ service, pingPending, restartPending, env, onPing, onLogs
       : null
 
   return (
-    <Card className={cn('flex flex-col', down && 'border-red-300 dark:border-red-900')}>
+    <Card className={cn('flex flex-col', down && 'border border-red-300 dark:border-red-900')}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
@@ -279,7 +279,7 @@ function ServiceCard({ service, pingPending, restartPending, env, onPing, onLogs
                 >
                   {down ? 'down' : 'healthy'}
                 </span>
-                <span className="rounded border bg-muted/60 px-1 font-mono text-[10px] text-muted-foreground">
+                <span className="rounded bg-muted/60 px-1 font-mono text-[10px] text-muted-foreground">
                   :{service.port}
                 </span>
               </div>
@@ -287,7 +287,7 @@ function ServiceCard({ service, pingPending, restartPending, env, onPing, onLogs
           </div>
           <span
             className={cn(
-              'shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+              'shrink-0 rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] font-semibold',
               latencyTextClass(service.latencyMs),
             )}
             title="Last health probe latency"
@@ -697,15 +697,15 @@ export function MicroservicesView() {
         <CardContent className="p-4">
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-              <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">Browser</span>
+              <span className="rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">Browser</span>
               <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">App :3000 (JWT)</span>
+              <span className="rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">App :3000 (JWT)</span>
               <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">mini-services (X-Internal-Secret)</span>
+              <span className="rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">mini-services (X-Internal-Secret)</span>
               <span className="text-muted-foreground" aria-hidden="true">·</span>
-              <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">Event bus :3004</span>
+              <span className="rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">Event bus :3004</span>
               <span className="text-muted-foreground" aria-hidden="true">·</span>
-              <span className="rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">
+              <span className="rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[11px]">
                 DB owned by the app; services use API composition
               </span>
             </div>
@@ -917,7 +917,7 @@ export function MicroservicesView() {
                       <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', SEVERITY_DOT[ev.severity])} aria-hidden="true" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded border bg-muted px-1 py-px font-mono text-[9px] uppercase text-muted-foreground">
+                          <span className="rounded bg-muted px-1 py-px font-mono text-[9px] uppercase text-muted-foreground">
                             {EVENT_BADGE_LABEL[ev.event] ?? ev.event}
                           </span>
                           <span className="truncate text-xs font-medium" title={ev.title}>{ev.title}</span>
@@ -962,8 +962,8 @@ export function MicroservicesView() {
               description="This service has not logged anything yet."
             />
           ) : (
-            <ScrollArea className="max-h-96 rounded-md border">
-              <div className="divide-y">
+            <ScrollArea className="max-h-96 rounded-md">
+              <div className="divide-y divide-border">
                 {logsMutation.data?.logs.map((entry, i) => (
                   <div key={`${entry.ts}-${i}`} className="flex items-start gap-2 px-3 py-1.5 font-mono text-xs">
                     <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', LOG_LEVEL_DOT[entry.level] ?? 'bg-muted-foreground')} aria-hidden="true" />

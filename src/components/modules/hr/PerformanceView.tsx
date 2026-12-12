@@ -23,7 +23,6 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import {
   TrendingUp, UserCheck, Clock, Star, Award, Target,
   BarChart3, Plus, Users, Building2, Eye, CheckCircle,
@@ -99,7 +98,7 @@ function StatusBadge({ status }: { status: string }) {
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
     : status === 'Submitted'
       ? 'bg-amber-100 text-amber-700 border-amber-200'
-      : 'bg-slate-100 text-slate-600 border-slate-200'
+      : 'bg-slate-100 text-slate-600 border-border'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
 
@@ -466,7 +465,7 @@ export function PerformanceView() {
                       <Badge key={status} variant="outline" className={cn('text-[10px]',
                         status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                         status === 'Submitted' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                        'bg-slate-50 text-slate-600 border-slate-200'
+                        'bg-slate-50 text-slate-600 border-border'
                       )}>{count} {status}</Badge>
                     ))}
                   </div>
@@ -549,7 +548,7 @@ export function PerformanceView() {
                       <TableRow key={r.id}>
                         <TableCell className="text-center">
                           {idx === 0 ? <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 text-[10px]">🥇</Badge>
-                            : idx === 1 ? <Badge className="bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 border-slate-300 text-[10px]">🥈</Badge>
+                            : idx === 1 ? <Badge className="bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 border-border text-[10px]">🥈</Badge>
                             : idx === 2 ? <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 text-[10px]">🥉</Badge>
                             : <span className="text-xs text-muted-foreground">#{idx + 1}</span>}
                         </TableCell>
@@ -578,14 +577,13 @@ export function PerformanceView() {
             <DialogDescription>{detailReview?.employeeName} — {detailReview?.reviewPeriod}</DialogDescription>
           </DialogHeader>
           {detailReview && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3">
                 <div><p className="text-[10px] text-muted-foreground">Employee</p><p className="text-xs font-medium">{detailReview.employeeName}</p></div>
                 <div><p className="text-[10px] text-muted-foreground">Department</p><p className="text-xs font-medium">{detailReview.department}</p></div>
                 <div><p className="text-[10px] text-muted-foreground">Reviewer</p><p className="text-xs font-medium">{detailReview.reviewerName}</p></div>
                 <div><p className="text-[10px] text-muted-foreground">Status</p><StatusBadge status={detailReview.status} /></div>
               </div>
-              <Separator />
               {/* Score bars */}
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Scores</p>
@@ -593,7 +591,7 @@ export function PerformanceView() {
                 <PerformanceBar label="Task Completion" score={detailReview.taskScore} />
                 <PerformanceBar label="Guest Satisfaction" score={detailReview.guestSatScore} />
                 <PerformanceBar label="Punctuality" score={detailReview.punctualityScore} />
-                <div className="flex items-center gap-2 mt-2 pt-2 border-t">
+                <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border">
                   <span className="text-xs font-semibold w-28 text-right">Overall</span>
                   <div className="flex-1 h-6 bg-muted rounded-md overflow-hidden">
                     <div className={cn('h-full rounded-md flex items-center px-2', getScoreBg(detailReview.overallScore))} style={{ width: `${Math.max(detailReview.overallScore, 5)}%` }}>
@@ -604,7 +602,6 @@ export function PerformanceView() {
               </div>
               {(detailReview.strengths || detailReview.improvements || detailReview.goals) && (
                 <>
-                  <Separator />
                   <div className="space-y-3">
                     {detailReview.strengths && <div><p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Strengths</p><p className="text-xs">{detailReview.strengths}</p></div>}
                     {detailReview.improvements && <div><p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">Areas for Improvement</p><p className="text-xs">{detailReview.improvements}</p></div>}
@@ -613,7 +610,6 @@ export function PerformanceView() {
                 </>
               )}
               {/* Action buttons in detail */}
-              <Separator />
               <div className="flex items-center gap-2">
                 {detailReview.status === 'Draft' && (
                   <Button size="sm" className="h-7 text-[11px] gap-1" onClick={() => { submitMutation.mutate(detailReview.id); setDetailReview(null) }} disabled={submitMutation.isPending}>

@@ -960,7 +960,7 @@ export function CheckInPage() {
             <div className="space-y-5">
               {/* Currently assigned room */}
               {reservation?.room && !showRoomSelector && (
-                <div className="p-4 border rounded-lg bg-muted/30">
+                <div className="p-4 rounded-lg bg-muted/30">
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-sm font-medium">Assigned Room</p>
                     <Button
@@ -1117,7 +1117,7 @@ export function CheckInPage() {
                   </div>
 
                   {/* Total breakdown */}
-                  <div className="p-4 border rounded-lg bg-muted/30 space-y-2">
+                  <div className="p-4 rounded-lg bg-muted/30 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">
                         {nights} night{nights !== 1 ? 's' : ''} × {formatCurrency(roomRate)}
@@ -1155,7 +1155,7 @@ export function CheckInPage() {
                   </p>
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {existingDocuments.map(doc => (
-                      <div key={doc.id} className="flex items-center gap-3 p-3 border rounded-lg">
+                      <div key={doc.id} className="flex items-center gap-3 p-3 rounded-lg bg-muted/50">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium capitalize">
@@ -1290,7 +1290,7 @@ export function CheckInPage() {
                   <p className="text-sm font-medium">Documents Added This Session</p>
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {addedDocuments.map(doc => (
-                      <div key={doc.id} className="flex items-center gap-3 p-3 border rounded-lg bg-emerald-50/50 dark:bg-emerald-950/10">
+                      <div key={doc.id} className="flex items-center gap-3 p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/10">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium capitalize">{doc.docType.replace('_', ' ')}</p>
@@ -1338,7 +1338,7 @@ export function CheckInPage() {
           {currentStep === 3 && (
             <div className="space-y-4">
               {/* Summary */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 border rounded-lg bg-muted/30">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-lg bg-muted/30">
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground mb-1">Total Amount</p>
                   <p className="text-lg font-bold">{formatCurrency(isWalkIn ? grandTotal : (reservation?.totalAmount || 0))}</p>
@@ -1429,7 +1429,7 @@ export function CheckInPage() {
 
               {/* Updated balance summary */}
               {!noAdvance && effectiveAdvance > 0 && (
-                <div className="p-4 border rounded-lg bg-primary/5 space-y-2">
+                <div className="p-4 rounded-lg bg-primary/5 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm">Total</span>
                     <span className="text-sm font-medium">{formatCurrency(isWalkIn ? grandTotal : (reservation?.totalAmount || 0))}</span>

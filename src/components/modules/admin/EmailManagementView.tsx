@@ -12,7 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { Separator } from '@/components/ui/separator'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -157,7 +156,7 @@ export function EmailManagementView() {
               <CardTitle className="flex items-center gap-2 text-base"><Settings2 className="size-4 text-rose-600" /> SMTP Configuration</CardTitle>
               <CardDescription>Configure your outgoing email server</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-6">
               {settingsLoading ? (
                 <LoadingState variant="detail" label="Loading mail settings…" />
               ) : (
@@ -191,7 +190,6 @@ export function EmailManagementView() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <Separator />
                   <div className="flex items-center justify-between">
                     <div className="flex items-end gap-3">
                       <div className="space-y-2 flex-1 max-w-xs">
@@ -227,7 +225,7 @@ export function EmailManagementView() {
                       <button
                         key={t.id}
                         onClick={() => { setSelectedTemplate(t); setTemplateBody(`Dear {{guest_name}},\n\n${t.name.includes('Welcome') ? 'Welcome to {{hotel_name}}!' : t.name.includes('Confirmation') ? 'Your reservation is confirmed.' : 'Thank you.'}\n\nBest regards,\n{{hotel_name}} Team`) }}
-                        className={`w-full rounded-lg border p-3 text-left transition-colors hover:bg-muted/50 ${selectedTemplate.id === t.id ? 'border-rose-300 bg-rose-50 dark:bg-rose-900/10' : ''}`}
+                        className={`w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/50 ${selectedTemplate.id === t.id ? 'border-rose-300 bg-rose-50 dark:bg-rose-900/10' : ''}`}
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-medium">{t.name}</span>
@@ -375,7 +373,7 @@ export function EmailManagementView() {
                   { to: '+977-9801xxxx', subject: 'Room Ready', channel: 'sms', status: 'delivered', time: '2 hr ago' },
                   { to: 'guest3@email.com', subject: 'Folio Summary', channel: 'email', status: 'sent', time: '3 hr ago' },
                 ].map((log, i) => (
-                  <div key={i} className="flex items-center gap-3 rounded-lg border p-3">
+                  <div key={i} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3">
                     {log.channel === 'email' ? <Mail className="size-4 text-rose-500" /> : <Smartphone className="size-4 text-sky-500" />}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium truncate">{log.subject}</p>

@@ -618,7 +618,7 @@ export function OvertimeView() {
               </Select>
             </div>
             {selectedEmployee && computedOtHours > 0 && (
-              <div className="rounded-md border bg-muted/50 p-3 space-y-1">
+              <div className="rounded-md bg-muted/50 p-3 space-y-1">
                 <p className="text-xs text-muted-foreground">Calculation Preview</p>
                 <div className="flex items-center justify-between text-xs">
                   <span>Hourly Rate:</span>
@@ -628,7 +628,7 @@ export function OvertimeView() {
                   <span>OT Hours × Multiplier ({formatOtRate(selectedOtOption.multiplier)}):</span>
                   <span className="font-medium">{computedOtHours} × {selectedOtOption.multiplier} = {(computedOtHours * selectedOtOption.multiplier).toFixed(2)}</span>
                 </div>
-                <div className="flex items-center justify-between text-xs font-bold pt-1 border-t">
+                <div className="flex items-center justify-between text-xs font-bold pt-1 border-t border-border">
                   <span>OT Amount:</span>
                   <span className="text-green-600">{formatNPR(computedOtAmount)}</span>
                 </div>

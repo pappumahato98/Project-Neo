@@ -354,7 +354,7 @@ function SummaryCards({ summary }: { summary: RoomsApiResponse['summary'] }) {
       {cards.map((card) => {
         const Icon = card.icon
         return (
-          <div key={card.label} className="rounded-lg border bg-card p-2.5">
+          <div key={card.label} className="rounded-lg bg-card shadow-sm p-2.5">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[11px] font-medium text-muted-foreground truncate">{card.label}</span>
               <div className={cn('size-6 rounded-md flex items-center justify-center shrink-0', card.bg)}>

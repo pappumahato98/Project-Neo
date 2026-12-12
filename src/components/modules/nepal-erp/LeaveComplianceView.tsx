@@ -311,7 +311,7 @@ export function LeaveComplianceView() {
                 ? undefined
                 : `${EMPLOYMENT_TYPE_LABELS[employmentType]} employees: ${entitlements.annual.currentEntitlement} days`}
               footer={isAllTypes ? (
-                <dl className="mt-3 space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
+                <dl className="mt-3 space-y-1 rounded-md bg-muted/30 p-2 text-xs">
                   {(Object.keys(EMPLOYMENT_TYPE_LABELS) as Array<Exclude<EmploymentTypeFilter, 'all'>>).map((type) => (
                     <div key={type} className="flex items-center justify-between">
                       <dt className="text-muted-foreground">{EMPLOYMENT_TYPE_LABELS[type]}</dt>
@@ -333,7 +333,7 @@ export function LeaveComplianceView() {
               accent={ACCENTS.rose}
               note="Female employees only"
               footer={
-                <p className="mt-3 rounded-md border bg-muted/30 p-2 text-xs text-muted-foreground">
+                <p className="mt-3 rounded-md bg-muted/30 p-2 text-xs text-muted-foreground">
                   {entitlements.maternity.breakdown.prenatal} days prenatal +{' '}
                   {entitlements.maternity.breakdown.postnatal} days postnatal ={' '}
                   <span className="font-semibold text-foreground">
@@ -408,7 +408,7 @@ export function LeaveComplianceView() {
                   description="The BS 2082 holiday calendar has not been published yet."
                 />
               ) : (
-                <div className="max-h-96 overflow-y-auto rounded-lg border">
+                <div className="max-h-96 overflow-y-auto rounded-lg">
                   <Table>
                     <TableHeader>
                       <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">

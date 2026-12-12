@@ -291,14 +291,14 @@ export function PreOrderSetupDialog({
   const ticketContext = (
     <>
       {mode === 'dine_in' && tableNumber != null && (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-2">
           <Armchair className="size-4 shrink-0 text-blue-600" />
           <p className="text-[13px] font-bold text-foreground">Table T{tableNumber}</p>
           <span className="ml-auto text-[11px] font-medium text-muted-foreground">dine-in</span>
         </div>
       )}
       {mode === 'room_service' && (pickedGuest || roomLabel) && (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-2">
           <BedDouble className="size-4 shrink-0 text-violet-600" />
           <p className="truncate text-[13px] font-bold text-foreground">
             {pickedGuest ? `Room ${pickedGuest.roomNumber} · ${pickedGuest.guestName}` : roomLabel}
@@ -307,7 +307,7 @@ export function PreOrderSetupDialog({
         </div>
       )}
       {mode === 'take_away' && (
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-2">
           <Bike className="size-4 shrink-0 text-amber-600" />
           <p className="text-[13px] font-bold text-foreground">Take-away / delivery</p>
           <span className="ml-auto text-[11px] font-medium text-muted-foreground">take-away</span>

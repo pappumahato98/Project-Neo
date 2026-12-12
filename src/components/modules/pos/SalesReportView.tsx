@@ -173,7 +173,7 @@ export function SalesReportView() {
                 <CardHeader className="pb-2"><CardTitle className="text-sm">Top sellers</CardTitle></CardHeader>
                 <CardContent className="space-y-1.5">
                   {data.topItems.map((t, i) => (
-                    <div key={t.name} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
+                    <div key={t.name} className="flex items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
                       <span className={cn(
                         'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
                         i === 0 ? 'bg-orange-500 text-white' : 'bg-muted text-muted-foreground',
@@ -234,7 +234,7 @@ export function SalesReportView() {
 
 function Kpi({ icon: Icon, label, value, accent }: { icon: React.ElementType; label: string; value: string; accent: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-3 shadow-sm">
+    <div className="rounded-2xl bg-card p-3 shadow-sm">
       <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         <Icon className={cn('size-3.5', accent)} /> {label}
       </div>

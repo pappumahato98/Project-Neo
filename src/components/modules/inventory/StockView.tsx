@@ -296,7 +296,7 @@ export function StockView() {
 
       {/* Low Stock Alert */}
       {(data as any)?.lowStockItems?.length > 0 && (
-        <Card className="border-red-200 dark:border-red-900">
+        <Card className="border border-red-200 dark:border-red-900">
           <CardContent className="p-2">
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
               <AlertTriangle className="h-4 w-4" />
@@ -372,7 +372,7 @@ export function StockView() {
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className={cn('h-7 rounded-md border bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
+            className={cn('h-7 rounded-md border border-input bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
           >
             <option value="">All Categories</option>
             {(data as any)?.categories?.map((cat: string) => (

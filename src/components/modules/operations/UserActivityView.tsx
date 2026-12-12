@@ -19,7 +19,7 @@
  * mini-service) handled by useModuleSyncRealtime in the app shell.
  */
 
-import { useState } from 'react'
+import { useState, Fragment } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
@@ -37,6 +37,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -100,7 +101,7 @@ const MODULE_COLORS: Record<string, string> = {
 
 function moduleBadgeClass(module: string): string {
   return MODULE_COLORS[module]
-    ?? 'border-gray-300 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
+    ?? 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400'
 }
 
 function formatAgo(iso: string): string {
@@ -125,7 +126,7 @@ function roleBadgeClass(role: string): string {
     case 'gm': return 'border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300'
     case 'manager': return 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
     case 'supervisor': return 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300'
-    default: return 'border-gray-300 bg-gray-50 text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
+    default: return 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400'
   }
 }
 
@@ -449,9 +450,11 @@ export function UserActivityView() {
                 />
               </div>
             ) : (
-              <div className="divide-y">
-                {filteredFeed.map((f) => (
-                  <div key={f.id} className="flex items-start gap-2.5 px-4 py-2.5">
+              <div>
+                {filteredFeed.map((f, i) => (
+                  <Fragment key={f.id}>
+                    {i > 0 && <Separator className="ml-[38px]" />}
+                    <div className="flex items-start gap-2.5 px-4 py-2.5">
                     <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold uppercase">
                       {f.userName.split(' ').map((p) => p[0]).slice(0, 2).join('') || '?'}
                     </div>
@@ -471,7 +474,8 @@ export function UserActivityView() {
                     <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                       {formatClock(f.createdAt)}
                     </span>
-                  </div>
+                    </div>
+                  </Fragment>
                 ))}
               </div>
             )}

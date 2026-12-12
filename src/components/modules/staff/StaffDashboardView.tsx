@@ -325,7 +325,7 @@ export function StaffDashboardView() {
                 {dashboard.alerts.map((alert) => (
                   <div key={alert.id} className={cn(
                     'flex items-start gap-3 p-2.5 rounded-lg border',
-                    alertTypeColors[alert.type] ?? 'bg-muted/50 border-muted'
+                    alertTypeColors[alert.type] ?? 'bg-muted/50 border-border'
                   )}>
                     <div className="mt-0.5 shrink-0">
                       {alertTypeIcons[alert.type] ?? <AlertTriangle className="size-4 text-muted-foreground" />}

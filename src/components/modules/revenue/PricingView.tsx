@@ -231,7 +231,7 @@ export function PricingView() {
                       <Badge variant="outline" className={
                         plan.active
                           ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                          : 'border-gray-300 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
+                          : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
                       }>
                         {plan.active ? 'Active' : 'Inactive'}
                       </Badge>
@@ -264,14 +264,14 @@ export function PricingView() {
                 description="Seasonal adjustments, discounts, and surcharges will appear here once configured."
               />
             ) : data?.pricingRules?.map((rule: PricingRule) => (
-              <div key={rule.id} className="rounded-lg border p-2.5 flex items-center justify-between flex-wrap gap-2">
+              <div key={rule.id} className="rounded-lg bg-muted/50 p-2.5 flex items-center justify-between flex-wrap gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <p className="font-medium">{rule.name}</p>
                     <Badge variant="outline" className={
                       rule.active
                         ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                        : 'border-gray-300 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400'
+                        : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
                     }>
                       {rule.active ? 'Active' : 'Inactive'}
                     </Badge>

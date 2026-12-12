@@ -518,7 +518,7 @@ export function CostCenterView() {
                                 Active
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-xs bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                              <Badge variant="outline" className="text-xs bg-slate-100 text-slate-600 border-border dark:bg-slate-800 dark:text-slate-300">
                                 Inactive
                               </Badge>
                             )}

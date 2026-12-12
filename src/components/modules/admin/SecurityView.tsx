@@ -386,7 +386,7 @@ export function SecurityView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 bg-muted/50 border rounded-lg p-2.5 shadow-sm">
+        <div className="flex items-center gap-3 bg-muted/50 rounded-lg p-2.5 shadow-sm">
           <div className="flex items-center space-x-2">
             <Switch
               id="simulate-threat"
@@ -460,7 +460,7 @@ export function SecurityView() {
 
       {/* Top High-level Overview Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className={cn(simulateThreat && "border-amber-500/50 bg-amber-50/20")}>
+        <Card className={cn(simulateThreat && "border border-amber-500/50 bg-amber-50/20")}>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground">Failed Logins (24h)</CardTitle>
             <AlertTriangle className={cn("size-4", failedLogins24h > 5 ? "text-red-500" : "text-amber-500")} />
@@ -500,7 +500,7 @@ export function SecurityView() {
           </CardContent>
         </Card>
 
-        <Card className={cn(twoFaRate < 50 && "border-amber-500/50")}>
+        <Card className={cn(twoFaRate < 50 && "border border-amber-500/50")}>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-medium text-muted-foreground">2FA Enforcement</CardTitle>
             <ShieldCheck className="size-4 text-blue-500" />
@@ -607,8 +607,8 @@ export function SecurityView() {
                 }}
                 className={cn(
                   'relative overflow-hidden cursor-pointer transition-all duration-200 hover:shadow-lg hover:border-primary/60 group',
-                  isVulnerable && 'border-red-500/80 bg-red-50/30 dark:bg-red-950/10',
-                  isWarning && 'border-amber-500/80 bg-amber-50/30 dark:bg-amber-950/10',
+                  isVulnerable && 'border border-red-500/80 bg-red-50/30 dark:bg-red-950/10',
+                  isWarning && 'border border-amber-500/80 bg-amber-50/30 dark:bg-amber-950/10',
                 )}
               >
                 <CardHeader className="p-4 pb-2">
@@ -630,7 +630,7 @@ export function SecurityView() {
                 </CardHeader>
 
                 <CardContent className="p-4 pt-1 space-y-2">
-                  <div className="flex items-center gap-2 rounded-md bg-muted/40 p-2 text-xs border border-border/50">
+                  <div className="flex items-center gap-2 rounded-md bg-muted/40 p-2 text-xs">
                     <Icon className={cn(
                       'size-4 shrink-0',
                       isVulnerable ? 'text-red-500' : isWarning ? 'text-amber-500' : 'text-primary'
@@ -666,12 +666,12 @@ export function SecurityView() {
             </DialogHeader>
 
             <div className="space-y-3 py-2 text-xs">
-              <div className="rounded-md border bg-muted/30 p-3 space-y-1">
+              <div className="rounded-md bg-muted/30 p-3 space-y-1">
                 <p className="font-semibold text-foreground">Function Operation & Architecture:</p>
                 <p className="text-muted-foreground">{activeModalItem.modalDetails}</p>
               </div>
 
-              <div className="rounded-md border p-3 space-y-1">
+              <div className="rounded-md bg-muted/30 p-3 space-y-1">
                 <p className="font-semibold text-foreground">Current Operating Metric:</p>
                 <p className="font-mono text-[11px] text-primary">{activeModalItem.normalMetrics}</p>
               </div>
@@ -715,7 +715,7 @@ export function SecurityView() {
 
         <TabsContent value="overview" className="space-y-4">
           {/* Session Timeout (Inactivity) — system-wide, server-enforced policy */}
-          <Card className="border-primary/30">
+          <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <LogOut className="size-4 text-primary" />
@@ -809,7 +809,7 @@ export function SecurityView() {
                     { label: 'Password Reset Invalidation', value: 'All active sessions', ok: true },
                     { label: 'Brute Force Lockout', value: simulateThreat ? 'TRIGGERED (5 failed attempts)' : '5 failed attempts threshold', ok: !simulateThreat },
                   ].map((policy) => (
-                    <div key={policy.label} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-none">
+                    <div key={policy.label} className="flex items-center justify-between py-1.5 border-b border-border last:border-none">
                       <span className="text-muted-foreground">{policy.label}</span>
                       <span className="flex items-center gap-1.5 font-medium">
                         {policy.ok ? (
@@ -841,7 +841,7 @@ export function SecurityView() {
                     { label: 'HTTP Security Headers', value: 'CSP, HSTS, X-Content-Type', ok: true },
                     { label: 'Error Hygiene Mode', value: 'Stack traces masked in production', ok: true },
                   ].map((policy) => (
-                    <div key={policy.label} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-none">
+                    <div key={policy.label} className="flex items-center justify-between py-1.5 border-b border-border last:border-none">
                       <span className="text-muted-foreground">{policy.label}</span>
                       <span className="flex items-center gap-1.5 font-medium">
                         {policy.ok ? (
