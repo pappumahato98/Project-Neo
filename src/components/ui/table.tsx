@@ -71,7 +71,10 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "bg-[#149DDD] text-white h-11 px-4 text-left align-middle font-semibold tracking-wide text-xs uppercase whitespace-nowrap shadow-sm [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        /* shadow-sm removed (rule 6): per-cell shadows bleed sideways across
+           the border-separate cell boundaries, drawing faint VERTICAL seams
+           between header cells — the header stays one continuous surface */
+        "bg-[#149DDD] text-white h-11 px-4 text-left align-middle font-semibold tracking-wide text-xs uppercase whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}
