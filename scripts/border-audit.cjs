@@ -224,7 +224,12 @@ assertPrim('ui/card.tsx — surface + shadow separation', /shadow-sm/.test(cardS
 const tableSrc = stripComments(read('src/components/ui/table.tsx') || '')
 assertPrim('ui/table.tsx — TableRow horizontal line only (border-b border-border/80)', /border-b border-border\/80/.test(tableSrc) && !/border-[lrx]/.test(tableSrc), 'TableRow must draw border-b border-border/80 and no vertical lines')
 assertPrim('ui/table.tsx — border-separate hairline rendering', /border-separate border-spacing-0/.test(tableSrc), 'Table must use border-separate border-spacing-0')
-assertPrim('ui/table.tsx — TableHead shadow removed (no vertical seams)', !/shadow/.test(tableSrc), 'TableHead must not carry a shadow (per-cell shadows draw vertical seams)')
+// Scoped to the TableHead component block: per-CELL shadows bleed sideways
+// across the border-separate cell boundaries and draw vertical seams. The
+// Table wrapper's scroll-affordance edge overlays (container-level inset
+// shadows, not per-cell) are allowed by design.
+const tableHeadSrc = (tableSrc.match(/function TableHead\b[\s\S]*?\n\}/) || [''])[0]
+assertPrim('ui/table.tsx — TableHead shadow removed (no vertical seams)', tableHeadSrc.length > 0 && !/shadow/.test(tableHeadSrc), 'TableHead must not carry a shadow (per-cell shadows draw vertical seams)')
 
 const inputSrc = stripComments(read('src/components/ui/input.tsx') || '')
 assertPrim('ui/input.tsx — border-input outline kept', /border-input/.test(inputSrc), 'Input must keep border-input')

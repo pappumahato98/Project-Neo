@@ -276,6 +276,39 @@
   }
 }
 
+/* ─── Table scroller scrollbars: horizontal scroll must be discoverable ─── */
+/* Wide ERP tables scroll horizontally, but the default 6px/30% thumb is
+   easy to miss — users read the table as "cut off, not scrollable".
+   Table scrollers (the Table primitive's [data-slot=table-scroll] pane +
+   raw overflow-x-auto wrappers around a <table>) get a slightly taller,
+   darker thumb. Precise pointers only; touch keeps native overlay
+   scrollbars (swipe works — the affordance there is the edge shadow on
+   the primitive's container). */
+@media (pointer: fine) {
+  [data-slot="table-scroll"],
+  .overflow-x-auto:has(> table) {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(0.55 0 0 / 50%) transparent;
+  }
+  [data-slot="table-scroll"]::-webkit-scrollbar,
+  .overflow-x-auto:has(> table)::-webkit-scrollbar {
+    height: 8px;
+  }
+  [data-slot="table-scroll"]::-webkit-scrollbar-track,
+  .overflow-x-auto:has(> table)::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  [data-slot="table-scroll"]::-webkit-scrollbar-thumb,
+  .overflow-x-auto:has(> table)::-webkit-scrollbar-thumb {
+    background: oklch(0.55 0 0 / 50%);
+    border-radius: 4px;
+  }
+  [data-slot="table-scroll"]::-webkit-scrollbar-thumb:hover,
+  .overflow-x-auto:has(> table)::-webkit-scrollbar-thumb:hover {
+    background: oklch(0.45 0 0 / 70%);
+  }
+}
+
 
 /* ─── Truncate Cell Sizes ─── */
 .truncate-cell-sm {
