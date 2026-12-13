@@ -191,11 +191,11 @@ function getInitials(name: string): string {
 
 function getSourceColor(source: string): string {
   const lower = source.toLowerCase()
-  if (lower.includes('booking.com')) return 'bg-blue-100 text-blue-700'
-  if (lower.includes('online')) return 'bg-gray-100 text-gray-600'
-  if (lower.includes('direct')) return 'bg-gray-800 text-white'
-  if (lower.includes('walk')) return 'bg-amber-100 text-amber-700'
-  return 'bg-gray-100 text-gray-600'
+  if (lower.includes('booking.com')) return 'bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-400'
+  if (lower.includes('online')) return 'bg-muted text-muted-foreground'
+  if (lower.includes('direct')) return 'bg-foreground text-background'
+  if (lower.includes('walk')) return 'bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400'
+  return 'bg-muted text-muted-foreground'
 }
 
 // ─── Custom Tooltip for Chart ──────────────────────────────────────────
@@ -206,13 +206,13 @@ function ChartTooltipContent({ active, payload, label }: {
 }) {
   if (!active || !payload) return null
   return (
-    <div className="rounded-xl border border-border bg-white p-3 shadow-lg">
-      <p className="mb-1 text-xs font-medium text-gray-500">{label}</p>
+    <div className="rounded-xl border border-border bg-card p-3 shadow-lg">
+      <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
       {payload.map((item) => (
         <div key={item.name} className="flex items-center gap-2 text-sm">
           <div className="size-2 rounded-full" style={{ backgroundColor: item.color }} />
-          <span className="text-gray-500">{item.name}:</span>
-          <span className="font-semibold text-gray-900">{formatNPR(item.value)}</span>
+          <span className="text-muted-foreground">{item.name}:</span>
+          <span className="font-semibold text-foreground">{formatNPR(item.value)}</span>
         </div>
       ))}
     </div>
@@ -226,13 +226,13 @@ function OccupancyTooltipContent({ active, payload, label }: {
 }) {
   if (!active || !payload) return null
   return (
-    <div className="rounded-xl border border-border bg-white p-3 shadow-lg">
-      <p className="mb-1 text-xs font-medium text-gray-500">{label}</p>
+    <div className="rounded-xl border border-border bg-card p-3 shadow-lg">
+      <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
       {payload.map((item) => (
         <div key={item.name} className="flex items-center gap-2 text-sm">
           <div className="size-2 rounded-full" style={{ backgroundColor: item.color }} />
-          <span className="text-gray-500">{item.name}:</span>
-          <span className="font-semibold text-gray-900">{item.value}%</span>
+          <span className="text-muted-foreground">{item.name}:</span>
+          <span className="font-semibold text-foreground">{item.value}%</span>
         </div>
       ))}
     </div>
@@ -243,14 +243,14 @@ function OccupancyTooltipContent({ active, payload, label }: {
 const scrollbarStyles = `
   .custom-scrollbar::-webkit-scrollbar { width: 6px; }
   .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-  .custom-scrollbar::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 3px; }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #9CA3AF; }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--muted-foreground); border-radius: 3px; }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--muted-foreground); }
 `
 
 // ─── Skeleton Loaders ──────────────────────────────────────────────────
 function DashboardSkeleton() {
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F3F4F6' }}>
+    <div className="min-h-screen" style={{ backgroundColor: 'var(--muted)' }}>
       <div className="p-3 sm:p-4 md:p-6">
         {/* Header skeleton */}
         <div className="mb-6 flex items-center justify-between">
@@ -270,7 +270,7 @@ function DashboardSkeleton() {
         {/* Action cards skeleton */}
         <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="rounded-xl bg-white p-3 sm:p-4 shadow-sm">
+            <div key={i} className="rounded-xl bg-card p-3 sm:p-4 shadow-sm">
               <Skeleton className="mb-3 size-10 rounded-full" />
               <Skeleton className="h-4 w-24" />
               <Skeleton className="mt-1 h-3 w-32" />
@@ -375,10 +375,10 @@ function DashboardHeader({
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 className="text-[28px] font-bold leading-tight" style={{ color: '#111827' }}>
+        <h1 className="text-[28px] font-bold leading-tight" style={{ color: 'var(--foreground)' }}>
           Dashboard
         </h1>
-        <p className="mt-1 text-sm" style={{ color: '#6B7280' }}>
+        <p className="mt-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>
           Overview of hotel performance and operations
         </p>
       </div>
@@ -390,8 +390,8 @@ function DashboardHeader({
             className="rounded-full px-3.5 py-1.5 text-xs font-medium transition-all"
             style={
               activeFilter === opt.value
-                ? { backgroundColor: '#10B981', color: '#FFFFFF' }
-                : { backgroundColor: '#F3F4F6', color: '#6B7280' }
+                ? { backgroundColor: 'var(--success)', color: 'var(--success-foreground)' }
+                : { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
             }
           >
             {opt.label}
@@ -399,19 +399,19 @@ function DashboardHeader({
         ))}
         {/* Custom date range */}
         {activeFilter === 'custom' && (
-          <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: '#10B981', backgroundColor: '#ECFDF5' }}>
+          <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: 'var(--success)', backgroundColor: 'var(--status-success)' }}>
             <input
               type="date"
               value={customFrom}
               onChange={(e) => setCustomFrom(e.target.value)}
-              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-foreground/80 focus:outline-none focus:ring-0"
             />
-            <span className="text-xs text-gray-400">→</span>
+            <span className="text-xs text-muted-foreground/70">→</span>
             <input
               type="date"
               value={customTo}
               onChange={(e) => setCustomTo(e.target.value)}
-              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-foreground/80 focus:outline-none focus:ring-0"
             />
             {customFrom && customTo && (
               <button
@@ -426,8 +426,8 @@ function DashboardHeader({
         {activeFilter !== 'custom' && (
           <button
             onClick={() => setShowCustom(true)}
-            className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-gray-50"
-            style={{ color: '#6B7280' }}
+            className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-muted/60"
+            style={{ color: 'var(--muted-foreground)' }}
           >
             <Calendar className="size-3" />
             Custom
@@ -435,10 +435,10 @@ function DashboardHeader({
         )}
         <button
           onClick={onRefresh}
-          className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-gray-50"
+          className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-muted/60"
           aria-label="Refresh"
         >
-          <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
+          <RefreshCw className="size-4" style={{ color: 'var(--muted-foreground)' }} />
         </button>
       </div>
     </div>
@@ -475,27 +475,27 @@ function DashboardDateFilter({
           className="rounded-full px-3.5 py-1.5 text-xs font-medium transition-all"
           style={
             activeFilter === opt.value
-              ? { backgroundColor: '#10B981', color: '#FFFFFF' }
-              : { backgroundColor: '#F3F4F6', color: '#6B7280' }
+              ? { backgroundColor: 'var(--success)', color: 'var(--success-foreground)' }
+              : { backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }
           }
         >
           {opt.label}
         </button>
       ))}
       {activeFilter === 'custom' && (
-        <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: '#10B981', backgroundColor: '#ECFDF5' }}>
+        <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: 'var(--success)', backgroundColor: 'var(--status-success)' }}>
           <input
             type="date"
             value={customFrom}
             onChange={(e) => setCustomFrom(e.target.value)}
-            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-foreground/80 focus:outline-none focus:ring-0"
           />
-          <span className="text-xs text-gray-400">→</span>
+          <span className="text-xs text-muted-foreground/70">→</span>
           <input
             type="date"
             value={customTo}
             onChange={(e) => setCustomTo(e.target.value)}
-            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-foreground/80 focus:outline-none focus:ring-0"
           />
           {customFrom && customTo && (
             <button
@@ -510,8 +510,8 @@ function DashboardDateFilter({
       {activeFilter !== 'custom' && (
         <button
           onClick={() => setShowCustom(true)}
-          className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-gray-50"
-          style={{ color: '#6B7280' }}
+          className="flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-all hover:bg-muted/60"
+          style={{ color: 'var(--muted-foreground)' }}
         >
           <Calendar className="size-3" />
           Custom
@@ -519,10 +519,10 @@ function DashboardDateFilter({
       )}
       <button
         onClick={onRefresh}
-        className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-gray-50"
+        className="flex size-9 items-center justify-center rounded-full border transition-colors hover:bg-muted/60"
         aria-label="Refresh"
       >
-        <RefreshCw className="size-4" style={{ color: '#6B7280' }} />
+        <RefreshCw className="size-4" style={{ color: 'var(--muted-foreground)' }} />
       </button>
     </div>
   )
@@ -543,23 +543,23 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
 
     return (
       <div
-        className="rounded-2xl bg-white p-4 sm:p-5 lg:p-6 transition-all duration-300 h-full flex flex-col"
+        className="rounded-2xl bg-card p-4 sm:p-5 lg:p-6 transition-all duration-300 h-full flex flex-col"
         style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}
       >
         <div>
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs sm:text-sm font-medium" style={{ color: '#6B7280' }}>
+              <p className="text-xs sm:text-sm font-medium" style={{ color: 'var(--muted-foreground)' }}>
                 Occupancy Rate
               </p>
-              <p className="mt-1 text-xs" style={{ color: '#9CA3AF' }}>
+              <p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>
                 {kpis.occupiedRooms}/{kpis.totalRooms} rooms
               </p>
             </div>
             {kpis.occupancyTrend !== 0 && (
               <span
                 className="inline-flex items-center gap-0.5 text-xs font-medium"
-                style={{ color: kpis.occupancyTrend > 0 ? '#10B981' : '#EF4444' }}
+                style={{ color: kpis.occupancyTrend > 0 ? 'var(--success)' : 'var(--destructive)' }}
               >
                 {kpis.occupancyTrend > 0 ? <TrendingUp className="size-3" /> : <TrendingDown className="size-3" />}
                 {kpis.occupancyTrend > 0 ? '+' : ''}{kpis.occupancyTrend}%
@@ -569,7 +569,7 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
           <div className="mt-3">
             <span
               className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium"
-              style={{ backgroundColor: '#ECFDF5', color: '#065F46' }}
+              style={{ backgroundColor: 'var(--status-success)', color: 'var(--status-success-foreground)' }}
             >
               {vacantRooms} vacant rooms
             </span>
@@ -583,7 +583,7 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
                 cy="70"
                 r={radius}
                 fill="none"
-                stroke="#E5E7EB"
+                stroke="var(--border)"
                 strokeWidth="8"
               />
               <circle
@@ -591,7 +591,7 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
                 cy="70"
                 r={radius}
                 fill="none"
-                stroke="#10B981"
+                stroke="var(--success)"
                 strokeWidth="8"
                 strokeLinecap="round"
                 strokeDasharray={circumference}
@@ -600,7 +600,7 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
               />
             </svg>
             <div className="absolute inset-0 flex items-center justify-center">
-              <span className="text-2xl sm:text-3xl font-bold" style={{ color: '#111827' }}>
+              <span className="text-2xl sm:text-3xl font-bold" style={{ color: 'var(--foreground)' }}>
                 {occupancyPercent}%
               </span>
             </div>
@@ -625,40 +625,40 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
       value: String(kpis.arrivals + kpis.occupiedRooms + kpis.departures),
       subtitle: 'All reservations',
       icon: CalendarCheck,
-      iconBg: '#ECFDF5',
-      iconColor: '#10B981',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--success)',
       trend: kpis.arrivals > 0 ? `+${kpis.arrivals} confirmed` : null,
-      trendColor: '#10B981',
+      trendColor: 'var(--success)',
     },
     checkin: {
       title: 'Check-In Today',
       value: String(kpis.arrivals),
       subtitle: "Today's arrivals",
       icon: LogOut,
-      iconBg: '#FEF2F2',
-      iconColor: '#EF4444',
+      iconBg: 'var(--status-danger)',
+      iconColor: 'var(--destructive)',
       trend: null,
-      trendColor: '#6B7280',
+      trendColor: 'var(--muted-foreground)',
     },
     checkout: {
       title: 'Check-Out Today',
       value: String(kpis.departures),
       subtitle: "Today's departures",
       icon: CalendarX,
-      iconBg: '#F0FDFA',
-      iconColor: '#14B8A6',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--chart-2)',
       trend: null,
-      trendColor: '#6B7280',
+      trendColor: 'var(--muted-foreground)',
     },
     revenue: {
       title: 'Revenue',
       value: formatCompactNPR(kpis.totalRevenue),
       subtitle: 'Total revenue',
       icon: DollarSign,
-      iconBg: '#F0FDF4',
-      iconColor: '#22C55E',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--success)',
       trend: kpis.revenueTrend > 0 ? `+${kpis.revenueTrend}%` : kpis.revenueTrend < 0 ? `${kpis.revenueTrend}%` : null,
-      trendColor: kpis.revenueTrend >= 0 ? '#10B981' : '#EF4444',
+      trendColor: kpis.revenueTrend >= 0 ? 'var(--success)' : 'var(--destructive)',
     },
   }
 
@@ -668,7 +668,7 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
 
   return (
     <div
-      className="rounded-2xl bg-white p-4 sm:p-5 lg:p-6 transition-all duration-300 h-full"
+      className="rounded-2xl bg-card p-4 sm:p-5 lg:p-6 transition-all duration-300 h-full"
       style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}
     >
       <div className="flex items-center justify-between">
@@ -684,10 +684,10 @@ function KpiTile({ type, data }: { type: string; data: DashboardData }) {
           </span>
         )}
       </div>
-      <p className="mt-3 sm:mt-4 text-xl sm:text-2xl lg:text-3xl font-bold" style={{ color: '#111827' }}>
+      <p className="mt-3 sm:mt-4 text-xl sm:text-2xl lg:text-3xl font-bold" style={{ color: 'var(--foreground)' }}>
         {c.value}
       </p>
-      <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm" style={{ color: '#6B7280' }}>
+      <p className="mt-0.5 sm:mt-1 text-xs sm:text-sm" style={{ color: 'var(--muted-foreground)' }}>
         {c.subtitle}
       </p>
     </div>
@@ -706,28 +706,28 @@ function ActionCardsRow({ data }: { data: DashboardData }) {
       title: 'New Booking',
       description: 'Create a reservation',
       icon: Plus,
-      iconBg: '#10B981',
+      iconBg: 'var(--success)',
       onClick: () => navigateTo('front-desk', 'reservations'),
     },
     {
       title: 'Check-In',
       description: 'Process guest check-in',
       icon: Calendar,
-      iconBg: '#14B8A6',
+      iconBg: 'var(--chart-2)',
       onClick: () => navigateTo('front-desk', 'arrivals'),
     },
     {
       title: 'Room Status',
       description: `${data.kpis.totalRooms} rooms tracked`,
       icon: Bed,
-      iconBg: '#14B8A6',
+      iconBg: 'var(--chart-2)',
       onClick: () => navigateTo('rooms', 'room-board'),
     },
     {
       title: 'Alerts',
       description: `${maintenanceCount} maintenance issues`,
       icon: Bell,
-      iconBg: '#EF4444',
+      iconBg: 'var(--destructive)',
       hasDetail: true,
       onClick: () => {},
     },
@@ -735,7 +735,7 @@ function ActionCardsRow({ data }: { data: DashboardData }) {
       title: 'Weather (Kathmandu)',
       description: '28°C, 65% humidity',
       icon: Cloud,
-      iconBg: '#3B82F6',
+      iconBg: 'var(--info)',
       isWeather: true,
       onClick: () => {},
     },
@@ -748,7 +748,7 @@ function ActionCardsRow({ data }: { data: DashboardData }) {
         return (
           <div
             key={action.title}
-            className="group cursor-pointer rounded-xl bg-white p-3 sm:p-4 transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
+            className="group cursor-pointer rounded-xl bg-card p-3 sm:p-4 transition-all duration-300 hover:shadow-md hover:-translate-y-0.5"
             style={{
               boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)',
             }}
@@ -760,14 +760,14 @@ function ActionCardsRow({ data }: { data: DashboardData }) {
             >
               <Icon className="size-5" style={{ color: action.iconBg }} />
             </div>
-            <p className="text-sm font-semibold" style={{ color: '#111827' }}>
+            <p className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
               {action.title}
             </p>
-            <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
               {action.description}
             </p>
             {(action as { hasDetail?: boolean }).hasDetail && (
-              <button className="mt-2 flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: '#10B981' }}>
+              <button className="mt-2 flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: 'var(--success)' }}>
                 View Details
                 <ArrowRight className="size-3" />
               </button>
@@ -794,10 +794,10 @@ function OccupancyChart({ data }: { data: DashboardData }) {
   // If no data, show placeholder
   if (occupancyData.length === 0) {
     return (
-      <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+      <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
         <div className="mb-4">
-          <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>Occupancy Overview</h3>
-          <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>30-day room occupancy breakdown</p>
+          <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Occupancy Overview</h3>
+          <p className="mt-0.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>30-day room occupancy breakdown</p>
         </div>
         <div className="flex h-48 items-center justify-center">
           <EmptyState
@@ -812,30 +812,30 @@ function OccupancyChart({ data }: { data: DashboardData }) {
   }
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+    <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
       <div className="mb-4">
-        <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>Occupancy Overview</h3>
-        <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>30-day room occupancy breakdown</p>
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Occupancy Overview</h3>
+        <p className="mt-0.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>30-day room occupancy breakdown</p>
       </div>
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={occupancyData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
             <defs>
               <linearGradient id="occupancyGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#10B981" stopOpacity={0.15} />
-                <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                <stop offset="5%" stopColor="var(--success)" stopOpacity={0.15} />
+                <stop offset="95%" stopColor="var(--success)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--muted)" />
             <XAxis
               dataKey="date"
               tickFormatter={formatChartDate}
-              tick={{ fontSize: 11, fill: '#9CA3AF' }}
-              axisLine={{ stroke: '#E5E7EB' }}
+              tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+              axisLine={{ stroke: 'var(--border)' }}
               tickLine={false}
             />
             <YAxis
-              tick={{ fontSize: 11, fill: '#9CA3AF' }}
+              tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
               axisLine={false}
               tickLine={false}
               tickFormatter={(v) => `${v}%`}
@@ -846,7 +846,7 @@ function OccupancyChart({ data }: { data: DashboardData }) {
               type="monotone"
               dataKey="occupancy"
               name="Occupancy"
-              stroke="#10B981"
+              stroke="var(--success)"
               strokeWidth={2}
               fill="url(#occupancyGrad)"
             />
@@ -865,11 +865,11 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
 
   // Derive room type distribution from status breakdown or use static data
   const roomTypes: RoomTypeData[] = [
-    { name: 'Deluxe', value: roomStatusBreakdown['deluxe'] ?? 8, color: '#10B981' },
-    { name: 'Family', value: roomStatusBreakdown['family'] ?? 6, color: '#F59E0B' },
-    { name: 'Penthouse', value: roomStatusBreakdown['penthouse'] ?? 3, color: '#EF4444' },
-    { name: 'Standard', value: roomStatusBreakdown['standard'] ?? 12, color: '#065F46' },
-    { name: 'Suite', value: roomStatusBreakdown['suite'] ?? 7, color: '#34D399' },
+    { name: 'Deluxe', value: roomStatusBreakdown['deluxe'] ?? 8, color: 'var(--success)' },
+    { name: 'Family', value: roomStatusBreakdown['family'] ?? 6, color: 'var(--warning)' },
+    { name: 'Penthouse', value: roomStatusBreakdown['penthouse'] ?? 3, color: 'var(--destructive)' },
+    { name: 'Standard', value: roomStatusBreakdown['standard'] ?? 12, color: 'var(--status-success-foreground)' },
+    { name: 'Suite', value: roomStatusBreakdown['suite'] ?? 7, color: 'var(--success)' },
   ]
 
   const total = roomTypes.reduce((sum, r) => sum + r.value, 0)
@@ -881,9 +881,9 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
     // overflowed into the neighbouring card at md–xl widths (legend text
     // rendered on top of the Revenue tile). Below ~320px the legend stacks
     // under a centered, percentage-scaled donut.
-    <div className="@container rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+    <div className="@container rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
       <div className="mb-4">
-        <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>Room Type Distribution</h3>
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Room Type Distribution</h3>
       </div>
       <div className="flex flex-col items-center gap-4 @[320px]:flex-row @[320px]:items-center @[320px]:gap-5">
         <div className="h-36 w-36 shrink-0 @[320px]:h-40 @[320px]:w-40 xl:h-44 xl:w-44">
@@ -907,7 +907,9 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
                 formatter={(value: number, name: string) => [`${value} rooms`, name]}
                 contentStyle={{
                   borderRadius: '12px',
-                  border: '1px solid #E5E7EB',
+                  backgroundColor: 'var(--popover)',
+                  color: 'var(--popover-foreground)',
+                  border: '1px solid var(--border)',
                   boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)',
                 }}
               />
@@ -923,9 +925,9 @@ function RoomTypeDonut({ data }: { data: DashboardData }) {
                   className="size-2.5 shrink-0 rounded-full"
                   style={{ backgroundColor: rt.color }}
                 />
-                <span className="truncate text-sm" style={{ color: '#6B7280' }}>{rt.name}</span>
+                <span className="truncate text-sm" style={{ color: 'var(--muted-foreground)' }}>{rt.name}</span>
               </div>
-              <span className="shrink-0 text-sm font-semibold" style={{ color: '#111827' }}>
+              <span className="shrink-0 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
                 {rt.value}
               </span>
             </div>
@@ -953,17 +955,17 @@ function RevenueOverview({ data }: { data: DashboardData }) {
   ]
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+    <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
       <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>Revenue Overview</h3>
-        <div className="flex gap-1 rounded-lg p-0.5" style={{ backgroundColor: '#F3F4F6' }}>
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Revenue Overview</h3>
+        <div className="flex gap-1 rounded-lg p-0.5" style={{ backgroundColor: 'var(--muted)' }}>
           <button
             onClick={() => setChartType('area')}
             className="rounded-md px-3 py-1 text-xs font-medium transition-all"
             style={
               chartType === 'area'
-                ? { backgroundColor: '#FFFFFF', color: '#111827', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { color: '#9CA3AF' }
+                ? { backgroundColor: 'var(--card)', color: 'var(--foreground)', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { color: 'var(--muted-foreground)' }
             }
           >
             Area
@@ -973,8 +975,8 @@ function RevenueOverview({ data }: { data: DashboardData }) {
             className="rounded-md px-3 py-1 text-xs font-medium transition-all"
             style={
               chartType === 'bar'
-                ? { backgroundColor: '#FFFFFF', color: '#111827', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
-                : { color: '#9CA3AF' }
+                ? { backgroundColor: 'var(--card)', color: 'var(--foreground)', boxShadow: '0 1px 2px 0 rgb(0 0 0 / 0.05)' }
+                : { color: 'var(--muted-foreground)' }
             }
           >
             Bar
@@ -986,10 +988,10 @@ function RevenueOverview({ data }: { data: DashboardData }) {
       <div className="mb-6 grid grid-cols-2 gap-4">
         {stats.map((stat) => (
           <div key={stat.label}>
-            <p className="text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+            <p className="text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
               {stat.label}
             </p>
-            <p className="mt-1 text-lg font-bold" style={{ color: '#111827' }}>
+            <p className="mt-1 text-lg font-bold" style={{ color: 'var(--foreground)' }}>
               {stat.value}
             </p>
           </div>
@@ -1012,20 +1014,20 @@ function RevenueOverview({ data }: { data: DashboardData }) {
             <AreaChart data={revenueChart} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
               <defs>
                 <linearGradient id="revTotalGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.15} />
-                  <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                  <stop offset="5%" stopColor="var(--success)" stopOpacity={0.15} />
+                  <stop offset="95%" stopColor="var(--success)" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--muted)" />
               <XAxis
                 dataKey="date"
                 tickFormatter={formatChartDate}
-                tick={{ fontSize: 11, fill: '#9CA3AF' }}
-                axisLine={{ stroke: '#E5E7EB' }}
+                tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                axisLine={{ stroke: 'var(--border)' }}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: '#9CA3AF' }}
+                tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`}
@@ -1035,7 +1037,7 @@ function RevenueOverview({ data }: { data: DashboardData }) {
                 type="monotone"
                 dataKey="totalRevenue"
                 name="Total Revenue"
-                stroke="#10B981"
+                stroke="var(--success)"
                 strokeWidth={2}
                 fill="url(#revTotalGrad)"
               />
@@ -1044,23 +1046,23 @@ function RevenueOverview({ data }: { data: DashboardData }) {
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={revenueChart} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--muted)" />
               <XAxis
                 dataKey="date"
                 tickFormatter={formatChartDate}
-                tick={{ fontSize: 11, fill: '#9CA3AF' }}
-                axisLine={{ stroke: '#E5E7EB' }}
+                tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
+                axisLine={{ stroke: 'var(--border)' }}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: '#9CA3AF' }}
+                tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`}
               />
               <Tooltip content={<ChartTooltipContent />} />
-              <Bar dataKey="roomRevenue" name="Room Revenue" fill="#10B981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="fAndBRevenue" name="F&B Revenue" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="roomRevenue" name="Room Revenue" fill="var(--success)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="fAndBRevenue" name="F&B Revenue" fill="var(--warning)" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
@@ -1094,22 +1096,22 @@ function ReservationsTable({ data }: { data: DashboardData }) {
 
   return (
     <div
-      className="rounded-2xl bg-white"
+      className="rounded-2xl bg-card"
       style={{
         boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)',
       }}
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b p-6 pb-4">
-        <h3 className="text-sm font-semibold" style={{ color: '#111827' }}>
+        <h3 className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
           Recent Reservations
         </h3>
         <div className="flex items-center gap-4">
-          <button className="flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: '#10B981' }}>
+          <button className="flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: 'var(--success)' }}>
             <FileDown className="size-3.5" />
             Export
           </button>
-          <button className="flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: '#10B981' }}>
+          <button className="flex items-center gap-1 text-xs font-medium transition-colors hover:text-emerald-600" style={{ color: 'var(--success)' }}>
             View all
             <ExternalLink className="size-3" />
           </button>
@@ -1137,15 +1139,15 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                 <div className="flex items-center gap-3 px-4 py-3">
                 <div
                   className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
-                  style={{ backgroundColor: '#10B981' }}
+                  style={{ backgroundColor: 'var(--success)' }}
                 >
                   {getInitials(res.guestName)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium" style={{ color: '#111827' }}>
+                  <p className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>
                     {res.guestName}
                   </p>
-                  <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>
+                  <p className="mt-0.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
                     Room {res.roomNumber} · {res.roomType} · {formatChartDate(res.checkIn)} → {formatChartDate(res.checkOut)}
                   </p>
                   <span
@@ -1158,7 +1160,7 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                     {res.source}
                   </span>
                 </div>
-                <span className="shrink-0 text-sm font-semibold" style={{ color: '#111827' }}>
+                <span className="shrink-0 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
                   {formatNPR(res.amount)}
                 </span>
                 </div>
@@ -1171,22 +1173,22 @@ function ReservationsTable({ data }: { data: DashboardData }) {
             <table className="w-full">
               <thead>
                 <tr className="border-b">
-                  <th className="px-6 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                  <th className="px-6 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
                     GUEST
                   </th>
-                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
                     ROOM
                   </th>
-                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider md:table-cell" style={{ color: '#9CA3AF' }}>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider md:table-cell" style={{ color: 'var(--muted-foreground)' }}>
                     CHECK-IN
                   </th>
-                  <th className="hidden px-4 py-3 text-left text-[10px] font-semibold tracking-wider lg:table-cell" style={{ color: '#9CA3AF' }}>
+                  <th className="hidden px-4 py-3 text-left text-[10px] font-semibold tracking-wider lg:table-cell" style={{ color: 'var(--muted-foreground)' }}>
                     CHECK-OUT
                   </th>
-                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                  <th className="px-4 py-3 text-left text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
                     SOURCE
                   </th>
-                  <th className="px-6 py-3 text-right text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>
+                  <th className="px-6 py-3 text-right text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>
                     AMOUNT
                   </th>
                 </tr>
@@ -1195,34 +1197,34 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                 {reservations.map((res) => (
                   <tr
                     key={res.id}
-                    className="border-b transition-colors last:border-0 hover:bg-gray-50"
+                    className="border-b transition-colors last:border-0 hover:bg-muted/60"
                   >
                     <td className="px-6 py-3">
                       <div className="flex items-center gap-3">
                         <div
                           className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
-                          style={{ backgroundColor: '#10B981' }}
+                          style={{ backgroundColor: 'var(--success)' }}
                         >
                           {getInitials(res.guestName)}
                         </div>
-                        <span className="truncate text-sm font-medium" style={{ color: '#111827' }}>
+                        <span className="truncate text-sm font-medium" style={{ color: 'var(--foreground)' }}>
                           {res.guestName}
                         </span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <p className="text-sm font-medium" style={{ color: '#111827' }}>{res.roomNumber}</p>
-                        <p className="text-xs" style={{ color: '#9CA3AF' }}>{res.roomType}</p>
+                        <p className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{res.roomNumber}</p>
+                        <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{res.roomType}</p>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-sm" style={{ color: '#6B7280' }}>
+                      <span className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
                         {formatChartDate(res.checkIn)}
                       </span>
                     </td>
                     <td className="hidden px-4 py-3 lg:table-cell">
-                      <span className="text-sm" style={{ color: '#6B7280' }}>
+                      <span className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
                         {formatChartDate(res.checkOut)}
                       </span>
                     </td>
@@ -1238,7 +1240,7 @@ function ReservationsTable({ data }: { data: DashboardData }) {
                       </span>
                     </td>
                     <td className="px-6 py-3 text-right">
-                      <span className="text-sm font-semibold" style={{ color: '#111827' }}>
+                      <span className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
                         {formatNPR(res.amount)}
                       </span>
                     </td>
@@ -1264,43 +1266,43 @@ function QuickStatsGrid({ data }: { data: DashboardData }) {
       label: 'Pending Reservations',
       value: alerts.unassignedArrivals,
       icon: CalendarCheck,
-      iconBg: '#FEF3C7',
-      iconColor: '#F59E0B',
+      iconBg: 'var(--status-warning)',
+      iconColor: 'var(--warning)',
     },
     {
       label: 'Checked-In Guests',
       value: kpis.occupiedRooms,
       icon: UserCheck,
-      iconBg: '#ECFDF5',
-      iconColor: '#10B981',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--success)',
     },
     {
       label: 'Housekeeping Tasks',
       value: alerts.pendingHkTasks,
       icon: ClipboardList,
-      iconBg: '#CCFBF1',
-      iconColor: '#14B8A6',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--chart-2)',
     },
     {
       label: 'Open Maintenance',
       value: alerts.emergencyWorkOrders.length + alerts.openWorkflowTasks,
       icon: Wrench,
-      iconBg: '#FEF3C7',
-      iconColor: '#F59E0B',
+      iconBg: 'var(--status-warning)',
+      iconColor: 'var(--warning)',
     },
     {
       label: 'Total Guests',
       value: kpis.occupiedRooms,
       icon: Users,
-      iconBg: '#ECFDF5',
-      iconColor: '#10B981',
+      iconBg: 'var(--status-success)',
+      iconColor: 'var(--success)',
     },
     {
       label: 'Active Staff',
       value: 8,
       icon: ShieldCheck,
-      iconBg: '#EFF6FF',
-      iconColor: '#3B82F6',
+      iconBg: 'var(--status-info)',
+      iconColor: 'var(--info)',
     },
   ]
 
@@ -1311,7 +1313,7 @@ function QuickStatsGrid({ data }: { data: DashboardData }) {
         return (
           <div
             key={stat.label}
-            className="rounded-xl bg-white p-3"
+            className="rounded-xl bg-card p-3"
             style={{
               boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)',
             }}
@@ -1322,10 +1324,10 @@ function QuickStatsGrid({ data }: { data: DashboardData }) {
             >
               <Icon className="size-4" style={{ color: stat.iconColor }} />
             </div>
-            <p className="text-xl font-bold" style={{ color: '#111827' }}>
+            <p className="text-xl font-bold" style={{ color: 'var(--foreground)' }}>
               {stat.value}
             </p>
-            <p className="text-xs" style={{ color: '#9CA3AF' }}>{stat.label}</p>
+            <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{stat.label}</p>
           </div>
         )
       })}
@@ -1340,21 +1342,21 @@ function ActivityTimeline({ data }: { data: DashboardData }) {
   const { recentActivity } = data
 
   const typeConfig: Record<string, { icon: React.ElementType; color: string; bg: string }> = {
-    reservation: { icon: CalendarCheck, color: '#3B82F6', bg: '#EFF6FF' },
-    folio: { icon: CreditCard, color: '#10B981', bg: '#ECFDF5' },
-    pos: { icon: UtensilsCrossed, color: '#F59E0B', bg: '#FEF3C7' },
-    work_order: { icon: Wrench, color: '#F59E0B', bg: '#FEF3C7' },
-    check_in: { icon: UserCheck, color: '#10B981', bg: '#ECFDF5' },
-    check_out: { icon: LogOut, color: '#6B7280', bg: '#F3F4F6' },
-    cancel: { icon: XCircle, color: '#EF4444', bg: '#FEF2F2' },
-    confirm: { icon: CheckCircle2, color: '#10B981', bg: '#ECFDF5' },
+    reservation: { icon: CalendarCheck, color: 'var(--info)', bg: 'var(--status-info)' },
+    folio: { icon: CreditCard, color: 'var(--success)', bg: 'var(--status-success)' },
+    pos: { icon: UtensilsCrossed, color: 'var(--warning)', bg: 'var(--status-warning)' },
+    work_order: { icon: Wrench, color: 'var(--warning)', bg: 'var(--status-warning)' },
+    check_in: { icon: UserCheck, color: 'var(--success)', bg: 'var(--status-success)' },
+    check_out: { icon: LogOut, color: 'var(--muted-foreground)', bg: 'var(--muted)' },
+    cancel: { icon: XCircle, color: 'var(--destructive)', bg: 'var(--status-danger)' },
+    confirm: { icon: CheckCircle2, color: 'var(--success)', bg: 'var(--status-success)' },
   }
 
   const displayActivity = recentActivity.slice(0, 8)
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
-      <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Activity Feed</h3>
+    <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+      <h3 className="mb-4 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Activity Feed</h3>
       <div className="max-h-64 space-y-0 overflow-y-auto custom-scrollbar">
         {displayActivity.length === 0 ? (
           <EmptyState
@@ -1381,18 +1383,18 @@ function ActivityTimeline({ data }: { data: DashboardData }) {
                     {index < displayActivity.length - 1 && (
                       <div
                         className="mt-1 w-px flex-1"
-                        style={{ backgroundColor: '#E5E7EB', minHeight: '24px' }}
+                        style={{ backgroundColor: 'var(--border)', minHeight: '24px' }}
                       />
                     )}
                   </div>
                   <div className="min-w-0 flex-1 pb-1">
-                    <p className="text-sm font-medium leading-tight" style={{ color: '#111827' }}>
+                    <p className="text-sm font-medium leading-tight" style={{ color: 'var(--foreground)' }}>
                       {activity.title}
                     </p>
-                    <p className="mt-0.5 text-xs" style={{ color: '#9CA3AF' }}>
+                    <p className="mt-0.5 text-xs" style={{ color: 'var(--muted-foreground)' }}>
                       {activity.detail}
                     </p>
-                    <p className="mt-1 text-[10px]" style={{ color: '#9CA3AF' }}>
+                    <p className="mt-1 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
                       {getTimeAgo(activity.timestamp)}
                     </p>
                   </div>
@@ -1416,18 +1418,18 @@ function RoomStatusBars({ data }: { data: DashboardData }) {
   const { roomStatusBreakdown, kpis } = data
 
   const statuses = [
-    { key: 'dnd', label: 'Do Not Disturb', color: '#EF4444' },
-    { key: 'cleaning', label: 'Housekeeping', color: '#14B8A6' },
-    { key: 'maintenance', label: 'Maintenance', color: '#F59E0B' },
-    { key: 'occupied', label: 'Occupied', color: '#065F46' },
-    { key: 'vacant_clean', label: 'Vacant', color: '#10B981' },
+    { key: 'dnd', label: 'Do Not Disturb', color: 'var(--destructive)' },
+    { key: 'cleaning', label: 'Housekeeping', color: 'var(--chart-2)' },
+    { key: 'maintenance', label: 'Maintenance', color: 'var(--warning)' },
+    { key: 'occupied', label: 'Occupied', color: 'var(--status-success-foreground)' },
+    { key: 'vacant_clean', label: 'Vacant', color: 'var(--success)' },
   ]
 
   const total = kpis.totalRooms || 1
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
-      <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Room Status</h3>
+    <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+      <h3 className="mb-4 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Room Status</h3>
       <div className="space-y-3">
         {statuses.map((s) => {
           const count = roomStatusBreakdown[s.key] ?? 0
@@ -1440,17 +1442,17 @@ function RoomStatusBars({ data }: { data: DashboardData }) {
                     className="size-2 rounded-full"
                     style={{ backgroundColor: s.color }}
                   />
-                  <span className="text-xs font-medium" style={{ color: '#6B7280' }}>
+                  <span className="text-xs font-medium" style={{ color: 'var(--muted-foreground)' }}>
                     {s.label}
                   </span>
                 </div>
-                <span className="text-xs font-semibold tabular-nums" style={{ color: '#111827' }}>
+                <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>
                   {count} ({pct}%)
                 </span>
               </div>
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full"
-                style={{ backgroundColor: '#F3F4F6' }}
+                style={{ backgroundColor: 'var(--muted)' }}
               >
                 <div
                   className="h-full rounded-full transition-all duration-500"
@@ -1484,22 +1486,22 @@ function RealtimeStatusCard() {
   }, [notifications])
 
   return (
-    <div className="rounded-2xl bg-white p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
-      <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold" style={{ color: '#111827' }}>
-        <Radio className="size-4" style={{ color: '#10B981' }} />
+    <div className="rounded-2xl bg-card p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+      <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>
+        <Radio className="size-4" style={{ color: 'var(--success)' }} />
         Realtime Status
       </h3>
       <div className="space-y-3">
         <div
           className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm"
           style={{
-            backgroundColor: isConnected ? '#ECFDF5' : '#F3F4F6',
-            color: isConnected ? '#065F46' : '#6B7280',
+            backgroundColor: isConnected ? 'var(--status-success)' : 'var(--muted)',
+            color: isConnected ? 'var(--status-success-foreground)' : 'var(--muted-foreground)',
           }}
         >
           <span
             className={cn('size-2 rounded-full', isConnected && 'animate-pulse')}
-            style={{ backgroundColor: isConnected ? '#10B981' : '#9CA3AF' }}
+            style={{ backgroundColor: isConnected ? 'var(--success)' : 'var(--muted-foreground)' }}
           />
           <span className="font-medium">{isConnected ? 'Connected' : 'Disconnected'}</span>
           <span className="ml-auto text-xs">
@@ -1508,7 +1510,7 @@ function RealtimeStatusCard() {
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>SUBSCRIBED TABLES</p>
+          <p className="text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>SUBSCRIBED TABLES</p>
           {[
             { name: 'Rooms', key: 'room' },
             { name: 'Reservations', key: 'reservation' },
@@ -1519,10 +1521,10 @@ function RealtimeStatusCard() {
             { name: 'Activity', key: 'activity' },
           ].map((table) => (
             <div key={table.key} className="flex items-center justify-between text-xs">
-              <span style={{ color: '#6B7280' }}>{table.name}</span>
+              <span style={{ color: 'var(--muted-foreground)' }}>{table.name}</span>
               <span
                 className="size-1.5 rounded-full"
-                style={{ backgroundColor: isConnected ? '#10B981' : '#D1D5DB' }}
+                style={{ backgroundColor: isConnected ? 'var(--success)' : 'var(--muted-foreground)' }}
               />
             </div>
           ))}
@@ -1530,13 +1532,13 @@ function RealtimeStatusCard() {
 
         {notifications.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[10px] font-semibold tracking-wider" style={{ color: '#9CA3AF' }}>EVENTS RECEIVED</p>
+            <p className="text-[10px] font-semibold tracking-wider" style={{ color: 'var(--muted-foreground)' }}>EVENTS RECEIVED</p>
             <div className="flex flex-wrap gap-1">
               {Object.entries(categoryCounts).map(([cat, count]) => (
                 <span
                   key={cat}
                   className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{ backgroundColor: '#F3F4F6', color: '#6B7280' }}
+                  style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}
                 >
                   {count} {cat}
                 </span>
@@ -1667,7 +1669,7 @@ export function DashboardModule() {
   if (isError) {
     // ③ Error State — standardized block (auto-detects offline / server-down)
     return (
-      <div className="flex min-h-screen items-center justify-center p-6" style={{ backgroundColor: '#F3F4F6' }}>
+      <div className="flex min-h-screen items-center justify-center p-6" style={{ backgroundColor: 'var(--muted)' }}>
         <ErrorState
           message={(error as Error | null)?.message}
           onRetry={handleRefresh}
@@ -1677,31 +1679,31 @@ export function DashboardModule() {
   }
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: '#F3F4F6' }}>
+    <div className="min-h-screen" style={{ backgroundColor: 'var(--muted)' }}>
       <style>{scrollbarStyles}</style>
       <div className="p-3 sm:p-4 md:p-6">
         {/* Section 1: Welcome Header with Date Filter */}
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div>
-              <h1 className="text-[28px] font-bold leading-tight" style={{ color: '#111827' }}>
+              <h1 className="text-[28px] font-bold leading-tight" style={{ color: 'var(--foreground)' }}>
                 Dashboard
               </h1>
-              <p className="mt-1 text-sm" style={{ color: '#6B7280' }}>
+              <p className="mt-1 text-sm" style={{ color: 'var(--muted-foreground)' }}>
                 {dashboardView === 'overview' ? 'Overview of hotel performance and operations' : 'Cross-module integration flow & status'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {/* Dashboard View Tabs */}
-            <div className="flex items-center rounded-full border border-border bg-gray-100 p-0.5">
+            <div className="flex items-center rounded-full border border-border bg-muted p-0.5">
               <button
                 onClick={() => handleViewChange('overview')}
                 className={cn(
                   'rounded-full px-3 py-1.5 text-xs font-medium transition-all',
                   dashboardView === 'overview'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-700',
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground/80',
                 )}
               >
                 Overview
@@ -1711,8 +1713,8 @@ export function DashboardModule() {
                 className={cn(
                   'rounded-full px-3 py-1.5 text-xs font-medium transition-all',
                   dashboardView === 'integration'
-                    ? 'bg-white text-gray-900 shadow-sm'
-                    : 'text-gray-500 hover:text-gray-700',
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground/80',
                 )}
               >
                 Integration Flow
@@ -1801,8 +1803,8 @@ export function DashboardModule() {
 
           {/* 14. Live Activity Feed - full width */}
           <div className="md:col-span-2 lg:col-span-3 xl:col-span-4">
-            <div className="rounded-2xl bg-white p-4 sm:p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
-              <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Live Activity Feed</h3>
+            <div className="rounded-2xl bg-card p-4 sm:p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+              <h3 className="mb-4 text-sm font-semibold" style={{ color: 'var(--foreground)' }}>Live Activity Feed</h3>
               <LiveActivityFeed maxHeight="max-h-64" />
             </div>
           </div>
