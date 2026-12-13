@@ -401,7 +401,7 @@ export function GuestDirectoryView() {
             const isGoldOrPlatinum = guest.vipLevel === 'gold' || guest.vipLevel === 'platinum'
 
             return (
-              <Card key={guest.reservationId} className={cn('transition-all hover:shadow-md', isGoldOrPlatinum && 'border-amber-300 dark:border-amber-700 shadow-amber-100/50 dark:shadow-amber-950/30')}>
+              <Card key={guest.reservationId} className={cn('transition-all hover:shadow-md', isGoldOrPlatinum && 'border border-amber-300 dark:border-amber-700 shadow-amber-100/50 dark:shadow-amber-950/30')}>
                 <CardContent className="p-2.5 flex flex-col gap-2">
                   {/* Guest Header */}
                   <div className="flex items-start justify-between">

@@ -331,7 +331,7 @@ export function WaitlistView() {
 
       {/* Stats */}
       <div className="grid grid-cols-3 gap-3">
-        <Card className="border-amber-200 dark:border-amber-800">
+        <Card className="border border-amber-200 dark:border-amber-800">
           <CardContent className="flex items-center gap-3 p-3">
             <div className="flex size-9 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950">
               <Clock className="size-4 text-amber-600 dark:text-amber-400" />
@@ -342,7 +342,7 @@ export function WaitlistView() {
             </div>
           </CardContent>
         </Card>
-        <Card className="border-emerald-200 dark:border-emerald-800">
+        <Card className="border border-emerald-200 dark:border-emerald-800">
           <CardContent className="flex items-center gap-3 p-3">
             <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-950">
               <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -353,7 +353,7 @@ export function WaitlistView() {
             </div>
           </CardContent>
         </Card>
-        <Card className="border-red-200 dark:border-red-800">
+        <Card className="border border-red-200 dark:border-red-800">
           <CardContent className="flex items-center gap-3 p-3">
             <div className="flex size-9 items-center justify-center rounded-lg bg-red-100 dark:bg-red-950">
               <AlertTriangle className="size-4 text-red-600 dark:text-red-400" />

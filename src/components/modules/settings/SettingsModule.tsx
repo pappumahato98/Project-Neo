@@ -1919,7 +1919,7 @@ function SecurityTab() {
       </Card>
 
       {/* Danger Zone */}
-      <Card className="border-red-200 dark:border-red-800/50">
+      <Card className="border border-red-200 dark:border-red-800/50">
         <CardHeader className="pb-3">
           <SectionHeader icon={Trash2} title="Data Management" description="Reset and clear local data" />
         </CardHeader>
@@ -2151,7 +2151,7 @@ function BackupTab() {
       </Card>
 
       {/* Danger Zone — Reset */}
-      <Card className="border-red-200 dark:border-red-800/50">
+      <Card className="border border-red-200 dark:border-red-800/50">
         <CardHeader className="pb-3">
           <SectionHeader icon={AlertTriangle} title="Danger Zone" description="Irreversible actions — proceed with caution" />
         </CardHeader>

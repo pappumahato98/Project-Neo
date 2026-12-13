@@ -778,7 +778,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                 </div>
               )}
               {reservationError && (
-                <Card className="border-red-200 dark:border-red-800 p-3">
+                <Card className="border border-red-200 dark:border-red-800 p-3">
                   <div className="flex items-start gap-2 text-red-600 dark:text-red-400">
                     <AlertCircle className="h-5 w-5 mt-0.5 shrink-0" />
                     <div>
@@ -1030,7 +1030,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
                   {/* Selected reservation detail panel */}
                   {searchedReservationId && reservationData && (
-                    <Card className="p-3 border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
+                    <Card className="p-3 border border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
                       <div className="flex items-center gap-2 mb-3">
                         <BadgeCheck className="w-4 h-4 text-teal-600" />
                         <h4 className="text-sm font-semibold">Reservation Details</h4>
@@ -1494,7 +1494,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     <StepContent title="Room & Rate" description="Select a room and set the rate plan" icon={BedDouble}>
       {/* If reservation already has a room */}
       {confirmedReservationId && reservationData?.room && !selectedRoomId && (
-        <Card className="p-3 border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
+        <Card className="p-3 border border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center shrink-0 shadow-sm">

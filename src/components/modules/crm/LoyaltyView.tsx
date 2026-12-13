@@ -286,7 +286,7 @@ export function LoyaltyView() {
                 ) : (
                   leaderboard.map((guest, idx) => (
                     <Fragment key={guest.id}>
-                      {idx > 0 && <Separator className="ml-9" />}
+                      {idx > 0 && <Separator className="ml-12" />}
                       <div className="flex items-center gap-2 px-3 py-2">
                       <div className={cn(
                         'flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold',
@@ -341,7 +341,7 @@ export function LoyaltyView() {
                 ) : (
                   activity.map((act, idx) => (
                     <Fragment key={act.id}>
-                      {idx > 0 && <Separator className="ml-8" />}
+                      {idx > 0 && <Separator className="ml-11" />}
                       <div className="flex items-center gap-2 px-3 py-2">
                       <div className={cn(
                         'flex h-6 w-6 items-center justify-center rounded-full',

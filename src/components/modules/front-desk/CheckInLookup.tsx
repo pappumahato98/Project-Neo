@@ -434,7 +434,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                 </div>
               )}
               {reservationError && (
-                <Card className="border-red-200 dark:border-red-800 p-2.5">
+                <Card className="border border-red-200 dark:border-red-800 p-2.5">
                   <div className="flex items-start gap-2 text-red-600 dark:text-red-400">
                     <svg className="h-5 w-5 mt-0.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                     <div>
@@ -632,7 +632,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                   {/* Right Column — Selected Reservation Detail / Calendar Summary */}
                   <div className="lg:w-[52%] xl:w-[54%] 2xl:w-[56%] min-w-0">
                     {searchedReservationId && reservationData ? (
-                      <Card className="p-3 border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
+                      <Card className="p-3 border border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
                         <div className="flex items-center gap-2 mb-2">
                           <Check className="w-4 h-4 text-teal-600" />
                           <h4 className="text-sm font-semibold">Reservation Details</h4>
@@ -880,7 +880,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
 
                   {/* Right Panel — Live Summary */}
                   <div className="lg:w-[45%] xl:w-[48%] 2xl:w-[50%] space-y-2">
-                    <Card className="p-3 border-amber-200/60 dark:border-amber-800/40 bg-gradient-to-br from-amber-50/50 to-orange-50/30 dark:from-amber-950/20 dark:to-orange-950/10">
+                    <Card className="p-3 border border-amber-200/60 dark:border-amber-800/40 bg-gradient-to-br from-amber-50/50 to-orange-50/30 dark:from-amber-950/20 dark:to-orange-950/10">
                       <div className="flex items-center gap-2 mb-2">
                         <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
                           <User className="w-3 h-3 mr-1" />

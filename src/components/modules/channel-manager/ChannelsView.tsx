@@ -144,8 +144,8 @@ export function ChannelsView() {
           ) : data?.channels?.map((channel: Channel) => (
               <Card key={channel.id} className={cn(
                 'p-4 transition-all hover:shadow-md',
-                channel.status === 'connected' && 'border-green-200 dark:border-green-900',
-                channel.status === 'disconnected' && 'border-red-200 dark:border-red-900 opacity-70',
+                channel.status === 'connected' && 'border border-green-200 dark:border-green-900',
+                channel.status === 'disconnected' && 'border border-red-200 dark:border-red-900 opacity-70',
               )}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">

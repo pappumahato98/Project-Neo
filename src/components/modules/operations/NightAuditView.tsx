@@ -477,7 +477,7 @@ function RevenueCard({
   highlight?: boolean
 }) {
   return (
-    <Card className={highlight ? 'border-primary/30 shadow-sm' : ''}>
+    <Card className={highlight ? 'border border-primary/30 shadow-sm' : ''}>
       <CardContent className="p-2">
         <div className="flex items-center justify-between">
           <div className="min-w-0">

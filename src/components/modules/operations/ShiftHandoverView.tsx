@@ -231,7 +231,7 @@ export function ShiftHandoverView() {
   return (
     <div className="flex flex-col gap-2">
       {/* ── Header Banner ─────────────────────────────────────── */}
-      <Card className="border-amber-200 dark:border-amber-800">
+      <Card className="border border-amber-200 dark:border-amber-800">
         <CardHeader>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>

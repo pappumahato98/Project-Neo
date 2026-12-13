@@ -77,7 +77,7 @@ export function ModuleDownCard({ moduleId, snapshotOverride }: ModuleDownCardPro
 
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <Card className="w-full max-w-xl border-amber-200 dark:border-amber-900/60">
+      <Card className="w-full max-w-xl border border-amber-200 dark:border-amber-900/60">
         <CardHeader className="text-center pb-3">
           <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
             <ShieldOff className="size-7 text-amber-600 dark:text-amber-400" aria-hidden />

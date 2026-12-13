@@ -325,7 +325,7 @@ export function FinancialDashboardView() {
 
       {/* Sync Status Banner */}
       {syncStatusData && !syncStatusData.chartOfAccountsInitialized && !isLoading && (
-        <Card className="p-3 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30">
+        <Card className="p-3 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <div className="flex-1 min-w-0">
@@ -748,7 +748,7 @@ export function FinancialDashboardView() {
             return (
               <Card
                 key={action.id}
-                className="p-3 cursor-pointer hover:border-purple-300 dark:hover:border-purple-700 transition-colors group"
+                className="p-3 cursor-pointer transition-colors group"
                 onClick={() => handleNavigate(action.subModule)}
               >
                 <div className="flex items-center gap-2">

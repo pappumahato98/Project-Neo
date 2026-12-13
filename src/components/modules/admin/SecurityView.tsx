@@ -606,7 +606,7 @@ export function SecurityView() {
                   setTestResult(null)
                 }}
                 className={cn(
-                  'relative overflow-hidden cursor-pointer transition-all duration-200 hover:shadow-lg hover:border-primary/60 group',
+                  'relative overflow-hidden cursor-pointer transition-all duration-200 hover:shadow-lg group',
                   isVulnerable && 'border border-red-500/80 bg-red-50/30 dark:bg-red-950/10',
                   isWarning && 'border border-amber-500/80 bg-amber-50/30 dark:bg-amber-950/10',
                 )}

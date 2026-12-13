@@ -510,7 +510,7 @@ export function FrontDeskDashboard() {
         <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
           {snapshotCards.map((card) => (
             <Card key={card.label} className={cn(
-              card.label === 'Overbooking Alert' && 'border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20',
+              card.label === 'Overbooking Alert' && 'border border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20',
             )}>
               <CardContent className="p-2.5 flex items-center gap-2 sm:gap-3">
                 {/* size-9 + text-base on phones: at 2 columns on a 390px
@@ -603,7 +603,7 @@ export function FrontDeskDashboard() {
           {QUICK_ACTIONS.map((action) => (
             <Card
               key={action.id}
-              className="cursor-pointer transition-all hover:shadow-md hover:border-primary/30 active:scale-[0.98]"
+              className="cursor-pointer transition-all hover:shadow-md active:scale-[0.98]"
               onClick={() => handleQuickAction(action.id)}
             >
               <CardContent className="p-2.5 flex flex-col items-center text-center gap-2">

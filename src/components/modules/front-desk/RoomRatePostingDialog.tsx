@@ -545,8 +545,10 @@ function ReservationSummaryCard({
           </div>
         </div>
 
-        {/* Bottom row: Stay dates + Rate/Night + Posting stats */}
-        <div className="border-t border-border grid grid-cols-1 sm:grid-cols-3 divide-y divide-border">
+        {/* Bottom row: Stay dates + Rate/Night + Posting stats — separated
+            from the block above by space (rule 1); divide-y is this group's
+            one boundary (rule 3), so no container stroke */}
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 divide-y divide-border">
           {/* Stay Period */}
           <div className="px-4 py-2.5 flex items-center gap-2 text-xs">
             <span className="text-muted-foreground">Stay:</span>

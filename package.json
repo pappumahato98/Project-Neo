@@ -31,7 +31,8 @@
     "backup:install-cron": "bun scripts/install-cron.mjs",
     "recover": "bash scripts/recover-sandbox.sh",
     "test:security": "bun test tests/security/",
-    "security:scan": "bash scripts/security-scan.sh"
+    "security:scan": "bash scripts/security-scan.sh",
+    "style:audit": "node scripts/border-audit.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1178.0",

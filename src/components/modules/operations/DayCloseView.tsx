@@ -264,13 +264,13 @@ export function DayCloseView() {
 
         {/* Revenue / Payments Highlight */}
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <Card className="border-emerald-200 dark:border-emerald-800">
+          <Card className="border border-emerald-200 dark:border-emerald-800">
             <CardContent className="p-2">
               <p className="text-xs text-muted-foreground">Total Revenue</p>
               <p className="mt-1 text-lg font-bold text-emerald-600">{formatNPR(kpis.totalRevenue)}</p>
             </CardContent>
           </Card>
-          <Card className="border-blue-200 dark:border-blue-800">
+          <Card className="border border-blue-200 dark:border-blue-800">
             <CardContent className="p-2">
               <p className="text-xs text-muted-foreground">Total Payments</p>
               <p className="mt-1 text-lg font-bold text-blue-600">{formatNPR(kpis.totalPayments)}</p>

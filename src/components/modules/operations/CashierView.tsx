@@ -435,7 +435,7 @@ export function CashierView() {
     <div className="flex flex-col gap-2">
       {/* ── Active Shift Card ─────────────────────────────────── */}
       {hasActiveShift ? (
-        <Card className="border-amber-200 dark:border-amber-800 py-0">
+        <Card className="border border-amber-200 dark:border-amber-800 py-0">
           <CardHeader className="p-4 pb-2">
             <div className="flex items-center justify-between">
               <CardTitle className="flex items-center gap-1.5 text-sm">

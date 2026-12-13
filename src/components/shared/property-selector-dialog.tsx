@@ -92,8 +92,8 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
               <Card
                 key={property.id}
                 className={cn(
-                  'cursor-pointer transition-all duration-200 hover:shadow-md hover:border-amber-300 dark:hover:border-amber-700',
-                  isSelected && 'border-amber-400 dark:border-amber-600 bg-amber-50/50 dark:bg-amber-950/20',
+                  'cursor-pointer transition-all duration-200 hover:shadow-md',
+                  isSelected && 'border border-amber-400 dark:border-amber-600 bg-amber-50/50 dark:bg-amber-950/20',
                 )}
                 onClick={() => handleSelect(property)}
               >

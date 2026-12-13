@@ -285,7 +285,7 @@ export function StaffDirectoryView() {
             <div>
               {filtered.map((emp, idx) => (
                 <Fragment key={emp.id}>
-                  {idx > 0 && <Separator className="ml-14" />}
+                  {idx > 0 && <Separator className="ml-18" />}
                   <div
                     className="flex items-center gap-4 p-4 hover:bg-muted/50 transition-colors cursor-pointer"
                     onClick={() => setSelectedEmployee(emp)}

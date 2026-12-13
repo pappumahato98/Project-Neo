@@ -127,7 +127,7 @@ function PlatformStrip({ report, diagnostics }: { report: QuickHealthReport; dia
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map((c) => (
-        <Card key={c.key} className={cn('gap-2 py-4', !c.ok && 'border-amber-300 dark:border-amber-900')}>
+        <Card key={c.key} className={cn('gap-2 py-4', !c.ok && 'border border-amber-300 dark:border-amber-900')}>
           <CardHeader className="px-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">

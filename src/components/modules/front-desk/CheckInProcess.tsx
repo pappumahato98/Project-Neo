@@ -1017,7 +1017,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
 
         {/* Guest Notes */}
         {(guestNotes || reservationData?.specialRequests) && (
-          <Card className="p-2.5 bg-amber-50/50 dark:bg-amber-950/10 border-amber-200 dark:border-amber-800">
+          <Card className="p-2.5 bg-amber-50/50 dark:bg-amber-950/10 border border-amber-200 dark:border-amber-800">
             <div className="flex items-center gap-2 mb-1.5">
               <Info className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               <h4 className="text-xs font-semibold text-amber-700 dark:text-amber-300 uppercase tracking-wider">Guest Notes</h4>
@@ -1039,7 +1039,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
     <StepContent title="Room & Rate" description="Select a room and set the rate plan" icon={BedDouble}>
       {/* If reservation already has a room */}
       {confirmedReservationId && reservationData?.room && !selectedRoomId && (
-        <Card className="p-2.5 border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
+        <Card className="p-2.5 border border-teal-200 dark:border-teal-800 bg-teal-50/30 dark:bg-teal-950/20">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center shrink-0 shadow-sm">

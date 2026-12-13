@@ -493,7 +493,7 @@ export function CampaignsView() {
             <div className="rounded-lg max-h-80 overflow-y-auto">
               {SEGMENT_OPTIONS.map((seg, idx) => (
                 <Fragment key={seg.value}>
-                  {idx > 0 && <Separator className="ml-6" />}
+                  {idx > 0 && <Separator className="ml-10" />}
                   <label
                     className={cn(
                       'flex items-center justify-between px-4 py-3 text-sm hover:bg-muted/50 cursor-pointer transition-colors',
