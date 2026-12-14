@@ -67,20 +67,33 @@ async function PATCHHandler(req: NextRequest, context: RouteContext) {
 
     // If ingredients are provided, replace them
     if (ingredients !== undefined) {
+      const ingredientInputs = (Array.isArray(ingredients) ? ingredients : []) as Array<{ inventoryItemId: string; quantity: number; unit?: string; notes?: string }>
+
+      // Reject ingredients from another property before mutating anything.
+      if (ingredientInputs.length > 0) {
+        const ids = [...new Set(ingredientInputs.map(ing => ing.inventoryItemId))]
+        const found = await db.inventoryItem.count({ where: { propertyId, id: { in: ids } } })
+        if (found !== ids.length) {
+          return NextResponse.json({ error: 'One or more ingredients are not valid inventory items for this property' }, { status: 400 })
+        }
+      }
+
       // Delete existing ingredients
       await db.recipeIngredient.deleteMany({ where: { recipeId: id } })
 
-      // Create new ingredients
-      await db.recipeIngredient.createMany({
-        data: ingredients.map((ing: { inventoryItemId: string; quantity: number; unit?: string; notes?: string }) => ({
-          propertyId,
-          recipeId: id,
-          inventoryItemId: ing.inventoryItemId,
-          quantity: ing.quantity,
-          unit: ing.unit || null,
-          notes: ing.notes || null,
-        })),
-      })
+      // Create new ingredients (createMany rejects an empty list, so guard it)
+      if (ingredientInputs.length > 0) {
+        await db.recipeIngredient.createMany({
+          data: ingredientInputs.map(ing => ({
+            propertyId,
+            recipeId: id,
+            inventoryItemId: ing.inventoryItemId,
+            quantity: ing.quantity,
+            unit: ing.unit || null,
+            notes: ing.notes || null,
+          })),
+        })
+      }
     }
 
     // Update recipe fields

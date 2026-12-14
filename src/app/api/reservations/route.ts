@@ -363,6 +363,10 @@ async function POSTHandler(request: NextRequest) {
         creditLimit: creditLimit || 15000,
         bookingContact: bookingContact ? {
           create: {
+            // Stamp explicitly — BookingContact's schema default ('prop-001')
+            // violates the Property FK in production (prod 23503) and aborts
+            // the whole nested reservation create.
+            propertyId: property.id,
             contactType: bookingContact.contactType || 'person',
             salutation: bookingContact.salutation || null,
             firstName: bookingContact.firstName || null,

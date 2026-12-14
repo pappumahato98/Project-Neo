@@ -84,6 +84,18 @@ async function POSTHandler(req: NextRequest) {
       return NextResponse.json({ error: 'Recipe name is required' }, { status: 400 })
     }
 
+    const ingredientInputs = (ingredients || []) as Array<{ inventoryItemId: string; quantity: number; unit?: string; notes?: string }>
+
+    // Reject ingredients from another property before creating anything
+    // (they would pass the InventoryItem FK but silently cross properties).
+    if (ingredientInputs.length > 0) {
+      const ids = [...new Set(ingredientInputs.map(ing => ing.inventoryItemId))]
+      const found = await db.inventoryItem.count({ where: { propertyId, id: { in: ids } } })
+      if (found !== ids.length) {
+        return NextResponse.json({ error: 'One or more ingredients are not valid inventory items for this property' }, { status: 400 })
+      }
+    }
+
     const recipe = await db.recipe.create({
       data: {
         propertyId,
@@ -94,7 +106,13 @@ async function POSTHandler(req: NextRequest) {
         instructions: instructions || null,
         isActive: isActive ?? true,
         ingredients: {
-          create: (ingredients || []).map((ing: { inventoryItemId: string; quantity: number; unit?: string; notes?: string }) => ({
+          // propertyId MUST be stamped explicitly: RecipeIngredient carries a
+          // client-side schema default ('prop-001') that is only valid for the
+          // local dev seed — in production the active property id differs and
+          // the omitted default violates RecipeIngredient_propertyId_fkey
+          // (prod 23503, 2026-12-14).
+          create: ingredientInputs.map(ing => ({
+            propertyId,
             inventoryItemId: ing.inventoryItemId,
             quantity: ing.quantity,
             unit: ing.unit || null,

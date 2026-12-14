@@ -24,6 +24,12 @@ const CACHE_RULES: Array<{
   // board) must reflect mutations instantly; an HTTP-cached response would
   // serve stale data and make the UI look "not live".
   { pattern: /\/api\/pos(\/|$)/, maxAge: 0, swr: 0 },
+  // Inventory — NEVER browser-cache (same rationale as POS). Inventory views
+  // (recipes/BOM, stock, adjustments, POs, requisitions) are interactive CRUD
+  // lists that invalidate + refetch after every mutation; a browser-cached
+  // GET served the PRE-mutation copy for up to 30s, so edits and recipe↔menu
+  // links appeared not to apply until a hard reload.
+  { pattern: /\/api\/inventory(\/|$)/, maxAge: 0, swr: 0 },
   // Operations — cashier, shifts
   { pattern: /\/api\/operations\//, maxAge: 15, swr: 60 },
   // Real-time endpoints — no cache

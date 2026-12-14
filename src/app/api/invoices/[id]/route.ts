@@ -101,6 +101,10 @@ async function PATCHHandler(
         const lineSubtotal = qty * price
         const lineTax = lineSubtotal * taxRate / 100
         return {
+          // Stamp explicitly — InvoiceLineItem's schema default ('prop-001')
+          // violates the Property FK in production (prod 23503). Critical
+          // here: old lines are deleted below BEFORE this create runs.
+          propertyId,
           description: item.description,
           quantity: qty,
           unitPrice: price,

@@ -253,6 +253,9 @@ async function POSTHandler(request: NextRequest) {
       const lineTax = lineSubtotal * taxRate / 100
       const lineTotal = lineSubtotal + lineTax
       return {
+        // Stamp explicitly — InvoiceLineItem's schema default ('prop-001')
+        // violates the Property FK in production (prod 23503).
+        propertyId,
         description: item.description,
         quantity: qty,
         unitPrice: price,
@@ -353,6 +356,11 @@ async function PATCHHandler(request: NextRequest) {
         const lineSubtotal = qty * price
         const lineTax = lineSubtotal * taxRate / 100
         return {
+          // Stamp explicitly — InvoiceLineItem's schema default ('prop-001')
+          // violates the Property FK in production (prod 23503). Stamping
+          // here is critical: the old lines are deleted below BEFORE this
+          // create runs, so a default-triggered failure loses all line items.
+          propertyId,
           description: item.description,
           quantity: qty,
           unitPrice: price,
