@@ -149,16 +149,16 @@ export const HK_ROOM_STATUS_LABEL: Record<string, string> = {
   on_change: 'On Change',
 }
 
-/** housekeeping palette only — emerald / teal / amber / rose / slate */
+/** housekeeping palette only — emerald / teal / amber / rose / muted */
 export const HK_ROOM_STATUS_TONE: Record<string, string> = {
   vacant_clean: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   inspected: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
-  occupied: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  occupied: 'bg-muted text-muted-foreground',
   cleaning: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   on_change: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   vacant_dirty: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
   out_of_order: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
-  out_of_inventory: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  out_of_inventory: 'bg-muted text-muted-foreground',
 }
 
 export const HK_TASK_TYPE_LABEL: Record<string, string> = {

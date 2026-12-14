@@ -232,7 +232,7 @@ export function StockView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Stock Levels</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Stock Levels</h1>
           <p className="text-xs text-muted-foreground">Current inventory status and stock levels</p>
         </div>
         <div className="flex items-center gap-2">

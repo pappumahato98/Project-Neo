@@ -37,7 +37,7 @@ export default function InventoryModule() {
             <Package className="size-5 text-cyan-700 dark:text-cyan-400" />
           </div>
           <div>
-            <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Inventory Management</h1>
+            <h1 className="text-sm font-semibold text-foreground tracking-tight">Inventory Management</h1>
             <p className="text-xs text-muted-foreground">Track stock levels, vendors, requisitions, adjustments &amp; material reports</p>
           </div>
         </div>

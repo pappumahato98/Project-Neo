@@ -176,10 +176,10 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; border: string;
   },
   on_change: {
     label: 'On Change',
-    bg: 'bg-gray-100',
-    border: 'border-l-gray-400',
-    darkBg: 'dark:bg-gray-800/40',
-    dot: 'bg-gray-400',
+    bg: 'bg-muted/40',
+    border: 'border-l-border',
+    darkBg: '',
+    dot: 'bg-muted-foreground/60',
     icon: RefreshCw,
   },
 }
@@ -209,7 +209,7 @@ function VipBadge({ level }: { level: string }) {
   if (level === 'none') return null
 
   const colors: Record<string, string> = {
-    silver: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+    silver: 'bg-muted text-foreground',
     gold: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
     platinum: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
   }

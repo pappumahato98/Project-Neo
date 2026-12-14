@@ -234,7 +234,7 @@ export function AuditTrailView() {
             <Shield className="size-5 text-purple-700 dark:text-purple-400" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Audit Trail</h2>
+            <h2 className="text-sm font-semibold text-foreground tracking-tight">Audit Trail</h2>
             <p className="text-xs text-muted-foreground">View security events &amp; activity logs</p>
           </div>
         </div>

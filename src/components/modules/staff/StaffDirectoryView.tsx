@@ -43,7 +43,7 @@ interface EmployeesResponse {
 const statusColors: Record<string, string> = {
   active: 'bg-emerald-100 text-emerald-800',
   on_leave: 'bg-amber-100 text-amber-800',
-  resigned: 'bg-slate-100 text-slate-800',
+  resigned: 'bg-muted text-foreground',
   terminated: 'bg-rose-100 text-rose-800',
 }
 

@@ -793,7 +793,7 @@ export const POS_ACTION_META: Record<string, { label: string; tone: string }> = 
   kot_issued: { label: 'KOT Issued', tone: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300' },
   kot_cancelled: { label: 'KOT Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
   item_cancelled: { label: 'Item Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
-  item_renamed: { label: 'Item Renamed', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  item_renamed: { label: 'Item Renamed', tone: 'bg-muted text-muted-foreground' },
   comp_applied: { label: 'Comp Applied', tone: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
   discount_applied: { label: 'Discount Applied', tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
   bill_printed: { label: 'Bill Printed', tone: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' },
@@ -809,11 +809,11 @@ export const POS_ACTION_META: Record<string, { label: string; tone: string }> = 
   order_cancelled: { label: 'Order Cancelled', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
   order_voided: { label: 'Order Voided', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
   order_refunded: { label: 'Refunded', tone: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300' },
-  guest_updated: { label: 'Guest Updated', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
-  order_updated: { label: 'Order Updated', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
-  waiter_added: { label: 'Waiter Added', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
-  delivery_person_added: { label: 'Delivery Added', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
-  company_created: { label: 'Company Created', tone: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300' },
+  guest_updated: { label: 'Guest Updated', tone: 'bg-muted text-muted-foreground' },
+  order_updated: { label: 'Order Updated', tone: 'bg-muted text-muted-foreground' },
+  waiter_added: { label: 'Waiter Added', tone: 'bg-muted text-muted-foreground' },
+  delivery_person_added: { label: 'Delivery Added', tone: 'bg-muted text-muted-foreground' },
+  company_created: { label: 'Company Created', tone: 'bg-muted text-muted-foreground' },
   reservation_created: { label: 'Reservation Created', tone: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300' },
   reservation_seated: { label: 'Reservation Seated', tone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300' },
 }
@@ -826,7 +826,7 @@ export function posActionMeta(action: string): { label: string; tone: string } {
     return { label: `Reservation ${action.replace('reservation_', '').replace(/^\w/, (c) => c.toUpperCase())}`, tone: POS_ACTION_META.reservation_created.tone }
   return {
     label: action.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()),
-    tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+    tone: 'bg-muted text-muted-foreground',
   }
 }
 
@@ -958,7 +958,7 @@ export const WASTAGE_CATEGORY_META: Record<string, { label: string; tone: string
   produce: { label: 'Produce', tone: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' },
   dairy: { label: 'Dairy', tone: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
   meat: { label: 'Meat', tone: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300' },
-  other: { label: 'Other', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  other: { label: 'Other', tone: 'bg-muted text-muted-foreground' },
 }
 
 /** Wastage reason vocabulary (WastageLog.reason) — display labels. */
@@ -986,7 +986,7 @@ export const WASTAGE_UNIT_LABEL: Record<string, string> = {
  *  tones for the pre-settlement kitchen statuses (open / in_progress /
  *  ready / served) too. Text comes from ORDER_STATUS_LABEL. */
 export const KOT_STATUS_TONE: Record<string, string> = {
-  open: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  open: 'bg-muted text-muted-foreground',
   in_progress: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   ready: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
   served: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',

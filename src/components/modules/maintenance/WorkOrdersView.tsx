@@ -58,14 +58,14 @@ const statusConfig: Record<string, { label: string; className: string }> = {
   assigned: { label: 'Assigned', className: 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300' },
   in_progress: { label: 'In Progress', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
   completed: { label: 'Completed', className: 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300' },
-  closed: { label: 'Closed', className: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400' },
+  closed: { label: 'Closed', className: 'bg-muted text-muted-foreground' },
 }
 
 const priorityConfig: Record<string, { color: string; label: string; icon: React.ReactNode }> = {
   emergency: { color: 'border-red-400 bg-red-500 text-white', label: 'Emergency', icon: <AlertTriangle className="h-3 w-3" /> },
   high: { color: 'border-orange-300 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300', label: 'High', icon: <ArrowRight className="h-3 w-3" /> },
   normal: { color: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300', label: 'Normal', icon: <Clock className="h-3 w-3" /> },
-  low: { color: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400', label: 'Low', icon: <Clock className="h-3 w-3" /> },
+  low: { color: 'border-border bg-muted/40 text-muted-foreground', label: 'Low', icon: <Clock className="h-3 w-3" /> },
 }
 
 const CATEGORIES = ['electrical', 'plumbing', 'hvac', 'furniture', 'painting', 'general'] as const
@@ -76,7 +76,7 @@ const NEXT_ACTION: Record<string, { status: string; label: string; icon: React.R
   open: { status: 'assigned', label: 'Assign', icon: <UserCog className="h-3.5 w-3.5" />, className: 'text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950' },
   assigned: { status: 'in_progress', label: 'Start', icon: <Play className="h-3.5 w-3.5" />, className: 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950' },
   in_progress: { status: 'completed', label: 'Complete', icon: <CheckCircle2 className="h-3.5 w-3.5" />, className: 'text-green-600 hover:bg-green-50 dark:hover:bg-green-950' },
-  completed: { status: 'closed', label: 'Close', icon: <Lock className="h-3.5 w-3.5" />, className: 'text-gray-600 hover:bg-gray-50 dark:hover:bg-gray-900' },
+  completed: { status: 'closed', label: 'Close', icon: <Lock className="h-3.5 w-3.5" />, className: 'text-muted-foreground hover:bg-muted/40' },
   closed: null,
 }
 
@@ -397,7 +397,7 @@ export function WorkOrdersView() {
                           </span>
                         </TableCell>
                         <TableCell>
-                          <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium capitalize', statusConfig[wo.status]?.className ?? 'bg-gray-100 text-gray-600')}>
+                          <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium capitalize', statusConfig[wo.status]?.className ?? 'bg-muted text-muted-foreground')}>
                             {statusConfig[wo.status]?.label ?? wo.status.replace('_', ' ')}
                           </span>
                         </TableCell>

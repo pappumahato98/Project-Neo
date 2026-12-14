@@ -493,7 +493,7 @@ export function RestrictionsView() {
           {/* Header */}
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
-              <h2 className="text-sm font-semibold tracking-tight text-gray-700 dark:text-gray-200 flex items-center gap-2">
+              <h2 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
                 <ShieldAlert className="size-4 text-muted-foreground" />
                 Room Restrictions
               </h2>

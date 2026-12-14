@@ -298,7 +298,7 @@ export function NotificationBell() {
           {/* Connection indicator dot */}
           <span className={cn(
             'absolute bottom-0.5 right-0.5 flex size-2 rounded-full border border-background',
-            isConnected ? 'bg-emerald-500' : 'bg-gray-400'
+            isConnected ? 'bg-emerald-500' : 'bg-muted-foreground'
           )} />
           <span className="sr-only">Notifications ({unreadCount} unread)</span>
         </Button>
@@ -469,11 +469,11 @@ export function LiveActivityFeed({ maxHeight = 'max-h-96' }: { maxHeight?: strin
             'flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium',
             isConnected
               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300'
-              : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+              : 'bg-muted text-muted-foreground'
           )}>
             <span className={cn(
               'h-1.5 w-1.5 rounded-full',
-              isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'
+              isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-muted-foreground'
             )} />
             {isConnected ? 'LIVE' : 'OFFLINE'}
           </span>

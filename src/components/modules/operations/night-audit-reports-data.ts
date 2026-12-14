@@ -240,7 +240,7 @@ export const NA_AUDIT_STATUS_LABEL: Record<string, string> = {
 export const NA_AUDIT_STATUS_TONE: Record<string, string> = {
   completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   in_progress: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-  pending: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  pending: 'bg-muted text-muted-foreground',
   not_started: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
 }
 

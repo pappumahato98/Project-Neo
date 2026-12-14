@@ -101,7 +101,7 @@ export function ComplianceOverviewView() {
     <div className="flex flex-col gap-4 md:gap-6">
       {/* Header (module shell provides the sticky tab bar) */}
       <header>
-        <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+        <h1 className="text-sm font-semibold text-foreground tracking-tight">
           Compliance Overview
         </h1>
         <p className="text-xs text-muted-foreground">
@@ -253,7 +253,7 @@ export function ComplianceOverviewView() {
       <section className="flex flex-col gap-3" aria-labelledby="compliance-quick-actions">
         <h2
           id="compliance-quick-actions"
-          className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight"
+          className="text-sm font-semibold text-foreground tracking-tight"
         >
           Quick Actions
         </h2>

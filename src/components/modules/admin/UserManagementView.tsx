@@ -73,7 +73,7 @@ const ROLE_COLORS: Record<string, string> = {
   gm: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
   manager: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
   supervisor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  staff: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400',
+  staff: 'bg-muted/40 text-muted-foreground',
 }
 
 const ROLE_BADGE_COLORS: Record<string, string> = {
@@ -81,7 +81,7 @@ const ROLE_BADGE_COLORS: Record<string, string> = {
   gm: 'bg-purple-500 text-white dark:bg-purple-600',
   manager: 'bg-teal-500 text-white dark:bg-teal-600',
   supervisor: 'bg-amber-500 text-white dark:bg-amber-600',
-  staff: 'bg-slate-500 text-white dark:bg-slate-600',
+  staff: 'bg-secondary text-secondary-foreground',
 }
 
 const ROLE_ICON_COLORS: Record<string, string> = {
@@ -89,7 +89,7 @@ const ROLE_ICON_COLORS: Record<string, string> = {
   gm: 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400',
   manager: 'bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400',
   supervisor: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
-  staff: 'bg-slate-100 text-slate-600 dark:bg-slate-900/30 dark:text-slate-400',
+  staff: 'bg-muted/40 text-muted-foreground',
 }
 
 const ROLE_DISPLAY: Record<string, string> = {

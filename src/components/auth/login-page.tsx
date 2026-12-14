@@ -130,7 +130,7 @@ function Starburst() {
       <defs>
         <linearGradient id="starGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#c084fc" />
-          <stop offset="100%" stopColor="#3b82f6" />
+          <stop offset="100%" stopColor="var(--primary)" />
         </linearGradient>
       </defs>
       {Array.from({ length: 12 }).map((_, i) => {
@@ -820,13 +820,13 @@ export function LoginPage() {
   const leftPanelBase = 'relative overflow-hidden rounded-[2.5rem] bg-white/10 backdrop-blur-md shadow-2xl'
 
   /* ─── Right Testimonial Panel ─────────────────────────────── */
-  const rightPanelBase = 'relative overflow-hidden rounded-[2rem] bg-slate-900/95 backdrop-blur-sm shadow-2xl'
+  const rightPanelBase = 'relative overflow-hidden rounded-[2rem] bg-digital-blue-950/95 backdrop-blur-sm shadow-2xl'
 
   /* ─── Dark Input Styles ───────────────────────────────────── */
-  const darkInput = 'h-13 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-4 text-[15px]'
+  const darkInput = 'h-13 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-4 text-[15px]'
 
   /* ─── Coral Gradient Button ───────────────────────────────── */
-  const coralButton = 'w-full h-13 rounded-full bg-gradient-to-r from-rose-300 via-pink-400 to-rose-400 hover:from-rose-200 hover:via-pink-300 hover:to-rose-300 text-gray-900 font-semibold text-base shadow-lg shadow-pink-500/25 transition-all duration-200 hover:shadow-xl hover:shadow-pink-500/30 active:scale-[0.98]'
+  const coralButton = 'w-full h-13 rounded-full bg-gradient-to-r from-rose-300 via-pink-400 to-rose-400 hover:from-rose-200 hover:via-pink-300 hover:to-rose-300 text-digital-blue-950 font-semibold text-base shadow-lg shadow-pink-500/25 transition-all duration-200 hover:shadow-xl hover:shadow-pink-500/30 active:scale-[0.98]'
 
   /* ─── Sign In View ─────────────────────────────────────────── */
   if (view === 'signin') {
@@ -884,7 +884,7 @@ export function LoginPage() {
                 <div className="space-y-2">
                   <Label htmlFor="email" className="text-sm font-medium text-purple-200/80">Email</Label>
                   <div className="relative">
-                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                     <Input
                       id="email"
                       type="email"
@@ -920,7 +920,7 @@ export function LoginPage() {
                 <div className="space-y-2">
                   <Label htmlFor="password" className="text-sm font-medium text-purple-200/80">Password</Label>
                   <div className="relative">
-                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                     <Input
                       id="password"
                       type={showPassword ? 'text' : 'password'}
@@ -935,7 +935,7 @@ export function LoginPage() {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-digital-blue-200 hover:text-digital-blue-50 transition-colors"
                     >
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
@@ -951,7 +951,7 @@ export function LoginPage() {
                       onCheckedChange={(checked) => setRememberMe(checked === true)}
                       className="data-[state=checked]:bg-pink-500 data-[state=checked]:border-pink-500 border-input"
                     />
-                    <Label htmlFor="remember" className="text-xs text-gray-300 cursor-pointer select-none">
+                    <Label htmlFor="remember" className="text-xs text-digital-blue-50 cursor-pointer select-none">
                       Keep me logged in
                     </Label>
                   </div>
@@ -1037,11 +1037,11 @@ export function LoginPage() {
               {/* Demo credentials hint — only in development */}
               {process.env.NODE_ENV === 'development' && (
                 <div className="rounded-xl bg-white/5 p-3 space-y-2">
-                  <p className="text-xs text-gray-400 text-center">
-                    <span className="font-medium text-gray-300">Demo:</span>{' '}
+                  <p className="text-xs text-digital-blue-200 text-center">
+                    <span className="font-medium text-digital-blue-50">Demo:</span>{' '}
                     <span className="font-mono">admin@meridian.com</span> / <span className="font-mono">admin123</span>
                   </p>
-                  <p className="text-xs text-gray-400 text-center">
+                  <p className="text-xs text-digital-blue-200 text-center">
                     2FA code: <span className="font-mono font-bold">123456</span>
                   </p>
                   <button
@@ -1057,7 +1057,7 @@ export function LoginPage() {
 
               {/* Create Account link */}
               <div className="text-center">
-                <p className="text-sm text-gray-400">
+                <p className="text-sm text-digital-blue-200">
                   Don&apos;t have an account?{' '}
                   <button
                     type="button"
@@ -1071,16 +1071,16 @@ export function LoginPage() {
 
               {/* Security Badges */}
               <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <div className="flex items-center gap-1 text-[10px] text-gray-500 font-medium">
+                <div className="flex items-center gap-1 text-[10px] text-digital-blue-300 font-medium">
                   <Lock className="size-3" /> Secured
                 </div>
-                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-digital-blue-50">
                   <Shield className="size-2.5" /> JWT
                 </Badge>
-                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-digital-blue-50">
                   <ShieldCheck className="size-2.5" /> CSRF
                 </Badge>
-                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-gray-300">
+                <Badge className="text-[10px] px-1.5 py-0 gap-0.5 bg-white/10 text-digital-blue-50">
                   <Timer className="size-2.5" /> Rate Limit
                 </Badge>
               </div>
@@ -1101,13 +1101,13 @@ export function LoginPage() {
 
               {/* Testimonial Content */}
               <div className="space-y-4">
-                <p className="text-gray-300 text-sm leading-relaxed italic max-w-xs">
+                <p className="text-digital-blue-50 text-sm leading-relaxed italic max-w-xs">
                   &ldquo;{TESTIMONIALS[testimonialIdx].quote}&rdquo;
                 </p>
 
                 <div>
                   <p className="text-white font-semibold text-lg">{TESTIMONIALS[testimonialIdx].name}</p>
-                  <p className="text-gray-400 text-sm">{TESTIMONIALS[testimonialIdx].title}</p>
+                  <p className="text-digital-blue-200 text-sm">{TESTIMONIALS[testimonialIdx].title}</p>
                 </div>
               </div>
             </div>
@@ -1117,7 +1117,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={() => setTestimonialIdx(prev => (prev === 0 ? TESTIMONIALS.length - 1 : prev - 1))}
-                className="flex items-center justify-center size-11 rounded-xl bg-rose-300/80 hover:bg-rose-300 text-gray-900 transition-colors"
+                className="flex items-center justify-center size-11 rounded-xl bg-rose-300/80 hover:bg-rose-300 text-digital-blue-950 transition-colors"
               >
                 <ChevronLeft className="size-5" />
               </button>
@@ -1135,10 +1135,10 @@ export function LoginPage() {
         {/* ─── Floating CTA Card (Desktop Only) ─── */}
         <div className="hidden xl:block absolute bottom-6 right-6 z-20 max-w-xs rounded-2xl rounded-br-none bg-gradient-to-br from-white to-purple-50 p-6 shadow-2xl -rotate-1">
           <Sparkles className="size-5 text-purple-500 mb-2" />
-          <h4 className="text-gray-900 font-bold text-base leading-snug">
+          <h4 className="text-digital-blue-950 font-bold text-base leading-snug">
             Get your right job and right place apply now
           </h4>
-          <p className="text-gray-500 text-sm mt-2 leading-relaxed">
+          <p className="text-digital-blue-700 text-sm mt-2 leading-relaxed">
             Be among the first to experience next-gen property management.
           </p>
           <div className="flex items-center mt-4">
@@ -1146,7 +1146,7 @@ export function LoginPage() {
               {['bg-purple-400', 'bg-pink-400', 'bg-orange-400'].map((bg, i) => (
                 <div key={i} className={`size-8 rounded-full ${bg} border-2 border-white`} />
               ))}
-              <div className="size-8 rounded-full bg-gray-800 border-2 border-white flex items-center justify-center text-white text-xs font-bold">
+              <div className="size-8 rounded-full bg-digital-blue-900 border-2 border-white flex items-center justify-center text-white text-xs font-bold">
                 +2
               </div>
             </div>
@@ -1211,7 +1211,7 @@ export function LoginPage() {
                       </InputOTPGroup>
                     </InputOTP>
                   </div>
-                  <p className="text-xs text-gray-400 text-center">
+                  <p className="text-xs text-digital-blue-200 text-center">
                     Open your authenticator app and enter the code shown for your account.
                   </p>
                 </div>
@@ -1224,7 +1224,7 @@ export function LoginPage() {
                     placeholder="Enter your backup recovery code"
                     value={backupCode}
                     onChange={e => { setBackupCode(e.target.value); setTwoFactorError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 font-mono"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 font-mono"
                     autoComplete="off"
                     disabled={twoFactorLoading}
                   />
@@ -1256,7 +1256,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={goBackToSignIn}
-                className="text-xs text-gray-400 hover:text-gray-200 inline-flex items-center gap-1 transition-colors"
+                className="text-xs text-digital-blue-200 hover:text-digital-blue-50 inline-flex items-center gap-1 transition-colors"
               >
                 <ArrowLeft className="size-3" />
                 Back to sign in
@@ -1332,13 +1332,13 @@ export function LoginPage() {
                 <div className="space-y-2">
                   <Label htmlFor="firstName" className="text-sm font-medium text-purple-200/80">First name</Label>
                   <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                     <Input
                       id="firstName"
                       placeholder="First name"
                       value={firstName}
                       onChange={e => { setFirstName(e.target.value); setError('') }}
-                      className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
+                      className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                       disabled={loading}
                     />
                   </div>
@@ -1350,7 +1350,7 @@ export function LoginPage() {
                     placeholder="Last name"
                     value={lastName}
                     onChange={e => { setLastName(e.target.value); setError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0"
                     disabled={loading}
                   />
                 </div>
@@ -1366,7 +1366,7 @@ export function LoginPage() {
                       'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-medium transition-all '
                       + (selectedGender === 'male'
                         ? 'border-pink-400 bg-pink-400/20 text-pink-200'
-                        : 'border-transparent bg-white/5 hover:bg-white/10 text-gray-400 hover:text-gray-200')
+                        : 'border-transparent bg-white/5 hover:bg-white/10 text-digital-blue-200 hover:text-digital-blue-50')
                     }
                   >
                     <img src="/avatars/boy.png" alt="" className="size-6 rounded-full" />
@@ -1379,7 +1379,7 @@ export function LoginPage() {
                       'flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-medium transition-all '
                       + (selectedGender === 'female'
                         ? 'border-pink-400 bg-pink-400/20 text-pink-200'
-                        : 'border-transparent bg-white/5 hover:bg-white/10 text-gray-400 hover:text-gray-200')
+                        : 'border-transparent bg-white/5 hover:bg-white/10 text-digital-blue-200 hover:text-digital-blue-50')
                     }
                   >
                     <img src="/avatars/girl.png" alt="" className="size-6 rounded-full" />
@@ -1397,14 +1397,14 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="signupEmail" className="text-sm font-medium text-purple-200/80">Email</Label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="signupEmail"
                     type="email"
                     placeholder="you@example.com"
                     value={signUpEmail}
                     onChange={e => { setSignUpEmail(e.target.value); setError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="email"
                     spellCheck={false}
                     autoCapitalize="off"
@@ -1418,14 +1418,14 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="signupPassword" className="text-sm font-medium text-purple-200/80">Password</Label>
                 <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="signupPassword"
                     type={showSignUpPassword ? 'text' : 'password'}
                     placeholder="Min. 8 characters"
                     value={signUpPassword}
                     onChange={e => { setSignUpPassword(e.target.value); setError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
                     autoComplete="new-password"
                     maxLength={128}
                     disabled={loading}
@@ -1433,7 +1433,7 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowSignUpPassword(!showSignUpPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-digital-blue-200 hover:text-digital-blue-50 transition-colors"
                   >
                     {showSignUpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
@@ -1447,30 +1447,30 @@ export function LoginPage() {
                           style={{ width: `${(getPasswordStrength(signUpPassword).score / 5) * 100}%` }}
                         />
                       </div>
-                      <span className="text-xs text-gray-400 whitespace-nowrap">
+                      <span className="text-xs text-digital-blue-200 whitespace-nowrap">
                         {getPasswordStrength(signUpPassword).label}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px]">
-                      <span className={signUpPassword.length >= 8 ? 'text-green-400' : 'text-gray-500'}>
+                      <span className={signUpPassword.length >= 8 ? 'text-green-400' : 'text-digital-blue-300'}>
                         {signUpPassword.length >= 8 ? '✓' : '○'} Min. 8 characters
                       </span>
-                      <span className={/[a-z]/.test(signUpPassword) ? 'text-green-400' : 'text-gray-500'}>
+                      <span className={/[a-z]/.test(signUpPassword) ? 'text-green-400' : 'text-digital-blue-300'}>
                         {/[a-z]/.test(signUpPassword) ? '✓' : '○'} Lowercase letter
                       </span>
-                      <span className={/[A-Z]/.test(signUpPassword) ? 'text-green-400' : 'text-gray-500'}>
+                      <span className={/[A-Z]/.test(signUpPassword) ? 'text-green-400' : 'text-digital-blue-300'}>
                         {/[A-Z]/.test(signUpPassword) ? '✓' : '○'} Uppercase letter
                       </span>
-                      <span className={/[0-9]/.test(signUpPassword) ? 'text-green-400' : 'text-gray-500'}>
+                      <span className={/[0-9]/.test(signUpPassword) ? 'text-green-400' : 'text-digital-blue-300'}>
                         {/[0-9]/.test(signUpPassword) ? '✓' : '○'} Number
                       </span>
-                      <span className={/[^a-zA-Z0-9]/.test(signUpPassword) ? 'text-green-400' : 'text-gray-500'}>
+                      <span className={/[^a-zA-Z0-9]/.test(signUpPassword) ? 'text-green-400' : 'text-digital-blue-300'}>
                         {/[^a-zA-Z0-9]/.test(signUpPassword) ? '✓' : '○'} Special character
                       </span>
                     </div>
                   </div>
                 )}
-                <p className="text-[11px] text-gray-500 flex items-center gap-1">
+                <p className="text-[11px] text-digital-blue-300 flex items-center gap-1">
                   <ShieldCheck className="size-3 shrink-0" />
                   Choose a unique, strong password. Never reuse passwords from other sites.
                 </p>
@@ -1479,14 +1479,14 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="confirmPassword" className="text-sm font-medium text-purple-200/80">Confirm password</Label>
                 <div className="relative">
-                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="confirmPassword"
                     type={showSignUpPassword ? 'text' : 'password'}
                     placeholder="Re-enter your password"
                     value={confirmPassword}
                     onChange={e => { setConfirmPassword(e.target.value); setError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="new-password"
                     disabled={loading}
                   />
@@ -1507,7 +1507,7 @@ export function LoginPage() {
             </form>
 
             <div className="text-center">
-              <p className="text-sm text-gray-400">
+              <p className="text-sm text-digital-blue-200">
                 Already have an account?{' '}
                 <button
                   type="button"
@@ -1587,14 +1587,14 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="forgotEmail" className="text-sm font-medium text-purple-200/80">Email address</Label>
                 <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="forgotEmail"
                     type="email"
                     placeholder="you@example.com"
                     value={forgotEmail}
                     onChange={e => { setForgotEmail(e.target.value); setForgotError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="email"
                     disabled={forgotLoading}
                   />
@@ -1618,7 +1618,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={goBackToSignIn}
-                className="text-sm text-gray-400 hover:text-gray-200 inline-flex items-center gap-1 transition-colors"
+                className="text-sm text-digital-blue-200 hover:text-digital-blue-50 inline-flex items-center gap-1 transition-colors"
               >
                 <ArrowLeft className="size-3.5" />
                 Back to sign in
@@ -1693,21 +1693,21 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="newPassword" className="text-sm font-medium text-purple-200/80">New password</Label>
                 <div className="relative">
-                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="newPassword"
                     type={showNewPassword ? 'text' : 'password'}
                     placeholder="Min. 8 characters"
                     value={newPassword}
                     onChange={e => { setNewPassword(e.target.value); setResetError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
                     autoComplete="new-password"
                     disabled={resetLoading}
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-digital-blue-200 hover:text-digital-blue-50 transition-colors"
                   >
                     {showNewPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
@@ -1717,14 +1717,14 @@ export function LoginPage() {
               <div className="space-y-2">
                 <Label htmlFor="confirmNewPassword" className="text-sm font-medium text-purple-200/80">Confirm new password</Label>
                 <div className="relative">
-                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+                  <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-digital-blue-200" />
                   <Input
                     id="confirmNewPassword"
                     type={showNewPassword ? 'text' : 'password'}
                     placeholder="Re-enter new password"
                     value={confirmNewPassword}
                     onChange={e => { setConfirmNewPassword(e.target.value); setResetError('') }}
-                    className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
+                    className="h-12 rounded-xl bg-digital-blue-950/80 border-0 text-white placeholder:text-digital-blue-300 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="new-password"
                     disabled={resetLoading}
                   />
@@ -1748,7 +1748,7 @@ export function LoginPage() {
               <button
                 type="button"
                 onClick={goBackToSignIn}
-                className="text-sm text-gray-400 hover:text-gray-200 inline-flex items-center gap-1 transition-colors"
+                className="text-sm text-digital-blue-200 hover:text-digital-blue-50 inline-flex items-center gap-1 transition-colors"
               >
                 <ArrowLeft className="size-3.5" />
                 Back to sign in

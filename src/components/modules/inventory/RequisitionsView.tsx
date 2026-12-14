@@ -253,7 +253,7 @@ export function RequisitionsView() {
 
   const priorityColors: Record<string, string> = {
     high: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
-    normal: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400',
+    normal: 'border-border bg-muted/40 text-muted-foreground',
     low: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
   }
 
@@ -262,7 +262,7 @@ export function RequisitionsView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Requisitions</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Requisitions</h1>
           <p className="text-xs text-muted-foreground">Purchase requisitions and supply requests</p>
         </div>
         <div className="flex items-center gap-2">

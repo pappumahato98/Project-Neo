@@ -603,7 +603,7 @@ function StatusBadge({ status }: { status: 'posted' | 'pending' | 'future' }) {
       )
     case 'future':
       return (
-        <Badge className="bg-gray-100 text-gray-500 border-border hover:bg-gray-100 text-[10px] h-5 gap-0.5 px-1.5">
+        <Badge className="bg-muted text-muted-foreground border-border hover:bg-muted text-[10px] h-5 gap-0.5 px-1.5">
           <AlertCircle className="size-2.5" />
           Future
         </Badge>

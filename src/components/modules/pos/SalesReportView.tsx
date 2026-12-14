@@ -21,12 +21,12 @@ const PAYMENT_META: Record<string, { label: string; icon: React.ElementType; col
   wallet_bank: { label: 'Wallet / Bank', icon: Wallet, color: 'bg-cyan-500' },
   credit: { label: 'Credit', icon: NotebookPen, color: 'bg-amber-500' },
   room_charge: { label: 'Room Charge', icon: BedDouble, color: 'bg-violet-500' },
-  other: { label: 'Other', icon: Receipt, color: 'bg-slate-400' },
+  other: { label: 'Other', icon: Receipt, color: 'bg-muted-foreground/60' },
   // legacy paymentStatus keys (pre-payment-ledger orders)
   paid_cash: { label: 'Cash', icon: Banknote, color: 'bg-emerald-500' },
   paid_card: { label: 'Card', icon: CreditCard, color: 'bg-teal-500' },
   refunded: { label: 'Refunded', icon: Receipt, color: 'bg-fuchsia-500' },
-  unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-slate-400' },
+  unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-muted-foreground/60' },
 }
 
 function today(): string {
@@ -147,7 +147,7 @@ export function SalesReportView() {
                 <CardHeader className="pb-2"><CardTitle className="text-sm">Payment mix</CardTitle></CardHeader>
                 <CardContent className="space-y-2">
                   {data.byPayment.map((p) => {
-                    const meta = PAYMENT_META[p.method] ?? { label: p.method, icon: Wallet, color: 'bg-slate-400' }
+                    const meta = PAYMENT_META[p.method] ?? { label: p.method, icon: Wallet, color: 'bg-muted-foreground/60' }
                     const total = data.byPayment.reduce((s, x) => s + x.amount, 0) || 1
                     return (
                       <div key={p.method}>

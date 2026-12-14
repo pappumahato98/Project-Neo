@@ -135,8 +135,8 @@ const COUNTRIES = [
 const ID_TYPES = ['Passport', 'National ID', "Driver's License"]
 
 const VIP_LEVELS = [
-  { value: 'none', label: 'None', color: 'bg-slate-100 text-slate-600 border-border', dot: 'bg-slate-300' },
-  { value: 'silver', label: 'Silver', color: 'bg-slate-50 text-slate-700 border-border', dot: 'bg-slate-400' },
+  { value: 'none', label: 'None', color: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground/60' },
+  { value: 'silver', label: 'Silver', color: 'bg-muted/40 text-muted-foreground border-border', dot: 'bg-muted-foreground/60' },
   { value: 'gold', label: 'Gold', color: 'bg-amber-50 text-amber-700 border-amber-300', dot: 'bg-amber-400' },
   { value: 'platinum', label: 'Platinum', color: 'bg-violet-50 text-violet-700 border-violet-300', dot: 'bg-violet-400' },
 ]

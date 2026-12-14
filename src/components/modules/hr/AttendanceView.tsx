@@ -303,7 +303,7 @@ export function AttendanceView() {
     }
     if (record.checkIn && record.checkOut) {
       return (
-        <Badge variant="outline" className="border-border bg-gray-50 text-gray-700 dark:bg-gray-900 dark:text-gray-300 text-xs">
+        <Badge variant="outline" className="border-border bg-muted/40 text-muted-foreground text-xs">
           Clocked Out
         </Badge>
       )
@@ -347,7 +347,7 @@ export function AttendanceView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             {isToday ? "Today's Attendance" : `Attendance — ${formatDate(dateStr)}`}
           </h1>
           <p className="text-xs text-muted-foreground">

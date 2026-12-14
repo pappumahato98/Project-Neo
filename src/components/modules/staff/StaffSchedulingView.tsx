@@ -31,14 +31,14 @@ interface ShiftAssignment {
 const shiftColors: Record<string, { bg: string; text: string }> = {
   Morning: { bg: 'bg-amber-100', text: 'text-amber-800' },
   Afternoon: { bg: 'bg-sky-100', text: 'text-sky-800' },
-  Night: { bg: 'bg-slate-200', text: 'text-slate-800' },
+  Night: { bg: 'bg-muted', text: 'text-foreground' },
   Split: { bg: 'bg-violet-100', text: 'text-violet-800' },
 }
 
 const shiftIcons: Record<string, React.ReactNode> = {
   Morning: <Sun className="size-4 text-amber-600" />,
   Afternoon: <Sunset className="size-4 text-sky-600" />,
-  Night: <Moon className="size-4 text-slate-600" />,
+  Night: <Moon className="size-4 text-muted-foreground" />,
   Split: <RefreshCw className="size-4 text-violet-600" />,
 }
 
@@ -294,10 +294,10 @@ export function StaffSchedulingView() {
                     )}
                     {night.length > 0 && (
                       <div className={cn('rounded-md p-1.5', shiftColors.Night.bg)}>
-                        <div className="flex items-center gap-1 text-xs font-medium text-slate-800">
+                        <div className="flex items-center gap-1 text-xs font-medium text-foreground">
                           <Moon className="size-3" /> {night.length}
                         </div>
-                        <p className="text-[10px] text-slate-700 mt-0.5">22:00-6:00</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">22:00-6:00</p>
                       </div>
                     )}
                   </div>

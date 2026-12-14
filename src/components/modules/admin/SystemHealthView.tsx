@@ -61,14 +61,14 @@ const STATUS_META: Record<ModuleStatus, { label: string; badge: string; dot: str
   degraded: { label: 'Degraded', badge: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-900', dot: 'bg-amber-500' },
   isolated: { label: 'Isolated', badge: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 border-orange-200 dark:border-orange-900', dot: 'bg-orange-500' },
   down: { label: 'Down', badge: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 border-red-200 dark:border-red-900', dot: 'bg-red-500' },
-  idle: { label: 'Idle', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-border', dot: 'bg-slate-400' },
+  idle: { label: 'Idle', badge: 'bg-muted/40 text-muted-foreground border-border', dot: 'bg-muted-foreground/60' },
 }
 
 const SEVERITY_BADGE: Record<string, string> = {
   critical: 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300 border-red-200 dark:border-red-900',
   high: 'bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 border-orange-200 dark:border-orange-900',
   medium: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border-amber-200 dark:border-amber-900',
-  low: 'bg-slate-100 text-slate-600 dark:bg-slate-900/60 dark:text-slate-400 border-border',
+  low: 'bg-muted/40 text-muted-foreground border-border',
 }
 
 function timeAgo(iso: string | number | null): string {

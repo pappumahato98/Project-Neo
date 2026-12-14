@@ -90,10 +90,10 @@ function PayslipDocument({ data }: { data: PayslipData }) {
     <div id="payslip-print" className="print:p-0">
       {/* Company Header */}
       <div className="text-center mb-6">
-        <h1 className="text-xl font-bold text-gray-800 dark:text-gray-100">Meridian Hotel</h1>
+        <h1 className="text-xl font-bold text-foreground">Meridian Hotel</h1>
         <p className="text-xs text-muted-foreground">Kathmandu, Nepal</p>
         <Separator className="my-3" />
-        <h2 className="text-lg font-semibold text-gray-700 dark:text-gray-200">PAY SLIP</h2>
+        <h2 className="text-lg font-semibold text-foreground">PAY SLIP</h2>
         <p className="text-sm text-muted-foreground">{formatMonthLabel(data.month)}</p>
       </div>
 
@@ -296,7 +296,7 @@ function PayslipDocument({ data }: { data: PayslipData }) {
       </Card>
 
       {/* Footer */}
-      <div className="mt-6 text-center text-[10px] text-muted-foreground print:text-gray-400">
+      <div className="mt-6 text-center text-[10px] text-muted-foreground print:text-muted-foreground">
         <p>This is a computer-generated payslip and does not require a signature.</p>
         <p>Meridian Hotel — Kathmandu, Nepal</p>
       </div>
@@ -338,7 +338,7 @@ export function PayslipView() {
       {/* Header & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Payslip</h1>
+          <h1 className="text-sm font-semibold text-foreground">Payslip</h1>
           <p className="text-xs text-muted-foreground">Generate and view employee payslips</p>
         </div>
         {payslip && (

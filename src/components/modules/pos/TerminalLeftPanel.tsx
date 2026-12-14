@@ -233,8 +233,8 @@ export function TerminalLeftPanel(props: {
               <span className="size-1.5 rounded-full bg-emerald-500" />{counts.available} Free
             </span>
             {counts.dirty > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                <span className="size-1.5 rounded-full bg-zinc-400" />{counts.dirty} Dirty
+              <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                <span className="size-1.5 rounded-full bg-muted-foreground/60" />{counts.dirty} Dirty
               </span>
             )}
           </div>
@@ -288,7 +288,7 @@ export function TerminalLeftPanel(props: {
                               : reserved
                                 ? 'border-amber-200 bg-amber-50/70 hover:border-amber-300 dark:border-amber-900 dark:bg-amber-950/25 dark:hover:border-amber-700'
                                 : dirty
-                                  ? 'border-zinc-200 bg-zinc-50 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-600'
+                                  ? 'border-border bg-muted/40 hover:border-muted-foreground/30'
                                   : 'border-emerald-200 bg-emerald-50/50 hover:border-emerald-300 dark:border-emerald-900 dark:bg-emerald-950/15 dark:hover:border-emerald-700',
                         )}
                       >

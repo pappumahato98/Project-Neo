@@ -1,8 +1,8 @@
 /**
  * Excel Export Utility with branded header styling.
  *
- * Table headers use #149DDD (brand blue) with white text,
- * matching the UI table header color across all modules.
+ * Table headers use #0066FF (brand royal blue — the light-mode --primary
+ * token) with white text, matching the UI table header across all modules.
  *
  * Uses dynamic import() to avoid bundling exceljs in the initial
  * client bundle — it only loads when the user clicks Export.
@@ -15,7 +15,7 @@
  *   )
  */
 
-const HEADER_BG = 'FF149DDD' // #149DDD in ARGB
+const HEADER_BG = 'FF0066FF' // #0066FF (light-mode --primary) in ARGB
 const HEADER_FONT_COLOR = 'FFFFFFFF' // white
 const BORDER_COLOR = 'FFCCCCCC'
 

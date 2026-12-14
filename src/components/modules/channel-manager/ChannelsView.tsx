@@ -58,7 +58,7 @@ export function ChannelsView() {
           sliver at 390px. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Connected Channels</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Connected Channels</h1>
           <p className="text-xs text-muted-foreground">Distribution channel management and connectivity</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

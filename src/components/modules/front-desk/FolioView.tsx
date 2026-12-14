@@ -733,7 +733,7 @@ export function FolioView() {
     <div className="flex flex-col gap-2">
       {/* ─── 1. Module Header ───────────────────────────────────── */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Guest Folio</h2>
+        <h2 className="text-sm font-semibold text-foreground">Guest Folio</h2>
         <p className="text-xs text-muted-foreground">
           Search and manage guest folios, charges, and payments
         </p>

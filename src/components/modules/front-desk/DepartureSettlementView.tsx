@@ -653,7 +653,7 @@ export function DepartureSettlementView() {
           <ArrowLeft className="size-4" />
         </Button>
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Departure Settlement</h2>
+          <h2 className="text-sm font-semibold text-foreground">Departure Settlement</h2>
           <p className="text-xs text-muted-foreground">Manage and settle departing guest accounts</p>
         </div>
       </div>

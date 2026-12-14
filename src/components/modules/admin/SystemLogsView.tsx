@@ -26,7 +26,7 @@ const LEVEL_COLORS: Record<LogLevel, { text: string; bg: string; icon: typeof In
   ERROR: { text: 'text-red-600', bg: 'bg-red-100 dark:bg-red-900/30', icon: AlertCircle },
   WARN: { text: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', icon: AlertTriangle },
   INFO: { text: 'text-sky-600', bg: 'bg-sky-100 dark:bg-sky-900/30', icon: Info },
-  DEBUG: { text: 'text-slate-500', bg: 'bg-slate-100 dark:bg-slate-900/30', icon: Bug },
+  DEBUG: { text: 'text-digital-blue-500', bg: 'bg-muted', icon: Bug },
 }
 
 const MODULES = ['System', 'Auth', 'API', 'Database', 'Cache', 'FrontDesk', 'POS', 'Housekeeping', 'Accounting', 'HR']
@@ -94,8 +94,8 @@ export function SystemLogsView() {
     <div className="space-y-4 p-4 md:p-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-900/30">
-            <Terminal className="size-5 text-slate-600" />
+          <div className="flex size-10 items-center justify-center rounded-xl bg-muted/40">
+            <Terminal className="size-5 text-muted-foreground" />
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">System Logs</h1>
@@ -119,7 +119,7 @@ export function SystemLogsView() {
           const lc = LEVEL_COLORS[level]
           return (
             <Card key={level} className="cursor-pointer" onClick={() => setLevelFilter(levelFilter === level ? 'ALL' : level)}>
-              <CardContent className={cn('p-3', levelFilter === level && 'ring-2 ring-offset-1', level === 'ERROR' && 'ring-red-400', level === 'WARN' && 'ring-amber-400', level === 'INFO' && 'ring-sky-400', level === 'DEBUG' && 'ring-slate-400')}>
+              <CardContent className={cn('p-3', levelFilter === level && 'ring-2 ring-offset-1', level === 'ERROR' && 'ring-red-400', level === 'WARN' && 'ring-amber-400', level === 'INFO' && 'ring-sky-400', level === 'DEBUG' && 'ring-border')}>
                 <div className="flex items-center gap-2">
                   <lc.icon className={cn('size-4', lc.text)} />
                   <div>
@@ -181,17 +181,17 @@ export function SystemLogsView() {
               className="p-8"
             />
           ) : (
-            <div ref={scrollRef} className="max-h-[500px] overflow-y-auto bg-slate-950 rounded-lg">
+            <div ref={scrollRef} className="max-h-[500px] overflow-y-auto bg-digital-blue-950 rounded-lg">
               <div className="p-2 font-mono text-xs">
                 {filteredLogs.map((log, i) => {
                   const lc = LEVEL_COLORS[log.level]
                   return (
-                    <div key={i} className={cn('flex items-start gap-2 py-1 px-2 rounded hover:bg-slate-800/50', log.level === 'ERROR' && 'bg-red-950/30')}>
-                      <span className="shrink-0 text-slate-500">{new Date(log.timestamp).toLocaleTimeString('en', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+                    <div key={i} className={cn('flex items-start gap-2 py-1 px-2 rounded hover:bg-digital-blue-800/50', log.level === 'ERROR' && 'bg-red-950/30')}>
+                      <span className="shrink-0 text-digital-blue-300">{new Date(log.timestamp).toLocaleTimeString('en', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
                       <Badge className={cn('shrink-0 text-[9px] h-4', lc.bg, lc.text, 'border-0')}>
                         {log.level.padEnd(5)}
                       </Badge>
-                      <span className="shrink-0 text-slate-400">[{log.module}]</span>
+                      <span className="shrink-0 text-digital-blue-200">[{log.module}]</span>
                       <span className={cn('flex-1', lc.text)}>{log.message}</span>
                     </div>
                   )

@@ -134,8 +134,8 @@ const DEPARTMENT_COLORS: Record<string, string> = {
   'F&B': 'bg-orange-500',
   'Food & Beverage': 'bg-orange-500',
   'Kitchen': 'bg-amber-500',
-  'Maintenance': 'bg-slate-500',
-  'Engineering': 'bg-slate-500',
+  'Maintenance': 'bg-muted-foreground',
+  'Engineering': 'bg-muted-foreground',
   'Security': 'bg-red-500',
   'HR': 'bg-purple-500',
   'Finance': 'bg-green-500',
@@ -149,22 +149,22 @@ const DEPARTMENT_COLORS: Record<string, string> = {
 }
 
 const DEPT_BAR_COLORS: Record<string, string> = {
-  'Front Office': '#3b82f6',
+  'Front Office': 'var(--primary)',
   'Housekeeping': '#14b8a6',
-  'F&B': '#f97316',
-  'Food & Beverage': '#f97316',
-  'Kitchen': '#f59e0b',
-  'Maintenance': '#64748b',
-  'Engineering': '#64748b',
-  'Security': '#ef4444',
+  'F&B': 'var(--warning)',
+  'Food & Beverage': 'var(--warning)',
+  'Kitchen': 'var(--warning)',
+  'Maintenance': 'var(--muted-foreground)',
+  'Engineering': 'var(--muted-foreground)',
+  'Security': 'var(--destructive)',
   'HR': '#a855f7',
-  'Finance': '#22c55e',
+  'Finance': 'var(--success)',
   'Sales & Marketing': '#ec4899',
-  'IT': '#06b6d4',
-  'Spa': '#f43f5e',
-  'Spa & Wellness': '#f43f5e',
+  'IT': 'var(--info)',
+  'Spa': 'var(--destructive)',
+  'Spa & Wellness': 'var(--destructive)',
   'Laundry': '#84cc16',
-  'Front Desk': '#3b82f6',
+  'Front Desk': 'var(--primary)',
   'Events & Banquet': '#ec4899',
 }
 
@@ -378,7 +378,7 @@ export function HrDashboardView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">HR Dashboard</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">HR Dashboard</h1>
           <p className="text-xs text-muted-foreground">Workforce overview, attendance, recruitment & leave summary</p>
         </div>
         <Button variant="ghost" size="sm" className="h-7 text-[11px] gap-1.5 text-muted-foreground hover:text-foreground" onClick={handleRefresh}>
@@ -705,7 +705,7 @@ export function HrDashboardView() {
                   const barWidth = maxDeptHeadcount > 0
                     ? Math.round((dept.headcount / maxDeptHeadcount) * 100)
                     : 0
-                  const barColor = DEPT_BAR_COLORS[dept.name] || '#6b7280'
+                  const barColor = DEPT_BAR_COLORS[dept.name] || 'var(--muted-foreground)'
                   return (
                     <div key={dept.name} className="flex items-center gap-2">
                       <span className="w-24 text-[10px] text-muted-foreground truncate shrink-0">{dept.name}</span>
@@ -743,7 +743,7 @@ export function HrDashboardView() {
                           <div className="flex items-center gap-1.5">
                             <div
                               className="h-2 w-2 rounded-full shrink-0"
-                              style={{ backgroundColor: DEPT_BAR_COLORS[dept.name] || '#6b7280' }}
+                              style={{ backgroundColor: DEPT_BAR_COLORS[dept.name] || 'var(--muted-foreground)' }}
                             />
                             {dept.name}
                           </div>
@@ -796,7 +796,7 @@ export function HrDashboardView() {
                       const stageMeta = PIPELINE_STAGES.find((s) => s.key === stageKey)
                       return (
                         <div key={pos.id} className="flex items-center gap-2 p-2 rounded-lg bg-muted/50">
-                          <div className={cn('h-2 w-2 rounded-full shrink-0', stageMeta?.color || 'bg-gray-400')} />
+                          <div className={cn('h-2 w-2 rounded-full shrink-0', stageMeta?.color || 'bg-muted-foreground')} />
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-medium truncate">{pos.position}</p>
                             <p className="text-[10px] text-muted-foreground">{pos.department}</p>

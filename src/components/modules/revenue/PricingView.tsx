@@ -140,7 +140,7 @@ export function PricingView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Pricing Rules</h1>
+          <h1 className="text-sm font-semibold text-foreground">Pricing Rules</h1>
           <p className="text-xs text-muted-foreground">
             Rate plans and pricing configuration — changes sync automatically to Operations, POS &amp; Front Desk
           </p>
@@ -231,7 +231,7 @@ export function PricingView() {
                       <Badge variant="outline" className={
                         plan.active
                           ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                          : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
+                          : 'border-border bg-muted/40 text-muted-foreground'
                       }>
                         {plan.active ? 'Active' : 'Inactive'}
                       </Badge>
@@ -271,7 +271,7 @@ export function PricingView() {
                     <Badge variant="outline" className={
                       rule.active
                         ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                        : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
+                        : 'border-border bg-muted/40 text-muted-foreground'
                     }>
                       {rule.active ? 'Active' : 'Inactive'}
                     </Badge>

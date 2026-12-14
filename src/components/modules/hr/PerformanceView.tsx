@@ -98,7 +98,7 @@ function StatusBadge({ status }: { status: string }) {
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
     : status === 'Submitted'
       ? 'bg-amber-100 text-amber-700 border-amber-200'
-      : 'bg-slate-100 text-slate-600 border-border'
+      : 'bg-muted text-muted-foreground border-border'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
 
@@ -300,7 +300,7 @@ export function PerformanceView() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Performance Reviews</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Performance Reviews</h1>
           <p className="text-xs text-muted-foreground">Track, evaluate, and improve employee performance</p>
         </div>
         <Button size="sm" className="h-7 text-[11px] gap-1" onClick={() => setDialogOpen(true)}>
@@ -465,7 +465,7 @@ export function PerformanceView() {
                       <Badge key={status} variant="outline" className={cn('text-[10px]',
                         status === 'Approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                         status === 'Submitted' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                        'bg-slate-50 text-slate-600 border-border'
+                        'bg-muted/40 text-muted-foreground border-border'
                       )}>{count} {status}</Badge>
                     ))}
                   </div>
@@ -548,7 +548,7 @@ export function PerformanceView() {
                       <TableRow key={r.id}>
                         <TableCell className="text-center">
                           {idx === 0 ? <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 text-[10px]">🥇</Badge>
-                            : idx === 1 ? <Badge className="bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200 border-border text-[10px]">🥈</Badge>
+                            : idx === 1 ? <Badge className="bg-secondary text-secondary-foreground border-border text-[10px]">🥈</Badge>
                             : idx === 2 ? <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 text-[10px]">🥉</Badge>
                             : <span className="text-xs text-muted-foreground">#{idx + 1}</span>}
                         </TableCell>

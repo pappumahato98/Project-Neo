@@ -81,7 +81,7 @@ function RatingInput({ value, onChange }: { value: number; onChange: (v: number)
           <Star
             className={cn(
               'h-5 w-5 transition-colors',
-              star <= value ? 'fill-amber-400 text-amber-400' : 'text-gray-300 dark:text-gray-600'
+              star <= value ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'
             )}
           />
         </button>
@@ -222,7 +222,7 @@ export function VendorsView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Vendor Directory</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Vendor Directory</h1>
           <p className="text-xs text-muted-foreground">Suppliers and vendor management</p>
         </div>
         <div className="flex items-center gap-2">
@@ -416,7 +416,7 @@ export function VendorsView() {
                         <Badge variant="outline" className={
                           vendor.status === 'active'
                             ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                            : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400'
+                            : 'border-border bg-muted/40 text-muted-foreground'
                         }>
                           {vendor.status === 'active' ? 'Active' : 'Inactive'}
                         </Badge>

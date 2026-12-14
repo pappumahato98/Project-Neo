@@ -32,7 +32,7 @@ export function HelpModule() {
   return (
     <div className="flex flex-1 flex-col p-4 md:p-6 space-y-2 min-h-0 overflow-y-auto">
       <div>
-        <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Help &amp; Support</h1>
+        <h1 className="text-sm font-semibold text-foreground">Help &amp; Support</h1>
         <p className="text-xs text-muted-foreground">Resources, guides, and support for Meridian PMS</p>
       </div>
       <Tabs value={defaultTab} onValueChange={setActiveSubModule}>

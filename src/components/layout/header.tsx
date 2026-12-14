@@ -308,11 +308,11 @@ function ShiftDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
           <div className="flex items-center gap-3 rounded-lg bg-muted/50 p-4">
             <div className={cn(
               'flex size-10 items-center justify-center rounded-full',
-              shiftStatus === 'In Progress' ? 'bg-emerald-100 dark:bg-emerald-900' : 'bg-gray-100 dark:bg-gray-800'
+              shiftStatus === 'In Progress' ? 'bg-emerald-100 dark:bg-emerald-900' : 'bg-muted'
             )}>
               <Clock className={cn(
                 'size-5',
-                shiftStatus === 'In Progress' ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500'
+                shiftStatus === 'In Progress' ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'
               )} />
             </div>
             <div>

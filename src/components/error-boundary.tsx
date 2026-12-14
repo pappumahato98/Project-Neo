@@ -57,7 +57,7 @@ export class GlobalErrorBoundary extends React.Component<ErrorBoundaryProps, Err
       if (this.props.fallback) return this.props.fallback
 
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 via-orange-50 to-amber-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 p-4">
+        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-red-50 via-orange-50 to-amber-50 dark:from-digital-blue-950 dark:via-digital-blue-900 dark:to-digital-blue-950 p-4">
           <Card className="w-full max-w-lg">
             <CardHeader className="text-center pb-2">
               <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">

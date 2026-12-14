@@ -35,7 +35,7 @@ const DEFAULT_INTEGRATIONS: Integration[] = [
   { id: 'esewa', name: 'eSewa', category: 'Payment Gateway', icon: CreditCard, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
   { id: 'ime-pay', name: 'IME Pay', category: 'Payment Gateway', icon: CreditCard, color: 'text-sky-600', bg: 'bg-sky-100 dark:bg-sky-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
   { id: 'tally', name: 'Tally ERP', category: 'Accounting', icon: Calculator, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
-  { id: 'swift', name: 'SWIFT Banking', category: 'Accounting', icon: Calculator, color: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
+  { id: 'swift', name: 'SWIFT Banking', category: 'Accounting', icon: Calculator, color: 'text-muted-foreground', bg: 'bg-muted/40', connected: false, syncStatus: 'disconnected', lastSync: null },
   { id: 'twilio', name: 'Twilio', category: 'Communication', icon: MessageSquare, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
   { id: 'sendgrid', name: 'SendGrid', category: 'Communication', icon: MessageSquare, color: 'text-teal-600', bg: 'bg-teal-100 dark:bg-teal-900/30', connected: false, syncStatus: 'disconnected', lastSync: null },
 ]

@@ -60,7 +60,7 @@ const CATEGORY_META: Record<string, { icon: typeof Package; color: string; bg: s
   'Technology': { icon: TrendingUp, color: 'text-indigo-600', bg: 'bg-indigo-100 dark:bg-indigo-950' },
 }
 
-const DEFAULT_CATEGORY_META = { icon: Package, color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-900' }
+const DEFAULT_CATEGORY_META = { icon: Package, color: 'text-muted-foreground', bg: 'bg-muted' }
 
 // ── API helpers ──────────────────────────────────────────────
 function fetchInventory() {
@@ -173,7 +173,7 @@ export function InventoryDashboardView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Inventory Dashboard</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Inventory Dashboard</h1>
           <p className="text-xs text-muted-foreground">Central overview of inventory, stock levels and activity</p>
         </div>
       </div>

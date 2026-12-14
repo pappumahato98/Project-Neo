@@ -79,7 +79,7 @@ export function BookingsView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Channel-Sourced Bookings</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Channel-Sourced Bookings</h1>
           <p className="text-xs text-muted-foreground">Bookings from OTAs and distribution channels</p>
         </div>
         <Badge variant="outline" className="text-[11px]">

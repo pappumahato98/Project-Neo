@@ -138,7 +138,7 @@ const STATUS_WORKFLOW: Record<string, string[]> = {
 
 // ── Status / Priority badge colors ────────────────────────────
 const STATUS_COLORS: Record<string, string> = {
-  draft: 'border-border bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-400',
+  draft: 'border-border bg-muted/40 text-muted-foreground',
   pending: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
   approved: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
   ordered: 'border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-300',
@@ -148,14 +148,14 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 const GRN_STATUS_COLORS: Record<string, string> = {
-  draft: 'border-border bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-400',
+  draft: 'border-border bg-muted/40 text-muted-foreground',
   verified: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
   approved: 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300',
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
   high: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
-  normal: 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400',
+  normal: 'border-border bg-muted/40 text-muted-foreground',
   low: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
 }
 
@@ -494,7 +494,7 @@ export function PurchaseOrdersView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Purchase Orders</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Purchase Orders</h1>
           <p className="text-xs text-muted-foreground">Manage purchase orders, receive goods, and track deliveries</p>
         </div>
         <div className="flex items-center gap-2">

@@ -58,7 +58,7 @@ interface PeriodData {
 // ── Config ───────────────────────────────────────────────────
 const statusColors: Record<string, string> = {
   open: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
-  closed: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-border',
+  closed: 'bg-muted/40 text-muted-foreground border-border',
 }
 
 const typeLabels: Record<string, string> = {
@@ -151,7 +151,7 @@ export function PeriodCloseView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Period Management</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Period Management</h1>
           <p className="text-xs text-muted-foreground">Month-end and year-end period closing</p>
         </div>
         <div className="flex items-center gap-2">
@@ -185,7 +185,7 @@ export function PeriodCloseView() {
           </Card>
           <Card className="p-3">
             <div className="flex items-center gap-2">
-              <div className="rounded-full bg-slate-100 dark:bg-slate-800 p-1.5"><Lock className="h-3.5 w-3.5 text-slate-500" /></div>
+              <div className="rounded-full bg-muted p-1.5"><Lock className="h-3.5 w-3.5 text-muted-foreground" /></div>
               <div className="min-w-0"><p className="text-xs text-muted-foreground truncate">Closed Periods</p><p className="text-sm font-semibold truncate text-muted-foreground">{stats?.closed ?? 0}</p></div>
             </div>
           </Card>

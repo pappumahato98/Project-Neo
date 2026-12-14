@@ -41,7 +41,7 @@ const categoryConfig: Record<string, { icon: React.ReactNode; color: string }> =
   id: { icon: <ShieldCheck className="size-4 text-emerald-600" />, color: 'bg-emerald-100 text-emerald-800' },
   certificate: { icon: <Award className="size-4 text-amber-600" />, color: 'bg-amber-100 text-amber-800' },
   policy: { icon: <StickyNote className="size-4 text-violet-600" />, color: 'bg-violet-100 text-violet-800' },
-  other: { icon: <File className="size-4 text-slate-600" />, color: 'bg-slate-100 text-slate-800' },
+  other: { icon: <File className="size-4 text-muted-foreground" />, color: 'bg-muted text-foreground' },
 }
 
 // Mock data

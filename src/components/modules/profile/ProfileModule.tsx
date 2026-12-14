@@ -172,7 +172,7 @@ export function ProfileModule() {
               </AvatarFallback>
             </Avatar>
             <div className="min-w-0">
-              <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
+              <h1 className="text-sm font-semibold text-foreground flex items-center gap-2">
                 <UserCircle className="h-4 w-4 text-violet-600" />
                 My Profile
               </h1>
@@ -1334,7 +1334,7 @@ function DevicesSessionsTab() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <Clock className="h-4 w-4" />
             </div>
             <div>
@@ -1349,21 +1349,21 @@ function DevicesSessionsTab() {
               icon={Clock}
               label="Last Login"
               value={user?.lastLoginAt ? formatDateTime(user.lastLoginAt) : '—'}
-              color="text-slate-600"
+              color="text-muted-foreground"
             />
             <Separator className="ml-12" />
             <InfoRow
               icon={Clock}
               label="Previous Login"
               value={previousLogin ? formatDateTime(previousLogin.createdAt) : '—'}
-              color="text-slate-600"
+              color="text-muted-foreground"
             />
             <Separator className="ml-12" />
             <InfoRow
               icon={MapPin}
               label="Login IP Address"
               value={lastLoginIp || '—'}
-              color="text-slate-600"
+              color="text-muted-foreground"
             />
           </div>
         </CardContent>
@@ -1419,12 +1419,12 @@ function SecurityEventsTab() {
                     <TableRow key={event.id}>
                       <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{formatDateTime(event.createdAt)}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('text-[10px] font-medium', event.type === 'auth_success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : event.type === 'auth_failure' ? 'border-red-200 bg-red-50 text-red-700' : 'border-border bg-slate-50 text-slate-700')}>
+                        <Badge variant="outline" className={cn('text-[10px] font-medium', event.type === 'auth_success' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : event.type === 'auth_failure' ? 'border-red-200 bg-red-50 text-red-700' : 'border-border bg-muted/40 text-muted-foreground')}>
                           {event.type.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('text-[10px]', event.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700' : event.level === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-border bg-slate-50 text-slate-700')}>
+                        <Badge variant="outline" className={cn('text-[10px]', event.level === 'critical' ? 'border-red-200 bg-red-50 text-red-700' : event.level === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-border bg-muted/40 text-muted-foreground')}>
                           {event.level}
                         </Badge>
                       </TableCell>
@@ -1687,10 +1687,10 @@ function PreferencesTab() {
 function getActionColor(action: string) {
   const colors: Record<string, string> = {
     Login: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-    Logout: 'border-border bg-slate-50 text-slate-700',
+    Logout: 'border-border bg-muted/40 text-muted-foreground',
     Create: 'border-blue-200 bg-blue-50 text-blue-700',
     Update: 'border-amber-200 bg-amber-50 text-amber-700',
-    View: 'border-border bg-slate-50 text-slate-700',
+    View: 'border-border bg-muted/40 text-muted-foreground',
     Check: 'border-violet-200 bg-violet-50 text-violet-700',
     Post: 'border-orange-200 bg-orange-50 text-orange-700',
     Assign: 'border-teal-200 bg-teal-50 text-teal-700',
@@ -1702,26 +1702,26 @@ function getActionColor(action: string) {
     Clear: 'border-rose-200 bg-rose-50 text-rose-700',
   }
   const prefix = action.split(' ')[0]
-  return colors[prefix] ?? colors[action] ?? 'border-border bg-slate-50 text-slate-700'
+  return colors[prefix] ?? colors[action] ?? 'border-border bg-muted/40 text-muted-foreground'
 }
 
 function getModuleBadgeColor(module: string) {
   const colors: Record<string, string> = {
-    Auth: 'bg-slate-100 text-slate-700',
+    Auth: 'bg-muted text-muted-foreground',
     Dashboard: 'bg-emerald-100 text-emerald-700',
     'Front Desk': 'bg-blue-100 text-blue-700',
     Accounting: 'bg-purple-100 text-purple-700',
     POS: 'bg-orange-100 text-orange-700',
     Housekeeping: 'bg-green-100 text-green-700',
     'Room Mgmt': 'bg-teal-100 text-teal-700',
-    Settings: 'bg-slate-100 text-slate-700',
+    Settings: 'bg-muted text-muted-foreground',
     Maintenance: 'bg-orange-100 text-orange-700',
     Reports: 'bg-violet-100 text-violet-700',
     Inventory: 'bg-cyan-100 text-cyan-700',
     Operations: 'bg-amber-100 text-amber-700',
     Security: 'bg-rose-100 text-rose-700',
   }
-  return colors[module] ?? 'bg-slate-100 text-slate-700'
+  return colors[module] ?? 'bg-muted text-muted-foreground'
 }
 
 function ActivityLogTab() {
@@ -2230,7 +2230,7 @@ function NotificationsTab() {
                         <Badge variant="outline" className="text-[9px] h-4 px-1">
                           {notif.category}
                         </Badge>
-                        <Badge variant="outline" className={cn('text-[9px] h-4 px-1', notif.severity === 'error' ? 'border-red-200 text-red-600' : notif.severity === 'warning' ? 'border-amber-200 text-amber-600' : notif.severity === 'success' ? 'border-emerald-200 text-emerald-600' : 'border-border text-slate-600')}>
+                        <Badge variant="outline" className={cn('text-[9px] h-4 px-1', notif.severity === 'error' ? 'border-red-200 text-red-600' : notif.severity === 'warning' ? 'border-amber-200 text-amber-600' : notif.severity === 'success' ? 'border-emerald-200 text-emerald-600' : 'border-border text-muted-foreground')}>
                           {notif.severity}
                         </Badge>
                       </div>

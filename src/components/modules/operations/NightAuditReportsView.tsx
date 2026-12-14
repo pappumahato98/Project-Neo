@@ -44,7 +44,7 @@ import {
 } from './night-audit-reports-data'
 import { usePropertyStore } from '@/lib/store'
 
-const NA_HEX = '#f59e0b' // night-audit accent (amber)
+const NA_HEX = 'var(--warning)' // night-audit accent (amber)
 
 const TH = 'whitespace-nowrap px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 const THR = 'whitespace-nowrap px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
@@ -635,7 +635,7 @@ function AuditRunsCard({ runs }: { runs: NAAuditRun[] }) {
 function AuditStatusBadge({ status }: { status: string }) {
   return (
     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
-      NA_AUDIT_STATUS_TONE[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+      NA_AUDIT_STATUS_TONE[status] ?? 'bg-muted text-muted-foreground')}>
       {NA_AUDIT_STATUS_LABEL[status] ?? status}
     </span>
   )

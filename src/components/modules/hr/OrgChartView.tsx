@@ -50,7 +50,7 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
     admin: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
     manager: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
     supervisor: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
-    staff: 'bg-slate-100 text-slate-700 dark:bg-slate-950 dark:text-slate-300',
+    staff: 'bg-muted text-muted-foreground',
   }
   const colorClass = roleColors[person.role] || roleColors.staff
 
@@ -60,7 +60,7 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
         'flex flex-col items-center gap-1.5 p-3 rounded-lg border-2 transition-all',
         isHead
           ? 'border-emerald-300 bg-emerald-50/50 dark:border-emerald-700 dark:bg-emerald-950/20 min-w-[140px]'
-          : 'border-border bg-white dark:bg-slate-900 min-w-[120px]',
+          : 'border-border bg-card min-w-[120px]',
         onClick && 'cursor-pointer hover:shadow-md hover:border-primary/40',
         person.status !== 'active' && 'opacity-50',
       )}
@@ -69,7 +69,7 @@ function PersonCard({ person, isHead, onClick }: { person: Employee; isHead?: bo
       {/* Avatar */}
       <div className={cn(
         'flex h-10 w-10 items-center justify-center rounded-full text-sm font-bold',
-        isHead ? 'bg-emerald-200 text-emerald-800 dark:bg-emerald-800 dark:text-emerald-100' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+        isHead ? 'bg-emerald-200 text-emerald-800 dark:bg-emerald-800 dark:text-emerald-100' : 'bg-secondary text-secondary-foreground',
       )}>
         {initials}
       </div>
@@ -164,7 +164,7 @@ export function OrgChartView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Organization Chart</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Organization Chart</h1>
           <p className="text-xs text-muted-foreground">Visual hierarchy of departments and reporting structure</p>
         </div>
         <div className="flex items-center gap-2">
@@ -275,7 +275,7 @@ export function OrgChartView() {
               <div className="flex flex-col items-center mb-2">
                 <PersonCard person={gm} isHead />
                 {/* Vertical connector line */}
-                <div className="w-0.5 h-6 bg-slate-300 dark:bg-slate-600" />
+                <div className="w-0.5 h-6 bg-border" />
               </div>
             )}
 
@@ -289,7 +289,7 @@ export function OrgChartView() {
                   <div key={dept.name} className="flex flex-col items-center">
                     {/* Horizontal connector from GM */}
                     {gm && (
-                      <div className="w-full h-0.5 bg-slate-300 dark:bg-slate-600 -mt-0.5 mb-2 min-w-[40px]" />
+                      <div className="w-full h-0.5 bg-border -mt-0.5 mb-2 min-w-[40px]" />
                     )}
 
                     {/* Department Head Card */}
@@ -301,8 +301,8 @@ export function OrgChartView() {
                         <PersonCard person={dept.head} isHead />
                       ) : (
                         <div className="flex flex-col items-center gap-1.5 p-3 rounded-xl bg-muted/40 min-w-[140px]">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
-                            <Building2 className="h-5 w-5 text-slate-400" />
+                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                            <Building2 className="h-5 w-5 text-muted-foreground" />
                           </div>
                           <p className="text-xs font-semibold text-center">{dept.name}</p>
                           <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
@@ -326,7 +326,7 @@ export function OrgChartView() {
                     {/* Vertical connector to members */}
                     {isExpanded && members.length > 0 && (
                       <>
-                        <div className="w-0.5 h-4 bg-slate-300 dark:bg-slate-600" />
+                        <div className="w-0.5 h-4 bg-border" />
                         {/* Level 3: Team Members */}
                         <div className="flex flex-wrap justify-center gap-3 max-w-[600px]">
                           {members.map((member) => (
@@ -389,7 +389,7 @@ export function OrgChartView() {
                       <div key={m.id} className="flex items-center gap-2 text-xs">
                         <div className={cn(
                           'flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold',
-                          'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                          'bg-muted text-muted-foreground',
                         )}>
                           {m.firstName[0]}{m.lastName[0]}
                         </div>
@@ -401,7 +401,7 @@ export function OrgChartView() {
                           'text-[9px] px-1 py-0 capitalize',
                           m.role === 'manager' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
                           m.role === 'supervisor' ? 'bg-teal-50 text-teal-700 dark:bg-teal-950 dark:text-teal-300' :
-                          'bg-slate-50 text-slate-700 dark:bg-slate-950 dark:text-slate-300',
+                          'bg-muted/40 text-muted-foreground',
                         )}>
                           {m.role.replace('_', ' ')}
                         </Badge>

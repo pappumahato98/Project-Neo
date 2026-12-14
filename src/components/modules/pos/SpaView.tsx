@@ -45,7 +45,7 @@ function ApptStatusBadge({ status }: { status: SpaAppointment['status'] }) {
   const config: Record<SpaAppointment['status'], { variant: 'default' | 'secondary' | 'outline' | 'destructive'; className: string }> = {
     scheduled: { variant: 'outline', className: 'border-blue-300 text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40' },
     in_progress: { variant: 'default', className: 'bg-emerald-600 hover:bg-emerald-600' },
-    completed: { variant: 'secondary', className: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' },
+    completed: { variant: 'secondary', className: 'bg-muted text-muted-foreground' },
     cancelled: { variant: 'destructive', className: '' },
   }
   const c = config[status]
@@ -109,7 +109,7 @@ function AppointmentCalendar({
                               <div className={`flex h-8 w-8 items-center justify-center rounded-md text-xs font-bold text-white ${
                                 appt.status === 'in_progress' ? 'bg-emerald-500' :
                                 appt.status === 'scheduled' ? 'bg-blue-500' :
-                                appt.status === 'completed' ? 'bg-gray-400' : 'bg-red-500'
+                                appt.status === 'completed' ? 'bg-muted-foreground' : 'bg-red-500'
                               }`}>
                                 {appt.guestName.split(' ').map(n => n[0]).join('')}
                               </div>

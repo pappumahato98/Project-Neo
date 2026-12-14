@@ -520,7 +520,7 @@ export function ArrivalsView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0">
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Today&apos;s Arrivals</h2>
+          <h2 className="text-sm font-semibold text-foreground">Today&apos;s Arrivals</h2>
           <p className="text-xs text-muted-foreground">
             Guest check-ins scheduled for {formatDate(today)}
           </p>

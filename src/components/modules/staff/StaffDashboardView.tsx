@@ -171,11 +171,11 @@ export function StaffDashboardView() {
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={dashboard.departmentBreakdown} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="department" tick={{ fontSize: 11 }} angle={-25} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="count" fill="#0ea5e9" radius={[4, 4, 0, 0]} name="Staff" />
+                  <Bar dataKey="count" fill="var(--info)" radius={[4, 4, 0, 0]} name="Staff" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -284,7 +284,7 @@ export function StaffDashboardView() {
                       'flex size-8 items-center justify-center rounded-full text-xs font-bold text-white',
                       shift.shift === 'Morning' ? 'bg-amber-500' :
                       shift.shift === 'Afternoon' ? 'bg-sky-500' :
-                      'bg-slate-600'
+                      'bg-digital-blue-900'
                     )}>
                       {shift.name.charAt(0)}
                     </div>

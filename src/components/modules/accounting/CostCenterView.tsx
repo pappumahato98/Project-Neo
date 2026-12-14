@@ -319,7 +319,7 @@ export function CostCenterView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             Cost Centers
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -518,7 +518,7 @@ export function CostCenterView() {
                                 Active
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-xs bg-slate-100 text-slate-600 border-border dark:bg-slate-800 dark:text-slate-300">
+                              <Badge variant="outline" className="text-xs bg-muted/40 text-muted-foreground border-border">
                                 Inactive
                               </Badge>
                             )}
@@ -700,7 +700,7 @@ export function CostCenterView() {
                   onClick={() => setCcActive(!ccActive)}
                   className={cn(
                     'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-                    ccActive ? 'bg-green-500' : 'bg-slate-200 dark:bg-slate-700',
+                    ccActive ? 'bg-green-500' : 'bg-secondary',
                   )}
                 >
                   <span className={cn(

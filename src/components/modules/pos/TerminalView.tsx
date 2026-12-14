@@ -193,7 +193,7 @@ function queueBadge(status: string): { label: string; cls: string } {
 
 const CATEGORY_KEYWORDS: Array<[string, { icon: React.ElementType; tile: string }]> = [
   ['breakfast', { icon: Croissant, tile: 'from-amber-400 to-orange-500' }],
-  ['coffee', { icon: Coffee, tile: 'from-stone-400 to-amber-600' }],
+  ['coffee', { icon: Coffee, tile: 'from-amber-300 to-amber-600' }],
   ['tea', { icon: Coffee, tile: 'from-lime-500 to-emerald-600' }],
   ['bever', { icon: Coffee, tile: 'from-sky-400 to-blue-500' }],
   ['juice', { icon: Coffee, tile: 'from-orange-400 to-rose-500' }],

@@ -981,8 +981,8 @@ export function RoomRatePostingPage() {
                     <p className="font-bold text-emerald-700">{postTarget.postedNights.length}</p>
                   </div>
                   <div className="rounded-md bg-muted/50 py-1.5 px-2">
-                    <p className="text-[10px] text-gray-500 font-medium uppercase">Future</p>
-                    <p className="font-bold text-gray-600">{postTarget.futureNights.length}</p>
+                    <p className="text-[10px] text-muted-foreground font-medium uppercase">Future</p>
+                    <p className="font-bold text-muted-foreground">{postTarget.futureNights.length}</p>
                   </div>
                 </div>
               </div>

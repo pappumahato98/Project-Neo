@@ -115,7 +115,7 @@ function hkStatusBadge(status: string) {
     occupied: { classes: 'bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-900/40 dark:text-sky-300 dark:border-sky-800', label: 'Occupied' },
     out_of_order: { classes: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800', label: 'Out of Order' },
   }
-  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: status }
+  const s = map[status] || { classes: 'bg-muted text-muted-foreground border-border', label: status }
   return <Badge variant="outline" className={cn('text-[11px] font-semibold px-2 py-0', s.classes)}>{s.label}</Badge>
 }
 
@@ -126,10 +126,10 @@ function resStatusBadge(status: string) {
     vacant: { classes: 'bg-violet-100 text-violet-700 border-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:border-violet-800', label: 'Vacant' },
     due_in: { classes: 'bg-cyan-100 text-cyan-700 border-cyan-200 dark:bg-cyan-900/40 dark:text-cyan-300 dark:border-cyan-800', label: 'Due In' },
     confirmed: { classes: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/40 dark:text-teal-300 dark:border-teal-800', label: 'Confirmed' },
-    checked_out: { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: 'Checked Out' },
+    checked_out: { classes: 'bg-muted text-muted-foreground border-border', label: 'Checked Out' },
     no_show: { classes: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800', label: 'No Show' },
   }
-  const s = map[status] || { classes: 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-400', label: status }
+  const s = map[status] || { classes: 'bg-muted text-muted-foreground border-border', label: status }
   return <Badge variant="outline" className={cn('text-[11px] font-semibold px-2 py-0', s.classes)}>{s.label}</Badge>
 }
 
@@ -140,7 +140,7 @@ function PriorityDot({ priority }: { priority: string }) {
     rush: { dot: 'bg-red-500', label: 'Rush' },
     high: { dot: 'bg-orange-500', label: 'High' },
     normal: { dot: 'bg-emerald-500', label: 'Normal' },
-    low: { dot: 'bg-gray-400', label: 'Low' },
+    low: { dot: 'bg-muted-foreground/60', label: 'Low' },
   }
   const c = config[priority] || config.normal
   return (
@@ -173,7 +173,7 @@ function priorityColor(priority: string): string {
     case 'vip': return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-800'
     case 'rush': return 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border-red-200 dark:border-red-800'
     case 'high': return 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 border-orange-200 dark:border-orange-800'
-    default: return 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border-border'
+    default: return 'bg-muted text-muted-foreground border-border'
   }
 }
 

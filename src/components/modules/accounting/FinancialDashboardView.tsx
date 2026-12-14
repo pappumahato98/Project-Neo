@@ -308,7 +308,7 @@ export function FinancialDashboardView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Financial Dashboard</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Financial Dashboard</h1>
           <p className="text-xs text-muted-foreground">Overview of financial position, cash flow, and key metrics</p>
         </div>
         <div className="flex items-center gap-2">
@@ -505,7 +505,7 @@ export function FinancialDashboardView() {
                 <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />Operating</span>
                 <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-blue-500" />Investing</span>
                 <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-purple-500" />Financing</span>
-                <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-slate-400" />Net</span>
+                <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-full bg-muted-foreground/60" />Net</span>
               </div>
               {cashFlowData.months.map((m) => {
                 const operatingPct = Math.max((Math.abs(m.operating) / maxCashFlowAbs) * 100, m.operating !== 0 ? 2 : 0)
@@ -674,8 +674,8 @@ export function FinancialDashboardView() {
       <Card className="p-3">
         <CardHeader className="p-0 pb-2">
           <CardTitle className="text-xs font-semibold flex items-center gap-2">
-            <div className="rounded-full bg-slate-100 dark:bg-slate-800 p-1">
-              <FileText className="h-3 w-3 text-slate-600 dark:text-slate-400" />
+            <div className="rounded-full bg-muted p-1">
+              <FileText className="h-3 w-3 text-muted-foreground" />
             </div>
             Recent Transactions
           </CardTitle>

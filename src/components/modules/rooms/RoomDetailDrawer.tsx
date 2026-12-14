@@ -151,7 +151,7 @@ const STATUS_CONFIG: Record<string, { label: string; dot: string }> = {
   cleaning: { label: 'Cleaning', dot: 'bg-amber-500' },
   inspected: { label: 'Inspected', dot: 'bg-purple-500' },
   out_of_order: { label: 'Out of Order', dot: 'bg-red-500' },
-  on_change: { label: 'On Change', dot: 'bg-gray-400' },
+  on_change: { label: 'On Change', dot: 'bg-muted-foreground/60' },
 }
 
 // Next logical status transitions

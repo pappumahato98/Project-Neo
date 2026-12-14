@@ -91,7 +91,7 @@ interface TdsDeductionData {
 const taxStatusConfig: Record<string, { label: string; className: string }> = {
   draft: {
     label: 'Draft',
-    className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-border',
+    className: 'bg-muted/40 text-muted-foreground border-border',
   },
   filed: {
     label: 'Filed',
@@ -353,7 +353,7 @@ export function TaxManagementView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             Tax Management
           </h1>
           <p className="text-xs text-muted-foreground">

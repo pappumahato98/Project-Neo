@@ -82,7 +82,7 @@ function StatusBadge({ status }: { status: string }) {
   const variant = status === 'Open'
     ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
     : status === 'Closed'
-      ? 'bg-slate-100 text-slate-600 border-border'
+      ? 'bg-muted text-muted-foreground border-border'
       : 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
@@ -259,7 +259,7 @@ export function RecruitmentView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Recruitment</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Recruitment</h1>
           <p className="text-xs text-muted-foreground">Manage job openings and track applicant pipeline</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">

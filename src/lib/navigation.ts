@@ -295,7 +295,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: 'settings',
     label: 'Settings',
     icon: Settings,
-    color: 'text-slate-600',
+    color: 'text-muted-foreground',
   },
 ]
 

@@ -30,7 +30,7 @@ interface FlagsData {
 }
 
 const CATEGORY_COLORS: Record<string, { text: string; bg: string; badge: string }> = {
-  general: { text: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-900/30', badge: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300' },
+  general: { text: 'text-muted-foreground', bg: 'bg-muted/40', badge: 'bg-muted/40 text-muted-foreground' },
   front_desk: { text: 'text-teal-600', bg: 'bg-teal-100 dark:bg-teal-900/30', badge: 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300' },
   pos: { text: 'text-orange-600', bg: 'bg-orange-100 dark:bg-orange-900/30', badge: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300' },
   accounting: { text: 'text-violet-600', bg: 'bg-violet-100 dark:bg-violet-900/30', badge: 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300' },

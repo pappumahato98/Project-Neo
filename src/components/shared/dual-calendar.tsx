@@ -107,7 +107,7 @@ export function DualCalendarDisplay({
           <TooltipTrigger asChild>
             <div className={cn('flex items-center gap-1.5 text-xs cursor-default', className)}>
               {showAD && (
-                <span className="text-slate-600 dark:text-slate-400">
+                <span className="text-muted-foreground">
                   {adDay}/{adMonth}/{adYear}
                 </span>
               )}

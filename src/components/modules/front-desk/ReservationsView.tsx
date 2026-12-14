@@ -1311,7 +1311,7 @@ export function ReservationsView() {
                                   'text-[10px] font-semibold',
                                   res.guest.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
                                   res.guest.vipLevel === 'gold' && 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-                                  res.guest.vipLevel === 'silver' && 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                                  res.guest.vipLevel === 'silver' && 'bg-muted text-foreground',
                                   (!res.guest.vipLevel || res.guest.vipLevel === 'none') && 'bg-muted text-muted-foreground'
                                 )}>
                                   {(res.guest.firstName || '').charAt(0)}{(res.guest.lastName || '').charAt(0)}
@@ -1443,7 +1443,7 @@ export function ReservationsView() {
                           'text-sm font-bold',
                           selectedReservation.guest?.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
                           selectedReservation.guest?.vipLevel === 'gold' && 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-                          selectedReservation.guest?.vipLevel === 'silver' && 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                          selectedReservation.guest?.vipLevel === 'silver' && 'bg-muted text-foreground',
                           (!selectedReservation.guest?.vipLevel || selectedReservation.guest?.vipLevel === 'none') && 'bg-muted text-muted-foreground'
                         )}>
                           {(selectedReservation.guest?.firstName || '').charAt(0)}{(selectedReservation.guest?.lastName || '').charAt(0)}

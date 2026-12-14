@@ -312,7 +312,7 @@ export function RecipeView() {
             <ChefHat className="size-5 text-cyan-700 dark:text-cyan-400" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Recipe / BOM Management</h2>
+            <h2 className="text-sm font-semibold text-foreground tracking-tight">Recipe / BOM Management</h2>
             <p className="text-xs text-muted-foreground">Manage F&amp;B recipes &amp; bill of materials</p>
           </div>
         </div>

@@ -566,7 +566,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                       'text-xs font-bold',
                       isVip && arrival.guest?.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700',
                       isVip && arrival.guest?.vipLevel === 'gold' && 'bg-amber-100 text-amber-700',
-                      isVip && arrival.guest?.vipLevel === 'silver' && 'bg-gray-100 text-gray-700',
+                      isVip && arrival.guest?.vipLevel === 'silver' && 'bg-muted text-foreground',
                       !isVip && 'bg-muted text-muted-foreground'
                     )}>
                       {arrival.guest
@@ -651,7 +651,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                     'text-lg font-bold',
                     guest?.vipLevel === 'platinum' && 'bg-purple-100 text-purple-700',
                     guest?.vipLevel === 'gold' && 'bg-amber-100 text-amber-700',
-                    guest?.vipLevel === 'silver' && 'bg-gray-200 text-gray-600',
+                    guest?.vipLevel === 'silver' && 'bg-secondary text-muted-foreground',
                     (!guest?.vipLevel || guest?.vipLevel === 'none') && 'bg-muted text-muted-foreground'
                   )}>
                     {guest
@@ -961,17 +961,17 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
               <table className="w-full border-collapse text-sm">
                 {/* Header Row */}
                 <thead>
-                  <tr className="bg-gray-100 dark:bg-gray-800/60">
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[40px] whitespace-nowrap">SN</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 w-[70px] whitespace-nowrap">Title</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[140px] whitespace-nowrap">
+                  <tr className="bg-muted">
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground w-[40px] whitespace-nowrap">SN</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground w-[70px] whitespace-nowrap">Title</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[140px] whitespace-nowrap">
                       First Name
                     </th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Last Name</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[120px] whitespace-nowrap">Nationality</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Email</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[160px] whitespace-nowrap">Address</th>
-                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] whitespace-nowrap">Contact No</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[130px] whitespace-nowrap">Last Name</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[120px] whitespace-nowrap">Nationality</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[160px] whitespace-nowrap">Email</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[160px] whitespace-nowrap">Address</th>
+                    <th className="border-b border-border px-2 py-2 text-left text-xs font-semibold text-foreground min-w-[130px] whitespace-nowrap">Contact No</th>
                   </tr>
                 </thead>
                 {/* Data Row */}
@@ -979,7 +979,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   <tr>
                     {/* SN */}
                     <td className="px-2 py-1">
-                      <span className="text-xs font-medium text-gray-500">1</span>
+                      <span className="text-xs font-medium text-muted-foreground">1</span>
                     </td>
                     {/* Title dropdown */}
                     <td className="px-1 py-1">
@@ -1002,7 +1002,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                           value={regFirstName}
                           onChange={(e) => setRegFirstName(e.target.value)}
                           placeholder="First name"
-                          className="h-8 w-full border border-input rounded-sm px-2 pr-7 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                          className="h-8 w-full border border-input rounded-sm px-2 pr-7 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                         />
                         <button
                           type="button"
@@ -1020,7 +1020,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         value={regLastName}
                         onChange={(e) => setRegLastName(e.target.value)}
                         placeholder="Last name"
-                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Nationality dropdown */}
@@ -1043,7 +1043,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         placeholder="Email address"
-                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Address */}
@@ -1053,7 +1053,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
                         placeholder="Street address"
-                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Contact No */}
@@ -1063,7 +1063,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         value={regContactNo}
                         onChange={(e) => setRegContactNo(e.target.value)}
                         placeholder="Phone number"
-                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                        className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                   </tr>
@@ -1103,7 +1103,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regIdNumber}
                   onChange={(e) => setRegIdNumber(e.target.value)}
                   placeholder="Enter ID or passport number"
-                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
             </div>
@@ -1115,7 +1115,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regCity}
                   onChange={(e) => setRegCity(e.target.value)}
                   placeholder="City"
-                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
               <div className="grid gap-1.5">
@@ -1125,7 +1125,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                   value={regCountry}
                   onChange={(e) => setRegCountry(e.target.value)}
                   placeholder="Country"
-                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
+                  className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-card placeholder:text-muted-foreground outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
               </div>
             </div>
@@ -1469,7 +1469,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Guest Check-In</h2>
+          <h2 className="text-sm font-semibold text-foreground">Guest Check-In</h2>
           <p className="text-xs text-muted-foreground">
             {reservationId
               ? 'Process a check-in for the selected reservation'
@@ -1546,7 +1546,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
           <div className="rounded-lg bg-muted/30 p-4 space-y-3">
             {/* Key Card Visual */}
-            <div className="relative mx-auto w-full max-w-[280px] rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 p-4 text-white shadow-lg">
+            <div className="relative mx-auto w-full max-w-[280px] rounded-xl bg-gradient-to-br from-digital-blue-900 to-digital-blue-950 p-4 text-digital-blue-50 shadow-lg">
               <div className="flex items-center justify-between mb-6">
                 <div className="text-xs font-medium tracking-wider opacity-70">MERIDIAN HOTEL</div>
                 <KeyRound className="size-5 opacity-60" />
@@ -1555,7 +1555,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                 <p className="text-lg font-bold tracking-wide">{keyCardRoomNumber}</p>
                 <p className="text-xs opacity-80">{keyCardGuestName}</p>
               </div>
-              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-[10px] opacity-60">
+              <div className="mt-4 pt-3 border-t border-digital-blue-800 flex items-center justify-between text-[10px] opacity-60">
                 <span>Check-out: {keyCardCheckOut}</span>
                 <span className="font-mono">{keyCardRoomNumber}</span>
               </div>

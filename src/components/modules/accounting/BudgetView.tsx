@@ -73,7 +73,7 @@ interface LedgerAccount {
 // ── Status config ────────────────────────────────────────────
 const statusColors: Record<string, string> = {
   Active: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
-  Closed: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-border',
+  Closed: 'bg-muted/40 text-muted-foreground border-border',
   Archived: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-800',
 }
 
@@ -255,7 +255,7 @@ export function BudgetView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Budget Management</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Budget Management</h1>
           <p className="text-xs text-muted-foreground">Track and manage departmental budgets with variance analysis</p>
         </div>
         <div className="flex items-center gap-2">

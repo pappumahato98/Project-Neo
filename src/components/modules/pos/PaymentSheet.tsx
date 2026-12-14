@@ -667,7 +667,7 @@ export function PaymentSheet({
                 </div>
 
                 {/* receipt preview */}
-                <div className="mx-auto max-w-xs rounded-lg border border-dashed border-border bg-white p-4 font-mono text-[11px] leading-relaxed text-gray-900 shadow-sm dark:bg-gray-50">
+                <div className="mx-auto max-w-xs rounded-lg border border-dashed border-border bg-card p-4 font-mono text-[11px] leading-relaxed text-foreground shadow-sm">
                   <ReceiptBody
                     order={order}
                     payments={settledDrafts}
@@ -735,13 +735,13 @@ function ReceiptBody({
     <>
       <div className="text-center">
         <p className="text-sm font-bold tracking-wide">{order.outletName ?? 'Outlet'}</p>
-        <p className="text-[10px] text-gray-500">Meridian Grand Hotel &amp; Spa</p>
+        <p className="text-[10px] text-muted-foreground">Meridian Grand Hotel &amp; Spa</p>
         {/* Bill number FIRST — what the guest and the books reference */}
         <p className="mt-1 text-[12px] font-bold">Bill {billNo ?? `#${order.id.slice(-8).toUpperCase()}`}</p>
-        <p className="text-[10px] text-gray-500">
+        <p className="text-[10px] text-muted-foreground">
           {now.toLocaleDateString()} {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </p>
-        <p className="text-[10px] text-gray-500">
+        <p className="text-[10px] text-muted-foreground">
           {ORDER_TYPE_LABEL[order.orderType] ?? order.orderType}
           {order.tableNumber ? ` · Table ${order.tableNumber}` : ''}
           {order.guestName ? ` · ${order.guestName}` : ''}
@@ -749,7 +749,7 @@ function ReceiptBody({
         {/* customer VAT/PAN — was missing from the settlement receipt
             (user report: fix the missing Vat/Pan no. in bills) */}
         {order.customerPanVat ? (
-          <p className="text-[10px] text-gray-500">PAN/VAT: {order.customerPanVat}</p>
+          <p className="text-[10px] text-muted-foreground">PAN/VAT: {order.customerPanVat}</p>
         ) : null}
       </div>
       <div className="my-2 border-t border-dashed border-border" />
@@ -790,7 +790,7 @@ function ReceiptBody({
         </div>
       )}
       <div className="my-2 border-t border-dashed border-border" />
-      <div className="text-center text-[10px] text-gray-500">
+      <div className="text-center text-[10px] text-muted-foreground">
         <p>Cashier: {cashier ?? order.serverName ?? '—'}</p>
         <p className="mt-1">VAT incl. · Net Rs {net.toFixed(2)}</p>
         <p className="mt-1.5 font-semibold">धन्यवाद — Thank you!</p>

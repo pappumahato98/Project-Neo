@@ -47,7 +47,7 @@ export function DemandCalendarView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Demand Calendar</h1>
+          <h1 className="text-sm font-semibold text-foreground">Demand Calendar</h1>
           <p className="text-xs text-muted-foreground">30-day demand forecast and occupancy projections</p>
         </div>
         <div className="flex items-center gap-2">

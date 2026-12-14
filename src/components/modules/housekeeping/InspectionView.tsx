@@ -212,7 +212,7 @@ function PhotoCaptureSection({
           <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-2">
             <Button
               size="sm"
-              className="gap-1.5 bg-white text-black hover:bg-gray-200"
+              className="gap-1.5 bg-card text-foreground hover:bg-secondary"
               onClick={capturePhoto}
             >
               <Camera className="h-4 w-4" /> Capture
@@ -220,7 +220,7 @@ function PhotoCaptureSection({
             <Button
               size="sm"
               variant="outline"
-              className="gap-1.5 bg-white/90 text-black hover:bg-gray-200 border-border"
+              className="gap-1.5 bg-card/90 text-foreground hover:bg-secondary border-border"
               onClick={stopCamera}
             >
               <X className="h-4 w-4" /> Cancel

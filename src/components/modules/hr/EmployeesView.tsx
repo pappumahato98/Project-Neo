@@ -232,7 +232,7 @@ export function EmployeesView() {
     const variant = status === 'active'
       ? 'bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300'
       : status === 'inactive'
-        ? 'bg-gray-100 text-gray-600 border-border dark:bg-gray-800 dark:text-gray-300'
+        ? 'bg-muted text-muted-foreground border-border'
         : status === 'on_leave'
           ? 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300'
           : 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300'
@@ -246,7 +246,7 @@ export function EmployeesView() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Staff Directory</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Staff Directory</h1>
           <p className="text-xs text-muted-foreground">{employees.length} employees · {filteredEmployees.length} shown</p>
         </div>
         <Button size="sm" className="h-7 text-[11px] gap-1.5" onClick={openCreate}>

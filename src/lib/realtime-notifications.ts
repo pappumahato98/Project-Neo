@@ -51,7 +51,7 @@ export const categoryColorMap: Record<NotificationCategory, string> = {
   inventory: 'bg-amber-500',
   security: 'bg-red-500',
   activity: 'bg-indigo-500',
-  system: 'bg-gray-500',
+  system: 'bg-muted-foreground',
 }
 
 // ─── Store Interface ────────────────────────────────────────────────

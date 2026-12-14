@@ -65,7 +65,7 @@ function StatusBadge({ status }: { status: string }) {
     : status === 'Rejected'
       ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300'
       : status === 'Cancelled'
-        ? 'bg-slate-100 text-slate-600 border-border'
+        ? 'bg-muted text-muted-foreground border-border'
         : 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300'
   return <Badge variant="outline" className={cn('font-medium text-xs', variant)}>{status}</Badge>
 }
@@ -186,7 +186,7 @@ export function ShiftExchangeView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Shift Exchange</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Shift Exchange</h1>
           <p className="text-xs text-muted-foreground">Manage and approve shift exchange requests</p>
         </div>
         <div className="flex items-center gap-2">

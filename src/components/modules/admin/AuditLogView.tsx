@@ -59,7 +59,7 @@ const getActionColor = (action: string) => {
   if (action.includes('delete') || action.includes('deactivate')) return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
   if (action.includes('login') || action.includes('auth')) return 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400'
   if (action.includes('system') || action.includes('security')) return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-  return 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-400'
+  return 'bg-muted/40 text-muted-foreground'
 }
 
 // ── Component ────────────────────────────────────────────────

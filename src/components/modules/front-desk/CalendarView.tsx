@@ -189,7 +189,7 @@ const BLOCK_COLORS: Record<string, string> = {
   arrival_today: 'bg-emerald-50 border-l-emerald-400 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-l-emerald-500',
   checked_in: 'bg-amber-50 border-l-amber-400 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300 dark:border-l-amber-500',
   departure_today: 'bg-rose-50 border-l-rose-400 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300 dark:border-l-rose-500',
-  tentative: 'bg-gray-100 border-l-gray-300 text-gray-500 dark:bg-gray-800/30 dark:text-gray-400 dark:border-l-gray-500',
+  tentative: 'bg-muted/40 border-l-border text-muted-foreground',
 }
 
 const BLOCK_HOVER: Record<string, string> = {
@@ -197,7 +197,7 @@ const BLOCK_HOVER: Record<string, string> = {
   arrival_today: 'hover:bg-emerald-100 dark:hover:bg-emerald-950/50',
   checked_in: 'hover:bg-amber-100 dark:hover:bg-amber-950/50',
   departure_today: 'hover:bg-rose-100 dark:hover:bg-rose-950/50',
-  tentative: 'hover:bg-gray-200 dark:hover:bg-gray-800/50',
+  tentative: 'hover:bg-muted',
 }
 
 // Legend items — clean pill-style dots
@@ -206,7 +206,7 @@ const LEGEND_ITEMS = [
   { key: 'arrival_today', label: 'Arrival', dotClass: 'bg-emerald-400 dark:bg-emerald-500' },
   { key: 'checked_in', label: 'Checked-In', dotClass: 'bg-amber-400 dark:bg-amber-500' },
   { key: 'departure_today', label: 'Departure', dotClass: 'bg-rose-400 dark:bg-rose-500' },
-  { key: 'tentative', label: 'Tentative', dotClass: 'bg-gray-400 dark:bg-gray-500' },
+  { key: 'tentative', label: 'Tentative', dotClass: 'bg-muted-foreground/60' },
 ]
 
 // Move reason options
@@ -1342,38 +1342,38 @@ export function CalendarView() {
     <TooltipProvider delayDuration={300}>
       <div ref={containerRef} className="flex flex-col flex-1 min-h-0 overflow-hidden">
         {/* ─── Header Toolbar (Google Calendar-style) ────────────────── */}
-        <div className="flex items-center justify-between gap-2 px-2 py-1 shrink-0 flex-wrap bg-white dark:bg-gray-950 border-b border-border">
+        <div className="flex items-center justify-between gap-2 px-2 py-1 shrink-0 flex-wrap bg-card border-b border-border">
           {/* Left side: Title */}
           <div className="flex items-center gap-2 shrink-0 min-w-0">
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Reservation Calendar</h2>
+            <h2 className="text-sm font-semibold text-foreground">Reservation Calendar</h2>
           </div>
 
           {/* Center: Navigation pills + View toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2">
             {/* < Today > pill navigation */}
-            <div className="flex items-center bg-gray-100 dark:bg-gray-900 rounded-full p-0.5">
+            <div className="flex items-center bg-muted rounded-full p-0.5">
               <button
                 onClick={goToPrevWeek}
-                className="flex items-center justify-center size-6 rounded-full text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition-colors"
+                className="flex items-center justify-center size-6 rounded-full text-foreground hover:bg-card transition-colors"
               >
                 <ChevronLeft className="size-3.5" />
               </button>
               <button
                 onClick={goToToday}
-                className="px-2 py-0.5 rounded-full text-[11px] font-medium text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-800 transition-colors"
+                className="px-2 py-0.5 rounded-full text-[11px] font-medium text-foreground hover:bg-card transition-colors"
               >
                 Today
               </button>
               <button
                 onClick={goToNextWeek}
-                className="flex items-center justify-center size-6 rounded-full text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition-colors"
+                className="flex items-center justify-center size-6 rounded-full text-foreground hover:bg-card transition-colors"
               >
                 <ChevronRight className="size-3.5" />
               </button>
             </div>
 
             {/* Segmented view toggle: 7 Days | 10 Days */}
-            <div className="flex items-center bg-gray-100 dark:bg-gray-900 rounded-full p-0.5">
+            <div className="flex items-center bg-muted rounded-full p-0.5">
               <button
                 onClick={() => {
                   setViewMode('7days')
@@ -1382,8 +1382,8 @@ export function CalendarView() {
                 className={cn(
                   'px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors',
                   viewMode === '7days'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 7D
@@ -1396,8 +1396,8 @@ export function CalendarView() {
                 className={cn(
                   'px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors',
                   viewMode === '10days'
-                    ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200',
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 10D
@@ -1425,7 +1425,7 @@ export function CalendarView() {
               </Tooltip>
             ) : (
               <Select value={floorFilter} onValueChange={setFloorFilter}>
-                <SelectTrigger className="w-[90px] h-7 text-[11px] border-input bg-gray-50 dark:bg-gray-900 rounded-full">
+                <SelectTrigger className="w-[90px] h-7 text-[11px] border-input bg-muted/40 rounded-full">
                   <SelectValue placeholder="All Floors" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1449,7 +1449,7 @@ export function CalendarView() {
                     'h-7 text-[11px] font-medium rounded-full gap-1',
                     showBSDates
                       ? 'pl-2.5 pr-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-950/50 border border-amber-200 dark:border-amber-800'
-                      : 'px-2.5 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800',
+                      : 'px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted',
                   )}
                   onClick={() => {
                     const updated = { ...preferences.nepaliStandards, dualCalendar: !showBSDates }
@@ -1485,10 +1485,10 @@ export function CalendarView() {
 
         {/* ─── Calendar Grid ────────────────────────────────────────────── */}
         {isLoading ? (
-          <div className="flex-1 min-h-0 bg-white dark:bg-gray-950">
+          <div className="flex-1 min-h-0 bg-card">
             <div className="flex">
               {/* Skeleton room labels */}
-              <div className="shrink-0 bg-white dark:bg-gray-950 border-r border-border" style={{ width: roomColWidth }}>
+              <div className="shrink-0 bg-card border-r border-border" style={{ width: roomColWidth }}>
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="flex items-center gap-2 px-3" style={{ height: ROW_HEIGHT }}>
                     <Skeleton className="size-2.5 rounded-full" />
@@ -1531,20 +1531,20 @@ export function CalendarView() {
             </CardContent>
           </Card>
         ) : (
-          <div className="flex-1 min-h-0 overflow-hidden bg-white dark:bg-gray-950">
+          <div className="flex-1 min-h-0 overflow-hidden bg-card">
             <div
               ref={scrollRef}
               className="overflow-auto h-full"
             >
               <div style={{ width: `${actualGridWidth}px`, minWidth: '100%' }}>
                 {/* ─── Day Column Headers (white, clean) ──────────────────── */}
-                <div className="flex sticky top-0 z-30 bg-white dark:bg-gray-950 border-b border-border">
+                <div className="flex sticky top-0 z-30 bg-card border-b border-border">
                   {/* Corner cell — always fixed at top-left corner */}
                   <div
-                    className="sticky left-0 z-40 bg-white dark:bg-gray-950 border-r border-border shrink-0 flex items-center justify-center"
+                    className="sticky left-0 z-40 bg-card border-r border-border shrink-0 flex items-center justify-center"
                     style={{ width: roomColWidth, height: HEADER_HEIGHT }}
                   >
-                    <span className="text-[10px] sm:text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Room</span>
+                    <span className="text-[10px] sm:text-xs font-semibold text-muted-foreground uppercase tracking-wider">Room</span>
                   </div>
                   {/* Date column headers */}
                   <div className="flex">
@@ -1561,8 +1561,8 @@ export function CalendarView() {
                             <div
                               className={cn(
                                 'relative flex flex-row items-center justify-center gap-1 select-none shrink-0',
-                                'bg-white dark:bg-gray-950',
-                                !isTodayCol && weekend && 'bg-gray-50/80 dark:bg-gray-900/40',
+                                'bg-card',
+                                !isTodayCol && weekend && 'bg-muted/40',
                                 !isTodayCol && isHoliday && HOLIDAY_HEADER_BG,
                               )}
                               style={{ width: dayWidth, height: HEADER_HEIGHT }}
@@ -1586,7 +1586,7 @@ export function CalendarView() {
                                 <span
                                   className={cn(
                                     'text-[11px] font-medium leading-none truncate max-w-full',
-                                    isHoliday ? 'text-orange-600 dark:text-orange-400' : weekend ? 'text-gray-400 dark:text-gray-500' : 'text-gray-500 dark:text-gray-400',
+                                    isHoliday ? 'text-orange-600 dark:text-orange-400' : weekend ? 'text-muted-foreground' : 'text-muted-foreground',
                                   )}
                                 >
                                   {DAY_ABBR_THREE[date.getDay()]} {String(showBSDates && bs ? bs.day : date.getDate()).padStart(2, '0')}{isFirstOfMonth ? ` ${showBSDates && bs ? getNepaliMonthShortEnglish(bs.month) : date.toLocaleDateString('en-US', { month: 'short' })}` : ''}
@@ -1629,7 +1629,7 @@ export function CalendarView() {
                         key={room.id}
                         className={cn(
                           'flex border-b border-border last:border-b-0 shrink-0',
-                          roomIdx % 2 === 0 ? 'bg-white dark:bg-gray-950' : 'bg-gray-50/50 dark:bg-gray-900/20',
+                          roomIdx % 2 === 0 ? 'bg-card' : 'bg-muted/40',
                         )}
                         style={{ height: ROW_HEIGHT }}
                       >
@@ -1638,8 +1638,8 @@ export function CalendarView() {
                           className={cn(
                             'sticky left-0 z-20 border-r border-border shrink-0 flex items-center gap-1.5 sm:gap-2.5 px-1.5 sm:px-3',
                             roomIdx % 2 === 0
-                              ? 'bg-white dark:bg-gray-950'
-                              : 'bg-gray-50 dark:bg-gray-900/50',
+                              ? 'bg-card'
+                              : 'bg-muted/40',
                           )}
                           style={{ width: roomColWidth }}
                         >
@@ -1648,7 +1648,7 @@ export function CalendarView() {
                               <div
                                 className={cn(
                                   'size-2 rounded-full shrink-0',
-                                  ROOM_STATUS_DOT[room.status] || 'bg-gray-400',
+                                  ROOM_STATUS_DOT[room.status] || 'bg-muted-foreground/60',
                                 )}
                               />
                             </TooltipTrigger>
@@ -1657,8 +1657,8 @@ export function CalendarView() {
                             </TooltipContent>
                           </Tooltip>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] sm:text-xs font-bold truncate leading-tight text-gray-800 dark:text-gray-200">#{room.number}</p>
-                            <p className="text-[8px] sm:text-[9px] text-gray-400 dark:text-gray-500 leading-tight truncate">
+                            <p className="text-[10px] sm:text-xs font-bold truncate leading-tight text-foreground">#{room.number}</p>
+                            <p className="text-[8px] sm:text-[9px] text-muted-foreground leading-tight truncate">
                               {room.type.code}{room.wing ? ` · ${room.wing}` : ''} · F{room.floor}
                             </p>
                           </div>
@@ -1719,9 +1719,9 @@ export function CalendarView() {
                                 className={cn(
                                   'relative cursor-pointer group shrink-0',
                                   isTodayCell && 'bg-blue-50/40 dark:bg-blue-950/20',
-                                  !isTodayCell && weekend && 'bg-gray-100/30 dark:bg-gray-900/30',
+                                  !isTodayCell && weekend && 'bg-muted/40',
                                   cellHoliday.isHoliday && !isTodayCell && !weekend && HOLIDAY_CELL_BG,
-                                  !isTodayCell && !weekend && !cellHoliday.isHoliday && roomIdx % 2 !== 0 && 'bg-gray-50/30 dark:bg-gray-900/15',
+                                  !isTodayCell && !weekend && !cellHoliday.isHoliday && roomIdx % 2 !== 0 && 'bg-muted/20',
                                   dragReservation && dragOverRoomId === room.id && dragOverDayIndex === dayIdx && 'bg-blue-50/50 dark:bg-blue-950/20 border-l-2 border-blue-500',
                                 )}
                                 style={{ width: dayWidth, height: ROW_HEIGHT }}
@@ -1736,7 +1736,7 @@ export function CalendarView() {
                                 )}
                                 {/* Empty cell hover "+" indicator */}
                                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                                  <Plus className="size-3 text-gray-300 dark:text-gray-600" />
+                                  <Plus className="size-3 text-muted-foreground/60" />
                                 </div>
                               </div>
                             )
@@ -1845,17 +1845,17 @@ export function CalendarView() {
                 {/* Grid width is handled by CSS flex — no spacer needed */}
 
                 {/* ─── Bottom Legend Bar (clean, light) ────────────────── */}
-                <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-950 border-t border-border text-[10px] shrink-0 sticky bottom-0 z-20">
+                <div className="flex items-center gap-3 px-4 py-2 bg-card border-t border-border text-[10px] shrink-0 sticky bottom-0 z-20">
                   <div className="flex items-center gap-2">
                     {LEGEND_ITEMS.map((item) => (
                       <div key={item.key} className="flex items-center gap-1">
                         <div className={cn('size-2 rounded-full shrink-0', item.dotClass)} />
-                        <span className="text-gray-500 dark:text-gray-400 whitespace-nowrap">{item.label}</span>
+                        <span className="text-muted-foreground whitespace-nowrap">{item.label}</span>
                       </div>
                     ))}
                   </div>
                   <Separator orientation="vertical" className="h-3" />
-                  <span className="text-gray-400 dark:text-gray-500 font-medium">{filteredRooms.length} rooms · {summary.totalReservations} bookings · {summary.arrivals} arr · {summary.departures} dep</span>
+                  <span className="text-muted-foreground font-medium">{filteredRooms.length} rooms · {summary.totalReservations} bookings · {summary.arrivals} arr · {summary.departures} dep</span>
                 </div>
               </div>
             </div>
@@ -2101,7 +2101,7 @@ export function CalendarView() {
                 {/* Guest Section */}
                 <div className="space-y-2.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <div className="flex size-5 items-center justify-center rounded bg-gray-100 dark:bg-gray-800">
+                    <div className="flex size-5 items-center justify-center rounded bg-muted">
                       <User className="size-3" />
                     </div>
                     Guest Information
@@ -2160,7 +2160,7 @@ export function CalendarView() {
                 {/* Stay Details */}
                 <div className="space-y-2.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <div className="flex size-5 items-center justify-center rounded bg-gray-100 dark:bg-gray-800">
+                    <div className="flex size-5 items-center justify-center rounded bg-muted">
                       <BedDouble className="size-3" />
                     </div>
                     Stay Details
@@ -2186,7 +2186,7 @@ export function CalendarView() {
                       if (!rm) return null
                       return (
                         <div className="col-span-2 rounded-lg bg-muted/50 border p-2.5 flex items-center gap-3">
-                          <div className={cn('size-2 rounded-full shrink-0', ROOM_STATUS_DOT[rm.status] || 'bg-gray-400')} />
+                          <div className={cn('size-2 rounded-full shrink-0', ROOM_STATUS_DOT[rm.status] || 'bg-muted-foreground/60')} />
                           <div className="text-xs space-y-0.5">
                             <p className="font-medium">#{rm.number} — {rm.type.name} <span className="text-muted-foreground">({rm.type.code})</span></p>
                             <p className="text-muted-foreground">Floor {rm.floor}{rm.wing ? ` · Wing ${rm.wing}` : ''} · {ROOM_STATUS_LABELS[rm.status] || rm.status}</p>
@@ -2249,7 +2249,7 @@ export function CalendarView() {
                 {/* Extra Details */}
                 <div className="space-y-2.5">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <div className="flex size-5 items-center justify-center rounded bg-gray-100 dark:bg-gray-800">
+                    <div className="flex size-5 items-center justify-center rounded bg-muted">
                       <StickyNote className="size-3" />
                     </div>
                     Additional

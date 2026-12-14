@@ -672,7 +672,7 @@ export function InHouseView() {
     <div className="flex flex-col gap-2">
       {/* Header */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">In-House Guests</h2>
+        <h2 className="text-sm font-semibold text-foreground">In-House Guests</h2>
         <p className="text-xs text-muted-foreground">
           Currently checked-in guests and their folio status
         </p>

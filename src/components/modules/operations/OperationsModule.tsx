@@ -49,7 +49,7 @@ export default function OperationsModule() {
         <div className="sticky top-0 z-20 flex flex-col shrink-0 bg-background/70 backdrop-blur-xl backdrop-saturate-150 supports-[backdrop-filter]:bg-background/50 border-b shadow-sm px-4 md:px-6 pt-3 pb-3">
           {/* Module title — hidden on mobile, visible on sm+ */}
           <div className="hidden sm:flex flex-col gap-0.5 mb-2">
-            <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Operations</h1>
+            <h1 className="text-sm font-semibold text-foreground tracking-tight">Operations</h1>
             <p className="text-xs text-muted-foreground">
               Night audit, day close, cashier shifts, shift handover &amp; night-audit reports
             </p>

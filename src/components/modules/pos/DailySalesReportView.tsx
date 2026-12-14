@@ -460,7 +460,7 @@ function HourlySalesTrend({ hourly }: { hourly: DailyReportData['hourlySales'] }
 }
 
 // ─── Excel Export Helper ──────────────────────────────────────────────
-const HEADER_BG = 'FF149DDD'
+const HEADER_BG = 'FF0066FF' // #0066FF (light-mode --primary) in ARGB
 const HEADER_FONT_COLOR = 'FFFFFFFF'
 const BORDER_COLOR = 'FFCCCCCC'
 

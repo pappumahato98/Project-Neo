@@ -93,7 +93,7 @@ export function CashFlowView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Cash Flow Statement</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Cash Flow Statement</h1>
           <p className="text-xs text-muted-foreground">
             {data ? `Generated ${formatDateTime(data.generatedAt)}` : 'Computing...'}
           </p>
@@ -124,8 +124,8 @@ export function CashFlowView() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <Card className="p-3">
             <div className="flex items-center gap-2">
-              <div className="rounded-full bg-slate-100 dark:bg-slate-800 p-1.5">
-                <Wallet className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />
+              <div className="rounded-full bg-muted p-1.5">
+                <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
               </div>
               <div className="min-w-0">
                 <p className="text-xs text-muted-foreground truncate">Beginning Cash</p>
@@ -248,7 +248,7 @@ export function CashFlowView() {
             <div className="flex items-center gap-3">
               <span className="text-xs text-muted-foreground w-28 shrink-0">Beginning Cash</span>
               <div className="flex-1 h-6 bg-muted rounded relative overflow-hidden">
-                <div className={cn('absolute inset-y-0 left-0 rounded', data.beginningCash >= 0 ? 'bg-slate-300 dark:bg-slate-600' : 'bg-red-300 dark:bg-red-700')}
+                <div className={cn('absolute inset-y-0 left-0 rounded', data.beginningCash >= 0 ? 'bg-muted-foreground/50' : 'bg-red-300 dark:bg-red-700')}
                   style={{ width: `${Math.max(Math.abs(data.beginningCash) / maxAbsAmount * 100, 2)}%` }} />
               </div>
               <span className="text-xs font-medium w-32 text-right shrink-0">{formatNPR(data.beginningCash)}</span>

@@ -156,8 +156,8 @@ const TX_TYPE_COLORS: Record<string, string> = {
   spa: 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300',
   phone: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-300',
   minibar: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-  business_center: 'bg-slate-100 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300',
-  miscellaneous: 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-300',
+  business_center: 'bg-muted text-foreground',
+  miscellaneous: 'bg-muted text-foreground',
 }
 
 const CHARGE_TYPES = [

@@ -172,7 +172,7 @@ export function StockAdjustmentsView() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Stock Adjustments</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Stock Adjustments</h1>
           <p className="text-xs text-muted-foreground">Track stock movements and adjustments</p>
         </div>
         <Button className="gap-1" onClick={() => setCreateOpen(true)}>

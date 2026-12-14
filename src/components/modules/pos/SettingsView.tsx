@@ -53,7 +53,7 @@ const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
   { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
   { id: 'occupied', label: 'Occupied', dot: 'bg-amber-500' },
   { id: 'reserved', label: 'Reserved', dot: 'bg-violet-500' },
-  { id: 'dirty', label: 'Dirty', dot: 'bg-slate-400' },
+  { id: 'dirty', label: 'Dirty', dot: 'bg-muted-foreground/60' },
 ]
 
 function nextBillNo(prefix: string, n: number): string {

@@ -66,7 +66,7 @@ const typeColors: Record<string, string> = {
 const natureColors: Record<string, string> = {
   debit: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
   credit: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  zero: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+  zero: 'bg-muted/40 text-muted-foreground',
 }
 
 export function TrialBalanceView() {
@@ -107,7 +107,7 @@ export function TrialBalanceView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Trial Balance</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Trial Balance</h1>
           <p className="text-xs text-muted-foreground">
             {data ? `Generated ${formatDateShort(data.generatedAt)}` : 'Set date range and click Generate'}
           </p>

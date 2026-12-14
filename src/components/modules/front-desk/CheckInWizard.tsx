@@ -1183,8 +1183,8 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
     <aside className="w-full lg:w-[300px] shrink-0 space-y-3 lg:sticky lg:top-0 lg:self-start">
       {/* Guest Card */}
       <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-slate-700 to-slate-800 dark:from-slate-800 dark:to-slate-900 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Guest</p>
+        <div className="bg-gradient-to-r from-digital-blue-900 to-digital-blue-950 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-digital-blue-50">Guest</p>
         </div>
         <CardContent className="p-3 space-y-2">
           {sidebarGuestName ? (
@@ -1227,8 +1227,8 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
       {/* Room Card */}
       <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-slate-700 to-slate-800 dark:from-slate-800 dark:to-slate-900 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Room</p>
+        <div className="bg-gradient-to-r from-digital-blue-900 to-digital-blue-950 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-digital-blue-50">Room</p>
         </div>
         <CardContent className="p-3 space-y-2">
           {selectedRoom ? (
@@ -1254,8 +1254,8 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
       {/* Stay Info */}
       <Card className="overflow-hidden">
-        <div className="bg-gradient-to-r from-slate-700 to-slate-800 dark:from-slate-800 dark:to-slate-900 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">Stay</p>
+        <div className="bg-gradient-to-r from-digital-blue-900 to-digital-blue-950 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-digital-blue-50">Stay</p>
         </div>
         <CardContent className="p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
@@ -1980,19 +1980,19 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
         {/* Room Key Card Visual */}
         <div className={cn(
           'w-full max-w-sm rounded-2xl overflow-hidden mb-8 shadow-lg transition-all',
-          keyCardIssued ? 'shadow-emerald-500/20' : 'shadow-slate-300/40 dark:shadow-slate-800/40'
+          keyCardIssued ? 'shadow-emerald-500/20' : 'shadow-digital-blue-300/40 dark:shadow-digital-blue-900/40'
         )}>
           <div className={cn(
             'px-5 pt-5 pb-3 transition-colors',
             keyCardIssued
               ? 'bg-gradient-to-br from-emerald-500 to-emerald-600'
-              : 'bg-gradient-to-br from-slate-600 to-slate-800'
+              : 'bg-gradient-to-br from-digital-blue-900 to-digital-blue-950'
           )}>
             <p className="text-[10px] uppercase tracking-[0.2em] text-white/70">Room Key</p>
             <p className="text-3xl font-bold text-white mt-1 tabular-nums">{roomNumber}</p>
             <p className="text-xs text-white/80 mt-0.5">{roomTypeName}</p>
           </div>
-          <div className="px-4 py-3 bg-white dark:bg-card space-y-3">
+          <div className="px-4 py-3 bg-card space-y-3">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-teal-100 dark:bg-teal-900/40 flex items-center justify-center">
                 <User className="w-4 h-4 text-teal-600 dark:text-teal-400" />

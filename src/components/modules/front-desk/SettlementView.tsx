@@ -519,7 +519,7 @@ export function SettlementView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+          <h2 className="text-sm font-semibold text-foreground">
             Settlement
           </h2>
           <p className="text-xs text-muted-foreground">

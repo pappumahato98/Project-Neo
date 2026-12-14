@@ -70,7 +70,7 @@ function VipBadge({ level }: { level: VipLevel }) {
   if (level === 'none') return <span className="text-xs text-muted-foreground">—</span>
 
   const styles: Record<string, string> = {
-    silver: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-border',
+    silver: 'bg-muted text-foreground border-border',
     gold: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700',
     platinum: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300 border-violet-300 dark:border-violet-700',
   }
@@ -260,7 +260,7 @@ export function GuestDirectoryView() {
     <div className="flex flex-col gap-2">
       {/* Header */}
       <div>
-        <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Guest Directory</h2>
+        <h2 className="text-sm font-semibold text-foreground">Guest Directory</h2>
         <p className="text-xs text-muted-foreground">
           {totalGuests} in-house guests · {vipGuests} VIP · Searchable directory
         </p>
@@ -406,7 +406,7 @@ export function GuestDirectoryView() {
                   {/* Guest Header */}
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className={cn('flex size-9 items-center justify-center rounded-full text-sm font-bold shrink-0', isGoldOrPlatinum ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 ring-2 ring-amber-300 dark:ring-amber-700' : isVip ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300' : 'bg-muted text-muted-foreground')}>
+                      <div className={cn('flex size-9 items-center justify-center rounded-full text-sm font-bold shrink-0', isGoldOrPlatinum ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 ring-2 ring-amber-300 dark:ring-amber-700' : isVip ? 'bg-muted text-foreground' : 'bg-muted text-muted-foreground')}>
                         {guest.firstName?.[0] || '?'}{guest.lastName?.[0] || '?'}
                       </div>
                       <div>

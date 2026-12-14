@@ -684,7 +684,7 @@ export function RoomTypesView() {
           {/* Header */}
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold tracking-tight text-gray-700 dark:text-gray-200">Room Types</h2>
+              <h2 className="text-sm font-semibold tracking-tight text-foreground">Room Types</h2>
               <p className="text-xs text-muted-foreground">
                 {roomTypes.length} room type{roomTypes.length !== 1 ? 's' : ''} · {totalRooms} total rooms
               </p>

@@ -51,13 +51,13 @@ interface CoverageGap {
 }
 
 const mockShifts: Shift[] = [
-  { id: '1', name: 'Morning Shift', startTime: '06:00', endTime: '14:00', department: 'Front Desk', color: '#f59e0b', breakMinutes: 30, isTemplate: true },
-  { id: '2', name: 'Afternoon Shift', startTime: '14:00', endTime: '22:00', department: 'Front Desk', color: '#0ea5e9', breakMinutes: 30, isTemplate: true },
-  { id: '3', name: 'Night Shift', startTime: '22:00', endTime: '06:00', department: 'Front Desk', color: '#64748b', breakMinutes: 30, isTemplate: true },
-  { id: '4', name: 'HK Morning', startTime: '07:00', endTime: '15:00', department: 'Housekeeping', color: '#f59e0b', breakMinutes: 45, isTemplate: true },
-  { id: '5', name: 'F&B Lunch', startTime: '10:00', endTime: '18:00', department: 'F&B', color: '#10b981', breakMinutes: 30, isTemplate: true },
-  { id: '6', name: 'F&B Dinner', startTime: '17:00', endTime: '23:00', department: 'F&B', color: '#8b5cf6', breakMinutes: 30, isTemplate: true },
-  { id: '7', name: 'Security Night', startTime: '22:00', endTime: '06:00', department: 'Security', color: '#64748b', breakMinutes: 30, isTemplate: true },
+  { id: '1', name: 'Morning Shift', startTime: '06:00', endTime: '14:00', department: 'Front Desk', color: 'var(--warning)', breakMinutes: 30, isTemplate: true },
+  { id: '2', name: 'Afternoon Shift', startTime: '14:00', endTime: '22:00', department: 'Front Desk', color: 'var(--info)', breakMinutes: 30, isTemplate: true },
+  { id: '3', name: 'Night Shift', startTime: '22:00', endTime: '06:00', department: 'Front Desk', color: 'var(--muted-foreground)', breakMinutes: 30, isTemplate: true },
+  { id: '4', name: 'HK Morning', startTime: '07:00', endTime: '15:00', department: 'Housekeeping', color: 'var(--warning)', breakMinutes: 45, isTemplate: true },
+  { id: '5', name: 'F&B Lunch', startTime: '10:00', endTime: '18:00', department: 'F&B', color: 'var(--success)', breakMinutes: 30, isTemplate: true },
+  { id: '6', name: 'F&B Dinner', startTime: '17:00', endTime: '23:00', department: 'F&B', color: 'var(--chart-5)', breakMinutes: 30, isTemplate: true },
+  { id: '7', name: 'Security Night', startTime: '22:00', endTime: '06:00', department: 'Security', color: 'var(--muted-foreground)', breakMinutes: 30, isTemplate: true },
   { id: '8', name: 'Spa Morning', startTime: '08:00', endTime: '16:00', department: 'Spa', color: '#ec4899', breakMinutes: 30, isTemplate: true },
 ]
 

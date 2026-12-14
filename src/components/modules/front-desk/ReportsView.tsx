@@ -76,12 +76,12 @@ const USER_SCOPED: Set<string> = new Set(['activity-log', 'cashier', 'concierge'
 /** report types that carry the ACTION / category filter */
 const ACTION_SCOPED: Set<string> = new Set(['activity-log', 'concierge'])
 
-const FD_HEX = '#14b8a6' // front-desk accent (teal)
-const CHART_COLORS = ['#14b8a6', '#f97316', '#8b5cf6', '#f59e0b', '#06b6d4', '#f43f5e', '#10b981', '#94a3b8']
+const FD_HEX = 'var(--chart-1)' // front-desk accent (teal)
+const CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-5)', 'var(--warning)', 'var(--info)', 'var(--destructive)', 'var(--success)', 'var(--muted-foreground)']
 
 const PAYMENT_HEX: Record<string, string> = {
-  cash: '#10b981', card: '#14b8a6', bank_transfer: '#06b6d4', cheque: '#8b5cf6',
-  city_ledger: '#f59e0b', voucher: '#f97316', gift_card: '#f43f5e', foreign_currency: '#94a3b8',
+  cash: 'var(--success)', card: 'var(--chart-1)', bank_transfer: 'var(--info)', cheque: 'var(--chart-5)',
+  city_ledger: 'var(--warning)', voucher: 'var(--chart-2)', gift_card: 'var(--destructive)', foreign_currency: 'var(--muted-foreground)',
 }
 
 const TH = 'whitespace-nowrap px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
@@ -504,7 +504,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <Area yAxisId="rev" type="monotone" dataKey="revenue" name="Revenue" stroke={FD_HEX} fill={FD_HEX} fillOpacity={0.12} strokeWidth={2} />
-                      <Line yAxisId="pct" type="monotone" dataKey="occupancyPct" name="Occupancy" stroke="#f97316" strokeWidth={2} dot={false} />
+                      <Line yAxisId="pct" type="monotone" dataKey="occupancyPct" name="Occupancy" stroke="var(--chart-2)" strokeWidth={2} dot={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -529,7 +529,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
                       <Tooltip contentStyle={TIP_STYLE} />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <RBar dataKey="arrivals" name="Arrivals" fill={FD_HEX} radius={[3, 3, 0, 0]} />
-                      <RBar dataKey="departures" name="Departures" fill="#f97316" radius={[3, 3, 0, 0]} />
+                      <RBar dataKey="departures" name="Departures" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -547,7 +547,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
               <CardContent className="space-y-1.5">
                 {t.byStatus.map((s) => (
                   <div key={s.status} className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs">
-                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', FD_STATUS_TONE[s.status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', FD_STATUS_TONE[s.status] ?? 'bg-muted text-muted-foreground')}>
                       {FD_STATUS_LABEL[s.status] ?? s.status}
                     </span>
                     <span className="font-semibold tabular-nums">{s.count}</span>
@@ -569,7 +569,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
                   label: FD_PAYMENT_METHOD_LABEL[p.method] ?? p.method,
                   sub: `${p.count} txn`,
                   amount: p.amount,
-                  color: PAYMENT_HEX[p.method] ?? '#94a3b8',
+                  color: PAYMENT_HEX[p.method] ?? 'var(--muted-foreground)',
                 }))}
               />
             </Card>
@@ -1193,7 +1193,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
                   <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
                     r.method === 'cash' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
                       : r.method === 'card' ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300'
-                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                        : 'bg-muted text-muted-foreground')}>
                     {FD_PAYMENT_METHOD_LABEL[r.method] ?? r.method}
                   </span>
                 </td>
@@ -1265,7 +1265,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
                 <td className={TD + ' font-medium'}>{r.guestName}</td>
                 <td className={TD}>{r.roomNumber ?? '—'}</td>
                 <td className={TD}>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
                     {FD_TXN_TYPE_LABEL[r.transactionType] ?? r.transactionType}
                   </span>
                 </td>
@@ -2048,7 +2048,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
                 <td className={TD}>
                   <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
                     r.status === 'open' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                      : 'bg-muted text-muted-foreground')}>
                     {r.status}
                   </span>
                 </td>
@@ -2193,7 +2193,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
                 </td>
                 <td className={TD}>
                   <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                    FD_CONCIERGE_CATEGORY_TONE[r.category] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    FD_CONCIERGE_CATEGORY_TONE[r.category] ?? 'bg-muted text-muted-foreground')}>
                     {r.category}
                   </span>
                 </td>
@@ -2212,7 +2212,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry }: {
                 </td>
                 <td className={TD}>
                   <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                    FD_CONCIERGE_STATUS_TONE[r.status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    FD_CONCIERGE_STATUS_TONE[r.status] ?? 'bg-muted text-muted-foreground')}>
                     {r.status}
                   </span>
                 </td>
@@ -2497,7 +2497,7 @@ function reportCsv(type: FDReportType, data: FDReportResponse): (string | number
 function StatusBadge({ status }: { status: string }) {
   return (
     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
-      FD_STATUS_TONE[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+      FD_STATUS_TONE[status] ?? 'bg-muted text-muted-foreground')}>
       {FD_STATUS_LABEL[status] ?? status}
     </span>
   )

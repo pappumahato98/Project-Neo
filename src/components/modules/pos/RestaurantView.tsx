@@ -143,7 +143,7 @@ function TableGrid({
     available: { bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-300 dark:border-emerald-700', label: 'Available', dot: 'bg-emerald-500' },
     occupied: { bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-300 dark:border-blue-700', label: 'Occupied', dot: 'bg-blue-500' },
     reserved: { bg: 'bg-amber-50 dark:bg-amber-950/40', border: 'border-amber-300 dark:border-amber-700', label: 'Reserved', dot: 'bg-amber-500' },
-    needs_cleaning: { bg: 'bg-gray-50 dark:bg-gray-900/40', border: 'border-gray-300 dark:border-gray-600', label: 'Needs Cleaning', dot: 'bg-gray-400' },
+    needs_cleaning: { bg: 'bg-muted/40', border: 'border-border', label: 'Needs Cleaning', dot: 'bg-muted-foreground/60' },
   }
 
   return (
@@ -1449,7 +1449,7 @@ export default function RestaurantView() {
               <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Available</span>
               <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-blue-500" /> Occupied</span>
               <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-500" /> Reserved</span>
-              <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-gray-400" /> Cleaning</span>
+              <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-muted-foreground/60" /> Cleaning</span>
             </div>
           </div>
           <TableGrid

@@ -282,9 +282,9 @@ export function BillPrintDialog({
         {/* dvh cap (user request: mobile/tablet fix) — the receipt scroll
             area never exceeds the real viewport minus header/footer/margins,
             so the Print footer below stays on-screen on short viewports */}
-        <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto bg-neutral-100 px-4 pb-4 dark:bg-neutral-900">
+        <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto bg-muted px-4 pb-4">
           {/* ── thermal receipt sheet ── */}
-          <div className="pos-print-sheet mx-auto mt-2 w-full max-w-[320px] bg-white px-4 py-4 font-mono text-[11px] leading-relaxed text-black shadow-sm">
+          <div className="pos-print-sheet mx-auto mt-2 w-full max-w-[320px] bg-card px-4 py-4 font-mono text-[11px] leading-relaxed text-foreground shadow-sm">
             <div className="text-center">
               {settings?.printHeader ? (
                 <pre className="whitespace-pre-wrap font-mono text-[11px]">{settings.printHeader}</pre>
@@ -295,10 +295,10 @@ export function BillPrintDialog({
                 </>
               )}
               <div className="mt-1 text-[10px] uppercase">{order.outletName ?? 'Outlet'}</div>
-              <div className="mt-2 border-t border-dashed border-neutral-400 pt-1 font-bold">{ticketTitle}</div>
+              <div className="mt-2 border-t border-dashed border-border pt-1 font-bold">{ticketTitle}</div>
             </div>
 
-            <div className="mt-2 grid grid-cols-2 gap-x-3 border-y border-dashed border-neutral-400 py-1.5 text-[10px]">
+            <div className="mt-2 grid grid-cols-2 gap-x-3 border-y border-dashed border-border py-1.5 text-[10px]">
               {isKot || isCancel ? (
                 <>
                   <span>Ticket: {ticketNo(settings?.kotPrefix, order.id, kotRoundNo)}</span>
@@ -336,7 +336,7 @@ export function BillPrintDialog({
               <div className="mt-2">
                 <table className="w-full text-[10px]">
                   <thead>
-                    <tr className="border-b border-dashed border-neutral-400">
+                    <tr className="border-b border-dashed border-border">
                       <th className="w-8 py-0.5 text-left">Qty</th>
                       <th className="py-0.5 text-left">Cancelled Item</th>
                     </tr>
@@ -350,7 +350,7 @@ export function BillPrintDialog({
                     ))}
                   </tbody>
                 </table>
-                <div className="mt-2 flex justify-between border-t border-dashed border-neutral-400 pt-1.5 text-[10px] font-bold">
+                <div className="mt-2 flex justify-between border-t border-dashed border-border pt-1.5 text-[10px] font-bold">
                   <span>CANCELLED QTY</span>
                   <span>{cancelValue}</span>
                 </div>
@@ -362,7 +362,7 @@ export function BillPrintDialog({
             ) : (
               <table className="mt-2 w-full text-[10px]">
                 <thead>
-                  <tr className="border-b border-dashed border-neutral-400">
+                  <tr className="border-b border-dashed border-border">
                     <th className="w-8 py-0.5 text-left">{isKot ? 'Qty' : 'Qty'}</th>
                     <th className="py-0.5 text-left">Item</th>
                     {!isKot && <th className="w-14 py-0.5 text-right">Rate</th>}
@@ -396,13 +396,13 @@ export function BillPrintDialog({
 
             {/* totals — bills only */}
             {!isKot && !isCancel && (
-              <div className="mt-2 space-y-0.5 border-t border-dashed border-neutral-400 pt-1.5 text-[10px]">
+              <div className="mt-2 space-y-0.5 border-t border-dashed border-border pt-1.5 text-[10px]">
                 <div className="flex justify-between"><span>Subtotal</span><span>{subtotal.toFixed(2)}</span></div>
                 {discount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{discount.toFixed(2)}</span></div>}
                 {serviceCharge > 0 && <div className="flex justify-between"><span>Service Charge</span><span>{serviceCharge.toFixed(2)}</span></div>}
                 <div className="flex justify-between"><span>VAT</span><span>{tax.toFixed(2)}</span></div>
                 {Math.abs(roundOff) >= 0.01 && <div className="flex justify-between"><span>Round Off</span><span>{roundOff.toFixed(2)}</span></div>}
-                <div className="mt-1 flex justify-between border-t border-neutral-800 pt-1 text-[13px] font-bold">
+                <div className="mt-1 flex justify-between border-t border-border pt-1 text-[13px] font-bold">
                   <span>TOTAL</span><span>Rs {total.toFixed(2)}</span>
                 </div>
                 <div className="mt-1 flex justify-between text-[9px] uppercase">
@@ -412,7 +412,7 @@ export function BillPrintDialog({
               </div>
             )}
 
-            <div className="mt-2 border-t border-dashed border-neutral-400 pt-1.5 text-center text-[9px]">
+            <div className="mt-2 border-t border-dashed border-border pt-1.5 text-center text-[9px]">
               {settings?.printFooter ? (
                 <pre className="whitespace-pre-wrap font-mono text-[9px]">{settings.printFooter}</pre>
               ) : (

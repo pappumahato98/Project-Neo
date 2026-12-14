@@ -318,7 +318,7 @@ export function WaitlistView() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Room Waitlist</h2>
+          <h2 className="text-sm font-semibold text-foreground">Room Waitlist</h2>
           <p className="text-xs text-muted-foreground">
             Manage guests waiting for room availability
           </p>

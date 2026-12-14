@@ -67,9 +67,9 @@ const TIERS = [
     label: 'Silver',
     min: 0,
     max: 5000,
-    color: 'text-gray-600 dark:text-gray-400',
-    bg: 'bg-gray-100 dark:bg-gray-900',
-    progressBg: 'bg-gray-400',
+    color: 'text-muted-foreground',
+    bg: 'bg-muted',
+    progressBg: 'bg-muted-foreground/60',
     icon: Award,
   },
   {
@@ -87,9 +87,9 @@ const TIERS = [
     label: 'Platinum',
     min: 20000,
     max: 50000,
-    color: 'text-slate-700 dark:text-slate-300',
-    bg: 'bg-slate-50 dark:bg-slate-900',
-    progressBg: 'bg-slate-500',
+    color: 'text-foreground',
+    bg: 'bg-muted/40',
+    progressBg: 'bg-muted-foreground/60',
     icon: Crown,
   },
 ]
@@ -238,7 +238,7 @@ export function LoyaltyView() {
         {[
           { label: 'Total Members', value: members.length, icon: Users, color: 'text-foreground' },
           { label: 'Total Points', value: totalPoints.toLocaleString(), icon: Trophy, color: 'text-amber-600' },
-          { label: 'Silver', value: silverCount, icon: Award, color: 'text-gray-600' },
+          { label: 'Silver', value: silverCount, icon: Award, color: 'text-muted-foreground' },
           { label: 'Gold / Platinum', value: `${goldCount} / ${platinumCount}`, icon: Crown, color: 'text-amber-600' },
         ].map((stat) => (
           <Card key={stat.label} className="p-2.5">
@@ -291,7 +291,7 @@ export function LoyaltyView() {
                       <div className={cn(
                         'flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold',
                         idx === 0 && 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-                        idx === 1 && 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300',
+                        idx === 1 && 'bg-muted text-foreground',
                         idx === 2 && 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
                         idx > 2 && 'bg-muted text-muted-foreground',
                       )}>
@@ -452,11 +452,11 @@ export function LoyaltyView() {
 function vipColor(level: string): string {
   switch (level) {
     case 'platinum':
-      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-border'
+      return 'bg-muted text-foreground border-border'
     case 'gold':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-300 dark:border-amber-700'
     case 'silver':
-      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-border'
+      return 'bg-muted text-foreground border-border'
     default:
       return 'bg-muted text-muted-foreground'
   }

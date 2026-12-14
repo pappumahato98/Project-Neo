@@ -192,7 +192,7 @@ export function TrainingView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Training & Development</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Training & Development</h1>
           <p className="text-xs text-muted-foreground">Manage training sessions and employee development programs</p>
         </div>
         <div className="flex items-center gap-2">

@@ -61,11 +61,11 @@ interface Guest extends GuestProfileInput {
 function vipColor(level: string): string {
   switch (level) {
     case 'platinum':
-      return 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-border'
+      return 'bg-muted text-foreground border-border'
     case 'gold':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-300 dark:border-amber-700'
     case 'silver':
-      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-border'
+      return 'bg-muted text-foreground border-border'
     default:
       return 'bg-muted text-muted-foreground border-border'
   }

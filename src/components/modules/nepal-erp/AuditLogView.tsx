@@ -80,7 +80,7 @@ const BADGE_STYLES = {
   rose: 'bg-rose-100 text-rose-700 border-rose-200 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800',
   teal: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-400 dark:border-teal-800',
   orange: 'bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-800',
-  slate: 'bg-slate-100 text-slate-700 border-border dark:bg-slate-800 dark:text-slate-300',
+  slate: 'bg-muted text-foreground border-border',
 } as const
 
 /** HTTP method → badge colour */
@@ -249,7 +249,7 @@ export function AuditLogView() {
     <div className="flex flex-col gap-4">
       {/* Header */}
       <div>
-        <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+        <h1 className="text-sm font-semibold text-foreground tracking-tight">
           Compliance Audit Log
         </h1>
         <p className="text-xs text-muted-foreground">

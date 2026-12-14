@@ -102,7 +102,7 @@ const centerColorMap: Record<string, string> = {
   'Laundry': 'bg-sky-500',
   'Business Center': 'bg-orange-500',
   'Parking': 'bg-teal-500',
-  'Other Services': 'bg-slate-400',
+  'Other Services': 'bg-muted-foreground/60',
 }
 
 // ── Period Labels ────────────────────────────────────────────
@@ -471,7 +471,7 @@ export function ProfitCenterView() {
                 </span>
                 <div className="flex-1 h-6 bg-muted rounded-sm overflow-hidden relative">
                   <div
-                    className={cn('h-full rounded-sm transition-all duration-500', centerColorMap[center.name] ?? 'bg-slate-400')}
+                    className={cn('h-full rounded-sm transition-all duration-500', centerColorMap[center.name] ?? 'bg-muted-foreground/60')}
                     style={{ width: `${barWidth}%` }}
                   />
                   <span className="absolute inset-0 flex items-center justify-end pr-2 text-xs font-medium text-foreground">
@@ -679,7 +679,7 @@ export function ProfitCenterView() {
                           <span className="w-10 shrink-0 text-muted-foreground">{m.month}</span>
                           <div className="flex-1 h-4 bg-muted rounded-sm overflow-hidden relative">
                             <div
-                              className={cn('h-full rounded-sm', centerColorMap[selectedCenter.name] ?? 'bg-slate-400')}
+                              className={cn('h-full rounded-sm', centerColorMap[selectedCenter.name] ?? 'bg-muted-foreground/60')}
                               style={{ width: `${barW}%` }}
                             />
                           </div>

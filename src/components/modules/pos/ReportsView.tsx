@@ -87,22 +87,22 @@ const PAYMENT_META: Record<string, { label: string; icon: React.ElementType; col
   wallet_bank: { label: 'Wallet / Bank', icon: Wallet, color: 'bg-cyan-500' },
   credit: { label: 'Credit', icon: NotebookPen, color: 'bg-amber-500' },
   room_charge: { label: 'Room Charge', icon: BedDouble, color: 'bg-violet-500' },
-  other: { label: 'Other', icon: Receipt, color: 'bg-slate-400' },
+  other: { label: 'Other', icon: Receipt, color: 'bg-muted-foreground/60' },
   // legacy paymentStatus keys (pre-payment-ledger orders)
   paid_cash: { label: 'Cash', icon: Banknote, color: 'bg-emerald-500' },
   paid_card: { label: 'Card', icon: CreditCard, color: 'bg-teal-500' },
   refunded: { label: 'Refunded', icon: Receipt, color: 'bg-fuchsia-500' },
-  unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-slate-400' },
+  unpaid: { label: 'Unpaid', icon: Wallet, color: 'bg-muted-foreground/60' },
 }
 
 /** hex twins of PAYMENT_META colors — recharts / inline bar fills can't
  *  consume Tailwind classes */
 const PAYMENT_HEX: Record<string, string> = {
-  cash: '#10b981', card: '#14b8a6', wallet_bank: '#06b6d4',
-  credit: '#f59e0b', room_charge: '#8b5cf6',
+  cash: 'var(--success)', card: 'var(--chart-1)', wallet_bank: 'var(--info)',
+  credit: 'var(--warning)', room_charge: 'var(--chart-5)',
 }
 
-const CHART_COLORS = ['#f97316', '#10b981', '#14b8a6', '#8b5cf6', '#f59e0b', '#06b6d4', '#f43f5e', '#94a3b8']
+const CHART_COLORS = ['#f97316', 'var(--success)', 'var(--chart-1)', '#8b5cf6', 'var(--warning)', 'var(--info)', 'var(--destructive)', 'var(--muted-foreground)']
 
 const TH = 'whitespace-nowrap px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 const THR = 'whitespace-nowrap px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
@@ -864,7 +864,7 @@ function DailyPanel({ pid }: { pid: string | undefined }) {
               <CardHeader className="pb-2"><CardTitle className="text-sm">Payment mix</CardTitle></CardHeader>
               <CardContent className="space-y-2">
                 {data.byPayment.map((p) => {
-                  const meta = PAYMENT_META[p.method] ?? { label: p.method, icon: Wallet, color: 'bg-slate-400' }
+                  const meta = PAYMENT_META[p.method] ?? { label: p.method, icon: Wallet, color: 'bg-muted-foreground/60' }
                   const total = data.byPayment.reduce((s, x) => s + x.amount, 0) || 1
                   return (
                     <div key={p.method}>
@@ -1256,7 +1256,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <Area yAxisId="rev" type="monotone" dataKey="revenue" name="Revenue" stroke="#f97316" fill="#f97316" fillOpacity={0.12} strokeWidth={2} />
-                      <Line yAxisId="cnt" type="monotone" dataKey="orders" name="Orders" stroke="#14b8a6" strokeWidth={2} dot={false} />
+                      <Line yAxisId="cnt" type="monotone" dataKey="orders" name="Orders" stroke="var(--info)" strokeWidth={2} dot={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -1328,7 +1328,7 @@ function OverviewPanel({ data, isLoading, isError, error, onRetry, from, to, onR
                   label: PAYMENT_META[p.method]?.label ?? p.method,
                   sub: `${p.count} txn`,
                   amount: p.amount,
-                  color: PAYMENT_HEX[p.method] ?? '#94a3b8',
+                  color: PAYMENT_HEX[p.method] ?? 'var(--muted-foreground)',
                 }))}
               />
             </Card>
@@ -1736,7 +1736,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
               {[...byMethod.entries()].map(([method, amount]) => {
                 const M = PAYMENT_METHOD_MAP[method]
                 return (
-                  <span key={method} className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', M?.badge ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                  <span key={method} className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', M?.badge ?? 'bg-muted text-muted-foreground')}>
                     {M?.short ?? method}: {fmt(amount)}
                   </span>
                 )
@@ -2131,7 +2131,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
                   <td className={TD}>{r.outletName}</td>
                   <td className={TD + ' font-medium'}>{r.itemName}</td>
                   <td className={TD}>
-                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', cat?.tone ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', cat?.tone ?? 'bg-muted text-muted-foreground')}>
                       {cat?.label ?? r.category}
                     </span>
                   </td>
@@ -2172,7 +2172,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
         Complimentary: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
         'Item Cancel': 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
         'Order Cancel': 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
-        Void: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+        Void: 'bg-secondary text-foreground',
         Refund: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
       }
       return shell(
@@ -2191,7 +2191,7 @@ function ReportTablePanel({ type, data, isLoading, isError, error, onRetry, outl
             {rows.map((r, i) => (
               <tr key={`${r.kind}-${r.reason}-${i}`} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className={TD}>
-                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KIND_STYLE[r.kind] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+                  <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KIND_STYLE[r.kind] ?? 'bg-muted text-muted-foreground')}>
                     {r.kind}
                   </span>
                 </td>
@@ -2741,7 +2741,7 @@ function StatusBadge({ status }: { status: string }) {
   }
   const labels: Record<string, string> = { closed: 'Settled', refunded: 'Refunded', voided: 'Voided', cancelled: 'Cancelled', complimentary: 'Comp' }
   return (
-    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', map[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', map[status] ?? 'bg-muted text-muted-foreground')}>
       {labels[status] ?? status}
     </span>
   )
@@ -2751,7 +2751,7 @@ function StatusBadge({ status }: { status: string }) {
  *  pre-settlement kitchen statuses (open / in progress / ready / served). */
 function KotStatusBadge({ status }: { status: string }) {
   return (
-    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KOT_STATUS_TONE[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', KOT_STATUS_TONE[status] ?? 'bg-muted text-muted-foreground')}>
       {ORDER_STATUS_LABEL[status] ?? status}
     </span>
   )

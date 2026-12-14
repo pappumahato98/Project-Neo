@@ -347,7 +347,7 @@ export function SettlementView({ serverName }: { serverName?: string }) {
                           : null
                         const badgeCls = methodKey
                           ? PAYMENT_METHOD_MAP[methodKey].badge
-                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          : 'bg-muted text-muted-foreground'
                         const canRefund = o.status === 'closed'
                         return (
                           <tr key={o.id} className="border-b border-border/60 transition-colors last:border-0 hover:bg-muted/50">

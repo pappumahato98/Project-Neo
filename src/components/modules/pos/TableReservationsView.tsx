@@ -99,7 +99,7 @@ function slotToHour(slot: string): string {
 const STATUS_CONFIG: Record<Reservation['status'], { label: string; color: string; bg: string; border: string }> = {
   confirmed: { label: 'Confirmed', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-950/40', border: 'border-blue-200 dark:border-blue-800' },
   seated: { label: 'Seated', color: 'text-emerald-700 dark:text-emerald-300', bg: 'bg-emerald-50 dark:bg-emerald-950/40', border: 'border-emerald-200 dark:border-emerald-800' },
-  completed: { label: 'Completed', color: 'text-gray-500 dark:text-gray-400', bg: 'bg-gray-50 dark:bg-gray-900/40', border: 'border-gray-200 dark:border-gray-700' },
+  completed: { label: 'Completed', color: 'text-muted-foreground', bg: 'bg-muted/40', border: 'border-border' },
   no_show: { label: 'No Show', color: 'text-red-700 dark:text-red-300', bg: 'bg-red-50 dark:bg-red-950/40', border: 'border-red-200 dark:border-red-800' },
 }
 
@@ -154,7 +154,7 @@ function ReservationCard({
             <Badge variant="outline" className={`text-[10px] font-bold px-1.5 py-0 ${config.color} ${config.border}`}>
               T-{reservation.tableNumber}
             </Badge>
-            <Badge className={`text-[10px] ${config.color} bg-white dark:bg-gray-900 border ${config.border}`}>
+            <Badge className={`text-[10px] ${config.color} bg-card border ${config.border}`}>
               {config.label}
             </Badge>
           </div>
@@ -178,7 +178,7 @@ function ReservationCard({
         </div>
 
         {reservation.specialRequests && (
-          <div className="rounded-md bg-white dark:bg-gray-900 border border-amber-200 dark:border-amber-800 p-1.5 flex items-start gap-1.5">
+          <div className="rounded-md bg-card border border-amber-200 dark:border-amber-800 p-1.5 flex items-start gap-1.5">
             <MessageSquare className="h-3 w-3 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
             <p className="text-[11px] text-amber-700 dark:text-amber-300">{reservation.specialRequests}</p>
           </div>
@@ -426,7 +426,7 @@ function TimelineView({
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Seated
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-gray-400" /> Completed
+          <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/60" /> Completed
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-red-500" /> No Show

@@ -146,7 +146,7 @@ const ROLE_COLORS: Record<string, string> = {
   gm: 'bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-900/30 dark:text-purple-400',
   manager: 'bg-teal-100 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-400',
   supervisor: 'bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400',
-  staff: 'bg-slate-100 text-slate-600 border-border dark:bg-slate-900/30 dark:text-slate-400',
+  staff: 'bg-muted/40 text-muted-foreground border-border',
 }
 
 const ROLE_BADGE_COLORS: Record<string, string> = {
@@ -154,7 +154,7 @@ const ROLE_BADGE_COLORS: Record<string, string> = {
   gm: 'bg-purple-500 text-white',
   manager: 'bg-teal-500 text-white',
   supervisor: 'bg-amber-500 text-white',
-  staff: 'bg-slate-500 text-white',
+  staff: 'bg-secondary text-secondary-foreground',
 }
 
 const ROLE_DISPLAY: Record<string, string> = {
@@ -624,7 +624,7 @@ export function RolesPermissionsView() {
               </div>
 
               {/* Search + CRUD toggle header row */}
-              <div className="flex items-center justify-between border-b border-border bg-slate-50/50 px-4 py-2 dark:bg-slate-900/30">
+              <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2">
                 <div className="relative w-64">
                   <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
@@ -677,7 +677,7 @@ export function RolesPermissionsView() {
                       <div key={category.name}>
                         {/* Category header row */}
                         <div
-                          className="flex items-center justify-between bg-slate-50/80 px-4 py-2 dark:bg-slate-900/40"
+                          className="flex items-center justify-between bg-muted/40 px-4 py-2"
                         >
                           <button
                             type="button"
@@ -713,7 +713,7 @@ export function RolesPermissionsView() {
                                       className={cn(
                                         'relative flex items-center justify-center w-16 h-6 rounded-md border transition-all',
                                         allOn && 'bg-emerald-500 border-emerald-500',
-                                        allOff && 'bg-slate-100 border-input dark:bg-slate-800',
+                                        allOff && 'bg-muted border-input',
                                         isIndeterminate && 'bg-amber-100 border-amber-300 dark:bg-amber-900/30 dark:border-amber-700',
                                         isAdmin && 'cursor-not-allowed opacity-60',
                                         !isAdmin && 'cursor-pointer hover:opacity-80',
@@ -722,7 +722,7 @@ export function RolesPermissionsView() {
                                       {allOn ? (
                                         <CheckCircle className="size-3.5 text-white" />
                                       ) : allOff ? (
-                                        <XCircle className="size-3.5 text-slate-400" />
+                                        <XCircle className="size-3.5 text-muted-foreground" />
                                       ) : (
                                         <span className="text-[9px] font-medium text-amber-600 dark:text-amber-400">MIX</span>
                                       )}
@@ -751,7 +751,7 @@ export function RolesPermissionsView() {
                               key={feature}
                               className={cn(
                                 'flex items-center justify-between px-4 py-1.5 transition-colors',
-                                'hover:bg-slate-50/50 dark:hover:bg-slate-900/20',
+                                'hover:bg-muted/40',
                                 isOverridden && 'bg-blue-50/30 dark:bg-blue-900/10',
                               )}
                             >
@@ -779,7 +779,7 @@ export function RolesPermissionsView() {
                                             'flex items-center justify-center w-16 h-7 rounded-md border transition-all duration-150',
                                             isOn
                                               ? 'bg-emerald-50 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-700'
-                                              : 'bg-slate-50 border-input dark:bg-slate-800',
+                                              : 'bg-muted border-input',
                                             isAdmin && 'cursor-not-allowed opacity-50',
                                             !isAdmin && 'cursor-pointer hover:scale-105',
                                           )}
@@ -787,7 +787,7 @@ export function RolesPermissionsView() {
                                           {isOn ? (
                                             <CheckCircle className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                                           ) : (
-                                            <XCircle className="size-3.5 text-slate-300 dark:text-slate-600" />
+                                            <XCircle className="size-3.5 text-muted-foreground" />
                                           )}
                                         </button>
                                       </TooltipTrigger>
@@ -819,8 +819,8 @@ export function RolesPermissionsView() {
                   Enabled
                 </span>
                 <span className="flex items-center gap-1">
-                  <span className="inline-flex items-center justify-center size-5 rounded bg-muted dark:bg-slate-800">
-                    <XCircle className="size-3 text-slate-300 dark:text-slate-600" />
+                  <span className="inline-flex items-center justify-center size-5 rounded bg-muted">
+                    <XCircle className="size-3 text-muted-foreground" />
                   </span>
                   Disabled
                 </span>

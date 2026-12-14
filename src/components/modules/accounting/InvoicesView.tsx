@@ -73,7 +73,7 @@ const statusColors: Record<string, string> = {
   Paid: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800',
   'Partially Paid': 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-800',
   Overdue: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-800',
-  Cancelled: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-border',
+  Cancelled: 'bg-muted/40 text-muted-foreground border-border',
 }
 
 const typeLabels: Record<string, string> = {
@@ -244,7 +244,7 @@ export function InvoicesView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Invoices</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Invoices</h1>
           <p className="text-xs text-muted-foreground">Manage sales, purchase, and credit/debit notes</p>
         </div>
         <Button size="sm" className="h-7 text-xs" onClick={() => { resetForm(); setCreateOpen(true) }}>

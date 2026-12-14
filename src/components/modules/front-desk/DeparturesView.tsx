@@ -546,7 +546,7 @@ export function DeparturesView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Today&apos;s Departures</h2>
+          <h2 className="text-sm font-semibold text-foreground">Today&apos;s Departures</h2>
           <p className="text-xs text-muted-foreground">
             {todayCount} scheduled for {formatDate(today)}{overdueCount > 0 && <span className="text-red-600 font-medium"> · {overdueCount} overdue</span>}
           </p>

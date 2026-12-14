@@ -527,7 +527,7 @@ export function CompensationView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             Compensation &amp; Benefits
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -834,7 +834,7 @@ export function CompensationView() {
                                     b.type === 'insurance' ? 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950 dark:border-rose-800 dark:text-rose-300'
                                     : b.type === 'retirement' ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300'
                                     : b.type === 'allowance' ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950 dark:border-emerald-800 dark:text-emerald-300'
-                                    : 'bg-slate-50 border-border text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                                    : 'bg-muted border-border text-muted-foreground',
                                   )}>
                                     {b.type}
                                   </Badge>
@@ -1012,8 +1012,8 @@ export function CompensationView() {
                                     'text-[10px]',
                                     d.type === 'statutory' ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950 dark:border-blue-800 dark:text-blue-300'
                                     : d.type === 'loan' ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950 dark:border-amber-800 dark:text-amber-300'
-                                    : d.type === 'voluntary' ? 'bg-slate-50 border-border text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                                    : 'bg-slate-50 border-border text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                                    : d.type === 'voluntary' ? 'bg-muted border-border text-muted-foreground'
+                                    : 'bg-muted border-border text-muted-foreground',
                                   )}>
                                     {d.type}
                                   </Badge>

@@ -394,7 +394,7 @@ export function LedgerView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             Chart of Accounts & General Ledger
           </h1>
           <p className="text-xs text-muted-foreground">
@@ -617,7 +617,7 @@ export function LedgerView() {
                                           'text-[10px] px-1.5 py-0',
                                           account.active
                                             ? 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300'
-                                            : 'border-border bg-gray-50 text-gray-500 dark:bg-gray-900 dark:text-gray-400',
+                                            : 'border-border bg-muted/40 text-muted-foreground',
                                         )}>
                                           {account.active ? 'Active' : 'Inactive'}
                                         </Badge>

@@ -129,7 +129,7 @@ const AUTO_POST_MODULES = [
   { key: 'payroll', label: 'Payroll', icon: Users, color: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300' },
   { key: 'inventory', label: 'Inventory', icon: Package, color: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
   { key: 'events', label: 'Events', icon: PartyPopper, color: 'bg-pink-100 text-pink-700 dark:bg-pink-950 dark:text-pink-300' },
-  { key: 'night_audit', label: 'Night Audit', icon: Moon, color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
+  { key: 'night_audit', label: 'Night Audit', icon: Moon, color: 'bg-muted/40 text-muted-foreground' },
 ] as const
 
 const VOUCHER_TYPES = [
@@ -194,7 +194,7 @@ function StatusBadge({ status }: { status: string }) {
     voided: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
   }
   return (
-    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize', config[status] || 'bg-gray-100 text-gray-800')}>
+    <span className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize', config[status] || 'bg-muted text-foreground')}>
       {status}
     </span>
   )

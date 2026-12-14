@@ -41,14 +41,14 @@ const STATUS_BADGE: Record<string, string> = {
   open: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   in_progress: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
   ready: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
-  served: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  served: 'bg-muted text-foreground',
   closed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   voided: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
   refunded: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950 dark:text-fuchsia-300',
 }
 
 const PAYMENT_BADGE: Record<string, string> = {
-  unpaid: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  unpaid: 'bg-muted text-muted-foreground',
   paid_cash: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   paid_card: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
   paid_wallet: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300',

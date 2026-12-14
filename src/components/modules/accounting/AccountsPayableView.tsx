@@ -104,7 +104,7 @@ export function AccountsPayableView() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Accounts Payable</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Accounts Payable</h1>
           <p className="text-xs text-muted-foreground">Payables aging analysis with PO and invoice tracking</p>
         </div>
         <div className="flex items-center gap-2">

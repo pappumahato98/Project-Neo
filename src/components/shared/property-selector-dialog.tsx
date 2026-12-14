@@ -66,7 +66,7 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
   const roleLabel = user?.role === 'admin' ? 'Administrator' : user?.role === 'gm' ? 'General Manager' : 'Manager'
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 p-4">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-rose-50 dark:from-digital-blue-950 dark:via-digital-blue-900 dark:to-digital-blue-950 p-4">
       <div className="w-full max-w-lg space-y-6">
         <div className="text-center space-y-3">
           <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-lg shadow-amber-500/25">
@@ -111,7 +111,7 @@ export function PropertySelectorDialog({ onSelect }: PropertySelectorDialogProps
                       <div className="flex items-center gap-2">
                         <h3 className="font-semibold truncate">{property.name}</h3>
                         {wasLastUsed && !isSelected && (
-                          <Badge variant="outline" className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-0 text-[10px] px-1.5 py-0">
+                          <Badge variant="outline" className="bg-muted text-muted-foreground border-0 text-[10px] px-1.5 py-0">
                             Last Used
                           </Badge>
                         )}

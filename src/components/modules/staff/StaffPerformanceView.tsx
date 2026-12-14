@@ -206,7 +206,7 @@ export function StaffPerformanceView() {
                   <div className={cn(
                     'flex size-8 items-center justify-center rounded-full text-sm font-bold',
                     i === 0 ? 'bg-amber-100 text-amber-800' :
-                    i === 1 ? 'bg-slate-200 text-slate-800' :
+                    i === 1 ? 'bg-secondary text-secondary-foreground' :
                     i === 2 ? 'bg-orange-100 text-orange-800' :
                     'bg-muted text-muted-foreground'
                   )}>
@@ -226,7 +226,7 @@ export function StaffPerformanceView() {
                     <p className={cn('text-lg font-bold', getScoreColor(p.overallScore))}>{p.overallScore}</p>
                     <div className="flex items-center gap-0.5">
                       {Array.from({ length: 5 }).map((_, si) => (
-                        <Star key={si} className={cn('size-3', si < Math.round(p.guestRating) ? 'fill-amber-400 text-amber-400' : 'text-slate-200')} />
+                        <Star key={si} className={cn('size-3', si < Math.round(p.guestRating) ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/30')} />
                       ))}
                     </div>
                   </div>
@@ -248,11 +248,11 @@ export function StaffPerformanceView() {
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={deptComparison} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="department" tick={{ fontSize: 11 }} angle={-25} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} domain={[0, 100]} />
                   <Tooltip />
-                  <Bar dataKey="avgScore" fill="#0ea5e9" radius={[4, 4, 0, 0]} name="Avg Score" />
+                  <Bar dataKey="avgScore" fill="var(--info)" radius={[4, 4, 0, 0]} name="Avg Score" />
                 </BarChart>
               </ResponsiveContainer>
             </div>

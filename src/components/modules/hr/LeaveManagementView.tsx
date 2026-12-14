@@ -95,7 +95,7 @@ function LeaveStatusBadge({ status }: { status: LeaveEntry['status'] }) {
     : status === 'Rejected'
       ? 'bg-red-100 text-red-700 border-red-200'
       : status === 'Cancelled'
-        ? 'bg-gray-100 text-gray-600 border-border'
+        ? 'bg-muted text-muted-foreground border-border'
         : 'bg-amber-100 text-amber-700 border-amber-200'
 
   return (
@@ -554,7 +554,7 @@ export function LeaveManagementView() {
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="size-8 text-slate-500 hover:text-slate-700 hover:bg-slate-50"
+                                className="size-8 text-muted-foreground hover:text-foreground hover:bg-muted/50"
                                 onClick={() => cancelMutation.mutate(entry.id)}
                                 disabled={cancelMutation.isPending}
                                 title="Cancel approved leave"

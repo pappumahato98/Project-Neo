@@ -320,7 +320,7 @@ export const RESILIENCE_MODULES: readonly ResilienceModule[] = [
     apiPrefixes: [],
     dbModel: null,
     icon: 'database',
-    accent: { icon: 'text-slate-600', chip: 'bg-slate-100 dark:bg-slate-950/40 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-900', dot: 'bg-slate-500' },
+    accent: { icon: 'text-muted-foreground', chip: 'bg-muted text-foreground border-border', dot: 'bg-muted-foreground' },
     breakerProtected: false,
     degradedMessage: '',
     fixPoints: [
@@ -339,7 +339,7 @@ export const RESILIENCE_MODULES: readonly ResilienceModule[] = [
     apiPrefixes: [],
     dbModel: null,
     icon: 'server',
-    accent: { icon: 'text-zinc-600', chip: 'bg-zinc-100 dark:bg-zinc-950/40 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-900', dot: 'bg-zinc-500' },
+    accent: { icon: 'text-muted-foreground', chip: 'bg-muted text-foreground border-border', dot: 'bg-muted-foreground' },
     breakerProtected: false,
     degradedMessage: '',
     fixPoints: [

@@ -55,11 +55,11 @@ const STATUS_COLORS: Record<string, string> = {
   vacant_clean: 'bg-green-500',
   occupied: 'bg-red-500',
   vacant_dirty: 'bg-yellow-500',
-  out_of_order: 'bg-gray-400',
+  out_of_order: 'bg-muted-foreground/60',
   cleaning: 'bg-amber-500',
   inspected: 'bg-purple-500',
-  on_change: 'bg-gray-300',
-  out_of_inventory: 'bg-gray-200',
+  on_change: 'bg-muted-foreground/40',
+  out_of_inventory: 'bg-muted-foreground/20',
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -157,7 +157,7 @@ function FloorCard({
           <div className="flex flex-wrap gap-1.5">
             {Object.entries(statusCounts).map(([status, count]) => {
               const Icon = STATUS_ICONS[status] || Home
-              const color = STATUS_COLORS[status] || 'bg-gray-300'
+              const color = STATUS_COLORS[status] || 'bg-muted-foreground/40'
               return (
                 <div key={status} className="flex items-center gap-1 rounded-md bg-muted/50 px-2 py-1">
                   <div className={STATUS_COLORS[status] ? '' : ''}>
@@ -202,7 +202,7 @@ function FloorCard({
                     <div
                       className={cn(
                         'size-5 rounded-sm cursor-default transition-opacity hover:opacity-80',
-                        STATUS_COLORS[room.status] || 'bg-gray-300'
+                        STATUS_COLORS[room.status] || 'bg-muted-foreground/40'
                       )}
                     >
                       <span className="sr-only">{room.number}</span>

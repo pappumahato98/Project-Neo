@@ -84,7 +84,7 @@ const PRIORITY_CONFIG: Record<string, { label: string; color: string; bg: string
   low:    { label: 'Low',    color: 'text-emerald-700 dark:text-emerald-400', bg: 'bg-emerald-100 dark:bg-emerald-900/40', barClass: 'bg-emerald-500' },
   medium: { label: 'Medium', color: 'text-amber-700 dark:text-amber-400',     bg: 'bg-amber-100 dark:bg-amber-900/40',     barClass: 'bg-amber-500' },
   high:   { label: 'High',   color: 'text-red-700 dark:text-red-400',         bg: 'bg-red-100 dark:bg-red-900/40',         barClass: 'bg-red-500' },
-  na:     { label: 'N/A',    color: 'text-gray-500 dark:text-gray-400',       bg: 'bg-gray-100 dark:bg-gray-800/40',       barClass: 'bg-gray-400' },
+  na:     { label: 'N/A',    color: 'text-muted-foreground',               bg: 'bg-muted/40',                          barClass: 'bg-muted-foreground/60' },
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: typeof CircleDot; headerBg: string; headerText: string }> = {

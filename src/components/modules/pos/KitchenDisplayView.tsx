@@ -134,7 +134,7 @@ function TicketCard({
               className={`text-[10px] ${
                 urgencyLabel === 'URGENT' ? 'border-red-400 text-red-600 bg-red-50 dark:bg-red-950/40' :
                 urgencyLabel === 'HIGH' ? 'border-amber-400 text-amber-600 bg-amber-50 dark:bg-amber-950/40' :
-                'border-gray-300 text-gray-500'
+                'border-border text-muted-foreground'
               }`}
             >
               {urgencyLabel}

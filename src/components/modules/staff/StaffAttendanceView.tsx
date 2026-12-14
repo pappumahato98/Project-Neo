@@ -283,13 +283,13 @@ export function StaffAttendanceView() {
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={deptSummary} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis dataKey="department" tick={{ fontSize: 10 }} angle={-25} textAnchor="end" height={60} />
                   <YAxis tick={{ fontSize: 12 }} />
                   <Tooltip />
-                  <Bar dataKey="present" stackId="a" fill="#10b981" name="Present" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="late" stackId="a" fill="#f59e0b" name="Late" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="absent" stackId="a" fill="#ef4444" name="Absent" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="present" stackId="a" fill="var(--success)" name="Present" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="late" stackId="a" fill="var(--warning)" name="Late" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="absent" stackId="a" fill="var(--destructive)" name="Absent" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

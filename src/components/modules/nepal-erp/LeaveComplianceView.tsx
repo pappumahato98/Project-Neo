@@ -230,7 +230,7 @@ export function LeaveComplianceView() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">
             Leave &amp; Holidays
           </h1>
           <p className="text-xs text-muted-foreground">

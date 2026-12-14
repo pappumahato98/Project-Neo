@@ -139,7 +139,7 @@ export function DepartmentsView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Departments</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Departments</h1>
           <p className="text-xs text-muted-foreground">Overview of all hotel departments and their staff</p>
         </div>
         <Button onClick={() => setShowAddDialog(true)} className="gap-2">

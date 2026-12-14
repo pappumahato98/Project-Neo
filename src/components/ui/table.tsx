@@ -117,7 +117,10 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
         /* shadow-sm removed (rule 6): per-cell shadows bleed sideways across
            the border-separate cell boundaries, drawing faint VERTICAL seams
            between header cells — the header stays one continuous surface */
-        "bg-[#149DDD] text-white h-11 px-4 text-left align-middle font-semibold tracking-wide text-xs uppercase whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        /* LuxeStay: the header rides the primary token (royal blue) instead
+           of the legacy #149DDD hex — white-on-#149DDD measured only ~2.5:1,
+           while primary-foreground clears 5:1 in BOTH modes */
+        "bg-primary text-primary-foreground h-11 px-4 text-left align-middle font-semibold tracking-wide text-xs uppercase whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props}

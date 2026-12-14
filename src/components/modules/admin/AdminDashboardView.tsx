@@ -403,7 +403,7 @@ export function AdminDashboardView() {
           { label: 'Secrets', icon: ShieldCheck, color: 'text-red-600', bg: 'bg-red-100 dark:bg-red-900/30', sub: 'secrets-management' },
           { label: 'Integrations', icon: Globe, color: 'text-sky-600', bg: 'bg-sky-100 dark:bg-sky-900/30', sub: 'integrations' },
           { label: 'Cache Management', icon: CacheIcon, color: 'text-orange-600', bg: 'bg-orange-100 dark:bg-orange-900/30', sub: 'cache-management' },
-          { label: 'System Logs', icon: Terminal, color: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-900/30', sub: 'system-logs' },
+          { label: 'System Logs', icon: Terminal, color: 'text-muted-foreground', bg: 'bg-muted/40', sub: 'system-logs' },
           { label: 'License', icon: CreditCard, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-900/30', sub: 'license-management' },
         ].map((action) => (
           <Card

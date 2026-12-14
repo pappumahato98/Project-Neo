@@ -140,7 +140,7 @@ export function RateIntelligenceView() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Rate Intelligence</h1>
+          <h1 className="text-sm font-semibold text-foreground">Rate Intelligence</h1>
           <p className="text-xs text-muted-foreground">Competitor rate comparison and market positioning</p>
         </div>
         <Badge variant="outline" className="text-[11px]">
@@ -168,8 +168,8 @@ export function RateIntelligenceView() {
               <p className="text-xs text-muted-foreground">{insight.metric}</p>
               <p className="text-sm font-bold mt-0.5">{insight.value}</p>
               <div className="flex items-center gap-1 mt-1">
-                <TrendingUp className={`h-3 w-3 ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`} />
-                <span className={`text-xs ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-gray-400'}`}>
+                <TrendingUp className={`h-3 w-3 ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-muted-foreground'}`} />
+                <span className={`text-xs ${insight.trend === 'up' ? 'text-green-600' : insight.trend === 'down' ? 'text-red-600' : 'text-muted-foreground'}`}>
                   {insight.trend === 'up' ? 'Trending Up' : insight.trend === 'down' ? 'Below Average' : 'Stable'}
                 </span>
               </div>

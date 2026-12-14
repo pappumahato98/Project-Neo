@@ -143,7 +143,7 @@ const VISIBLE_DAYS = 21
 const RESERVATION_STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   confirmed: { bg: 'bg-teal-700', text: 'text-white', border: 'border-teal-800' },
   checked_in: { bg: 'bg-emerald-700', text: 'text-white', border: 'border-emerald-800' },
-  checked_out: { bg: 'bg-gray-500', text: 'text-gray-100', border: 'border-gray-600' },
+  checked_out: { bg: 'bg-muted/40', text: 'text-muted-foreground', border: 'border-border' },
   cancelled: { bg: 'bg-red-600', text: 'text-white', border: 'border-red-700' },
   no_show: { bg: 'bg-orange-700', text: 'text-white', border: 'border-orange-800' },
 }
@@ -190,7 +190,7 @@ function getStatusColor(status: string) {
 }
 
 function getRoomStatusColor(status: string) {
-  return ROOM_STATUS_COLORS[status] || 'bg-gray-400'
+  return ROOM_STATUS_COLORS[status] || 'bg-muted-foreground/60'
 }
 
 // ─── Component ──────────────────────────────────────────────────────────
@@ -510,7 +510,7 @@ export function ReservationCalendarView() {
         <span className="text-muted-foreground">In-House</span>
       </div>
       <div className="flex items-center gap-1.5">
-        <span className="inline-block w-3 h-3 rounded-sm bg-gray-500" />
+        <span className="inline-block w-3 h-3 rounded-sm bg-muted-foreground/60" />
         <span className="text-muted-foreground">Checked Out</span>
       </div>
       <div className="flex items-center gap-1.5">
@@ -977,7 +977,7 @@ export function ReservationCalendarView() {
                       'text-xs',
                       selectedReservation.status === 'confirmed' && 'bg-teal-100 text-teal-800',
                       selectedReservation.status === 'checked_in' && 'bg-emerald-100 text-emerald-800',
-                      selectedReservation.status === 'checked_out' && 'bg-gray-100 text-gray-800',
+                      selectedReservation.status === 'checked_out' && 'bg-muted text-foreground',
                       selectedReservation.status === 'cancelled' && 'bg-red-100 text-red-800',
                       selectedReservation.status === 'no_show' && 'bg-orange-100 text-orange-800',
                     )}

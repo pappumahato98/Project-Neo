@@ -116,11 +116,11 @@ function SectionHeader({
 }) {
   return (
     <div className="flex items-start gap-3 mb-2">
-      <div className="flex size-7 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0 mt-0.5">
-        <Icon className="size-3.5 text-slate-600 dark:text-slate-400" />
+      <div className="flex size-7 items-center justify-center rounded-lg bg-muted shrink-0 mt-0.5">
+        <Icon className="size-3.5 text-muted-foreground" />
       </div>
       <div>
-        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
     </div>
@@ -140,12 +140,12 @@ function SettingRow({
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
       <div className="flex items-center gap-3 min-w-0">
         {Icon && (
-          <div className="flex size-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 shrink-0">
-            <Icon className="size-4 text-slate-600 dark:text-slate-400" />
+          <div className="flex size-8 items-center justify-center rounded-lg bg-muted shrink-0">
+            <Icon className="size-4 text-muted-foreground" />
           </div>
         )}
         <div className="min-w-0">
-          <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</Label>
+          <Label className="text-sm font-medium text-foreground">{label}</Label>
           {description && (
             <p className="text-xs text-muted-foreground">{description}</p>
           )}
@@ -1678,7 +1678,7 @@ function IntegrationsTab() {
                 key={channel.name}
                 className="flex items-center gap-3 rounded-lg bg-muted/40 p-3"
               >
-                <div className={cn('size-3 rounded-full shrink-0', channel.status === 'connected' ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600')} />
+                <div className={cn('size-3 rounded-full shrink-0', channel.status === 'connected' ? 'bg-emerald-500' : 'bg-muted-foreground/60')} />
                 <div className="flex items-center gap-2 min-w-0">
                   <div className={cn('size-6 rounded flex items-center justify-center text-white text-[8px] font-bold shrink-0', channel.color)}>
                     {channel.name.substring(0, 2).toUpperCase()}
@@ -2387,7 +2387,7 @@ export function SettingsModule() {
           layout bug from the mobile screenshot). */}
       <div className="flex flex-col md:flex-row flex-1 min-h-0 gap-0">
         {/* Left Sidebar — Tab Navigation (scroll only on hover) */}
-        <div className="group hidden md:flex flex-col w-60 shrink-0 bg-muted/40 dark:bg-slate-800/40 self-stretch">
+        <div className="group hidden md:flex flex-col w-60 shrink-0 bg-muted/40 self-stretch">
           <div className="flex-1 overflow-hidden group-hover:overflow-y-auto transition-[overflow] duration-200 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-border/60 group-hover:[&::-webkit-scrollbar-thumb]:bg-border rounded-md">
             <nav className="p-3 space-y-1">
               {SETTINGS_TABS.map((tab) => {
@@ -2400,20 +2400,20 @@ export function SettingsModule() {
                       'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       isActive
                         ? 'bg-primary/10 text-primary font-medium shadow-sm ring-1 ring-primary/20'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-muted/60 dark:hover:bg-slate-700/50 hover:text-slate-900 dark:hover:text-slate-100'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                     )}
                   >
                     <div className={cn(
                       'flex size-8 items-center justify-center rounded-lg shrink-0 transition-colors',
                       isActive
                         ? 'bg-primary/15'
-                        : 'bg-muted dark:bg-slate-700/50'
+                        : 'bg-muted'
                     )}>
-                      <tab.icon className={cn('size-4', isActive ? 'text-primary' : 'text-slate-500 dark:text-slate-400')} />
+                      <tab.icon className={cn('size-4', isActive ? 'text-primary' : 'text-muted-foreground')} />
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm truncate">{tab.label}</p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{tab.description}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{tab.description}</p>
                     </div>
                     {isActive && <ChevronRight className="size-3.5 ml-auto text-primary shrink-0" />}
                   </button>

@@ -101,7 +101,7 @@ const MODULE_COLORS: Record<string, string> = {
 
 function moduleBadgeClass(module: string): string {
   return MODULE_COLORS[module]
-    ?? 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400'
+    ?? 'border-border bg-muted/40 text-muted-foreground'
 }
 
 function formatAgo(iso: string): string {
@@ -126,7 +126,7 @@ function roleBadgeClass(role: string): string {
     case 'gm': return 'border-purple-300 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950/40 dark:text-purple-300'
     case 'manager': return 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300'
     case 'supervisor': return 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300'
-    default: return 'border-border bg-gray-50 text-gray-600 dark:bg-gray-900 dark:text-gray-400'
+    default: return 'border-border bg-muted/40 text-muted-foreground'
   }
 }
 
@@ -193,7 +193,7 @@ export function UserActivityView() {
       {/* ── Header ── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 dark:text-gray-200">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <Activity className="h-4 w-4 text-muted-foreground" />
             User Activity — work records without shifts
           </h2>
@@ -350,7 +350,7 @@ export function UserActivityView() {
                         <span
                           className={cn(
                             'inline-block h-2 w-2 shrink-0 rounded-full',
-                            u.online ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600',
+                            u.online ? 'bg-green-500' : 'bg-muted-foreground/60',
                           )}
                           title={u.online ? 'Active now' : 'Offline'}
                         />

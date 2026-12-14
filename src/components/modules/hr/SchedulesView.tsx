@@ -49,7 +49,7 @@ const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 const SHIFT_CONFIG: Record<ShiftType, { label: string; time: string; color: string; icon: typeof Sun }> = {
   morning: { label: 'Morning', time: '06:00–14:00', color: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800', icon: Sun },
   evening: { label: 'Evening', time: '14:00–22:00', color: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-200 dark:border-orange-800', icon: Coffee },
-  night: { label: 'Night', time: '22:00–06:00', color: 'bg-slate-700 text-white dark:bg-slate-600 dark:text-slate-100 border-border', icon: Moon },
+  night: { label: 'Night', time: '22:00–06:00', color: 'bg-digital-blue-900 text-digital-blue-50 border-digital-blue-800', icon: Moon },
   off: { label: 'Off', time: '—', color: 'bg-muted text-muted-foreground border-muted', icon: Clock },
   leave: { label: 'Leave', time: '—', color: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-200 dark:border-blue-800', icon: Clock },
 }
@@ -355,7 +355,7 @@ export function SchedulesView() {
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Staff Schedules</h1>
+          <h1 className="text-sm font-semibold text-foreground tracking-tight">Staff Schedules</h1>
           <p className="text-xs text-muted-foreground">Weekly shift planning and assignments</p>
         </div>
         <div className="flex items-center gap-2">
@@ -439,8 +439,8 @@ export function SchedulesView() {
         </Card>
         <Card className="p-2.5">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-200 dark:bg-slate-700">
-              <Moon className="h-5 w-5 text-slate-600 dark:text-slate-300" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-secondary">
+              <Moon className="h-5 w-5 text-muted-foreground" />
             </div>
             <div>
               <p className="text-xs text-muted-foreground">Night Shifts</p>

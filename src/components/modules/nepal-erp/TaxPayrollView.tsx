@@ -294,7 +294,7 @@ export function TaxPayrollView() {
     <div className="flex flex-col gap-4">
       {/* Header */}
       <div>
-        <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+        <h1 className="text-sm font-semibold text-foreground tracking-tight">
           Income Tax &amp; Payroll
         </h1>
         <p className="text-xs text-muted-foreground">

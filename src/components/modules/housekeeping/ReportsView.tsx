@@ -597,7 +597,7 @@ function reportCsv(type: HKReportType, data: HKReportResponse): (string | number
 function RoomStatusBadge({ status }: { status: string }) {
   return (
     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold',
-      HK_ROOM_STATUS_TONE[status] ?? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+      HK_ROOM_STATUS_TONE[status] ?? 'bg-muted text-muted-foreground')}>
       {HK_ROOM_STATUS_LABEL[status] ?? status}
     </span>
   )

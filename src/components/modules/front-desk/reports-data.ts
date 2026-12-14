@@ -611,7 +611,7 @@ export const FD_STATUS_LABEL: Record<string, string> = {
 }
 
 export const FD_STATUS_TONE: Record<string, string> = {
-  tentative: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  tentative: 'bg-muted text-muted-foreground',
   confirmed: 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300',
   checked_in: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   checked_out: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300',
@@ -692,7 +692,7 @@ export const FD_CONCIERGE_STATUS_TONE: Record<string, string> = {
   Snoozed: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
   Missed: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
   Completed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-  found: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  found: 'bg-muted text-muted-foreground',
   claimed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
   donated: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
   disposed: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',

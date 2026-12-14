@@ -24,7 +24,7 @@ export function CrmModule() {
     <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4 md:p-6 overflow-y-auto">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200">Guest CRM</h1>
+          <h1 className="text-sm font-semibold text-foreground">Guest CRM</h1>
           <p className="text-xs text-muted-foreground">
             Manage guest &amp; company profiles, loyalty programs, and marketing campaigns
           </p>

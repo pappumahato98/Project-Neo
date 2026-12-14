@@ -259,7 +259,7 @@ export function SystemConfigView() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Settings className="size-4 text-slate-600" />
+              <Settings className="size-4 text-muted-foreground" />
               System Actions
             </CardTitle>
           </CardHeader>
