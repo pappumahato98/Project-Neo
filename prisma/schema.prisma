@@ -127,6 +127,7 @@ model Property {
   orderItems             OrderItem[]
   posPayments            PosPayment[]
   posTables              PosTable[]
+  posFloors              PosFloor[]
   posReservations        PosReservation[]
   posCompanies           PosCompany[]
   posDeliveryPersons    PosDeliveryPerson[]
@@ -134,6 +135,11 @@ model Property {
   wastageLogs            WastageLog[]
   posSetting             PosSetting?
   taxConfigurations      TaxConfiguration[]
+  menus                  Menu[]
+  menuCategories         MenuCategory[]
+  modifierGroups         ModifierGroup[]
+  modifierOptions        ModifierOption[]
+  itemPriceOverrides     ItemPriceOverride[]
   hkTasks                HkTask[]
   hkInspectionAudits     HkInspectionAudit[]
   lostFounds             LostFound[]
@@ -563,6 +569,8 @@ model Outlet {
   orders            PosOrder[]
   recipes           Recipe[]
   tables            PosTable[]
+  floors            PosFloor[]
+  menus             Menu[]
   posReservations   PosReservation[]
   taxConfigurations TaxConfiguration[]
   wastageLogs       WastageLog[]
@@ -604,18 +612,159 @@ model MenuItem {
   allergens String? // JSON array
   sortOrder Int     @default(0)
   recipeId  String? // linked recipe for cost calculation
+  // ── Menu Manager (admin console) ──
+  menuId      String? // menu this item belongs to
+  categoryId  String? // MenuCategory (subcategories via parent chain)
+  sku         String? // stock-keeping unit
+  code        String? // short POS code (e.g. MB-12)
+  description String?
+  imageUrl    String?
+  nameNp      String? // Nepali display name (multilingual menus)
+  spiceLevel  Int     @default(0) // 0 none · 1 mild · 2 medium · 3 hot
+  dietary     String? // JSON array: vegetarian, vegan, gluten_free, halal, jain…
+  nutrition   String? // JSON: {calories, protein, carbs, fat}
+  station     String? // kitchen routing: hot_kitchen | cold_kitchen | bar | grill | bakery
+  prepMinutes Int? // prep time estimate for KDS
+  isCombo     Boolean @default(false) // combo / set menu / buffet / promo
+  comboItems  String? // JSON [{menuItemId, qty}] — combo components
+  schedule    String? // JSON weekly windows [{days:[1..7], from:"HH:MM", to:"HH:MM"}]
+  seasonalFrom String? // MM-DD seasonal availability window
+  seasonalTo   String?
+  isSoldOut   Boolean @default(false) // 86'd today — blocked at the terminal
+  stockTracked Boolean @default(false) // auto-sold-out when recipe stock runs dry
 
   propertyId String      @default("prop-001")
-  property   Property    @relation(fields: [propertyId], references: [id])
+  property   Property     @relation(fields: [propertyId], references: [id])
   outlet     Outlet?     @relation(fields: [outletId], references: [id])
   recipe     Recipe?     @relation(fields: [recipeId], references: [id])
+  menu       Menu?       @relation(fields: [menuId], references: [id])
+  categoryRef MenuCategory? @relation(fields: [categoryId], references: [id])
   orderItems OrderItem[]
+  modifierGroups ModifierGroup[]
+  priceOverrides ItemPriceOverride[]
 
   @@index([propertyId])
   @@index([outletId])
   @@index([category])
   @@index([available])
   @@index([recipeId])
+  @@index([menuId])
+  @@index([categoryId])
+  @@index([isSoldOut])
+}
+
+// ─── MENU MANAGER — menus, categories, modifiers, price overrides ──
+
+// A menu (food, beverage, liquor, tobacco, special…) scoped to one outlet
+// or property-wide (outletId null = centralized template).
+model Menu {
+  id            String    @id @default(cuid())
+  name          String
+  type          String    @default("food") // food | beverage | liquor | tobacco | special
+  description   String?
+  outletId      String? // null = property-wide (centralized)
+  version       Int       @default(1)
+  isActive      Boolean   @default(true)
+  publishedAt   DateTime?
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  schedule      String? // JSON weekly windows (time-based menus)
+  qrSlug        String?  @unique // QR digital-menu slug
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  outlet     Outlet?  @relation(fields: [outletId], references: [id])
+  categories MenuCategory[]
+  items      MenuItem[]
+
+  @@index([propertyId])
+  @@index([outletId])
+  @@index([isActive])
+}
+
+// Category tree — parentId nests subcategories (Starters → Soups → …).
+model MenuCategory {
+  id        String   @id @default(cuid())
+  menuId     String
+  parentId   String?
+  name       String
+  nameNp     String?
+  iconKey    String?
+  sortOrder  Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  menu       Menu      @relation(fields: [menuId], references: [id])
+  parent     MenuCategory?  @relation("MenuCategoryTree", fields: [parentId], references: [id])
+  children   MenuCategory[] @relation("MenuCategoryTree")
+  items      MenuItem[]
+
+  @@index([propertyId, menuId])
+  @@index([parentId])
+}
+
+// Modifier group for a menu item (add-ons, toppings, sizes, spice…).
+// menuItemId null = a shared library group reusable across items.
+model ModifierGroup {
+  id           String  @id @default(cuid())
+  menuItemId   String?
+  name         String
+  nameNp       String?
+  minSelection Int     @default(0)
+  maxSelection Int     @default(1) // 1 = single choice, >1 = multi
+  isRequired   Boolean @default(false)
+  sortOrder    Int     @default(0)
+  isActive     Boolean @default(true)
+
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+  menuItem   MenuItem? @relation(fields: [menuItemId], references: [id])
+  options    ModifierOption[]
+
+  @@index([propertyId, menuItemId])
+}
+
+model ModifierOption {
+  id         String  @id @default(cuid())
+  groupId    String
+  name       String
+  nameNp     String?
+  priceDelta Float   @default(0) // extra charge (can be 0)
+  isDefault  Boolean @default(false)
+  sortOrder  Int     @default(0)
+  isActive   Boolean @default(true)
+
+  propertyId String       @default("prop-001")
+  property   Property     @relation(fields: [propertyId], references: [id])
+  group      ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+  @@index([propertyId])
+}
+
+// Outlet-wise / service-type-wise pricing (dine-in, takeaway, delivery,
+// room service, banquet). Falls back to MenuItem.price when no row matches.
+model ItemPriceOverride {
+  id          String   @id @default(cuid())
+  menuItemId  String
+  outletId    String? // scoped outlet (null = any outlet)
+  serviceType String? // dine_in | take_away | delivery | room_service | banquet
+  price       Float
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  propertyId String    @default("prop-001")
+  property   Property  @relation(fields: [propertyId], references: [id])
+  menuItem   MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, menuItemId])
+  @@index([outletId])
+  @@index([serviceType])
 }
 
 model PosOrder {
@@ -767,6 +916,9 @@ model OrderItem {
   // KOT round number that announced this item's CANCELLATION to the
   // kitchen/bar (null until the item is cancelled) — feeds the cancel report.
   cancelKotNo     Int?
+  // ── modifiers chosen on this line (JSON [{name, priceDelta}]) — the
+  // charge is already folded into unitPrice; kitchen sees the labels ──
+  modifiers       String?
   createdAt  DateTime @default(now())
 
   propertyId String   @default("prop-001")
@@ -804,19 +956,51 @@ model PosTable {
   outletId  String
   number    Int
   seats     Int      @default(4)
-  zone      String? // Main Hall, Terrace, VIP…
-  status    String   @default("available") // available | occupied | reserved | dirty | out_of_order
+  zone      String? // Main Hall, Terrace, VIP… (dining area / section label)
+  status    String   @default("available") // available | occupied | reserved | blocked | dirty | out_of_order
   features  String? // comma-separated table features: Window,VIP,Outdoor,Booth…
   notes     String?
   createdAt DateTime @default(now())
+  // ── floor-plan designer (visual layout) ──
+  floorId   String? // PosFloor this table sits on (null = unassigned pool)
+  name      String? // optional display name, e.g. "Window Booth"
+  shape     String   @default("square") // square | round | rect
+  x         Float    @default(0) // canvas position (px)
+  y         Float    @default(0)
+  width     Float    @default(90) // footprint (px)
+  height    Float    @default(90)
+  rotation  Float    @default(0) // degrees
 
-  propertyId String   @default("prop-001")
-  property   Property @relation(fields: [propertyId], references: [id])
-  outlet     Outlet   @relation(fields: [outletId], references: [id])
+  propertyId String    @default("prop-001")
+  property   Property  @relation(fields: [propertyId], references: [id])
+  outlet     Outlet    @relation(fields: [outletId], references: [id])
+  floor      PosFloor? @relation(fields: [floorId], references: [id])
 
   @@unique([outletId, number])
   @@index([propertyId])
   @@index([outletId])
+  @@index([floorId])
+}
+
+// ─── FLOOR PLAN — one floor (level) inside an outlet ─────────────────
+// Outlets own floors; floors own positioned tables. Deleting a floor
+// detaches its tables (they fall back to the outlet's unassigned pool).
+model PosFloor {
+  id        String   @id @default(cuid())
+  outletId  String
+  name      String // Ground Floor, Rooftop Terrace…
+  sortOrder Int      @default(0)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  propertyId String    @default("prop-001")
+  property   Property  @relation(fields: [propertyId], references: [id])
+  outlet     Outlet    @relation(fields: [outletId], references: [id])
+  tables     PosTable[]
+
+  @@index([propertyId])
+  @@index([outletId, sortOrder])
 }
 
 // ─── POS TABLE RESERVATIONS (restaurant bookings) ──────────────

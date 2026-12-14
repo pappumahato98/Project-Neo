@@ -116,6 +116,103 @@ function menuItemWithRecipeBrief<
   }
 }
 
+/**
+ * Terminal menu-item shape — everything the POS terminal needs on one row:
+ * recipe cost brief (menuItemWithRecipeBrief) PLUS the menu-manager
+ * enrichment (modifiers, price overrides, dietary labels, kitchen station)
+ * and the stock-based availability (servings the pantry can still cover).
+ */
+function menuItemTerminalBrief(item: {
+  id: string
+  outletId: string
+  name: string
+  nameNp?: string | null
+  category: string
+  price: number
+  taxRate: number
+  available: boolean
+  isSoldOut: boolean
+  stockTracked: boolean
+  sku?: string | null
+  code?: string | null
+  description?: string | null
+  imageUrl?: string | null
+  spiceLevel: number
+  dietary?: string | null
+  allergens?: string | null
+  station?: string | null
+  isCombo: boolean
+  modifierGroups?: {
+    id: string
+    name: string
+    nameNp: string | null
+    minSelection: number
+    maxSelection: number
+    isRequired: boolean
+    options: { id: string; name: string; nameNp: string | null; priceDelta: number; isDefault: boolean }[]
+  }[]
+  priceOverrides?: { id: string; outletId: string | null; serviceType: string | null; price: number }[]
+  recipeId: string | null
+  recipe?: {
+    name: string
+    servings: number
+    isActive: boolean
+    ingredients: { quantity: number; inventoryItem: { unitCost: number | null; currentStock: number } }[]
+  } | null
+}) {
+  // stock-based availability: how many servings can the pantry still cover?
+  let stockAvailable: number | null = null
+  if (item.stockTracked && item.recipe && item.recipe.ingredients.length > 0) {
+    stockAvailable = item.recipe.ingredients.reduce((min, ing) => {
+      const perServing = ing.quantity / Math.max(1, item.recipe!.servings)
+      if (perServing <= 0) return min
+      return Math.min(min, Math.floor(ing.inventoryItem.currentStock / perServing))
+    }, Number.POSITIVE_INFINITY)
+    if (!Number.isFinite(stockAvailable)) stockAvailable = null
+  }
+  return {
+    ...menuItemWithRecipeBrief(item),
+    nameNp: item.nameNp ?? null,
+    sku: item.sku ?? null,
+    code: item.code ?? null,
+    description: item.description ?? null,
+    imageUrl: item.imageUrl ?? null,
+    spiceLevel: item.spiceLevel,
+    dietary: parseJsonArray(item.dietary),
+    allergens: parseJsonArray(item.allergens),
+    isSoldOut: item.isSoldOut,
+    stockTracked: item.stockTracked,
+    station: item.station ?? null,
+    isCombo: item.isCombo,
+    stockAvailable,
+    modifierGroups: (item.modifierGroups ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      nameNp: g.nameNp,
+      minSelection: g.minSelection,
+      maxSelection: g.maxSelection,
+      isRequired: g.isRequired,
+      options: g.options.map((o) => ({
+        id: o.id, name: o.name, nameNp: o.nameNp, priceDelta: o.priceDelta, isDefault: o.isDefault,
+      })),
+    })),
+    priceOverrides: (item.priceOverrides ?? []).map((o) => ({
+      id: o.id, outletId: o.outletId, serviceType: o.serviceType, price: o.price,
+    })),
+  }
+}
+
+/** Parse a JSON string column into a string[] (tolerant of junk). */
+function parseJsonArray(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const v = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE })
 }
@@ -131,7 +228,7 @@ function badFrom(fallback: string, err: unknown): NextResponse {
 function serializeOrder<
   T extends {
     outlet?: { name: string } | null
-    items: { menuItem?: { name: string; taxRate?: number | null; category?: string | null } | null }[]
+    items: { modifiers?: string | null; menuItem?: { name: string; taxRate?: number | null; category?: string | null; station?: string | null } | null }[]
     billNo?: string | null
     company?: { name: string } | null
     deliveryPerson?: { name: string } | null
@@ -150,12 +247,29 @@ function serializeOrder<
     // isOpenOrder flags ad-hoc rows typed through the Open Order popup
     // (materialized as throwaway 'Custom' menu items — user request: these
     // lines carry an "Open Order" label in the ticket column and KOT/BOT)
-    items: o.items.map(({ menuItem, ...it }) => ({
-      ...it,
-      name: menuItem?.name,
-      taxRate: menuItem?.taxRate ?? null,
-      isOpenOrder: menuItem?.category === 'Custom',
-    })),
+    items: o.items.map(({ menuItem, modifiers, ...it }) => {
+      let parsedModifiers: { name: string; priceDelta: number }[] | null = null
+      if (typeof modifiers === 'string' && modifiers.length > 0) {
+        try {
+          const v = JSON.parse(modifiers) as { name?: unknown; priceDelta?: unknown }[]
+          if (Array.isArray(v)) {
+            parsedModifiers = v
+              .filter((m) => m && typeof m.name === 'string')
+              .map((m) => ({ name: String(m.name).slice(0, 60), priceDelta: Number(m.priceDelta) || 0 }))
+          }
+        } catch {
+          parsedModifiers = null
+        }
+      }
+      return {
+        ...it,
+        modifiers: parsedModifiers,
+        name: menuItem?.name,
+        taxRate: menuItem?.taxRate ?? null,
+        station: menuItem?.station ?? null,
+        isOpenOrder: menuItem?.category === 'Custom',
+      }
+    }),
   }
 }
 
@@ -192,7 +306,7 @@ async function loadOrder(orderId: string) {
   return db.posOrder.findUnique({
     where: { id: orderId },
     include: {
-      items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
+      items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } },
       outlet: { select: { name: true } },
       company: { select: { name: true } },
       deliveryPerson: { select: { name: true } },
@@ -371,7 +485,7 @@ async function recomputeOrder(orderId: string) {
       discountAmount: round2(discount),
       serviceCharge: round2(serviceCharge),
     },
-    include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: true },
+    include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } }, outlet: true },
   })
 }
 
@@ -503,14 +617,16 @@ async function GETHandler(request: NextRequest) {
                 name: true,
                 servings: true,
                 isActive: true,
-                ingredients: { select: { quantity: true, inventoryItem: { select: { unitCost: true } } } },
+                ingredients: { select: { quantity: true, inventoryItem: { select: { unitCost: true, currentStock: true } } } },
               },
             },
+            modifierGroups: { where: { isActive: true }, orderBy: { sortOrder: 'asc' }, include: { options: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } } } },
+            priceOverrides: { where: { isActive: true } },
           },
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
-          include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
+          include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } }, outlet: { select: { name: true } }, company: { select: { name: true } }, deliveryPerson: { select: { name: true } } },
           orderBy: { createdAt: 'asc' },
         }),
         db.reservation.findMany({
@@ -629,7 +745,7 @@ async function GETHandler(request: NextRequest) {
       return NextResponse.json(
         {
           outlets: outlets.map((o) => ({ id: o.id, name: o.name, code: o.code, type: o.type })),
-          menuItems: menuItems.map(menuItemWithRecipeBrief),
+          menuItems: menuItems.map(menuItemTerminalBrief),
           openOrders: openOrders.map(serializeOrder),
           inHouseGuests,
           // dedupe legacy double-seeded floor plans — Radix Select in the
@@ -663,7 +779,7 @@ async function GETHandler(request: NextRequest) {
     if (view === 'kitchen') {
       const orders = await db.posOrder.findMany({
         where: { propertyId, status: { in: ['open', 'in_progress', 'ready'] } },
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'asc' },
       })
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
@@ -684,7 +800,7 @@ async function GETHandler(request: NextRequest) {
           OR: [{ status: { notIn: TERMINAL_STATUSES } }, { createdAt: { gte: startOfToday } }],
         },
         include: {
-          items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
+          items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } },
           outlet: { select: { name: true } },
           reservation: {
             select: {
@@ -745,7 +861,7 @@ async function GETHandler(request: NextRequest) {
 
       const orders = await db.posOrder.findMany({
         where: where as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } }, outlet: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: 200,
       })
@@ -790,7 +906,7 @@ async function GETHandler(request: NextRequest) {
 
       const bills = await db.posOrder.findMany({
         where: { AND: and } as Parameters<typeof db.posOrder.findMany>[0]['where'],
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } }, outlet: { select: { name: true } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } }, outlet: { select: { name: true } } },
         orderBy: [{ settledAt: 'desc' }, { createdAt: 'desc' }],
         take: 300,
       })
@@ -937,7 +1053,7 @@ async function GETHandler(request: NextRequest) {
                 status: true, paymentStatus: true, totalAmount: true, taxAmount: true,
                 discountAmount: true, serverName: true,
                 outlet: { select: { name: true } },
-                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
+                items: { where: { status: { not: 'voided' } }, include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } },
               },
             },
           },
@@ -1116,7 +1232,7 @@ async function handlePosPost(request: NextRequest) {
         }
       }
 
-      await addItemsToOrder(orderId, rawItems, propertyId, outletId)
+      await addItemsToOrder(orderId, rawItems, propertyId, outletId, orderType)
       // ── discount typed in the subtotal boxes travels with the punch —
       // no separate Apply step any more (user request: remove the Apply
       // button; the amount lands on the ticket with the KOT round). ──
@@ -1207,7 +1323,7 @@ async function handlePosPost(request: NextRequest) {
           await db.posOrder.update({ where: { id: orderId }, data: { deliveryPersonId: riderId } })
         }
       }
-      await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined)
+      await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined, order.orderType)
       // ── discount typed in the subtotal boxes travels with the send —
       // applied atomically with the items (no separate Apply step). ──
       const punchDiscount = Math.max(0, Number(body.discountAmount ?? 0))
@@ -1266,7 +1382,7 @@ async function handlePosPost(request: NextRequest) {
 
       // 1) new lines → kitchen (KOT round bumps only when items ship)
       if (rawItems.length > 0) {
-        await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined)
+        await addItemsToOrder(orderId, rawItems, propertyId, order.outletId ?? undefined, order.orderType)
       }
 
       // 2) buffered qty edits on the existing lines (0 voids the line)
@@ -1387,7 +1503,7 @@ async function handlePosPost(request: NextRequest) {
       if (displayName.length > 80) return bad('Bill name is too long (max 80 chars)')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true, station: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -1497,7 +1613,7 @@ async function handlePosPost(request: NextRequest) {
 
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { outlet: true, items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } } },
+        include: { outlet: true, items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.status === 'closed') return bad('Order is already closed')
@@ -2958,7 +3074,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true, station: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -3012,7 +3128,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A cancel reason is required')
       const order = await db.posOrder.findFirst({
         where: { id: orderId, propertyId },
-        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } } },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } } },
       })
       if (!order) return bad('Order not found', 404)
       if (order.paymentStatus !== 'unpaid') {
@@ -3211,7 +3327,7 @@ async function handlePosPost(request: NextRequest) {
       if (!reason) return bad('A comp reason is required')
       const item = await db.orderItem.findFirst({
         where: { id: itemId, propertyId },
-        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true } } },
+        include: { order: true, menuItem: { select: { name: true, taxRate: true, category: true, station: true } } },
       })
       if (!item) return bad('Item not found', 404)
       if (isTerminal(item.order.status)) return bad('Order is already settled')
@@ -3997,6 +4113,44 @@ type RawOrderItem = {
   taxRate?: number
   quantity: number
   notes?: string
+  /** chosen modifiers — the delta is folded into the line's unitPrice */
+  modifiers?: { name: string; priceDelta: number }[]
+}
+
+/** Sanitize a client-supplied modifier selection into a persisted JSON shape. */
+function sanitizeModifiers(raw: unknown): { name: string; priceDelta: number }[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const out: { name: string; priceDelta: number }[] = []
+  for (const m of raw.slice(0, 8)) {
+    const name = String((m as { name?: unknown })?.name ?? '').trim().slice(0, 60)
+    if (!name) continue
+    const delta = Number((m as { priceDelta?: unknown })?.priceDelta ?? 0)
+    out.push({ name, priceDelta: Math.min(5000, Math.max(-1000, Number.isFinite(delta) ? delta : 0)) })
+  }
+  return out.length > 0 ? out : null
+}
+
+/**
+ * Effective unit price for a known menu item in the order's context.
+ * Most specific active override wins:
+ *   (outlet + serviceType) > (property + serviceType) > (outlet only) > base
+ */
+function pickEffectivePrice(
+  base: number,
+  overrides: { outletId: string | null; serviceType: string | null; price: number; isActive: boolean }[],
+  outletId: string | undefined,
+  orderType: string | undefined,
+): number {
+  if (overrides.length === 0) return base
+  const active = overrides.filter((o) => o.isActive)
+  if (active.length === 0) return base
+  const byOutletService = active.find((o) => o.outletId && o.outletId === outletId && o.serviceType === orderType)
+  if (byOutletService) return byOutletService.price
+  const byService = active.find((o) => o.outletId == null && o.serviceType === orderType)
+  if (byService) return byService.price
+  const byOutlet = active.find((o) => o.outletId && o.outletId === outletId && o.serviceType == null)
+  if (byOutlet) return byOutlet.price
+  return base
 }
 
 /**
@@ -4017,6 +4171,7 @@ async function addItemsToOrder(
   rawItems: RawOrderItem[],
   propertyId: string,
   outletId?: string,
+  orderType?: string | null,
 ): Promise<void> {
   const ids = rawItems.map((i) => i.menuItemId).filter((v): v is string => !!v)
   const menuItems = ids.length > 0
@@ -4024,21 +4179,50 @@ async function addItemsToOrder(
     : []
   const byId = new Map(menuItems.map((m) => [m.id, m]))
 
-  // resolve every row → { menuItemId, quantity, notes }; manual rows spawn
-  // their throwaway MenuItem first so the OrderItem FK stays valid.
-  // priceById carries EVERY resolved item's price (known + manual) so the
-  // OrderItem rows bill the right amount.
+  // price-override index for every referenced item (one query)
+  const overrideRows = ids.length > 0
+    ? await db.itemPriceOverride.findMany({ where: { menuItemId: { in: ids }, propertyId } })
+    : []
+  const overridesByItem = new Map<string, typeof overrideRows>()
+  for (const o of overrideRows) {
+    const list = overridesByItem.get(o.menuItemId) ?? []
+    list.push(o)
+    overridesByItem.set(o.menuItemId, list)
+  }
+
+  // resolve every row → { menuItemId, quantity, notes, modifiers }; manual
+  // rows spawn their throwaway MenuItem first so the OrderItem FK stays
+  // valid. priceById carries EVERY resolved item's effective price (known
+  // + manual) so the OrderItem rows bill the right amount.
   const priceById = new Map<string, number>()
-  const resolved: { menuItemId: string; quantity: number; notes: string | null }[] = []
+  const resolved: {
+    menuItemId: string
+    quantity: number
+    notes: string | null
+    modifiers: { name: string; priceDelta: number }[] | null
+    modifierDelta: number
+  }[] = []
   for (const raw of rawItems) {
+    const modifiers = sanitizeModifiers(raw.modifiers)
+    const modifierDelta = modifiers ? modifiers.reduce((s, m) => s + m.priceDelta, 0) : 0
     const known = raw.menuItemId ? byId.get(raw.menuItemId) : undefined
     if (known) {
-      if (!known.available) continue
-      priceById.set(known.id, known.price)
+      // skip unavailable rows AND today's 86'd items — the server is the
+      // authority on what the kitchen can fire
+      if (!known.available || known.isSoldOut) continue
+      const base = pickEffectivePrice(
+        known.price,
+        overridesByItem.get(known.id) ?? [],
+        outletId,
+        orderType ?? undefined,
+      )
+      priceById.set(known.id, base)
       resolved.push({
         menuItemId: known.id,
         quantity: Math.max(1, Math.floor(Number(raw.quantity) || 1)),
         notes: raw.notes || null,
+        modifiers,
+        modifierDelta,
       })
       continue
     }
@@ -4063,20 +4247,28 @@ async function addItemsToOrder(
       menuItemId: created.id,
       quantity: Math.max(1, Math.floor(Number(raw.quantity) || 1)),
       notes: raw.notes || null,
+      modifiers,
+      modifierDelta,
     })
   }
 
-  // merge duplicates — same menu item AND same notes become one line
-  const merged = new Map<string, { menuItemId: string; quantity: number; notes: string | null }>()
+  // merge duplicates — same menu item AND same notes AND same modifiers
+  // become one line
+  const merged = new Map<
+    string,
+    { menuItemId: string; quantity: number; notes: string | null; modifiers: { name: string; priceDelta: number }[] | null; modifierDelta: number }
+  >()
   for (const r of resolved) {
-    const key = `${r.menuItemId}|${r.notes ?? ''}`
+    const modKey = r.modifiers ? JSON.stringify(r.modifiers) : ''
+    const key = `${r.menuItemId}|${r.notes ?? ''}|${modKey}`
     const ex = merged.get(key)
     if (ex) ex.quantity += r.quantity
     else merged.set(key, { ...r })
   }
 
   const rows = Array.from(merged.values()).map((r) => {
-    const unitPrice = priceById.get(r.menuItemId) ?? 0
+    const base = priceById.get(r.menuItemId) ?? 0
+    const unitPrice = round2(Math.max(0, base + r.modifierDelta))
     return {
       orderId,
       menuItemId: r.menuItemId,
@@ -4085,6 +4277,7 @@ async function addItemsToOrder(
       totalPrice: round2(unitPrice * r.quantity),
       status: 'pending',
       notes: r.notes,
+      modifiers: r.modifiers ? JSON.stringify(r.modifiers) : null,
       propertyId,
     }
   })

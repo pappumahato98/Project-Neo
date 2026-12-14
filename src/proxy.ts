@@ -92,6 +92,12 @@ const PUBLIC_API_ROUTES = [
   // by requireInternalSecret (timing-safe + security-event logged); the
   // edge Bearer gate must not block it.
   '/api/microservices/data',
+  // Digital (QR) menu — PUBLIC by design: guests scan the printed QR on
+  // their phones with NO token. Only the ?slug= mode is anonymous (it
+  // returns published menu content only, no auth context is read); the
+  // manager ?menuId= mode still runs full requireAuth() inside the
+  // route handler, which is the real token verification layer.
+  '/api/pos/menu/qr',
 ]
 
 function isPublicApiRoute(pathname: string): boolean {

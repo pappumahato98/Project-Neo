@@ -110,6 +110,10 @@ export const NAV_ITEMS: NavItem[] = [
     color: 'text-orange-600',
     children: [
       { id: 'terminal', label: 'POS Terminal' },
+      // Visual floor-plan designer + live floor + table reports (admin console)
+      { id: 'tables', label: 'Floor Plan' },
+      // Enterprise menu manager — menus, items, modifiers, pricing, QR (admin console)
+      { id: 'menus', label: 'Menu Manager' },
       // Events & Banquet relocated INTO the POS module (user request) —
       // its header tab sits right before "New ticket"
       { id: 'banquet', label: 'Events & Banquet' },

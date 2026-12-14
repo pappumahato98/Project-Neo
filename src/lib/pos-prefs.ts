@@ -9,12 +9,15 @@
  *    opens, so the terminal gets the full screen width
  *  · iconStyle — 'touch' (menu category/item icons on), 'standard' (icons
  *    off, compact mouse layout) or 'auto' (follow the device's touchscreen)
+ *  · tableView — how the Table tab shows the dine-in floor: 'cards' (the
+ *    classic occupancy card grid) or 'map' (the visual floor-plan canvas)
  *
  * These are device-local by design: they describe how THIS user likes the
  * terminal to behave on THIS machine (a shared front-desk PC vs a tablet).
  */
 
 export type PosIconStyle = 'auto' | 'touch' | 'standard'
+export type PosTableView = 'cards' | 'map'
 
 export interface PosUserPrefs {
   /** outlet id the terminal should open with ('' = property default) */
@@ -25,12 +28,15 @@ export interface PosUserPrefs {
    * 'standard' hides them for a compact mouse-driven layout, 'auto' follows
    * the device's touch capability */
   iconStyle: PosIconStyle
+  /** Table tab floor presentation — occupancy cards vs the visual map */
+  tableView: PosTableView
 }
 
 const DEFAULTS: PosUserPrefs = {
   defaultOutletId: '',
   collapseSidebar: true,
   iconStyle: 'auto',
+  tableView: 'cards',
 }
 
 const key = (userId: string) => `meridian-pos-prefs:${userId}`
@@ -47,6 +53,7 @@ export function getPosPrefs(userId?: string | null): PosUserPrefs {
         typeof parsed.collapseSidebar === 'boolean' ? parsed.collapseSidebar : DEFAULTS.collapseSidebar,
       iconStyle:
         parsed.iconStyle === 'touch' || parsed.iconStyle === 'standard' ? parsed.iconStyle : 'auto',
+      tableView: parsed.tableView === 'map' ? 'map' : 'cards',
     }
   } catch {
     return { ...DEFAULTS }

@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Printer, RotateCcw } from 'lucide-react'
+import { STATION_LABEL } from '@/lib/pos-admin-types'
 import {
   fmt, fmtTime, ORDER_TYPE_LABEL, PAYMENT_STATUS_LABEL,
   type PosOrder, type PosSettings,
@@ -52,6 +53,32 @@ function ticketNo(prefix: string | null | undefined, orderId: string, kotSeq?: n
   const p = (prefix ?? 'KOT').trim().replace(/[\s-]+$/, '') || 'KOT'
   const base = `${p}-${orderId.slice(-6).toUpperCase()}`
   return kotSeq && kotSeq > 0 ? `${base}-${kotSeq}` : base
+}
+
+// ── KOT/BOT kitchen-station routing ────────────────────────────────
+// Items print grouped by their menu item's station (Hot Kitchen → Cold
+// Kitchen → Grill → Bar → Bakery); unknown stations follow the known ones
+// and station-less items always print LAST so a station's cooks can read
+// their block top-down without scanning the whole ticket.
+const KOT_STATION_ORDER = ['hot_kitchen', 'cold_kitchen', 'grill', 'bar', 'bakery']
+
+function kotStationRank(station: string | null | undefined): number {
+  if (!station) return KOT_STATION_ORDER.length + 1
+  const i = KOT_STATION_ORDER.indexOf(station)
+  return i === -1 ? KOT_STATION_ORDER.length : i
+}
+
+/** Sort items into station blocks (original order kept inside a block). */
+function groupByStation<T extends { station?: string | null }>(items: T[]): { station: string | null; label: string; items: T[] }[] {
+  const sorted = [...items].sort((a, b) => kotStationRank(a.station) - kotStationRank(b.station))
+  const groups: { station: string | null; label: string; items: T[] }[] = []
+  for (const i of sorted) {
+    const st = i.station ?? null
+    const last = groups[groups.length - 1]
+    if (last && last.station === st) last.items.push(i)
+    else groups.push({ station: st, label: st ? STATION_LABEL[st] ?? st : 'OTHER ITEMS', items: [i] })
+  }
+  return groups
 }
 
 export interface BillPrintDialogProps {
@@ -86,6 +113,10 @@ export function BillPrintDialog({
     (mode === 'bill' ? i.displayName || i.name : i.name) ?? 'Item'
 
   const activeItems = order.items.filter((i) => i.status !== 'voided')
+  // KOT/BOT station routing — items grouped by kitchen station (bold header
+  // per block when ANY item carries a station); station-less items last
+  const kotGroups = groupByStation(activeItems)
+  const anyStation = activeItems.some((i) => !!i.station)
   const compItems = activeItems.filter((i) => i.isComplimentary)
   const billableItems = activeItems.filter((i) => !i.isComplimentary)
   // cancellation lines come from the cancel payload (not order.items — the
@@ -179,17 +210,28 @@ export function BillPrintDialog({
       L.push(`<div class="b">REASON:</div>`)
       L.push(`<div class="c sm pre">${esc(cancelInfo?.reason ?? '')}</div>`)
     } else if (isKot) {
-      for (const i of activeItems) {
-        // "Open Order" lines — ad-hoc rows typed at the terminal — carry
-        // their label on the KOT/BOT (user request)
-        const oo = i.isOpenOrder ? ' <span class="oo">[OPEN ORDER]</span>' : ''
-        L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${oo}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
+      for (const grp of kotGroups) {
+        // bold station header — only when the ticket actually routes to
+        // stations; a fully station-less ticket keeps the plain list
+        if (anyStation) L.push(`<div class="station">${esc(grp.label)}</div>`)
+        for (const i of grp.items) {
+          // "Open Order" lines — ad-hoc rows typed at the terminal — carry
+          // their label on the KOT/BOT (user request)
+          const oo = i.isOpenOrder ? ' <span class="oo">[OPEN ORDER]</span>' : ''
+          // chosen modifiers print as an indented sub-list — the kitchen
+          // preps the option ("steam to pan-fry", "no onion"…)
+          const mods = (i.modifiers ?? []).map((m) => `<div class="mod">+ ${esc(m.name)}</div>`).join('')
+          L.push(`<div class="i"><span class="qty">${i.quantity}</span><span class="nm">${esc(i.name ?? 'Item')}${oo}${mods}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span></div>`)
+        }
       }
     } else {
       L.push('<div class="r h"><span>ITEM</span><span class="h3">QTY&nbsp;&nbsp;RATE&nbsp;&nbsp;&nbsp;&nbsp;AMT</span></div>')
       for (const i of activeItems) {
+        // the guest bill shows the modifier LABELS under the item (the
+        // deltas are already inside the printed rate — no double-count)
+        const mods = (i.modifiers ?? []).map((m) => `<div class="mod">${esc(m.name)}</div>`).join('')
         L.push(
-          `<div class="i"><span class="nm">${esc(billName(i))}${i.isComplimentary ? ' **COMP**' : ''}${i.isOpenOrder ? ' [OPEN ORDER]' : ''}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
+          `<div class="i"><span class="nm">${esc(billName(i))}${i.isComplimentary ? ' **COMP**' : ''}${i.isOpenOrder ? ' [OPEN ORDER]' : ''}${mods}${i.notes ? `<div class="note">* ${esc(i.notes)}</div>` : ''}</span>` +
           `<span class="nums">${i.quantity}&nbsp;&nbsp;${i.unitPrice.toFixed(0)}&nbsp;&nbsp;${(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</span></div>`,
         )
       }
@@ -235,6 +277,8 @@ export function BillPrintDialog({
       .i .nums { white-space: nowrap; }
       .note { font-size: 9px; font-style: italic; }
       .oo { font-size: 9px; font-weight: bold; }
+      .station { font-weight: bold; font-size: 11px; text-transform: uppercase; text-decoration: underline; margin: 4px 0 1px; }
+      .mod { font-size: 9px; padding-left: 12px; }
       .total { font-weight: bold; font-size: 14px; margin-top: 3px; }
     </style></head><body>${L.join('\n')}</body></html>`
 
@@ -370,21 +414,52 @@ export function BillPrintDialog({
                   </tr>
                 </thead>
                 <tbody>
-                  {activeItems.map((i) => (
+                  {isKot
+                    ? kotGroups.map((grp) => (
+                        <React.Fragment key={grp.station ?? 'none'}>
+                          {anyStation && (
+                            <tr>
+                              <td colSpan={2} className="border-b border-dashed border-neutral-400 py-1 text-[10px] font-bold uppercase tracking-wide">
+                                {grp.label}
+                              </td>
+                            </tr>
+                          )}
+                          {grp.items.map((i) => (
+                            <tr key={i.id} className="align-top">
+                              <td className="py-0.5">
+                                <span className="text-[13px] font-bold">{i.quantity}</span>
+                              </td>
+                              <td className="py-0.5">
+                                {billName(i)}
+                                {i.isOpenOrder && <span className="ml-1 rounded-sm bg-violet-100 px-1 text-[8px] font-bold uppercase tracking-wide text-violet-700">Open Order</span>}
+                                {(i.modifiers ?? []).map((m, k) => (
+                                  <div key={k} className="pl-2 text-[9px]">+ {m.name}</div>
+                                ))}
+                                {i.notes && <div className="text-[9px] italic">↳ {i.notes}</div>}
+                                {i.status === 'served' && <div className="text-[9px] uppercase opacity-60">served</div>}
+                              </td>
+                            </tr>
+                          ))}
+                        </React.Fragment>
+                      ))
+                    : activeItems.map((i) => (
                     <tr key={i.id} className="align-top">
-                      <td className="py-0.5">{isKot ? <span className="text-[13px] font-bold">{i.quantity}</span> : i.quantity}</td>
+                      <td className="py-0.5">{i.quantity}</td>
                       <td className="py-0.5">
                         {billName(i)}
                         {i.isOpenOrder && <span className="ml-1 rounded-sm bg-violet-100 px-1 text-[8px] font-bold uppercase tracking-wide text-violet-700">Open Order</span>}
                         {i.isComplimentary && <span className="ml-1 font-bold">** COMP **</span>}
+                        {/* chosen modifier labels (deltas already in the rate) */}
+                        {(i.modifiers ?? []).length > 0 && (
+                          <div className="text-[9px] text-neutral-600">{(i.modifiers ?? []).map((m) => m.name).join(' · ')}</div>
+                        )}
                         {i.notes && <div className="text-[9px] italic">↳ {i.notes}</div>}
-                        {isKot && i.status === 'served' && <div className="text-[9px] uppercase opacity-60">served</div>}
-                        {!isKot && i.displayName && i.displayName !== i.name && (
+                        {i.displayName && i.displayName !== i.name && (
                           <div className="text-[9px] italic opacity-60">bill name</div>
                         )}
                       </td>
-                      {!isKot && <td className="py-0.5 text-right">{i.unitPrice.toFixed(0)}</td>}
-                      {!isKot && <td className="py-0.5 text-right">{(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</td>}
+                      <td className="py-0.5 text-right">{i.unitPrice.toFixed(0)}</td>
+                      <td className="py-0.5 text-right">{(i.isComplimentary ? 0 : i.unitPrice * i.quantity).toFixed(0)}</td>
                     </tr>
                   ))}
                   {activeItems.length === 0 && (

@@ -334,6 +334,11 @@ export function AppShell() {
         </div>
       </SidebarInset>
 
+      {/* QR digital-menu deep link — /?menu=<slug> (the URL encoded in
+          every menu's QR code) opens the guest-facing digital menu preview
+          regardless of which module is active. */}
+      <QrMenuDeepLink />
+
       {/* Property Welcome Overlay — shows blurred overlay with Skip/Continue.
           Skipped entirely when the "welcome_property_switcher" feature flag
           is disabled in the admin panel. */}
@@ -341,5 +346,39 @@ export function AppShell() {
         <PropertyWelcomeOverlayLazy onDismiss={handleDismissOverlay} />
       )}
     </SidebarProvider>
+  )
+}
+
+// ─── QR digital-menu deep link ────────────────────────────────────
+// A guest (or the manager testing the scan) opens /?menu=<qrSlug> — the
+// exact URL encoded in the menu's QR code. The dialog is code-split so the
+// shell bundle stays lean.
+const DigitalMenuDialogLazy = React.lazy(() =>
+  import('@/components/modules/pos/menu-manager/DigitalMenuDialog').then(
+    (m) => ({ default: m.DigitalMenuDialog }),
+  ),
+)
+
+function QrMenuDeepLink() {
+  const [slug, setSlug] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    try {
+      const menu = new URLSearchParams(window.location.search).get('menu')
+      if (menu && menu.trim()) {
+        setSlug(menu.trim())
+        // clean the address bar so a refresh doesn't reopen the dialog
+        window.history.replaceState({}, '', window.location.pathname)
+      }
+    } catch {
+      /* non-browser context — ignore */
+    }
+  }, [])
+
+  if (!slug) return null
+  return (
+    <React.Suspense fallback={null}>
+      <DigitalMenuDialogLazy open onOpenChange={(v) => !v && setSlug(null)} slug={slug} />
+    </React.Suspense>
   )
 }

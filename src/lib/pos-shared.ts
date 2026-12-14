@@ -62,6 +62,10 @@ export async function getOrCreatePosSetting(propertyId: string) {
 /**
  * Default floor plan per outlet type — seeded once per property.
  *
+ * Each outlet gets a default PosFloor (named after its main area) and its
+ * tables laid out on a grid with real canvas coordinates (x/y/shape) so the
+ * visual floor-plan designer has a working map on first load.
+ *
  * Race-safe: the property-level count is only a fast path; inside the
  * seeding pass each outlet is re-checked individually (heals partial seeds)
  * and its createMany tolerates P2002 — when two concurrent first-load
@@ -80,22 +84,58 @@ export async function ensurePosTables(propertyId: string): Promise<void> {
     const already = await db.posTable.count({ where: { outletId: outlet.id } })
     if (already > 0) continue
 
-    const rows: { number: number; seats: number; zone: string | null }[] = []
+    // ── default floors: restaurants/bars get 2 floors, others 1 ──
+    const floorDefs: { name: string; sortOrder: number }[] =
+      outlet.type === 'restaurant'
+        ? [{ name: 'Main Hall', sortOrder: 0 }, { name: 'Terrace', sortOrder: 1 }]
+        : outlet.type === 'bar'
+          ? [{ name: 'Lounge', sortOrder: 0 }, { name: 'Rooftop', sortOrder: 1 }]
+          : [{ name: 'Ground Floor', sortOrder: 0 }]
+    const floors: { id: string; name: string }[] = []
+    for (const f of floorDefs) {
+      const floor = await db.posFloor.create({
+        data: { outletId: outlet.id, name: f.name, sortOrder: f.sortOrder, propertyId },
+      })
+      floors.push({ id: floor.id, name: floor.name })
+    }
+
+    // ── tables with real canvas positions (6-column grid, 130px pitch) ──
+    type Row = { number: number; seats: number; zone: string | null; shape: string; w: number; h: number; floor: number }
+    const rows: Row[] = []
     if (outlet.type === 'restaurant') {
-      for (let n = 1; n <= 12; n++) rows.push({ number: n, seats: 4, zone: n <= 8 ? 'Main Hall' : 'Terrace' })
+      for (let n = 1; n <= 12; n++)
+        rows.push({ number: n, seats: 4, zone: n <= 8 ? 'Main Hall' : 'Terrace', shape: n % 3 === 0 ? 'round' : 'square', w: 90, h: 90, floor: n <= 8 ? 0 : 1 })
     } else if (outlet.type === 'bar') {
-      for (let n = 1; n <= 8; n++) rows.push({ number: n, seats: 4, zone: 'Lounge' })
+      for (let n = 1; n <= 8; n++)
+        rows.push({ number: n, seats: 4, zone: 'Lounge', shape: 'round', w: 90, h: 90, floor: n <= 5 ? 0 : 1 })
     } else if (outlet.type === 'spa') {
-      for (let n = 1; n <= 5; n++) rows.push({ number: n, seats: 1, zone: 'Treatment Room' })
+      for (let n = 1; n <= 5; n++) rows.push({ number: n, seats: 1, zone: 'Treatment Room', shape: 'square', w: 70, h: 70, floor: 0 })
     } else if (outlet.type === 'business_center') {
-      for (let n = 1; n <= 4; n++) rows.push({ number: n, seats: 2, zone: 'Meeting' })
+      for (let n = 1; n <= 4; n++) rows.push({ number: n, seats: 2, zone: 'Meeting', shape: 'rect', w: 120, h: 80, floor: 0 })
     } else {
-      for (let n = 1; n <= 6; n++) rows.push({ number: n, seats: 4, zone: null })
+      for (let n = 1; n <= 6; n++) rows.push({ number: n, seats: 4, zone: null, shape: 'square', w: 90, h: 90, floor: 0 })
     }
     if (rows.length > 0) {
       try {
         await db.posTable.createMany({
-          data: rows.map((r) => ({ ...r, outletId: outlet.id, propertyId })),
+          data: rows.map((r, i) => {
+            const col = i % 6
+            const row = Math.floor(i / 6)
+            return {
+              outletId: outlet.id,
+              propertyId,
+              number: r.number,
+              seats: r.seats,
+              zone: r.zone,
+              shape: r.shape,
+              x: 40 + col * 130,
+              y: 60 + row * 130,
+              width: r.w,
+              height: r.h,
+              rotation: 0,
+              floorId: floors[r.floor]?.id ?? null,
+            }
+          }),
         })
       } catch (err) {
         // P2002 = another request seeded this outlet first (unique index

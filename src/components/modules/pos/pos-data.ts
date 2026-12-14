@@ -73,6 +73,40 @@ export interface PosMenuItem {
   recipeCostPerServing?: number | null
   recipeServings?: number | null
   recipeActive?: boolean | null
+  // ── menu-manager enrichment (GET /api/pos?view=terminal) — the terminal
+  //    grid consumes modifiers / price overrides / stock / kitchen routing ──
+  /** manual sold-out flag — blocks ordering while the item stays visible */
+  isSoldOut?: boolean
+  /** recipe-linked stock tracking — stockAvailable caps the orderable qty */
+  stockTracked?: boolean
+  /** servings the pantry can still cover (null = untracked) */
+  stockAvailable?: number | null
+  /** modifier / options groups (active, with active options) — tapping an
+   *  item with groups opens the ModifierDialog instead of adding directly */
+  modifierGroups?: {
+    id: string
+    name: string
+    nameNp?: string | null
+    minSelection: number
+    maxSelection: number
+    isRequired: boolean
+    options: { id: string; name: string; priceDelta: number; isDefault: boolean }[]
+  }[]
+  /** outlet / service-type price overrides — the effective price shown in
+   *  the grid and charged into the cart resolves through these first */
+  priceOverrides?: { id: string; outletId: string | null; serviceType: string | null; price: number }[]
+  /** kitchen routing station (hot_kitchen / cold_kitchen / grill / bar /
+   *  bakery) — KOT grouping + KDS signal, never shown in the grid itself */
+  station?: string | null
+  imageUrl?: string | null
+  nameNp?: string | null
+  /** 0–3 chili heat */
+  spiceLevel?: number
+  dietary?: string[]
+  isCombo?: boolean
+  code?: string | null
+  sku?: string | null
+  description?: string | null
 }
 
 export interface PosOrderItem {
@@ -99,6 +133,13 @@ export interface PosOrderItem {
    *  as throwaway 'Custom' menu items) — these lines carry an "Open Order"
    *  label in the ticket column and the KOT/BOT (user request) */
   isOpenOrder?: boolean
+  /** chosen modifiers on the line (parsed server-side; the deltas are
+   *  ALREADY folded into unitPrice) — shown on the ticket column, the
+   *  KOT/BOT and the KDS so the kitchen sees "no onion"-style labels */
+  modifiers?: { name: string; priceDelta: number }[] | null
+  /** kitchen station of the underlying menu item — KOT print routing
+   *  groups by station; the KDS shows a badge + filter per station */
+  station?: string | null
 }
 
 export type PosOrderType = 'dine_in' | 'room_service' | 'take_away' | 'appointment' | 'banquet'
@@ -1004,15 +1045,43 @@ export const KOT_STATUS_TONE: Record<string, string> = {
 // ─── Ticket math (client-side preview; server recomputes authoritatively) ──
 
 export interface CartLine {
+  /** Stable line identity — menuItemId + the chosen modifiers. The SAME item
+   *  with DIFFERENT modifier sets coexists as SEPARATE cart lines; equal
+   *  keys (same item + same modifier set) merge their quantity. Built by
+   *  cartLineKey() at every construction site and used by bumpCart /
+   *  setCartQty / the rename dialog as the line handle. */
+  key?: string
   menuItemId: string
   name: string
+  /** final per-unit price — the EFFECTIVE price (outlet + service-type
+   *  overrides resolved) PLUS every selected modifier delta. The cart math
+   *  (cartTotals) consumes this directly. */
   price: number
   taxRate: number
   quantity: number
   notes?: string
+  /** chosen modifiers on this line — price deltas are already inside
+   *  `price`; carried for display, KOT routing and the punch payload */
+  modifiers?: { name: string; priceDelta: number }[]
   /** ad-hoc line from the Open Order popup — travels as name/price/taxRate
    *  when the ticket is punched (no real menuItemId yet) */
   isOpenOrder?: boolean
+}
+
+/**
+ * Cart-line identity: `menuItemId` + a canonical JSON of the chosen
+ * modifiers (sorted by name so the same set picked in a different group
+ * order still merges). No modifiers → `${menuItemId}|`.
+ */
+export function cartLineKey(
+  menuItemId: string,
+  modifiers?: { name: string; priceDelta: number }[] | null,
+): string {
+  if (!modifiers || modifiers.length === 0) return `${menuItemId}|`
+  const norm = modifiers
+    .map((m) => ({ name: m.name, priceDelta: m.priceDelta }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.priceDelta - b.priceDelta)
+  return `${menuItemId}|${JSON.stringify(norm)}`
 }
 
 export function cartTotals(cart: CartLine[], discount = 0, settings?: { enableServiceCharge?: boolean; serviceChargeRate?: number; roundTo?: number } | null) {

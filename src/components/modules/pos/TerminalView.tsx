@@ -90,7 +90,7 @@ import {
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
   Check, MonitorSmartphone, MousePointer2, Zap, TriangleAlert, UserX,
-  Hand, CalendarCheck, CalendarRange, Hourglass,
+  Hand, CalendarCheck, CalendarRange, Hourglass, Flame, Map as MapIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -120,14 +120,18 @@ import {
   LoadingState, ErrorState, NoResultsState,
 } from '@/components/shared/states'
 import {
-  useTerminalData, usePosAction, useSettingsAction, cartTotals, fmt, fmtTime, elapsedMinutes,
+  useTerminalData, usePosAction, useSettingsAction, cartTotals, cartLineKey, fmt, fmtTime, elapsedMinutes,
   ORDER_TYPE_LABEL,
   type CartLine, type PosOrder, type PosOrderItem, type InHouseGuest,
   type PosMenuItem, type PosOutlet, type PosReservation, type PosTable,
   type PosCompany, type PosDeliveryPerson,
 } from './pos-data'
+import { effectivePrice, isItemOrderable, type TableStatus } from '@/lib/pos-admin-types'
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
+import { ModifierDialog, type ModifierSelection } from './ModifierDialog'
+import { FloorMap, StatusLegend, ZoomControls } from './floor-manager/FloorMap'
+import { useFloorPlan } from './floor-manager/floor-manager-data'
 import {
   AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, CrmProfileCard, GuestDetailsDialog,
   MergeBillsDialog, RenameItemsDialog, SplitBillDialog, TransferTableDialog,
@@ -138,7 +142,7 @@ import {
   type ReservationCreatePayload, type ReservationUpdatePayload, type ReservationStatus,
 } from './PreOrderSetupDialog'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
-import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
+import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle, type PosTableView } from '@/lib/pos-prefs'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 
 function round2(n: number): number {
@@ -234,6 +238,43 @@ function categoryMeta(name: string): { icon: React.ElementType; tile: string } {
   let hash = 0
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
   return CATEGORY_FALLBACKS[hash % CATEGORY_FALLBACKS.length]
+}
+
+/** Stable per-line cart identity — same item + same modifier set = same
+ *  line (see cartLineKey). Defensive fallback derives the key for any line
+ *  constructed without one; every construction site stamps it explicitly. */
+function lineId(l: CartLine): string {
+  return l.key ?? cartLineKey(l.menuItemId, l.modifiers)
+}
+
+/** Sold-out / stock gate reason → badge + toast language. */
+function blockedItemLabel(reason: 'unavailable' | 'sold_out' | 'out_of_stock'): string {
+  if (reason === 'sold_out') return 'Sold out'
+  if (reason === 'out_of_stock') return 'Out of stock'
+  return 'Unavailable'
+}
+
+/**
+ * Menu-card photo thumbnail — the item's uploaded image with a graceful
+ * fallback: no URL or a broken link renders nothing, so the card keeps its
+ * gradient-icon layout (touch) / compact text layout (standard). `full`
+ * tiles fill the touch-mode tile behind the badges.
+ */
+function ItemThumb({ url, full, alt }: { url: string | null | undefined; full: boolean; alt: string }) {
+  const [broken, setBroken] = React.useState(false)
+  if (!url || broken) return null
+  return (
+    <img
+      src={url}
+      alt={alt}
+      loading="lazy"
+      onError={() => setBroken(true)}
+      className={cn(
+        'bg-muted object-cover',
+        full ? 'absolute inset-0 size-full' : 'h-14 w-full rounded-lg',
+      )}
+    />
+  )
 }
 
 /**
@@ -427,6 +468,10 @@ export function TerminalView({
   const action = usePosAction(pid)
   const settingsAction = useSettingsAction(pid)
   const queryClient = useQueryClient()
+  // visual floor map (Table tab "map" view) — the shared floor-plan feed
+  // (floors + tables with live open tickets attached); realtime-invalidated
+  // through the ['pos', pid] key prefix like every other POS query
+  const floorPlan = useFloorPlan(pid)
 
   const outlets = React.useMemo(() => data?.outlets ?? [], [data])
   const menuItems = React.useMemo(() => data?.menuItems ?? [], [data])
@@ -561,6 +606,10 @@ export function TerminalView({
   // label instead — see renameDlg below); the pencil opens a small dialog
   const [renameCartLine, setRenameCartLine] = React.useState<CartLine | null>(null)
   const [renameCartValue, setRenameCartValue] = React.useState('')
+  // modifier picker — the item whose ModifierDialog is open (tapping an
+  // item with modifier groups configures the line before it lands in the
+  // cart; the chosen set becomes part of the line's identity)
+  const [modifierItem, setModifierItem] = React.useState<PosMenuItem | null>(null)
   // bill-name rename of PUNCHED lines (Edit Item Name — user request: the
   // rename function was missing): the pencil opens the Rename dialog, the
   // invoice prints the new label, KOT/BOT keep the kitchen name
@@ -661,6 +710,28 @@ export function TerminalView({
 
   const outlet: PosOutlet | undefined = outlets.find((o) => o.id === outletId) ?? outlets[0]
   const outletMenu = menuItems.filter((m) => m.outletId === outlet?.id)
+  // effective menu price for the ACTIVE outlet + order type — outlet /
+  // service-type overrides (room-service pricing etc.) resolve HERE, so
+  // the grid card, the modifier dialog and the cart all charge the same
+  // unit price the server recomputes authoritatively on punch. Items with
+  // no overrides price exactly at the base (zero visual change).
+  const effItemPrice = React.useCallback(
+    (m: PosMenuItem) => effectivePrice(m.price, m.priceOverrides, outlet?.id ?? '', orderType),
+    [outlet?.id, orderType],
+  )
+  // ── floor-map view state — '__auto__' = the outlet's first floor (re-picked
+  //    whenever the outlet changes, via the render-time adjustment below),
+  //    '__none__' = the unassigned pool; zoom is canvas-local (the narrow
+  //    left column pans best below 100%)
+  const [mapFloorSel, setMapFloorSel] = React.useState<string>('__auto__')
+  const [mapZoom, setMapZoom] = React.useState(0.7)
+  // reset the floor pick when the outlet changes (state adjustment during
+  // render — no effect, no extra paint)
+  const [mapFloorOutlet, setMapFloorOutlet] = React.useState<string | undefined>(undefined)
+  if (mapFloorOutlet !== outlet?.id) {
+    setMapFloorOutlet(outlet?.id)
+    setMapFloorSel('__auto__')
+  }
   // curated categories — manual (Open Order) items live in the 'Custom'
   // bucket which stays OUT of the menu rail/grid (search-only) so the
   // cashier's ad-hoc entries never pollute the menu
@@ -871,6 +942,22 @@ export function TerminalView({
     setIconStyle(v)
   }
 
+  // ── Table tab floor view — occupancy CARDS vs the visual MAP (dine-in).
+  //    Per-user device preference, same pattern as the icon density: the
+  //    terminal reads it live through 'pos-prefs-changed' so the ⋯-style
+  //    toggle applies instantly and survives reloads.
+  const [tableView, setTableView] = React.useState<PosTableView>('cards')
+  React.useEffect(() => {
+    const apply = () => setTableView(getPosPrefs(user?.id).tableView)
+    apply()
+    window.addEventListener('pos-prefs-changed', apply)
+    return () => window.removeEventListener('pos-prefs-changed', apply)
+  }, [user?.id])
+  function pickTableView(v: PosTableView) {
+    setPosPrefs(user?.id, { tableView: v })
+    setTableView(v)
+  }
+
   // ── header order-type pills ↔ terminal (usePosTerminalStore) ──
   // The store is the single source of truth for orderType. USER picks from
   // the header pills bump typeChangeSignal — the effect below resets the
@@ -994,27 +1081,73 @@ export function TerminalView({
 
   // ── handlers ──
   function addToCart(item: PosMenuItem) {
-    if (!item.available) return
+    // sold-out / stock gate (kitchen + pantry flags from the terminal feed) —
+    // unavailable items stay silent (their grid buttons are disabled), the
+    // sold-out / out-of-stock tap explains WHY nothing was added
+    const gate = isItemOrderable(item)
+    if (!gate.ok) {
+      if (gate.reason === 'sold_out' || gate.reason === 'out_of_stock') {
+        toast.error(`${item.name} is ${gate.reason === 'sold_out' ? 'sold out' : 'out of stock'} — pick another item`, { duration: 3500 })
+      }
+      return
+    }
+    // items with modifier groups configure their line in the picker first —
+    // the + button opens the dialog instead of adding directly
+    if ((item.modifierGroups ?? []).some((g) => g.options.length > 0)) {
+      setModifierItem(item)
+      return
+    }
+    const price = effItemPrice(item)
+    const key = cartLineKey(item.id)
     setCart((c) => {
-      const existing = c.find((l) => l.menuItemId === item.id)
-      if (existing) return c.map((l) => (l.menuItemId === item.id ? { ...l, quantity: l.quantity + 1 } : l))
-      return [...c, { menuItemId: item.id, name: item.name, price: item.price, taxRate: item.taxRate, quantity: 1 }]
+      const existing = c.find((l) => lineId(l) === key)
+      if (existing) return c.map((l) => (lineId(l) === key ? { ...l, quantity: l.quantity + 1 } : l))
+      return [...c, { key, menuItemId: item.id, name: item.name, price, taxRate: item.taxRate, quantity: 1 }]
     })
   }
-  function bumpCart(menuItemId: string, delta: number) {
+  function bumpCart(lineKeyValue: string, delta: number) {
     setCart((c) =>
       c
-        .map((l) => (l.menuItemId === menuItemId ? { ...l, quantity: l.quantity + delta } : l))
+        .map((l) => (lineId(l) === lineKeyValue ? { ...l, quantity: l.quantity + delta } : l))
         .filter((l) => l.quantity > 0),
     )
   }
   /** set an absolute quantity on a cart line (QtyBox commit) — 0 removes */
-  function setCartQty(menuItemId: string, n: number) {
+  function setCartQty(lineKeyValue: string, n: number) {
     setCart((c) =>
       c
-        .map((l) => (l.menuItemId === menuItemId ? { ...l, quantity: n } : l))
+        .map((l) => (lineId(l) === lineKeyValue ? { ...l, quantity: n } : l))
         .filter((l) => l.quantity > 0),
     )
+  }
+
+  /** ModifierDialog confirm — drops the configured line into the cart. The
+   *  per-unit price = effective price + Σ modifier deltas (the server
+   *  recomputes the same math on punch), and the identity = item + chosen
+   *  modifier set, so the SAME item with DIFFERENT options coexists as
+   *  separate lines while the same set merges its quantity. */
+  function handleModifierConfirm(item: PosMenuItem, sel: ModifierSelection) {
+    const price = round2(effItemPrice(item) + sel.modifiers.reduce((s, m) => s + m.priceDelta, 0))
+    const key = cartLineKey(item.id, sel.modifiers)
+    setCart((c) => {
+      const existing = c.find((l) => lineId(l) === key)
+      if (existing) {
+        // same item + same options → merge the quantity; fresh notes win
+        return c.map((l) => (lineId(l) === key
+          ? { ...l, quantity: l.quantity + sel.quantity, notes: sel.notes || l.notes }
+          : l))
+      }
+      return [...c, {
+        key,
+        menuItemId: item.id,
+        name: item.name,
+        price,
+        taxRate: item.taxRate,
+        quantity: sel.quantity,
+        notes: sel.notes || undefined,
+        modifiers: sel.modifiers.length > 0 ? sel.modifiers : undefined,
+      }]
+    })
   }
 
   const loadTicket = React.useCallback((order: PosOrder) => {
@@ -1314,10 +1447,11 @@ export function TerminalView({
     : (pendingOrderChanges || pendingCustomerChanges) ? 'update' : 'confirm'
 
   /** Shared punch core — used by the cart's Send button AND the Open Order
-   *  manual-item popup. `items` may reference menu items (menuItemId) or
-   *  carry ad-hoc rows (name/price/taxRate) the server materializes. */
+   *  manual-item popup. `items` may reference menu items (menuItemId, with
+   *  the line's chosen modifiers) or carry ad-hoc rows (name/price/taxRate)
+   *  the server materializes. */
   function punchItems(
-    items: { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string }[],
+    items: { menuItemId?: string; name?: string; price?: number; taxRate?: number; quantity: number; notes?: string; modifiers?: { name: string; priceDelta: number }[] }[],
     onSent?: (order: PosOrder | null) => void,
   ) {
     if (!outlet || items.length === 0) return
@@ -1390,7 +1524,14 @@ export function TerminalView({
           // ad-hoc Open Order lines have no real menuItemId — they travel as
           // name/price/taxRate and the server materializes the rows
           ? { name: l.name, price: l.price, taxRate: l.taxRate, quantity: l.quantity, notes: l.notes || undefined }
-          : { menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined }
+          : {
+              menuItemId: l.menuItemId,
+              quantity: l.quantity,
+              notes: l.notes || undefined,
+              // chosen modifiers travel with the line — the server folds the
+              // deltas into unitPrice and stores them for KOT / KDS display
+              modifiers: l.modifiers?.map((m) => ({ name: m.name, priceDelta: m.priceDelta })),
+            }
       )),
       onSent,
     )
@@ -1409,7 +1550,12 @@ export function TerminalView({
     const items = cart.map((l) => (
       l.isOpenOrder
         ? { name: l.name, price: l.price, taxRate: l.taxRate, quantity: l.quantity, notes: l.notes || undefined }
-        : { menuItemId: l.menuItemId, quantity: l.quantity, notes: l.notes || undefined }
+        : {
+            menuItemId: l.menuItemId,
+            quantity: l.quantity,
+            notes: l.notes || undefined,
+            modifiers: l.modifiers?.map((m) => ({ name: m.name, priceDelta: m.priceDelta })),
+          }
     ))
     const qtyEdits = serverItems
       .filter((i) => pendingQtyEdits[i.id] !== undefined && pendingQtyEdits[i.id] !== i.quantity)
@@ -1455,8 +1601,10 @@ export function TerminalView({
     setCart((c) => {
       const next = [...c]
       for (const r of rows) {
+        const mid = `open-order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         next.push({
-          menuItemId: `open-order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          key: cartLineKey(mid),
+          menuItemId: mid,
           name: r.name,
           price: r.price,
           taxRate: r.taxRate,
@@ -1837,7 +1985,10 @@ export function TerminalView({
     if (!renameCartLine) return
     const name = renameCartValue.trim().slice(0, 80)
     if (name) {
-      setCart((c) => c.map((l) => (l.menuItemId === renameCartLine.menuItemId ? { ...l, name } : l)))
+      // identity = the line KEY (item + modifier set) — only that exact
+      // variant renames, never every line of the same menu item
+      const targetKey = lineId(renameCartLine)
+      setCart((c) => c.map((l) => (lineId(l) === targetKey ? { ...l, name } : l)))
       toast.success(`Line renamed — “${name}”`)
     }
     setRenameCartLine(null)
@@ -2411,40 +2562,53 @@ export function TerminalView({
   }
 
   function handleTableClick(t: PosTable) {
+    handleTableNumberClick(t.number)
+  }
+
+  /** Number-driven core of the table click — shared by the occupancy CARDS
+   *  and the visual floor MAP (live mode) so both views behave identically:
+   *  a free table starts the ticket, an occupied table opens its newest
+   *  bill, a second click on the ACTIVE table lists every open bill. */
+  function handleTableNumberClick(n: number) {
     // second click on the active table → show all its orders — EXCEPT a
     // "Re. Occupied" table (an occupied table whose party came through a
     // booking): its DOUBLE-click opens the booking popup (user request),
     // so the first click must stay inert for the native dblclick to
     // complete. The table's orders stay reachable from the booking
     // popup's billing summary.
-    const seatedResv = seatedResvByTable.get(t.number)
+    const seatedResv = seatedResvByTable.get(n)
     const isResvOccupied =
-      (occupiedByTable.get(t.number)?.length ?? 0) > 0 && !!seatedResv
-    if (orderType === 'dine_in' && activeTable === t.number && !isResvOccupied) {
-      openTableOrders(t.number)
+      (occupiedByTable.get(n)?.length ?? 0) > 0 && !!seatedResv
+    if (orderType === 'dine_in' && activeTable === n && !isResvOccupied) {
+      openTableOrders(n)
       return
     }
-    selectTable(t.number)
+    selectTable(n)
   }
 
   function handleTableDoubleClick(t: PosTable) {
+    handleTableNumberDoubleClick(t.number)
+  }
+
+  /** Number-driven core of the double-click (map + cards share it). */
+  function handleTableNumberDoubleClick(n: number) {
     // RESERVED card → the booking's detail popup (user request: guest
     // details + amount/billing summary + View / Edit / Cancel / More).
     // A "Re. Occupied" card (an occupied table whose party came through a
     // booking) opens the SAME popup — its billing rows mirror the table
     // summary popup. Plain occupied tables keep the all-orders popup;
     // free tables toast.
-    const occ = occupiedByTable.get(t.number)
-    if ((!occ || occ.length === 0) && todayBookedByTable.has(t.number)) {
-      setResvDetailId(todayBookedByTable.get(t.number)!.id)
+    const occ = occupiedByTable.get(n)
+    if ((!occ || occ.length === 0) && todayBookedByTable.has(n)) {
+      setResvDetailId(todayBookedByTable.get(n)!.id)
       return
     }
-    const seatedResv = seatedResvByTable.get(t.number)
+    const seatedResv = seatedResvByTable.get(n)
     if (occ && occ.length > 0 && seatedResv) {
       setResvDetailId(seatedResv.id)
       return
     }
-    openTableOrders(t.number)
+    openTableOrders(n)
   }
 
   // ── left-column search — one digit finds the table, the take-away bill
@@ -2493,6 +2657,41 @@ export function TerminalView({
             )
           })
         : runningTypeOrders
+
+  // ── visual floor map (Table tab "map" view) — the outlet's slice of the
+  //    floor-plan feed: floors, tables (with live open tickets attached) and
+  //    a search dim-set. Plain derivations, same reason as above. Derived
+  //    table numbers (occupied bookings with no PosTable row) stay on the
+  //    CARDS view — the map renders geometric rows only.
+  const outletFloorTables = floorPlan.data?.tables.filter((t) => t.outletId === outlet?.id) ?? []
+  const outletFloors = floorPlan.data?.floors.filter((f) => f.outletId === outlet?.id) ?? []
+  const mapUnassignedTables = outletFloorTables.filter((t) => t.floorId === null)
+  // '__auto__' → the outlet's first floor (falling back to the unassigned
+  // pool when the outlet has none), '__none__' → the unassigned pool
+  const effMapFloorId =
+    mapFloorSel === '__auto__' ? outletFloors[0]?.id ?? null
+    : mapFloorSel === '__none__' ? null
+    : mapFloorSel
+  const mapMatchIds = tableQuery
+    ? new Set(
+        outletFloorTables
+          .filter(
+            (t) =>
+              String(t.number).includes(tableQuery) ||
+              (t.zone ?? '').toLowerCase().includes(tableQuery),
+          )
+          .map((t) => t.id),
+      )
+    : null
+  // selection ring on the map = the ACTIVE table's row (when it has one)
+  const mapSelectedId = activeTable != null
+    ? outletFloorTables.find((t) => t.number === activeTable)?.id ?? null
+    : null
+  // status legend counts over the whole outlet floor plan
+  const mapStatusCounts = outletFloorTables.reduce<Partial<Record<TableStatus, number>>>((acc, t) => {
+    acc[t.status] = (acc[t.status] ?? 0) + 1
+    return acc
+  }, {})
 
   /** Status chip language for the table cards — Open · Occupied ·
    *  Reserved · Out of Order · Cleaning (user request: the card shows the
@@ -2657,6 +2856,47 @@ export function TerminalView({
                       </button>
                     )}
                   </div>
+
+                  {/* floor view toggle (dine-in only, user pref): occupancy
+                      CARDS vs the visual MAP — saved per user per device */}
+                  {orderType === 'dine_in' && (
+                    <div
+                      className="flex shrink-0 items-center overflow-hidden rounded-lg border"
+                      role="group"
+                      aria-label="Floor view"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => pickTableView('cards')}
+                        aria-pressed={tableView === 'cards'}
+                        title="Floor view — table cards"
+                        className={cn(
+                          'flex size-8 items-center justify-center transition-colors',
+                          tableView === 'cards'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted',
+                        )}
+                      >
+                        <LayoutGrid className="size-4" aria-hidden />
+                        <span className="sr-only">Table cards view</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => pickTableView('map')}
+                        aria-pressed={tableView === 'map'}
+                        title="Floor view — visual map"
+                        className={cn(
+                          'flex size-8 items-center justify-center border-l border-border transition-colors',
+                          tableView === 'map'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-muted-foreground hover:bg-muted',
+                        )}
+                      >
+                        <MapIcon className="size-4" aria-hidden />
+                        <span className="sr-only">Floor map view</span>
+                      </button>
+                    </div>
+                  )}
 
                   {/* The standalone Reserve button is GONE (user request):
                       the reservation function now lives INSIDE the Start
@@ -2973,6 +3213,85 @@ export function TerminalView({
                     </div>
                   )}
 
+                  {tableView === 'map' ? (
+                  /* ── visual floor map — the outlet's live floor plan from the
+                      floor-plan API: status colors, guest + timer on occupied
+                      tables, pannable canvas. Clicks mirror the card grid
+                      exactly (shared number-driven cores: 1st click selects /
+                      opens the newest bill, 2nd click on the ACTIVE table or
+                      a double-click opens all its orders, a reserved table's
+                      double-click opens the booking popup). The quick-find
+                      search dims non-matching tables. ── */
+                  <div className="rounded-xl border bg-muted/20 p-2">
+                    {/* floor chips + zoom */}
+                    <div className="mb-2 flex items-center gap-1.5">
+                      <div
+                        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1"
+                        role="group"
+                        aria-label="Floors"
+                      >
+                        {outletFloors.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setMapFloorSel(f.id)}
+                            aria-pressed={effMapFloorId === f.id}
+                            title={`${f.name} — ${f.tableCount} tables`}
+                            className={cn(
+                              'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                              effMapFloorId === f.id
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                                : 'border-border bg-card text-muted-foreground hover:bg-muted',
+                            )}
+                          >
+                            {f.name}
+                          </button>
+                        ))}
+                        {mapUnassignedTables.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setMapFloorSel('__none__')}
+                            aria-pressed={effMapFloorId === null}
+                            title={`${mapUnassignedTables.length} tables not placed on a floor yet`}
+                            className={cn(
+                              'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                              effMapFloorId === null
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                                : 'border-border bg-card text-muted-foreground hover:bg-muted',
+                            )}
+                          >
+                            Unassigned ({mapUnassignedTables.length})
+                          </button>
+                        )}
+                      </div>
+                      <ZoomControls zoom={mapZoom} onChange={setMapZoom} className="shrink-0" />
+                    </div>
+
+                    {floorPlan.isLoading ? (
+                      <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">
+                        Loading floor plan…
+                      </div>
+                    ) : floorPlan.isError ? (
+                      <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+                        Floor plan unavailable right now — switch to Cards to keep working the tables.
+                      </div>
+                    ) : (
+                      <FloorMap
+                        mode="live"
+                        tables={outletFloorTables}
+                        floors={outletFloors}
+                        floorId={effMapFloorId}
+                        selectedId={mapSelectedId}
+                        onTableClick={(t) => handleTableNumberClick(t.number)}
+                        onTableDoubleClick={(t) => handleTableNumberDoubleClick(t.number)}
+                        matchIds={mapMatchIds}
+                        zoom={mapZoom}
+                        className="h-[340px] sm:h-[380px]"
+                      />
+                    )}
+                    <StatusLegend counts={mapStatusCounts} className="mt-2 px-1" />
+                  </div>
+                  ) : (
                   <div className="grid grid-cols-2 gap-2">
                     {searchedTables.map((t) => {
                       const occ = occupiedByTable.get(t.number)
@@ -3177,8 +3496,15 @@ export function TerminalView({
                       )
                     })}
                   </div>
+                  )}
 
-                  {searchedTables.length === 0 && searchedTickets.length === 0 && (
+                  {/* empty state — counts the ACTIVE view's tables (the map
+                      renders geometric rows only; derived numbers stay on
+                      the cards) */}
+                  {(tableView === 'map'
+                    ? outletFloorTables.length === 0
+                    : searchedTables.length === 0
+                  ) && searchedTickets.length === 0 && (
                     <p className="rounded-xl bg-muted/40 p-4 text-center text-xs text-muted-foreground">
                       {tableQuery
                         ? `Nothing matches “${tableSearch.trim()}” — try a table number, room or bill no.`
@@ -3942,8 +4268,15 @@ export function TerminalView({
                   {visibleMenu.map((item) => {
                     const meta = categoryMeta(item.category)
                     const ItemIcon = meta.icon
-                    const line = cart.find((l) => l.menuItemId === item.id)
-                    const qty = line?.quantity ?? 0
+                    // total across every variant line of this item (the
+                    // plain line + each distinct modifier set)
+                    const qty = cart.filter((l) => l.menuItemId === item.id).reduce((s, l) => s + l.quantity, 0)
+                    // sold-out / stock gate — `available: false` keeps its
+                    // legacy dim + disabled steppers; sold-out and
+                    // out-of-stock dim the same way but stay clickable so
+                    // the tap can toast WHY nothing was added
+                    const gate = isItemOrderable(item)
+                    const blocked = !gate.ok ? gate.reason! : null
                     return (
                       <div
                         key={item.id}
@@ -3952,34 +4285,74 @@ export function TerminalView({
                           qty > 0
                             ? 'border-blue-500 ring-2 ring-blue-500/60'
                             : 'border-border hover:border-blue-300',
-                          !item.available && 'opacity-55',
+                          !gate.ok && 'opacity-55',
                         )}
                       >
-                        {/* touch layout — the gradient icon tile; hidden on
-                            non-touch screens for a compact text grid (user
-                            request: menu icons follow the screen type) */}
+                        {/* touch layout — the gradient icon tile with the
+                            item photo over it (broken URLs fall back to the
+                            gradient); hidden on non-touch screens for a
+                            compact text grid (user request: menu icons
+                            follow the screen type) */}
                         {showIcons && (
                           <div className={cn('relative flex aspect-[5/3] items-center justify-center bg-gradient-to-br', meta.tile)}>
                             <ItemIcon className="size-9 text-white/90" aria-hidden />
+                            <ItemThumb url={item.imageUrl} full alt={item.name} />
                             {qty > 0 && (
-                              <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white shadow">
+                              <span className="absolute right-1.5 top-1.5 z-10 flex size-5 items-center justify-center rounded-full bg-blue-600 text-[10px] font-bold text-white shadow">
                                 {qty}
                               </span>
                             )}
-                            {!item.available && (
-                              <span className="absolute inset-0 flex items-center justify-center bg-card/55 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-[1px]">
-                                Unavailable
+                            {blocked && (
+                              <span
+                                className={cn(
+                                  'absolute inset-0 z-10 flex items-center justify-center bg-card/55 text-[10px] font-bold uppercase tracking-wide backdrop-blur-[1px]',
+                                  blocked === 'unavailable'
+                                    ? 'text-muted-foreground'
+                                    : 'text-rose-600 dark:text-rose-400',
+                                )}
+                              >
+                                {blockedItemLabel(blocked)}
                               </span>
                             )}
                           </div>
                         )}
                         <div className={cn('flex flex-1 flex-col', showIcons ? 'p-2.5' : 'p-3')}>
+                          {/* item photo — standard (non-touch) cards show a
+                              small rounded thumbnail at the top; a broken
+                              URL renders no image */}
+                          {!showIcons && <ItemThumb url={item.imageUrl} alt={item.name} />}
                           {/* name — two full lines with leading so long dishes
                               read completely (user request: names were clipped
                               and hard to see) */}
                           <p className="line-clamp-2 min-h-[2.15rem] text-[13px] font-semibold leading-[1.15] text-foreground" title={item.name}>{item.name}</p>
-                          {!showIcons && !item.available && (
-                            <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Unavailable</span>
+                          {(blocked || (item.spiceLevel ?? 0) > 0) && (
+                            <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              {blocked && (
+                                <span
+                                  className={cn(
+                                    'text-[9px] font-bold uppercase tracking-wide',
+                                    blocked === 'unavailable'
+                                      ? 'text-muted-foreground'
+                                      : 'text-rose-600 dark:text-rose-400',
+                                  )}
+                                >
+                                  {blockedItemLabel(blocked)}
+                                </span>
+                              )}
+                              {/* chili heat (0–3 flames) — kitchen-visible only
+                                  when the menu manager set it */}
+                              {(item.spiceLevel ?? 0) > 0 && (
+                                <span
+                                  className="flex items-center gap-px text-orange-500 dark:text-orange-400"
+                                  aria-label={`Spice level ${item.spiceLevel} of 3`}
+                                  title={`Spice level ${item.spiceLevel} of 3`}
+                                >
+                                  {Array.from({ length: Math.min(item.spiceLevel ?? 0, 3) }).map((_, k) => (
+                                    <Flame key={k} className="size-3" aria-hidden />
+                                  ))}
+                                </span>
+                              )}
+                            </span>
                           )}
                           {/* price + stepper — flex-wrap drops the stepper onto
                               its own row when the card is narrow, so the −/+
@@ -3987,9 +4360,11 @@ export function TerminalView({
                               (they were clipped/overlapping before). */}
                           <div className="mt-auto flex flex-wrap items-end justify-between gap-x-1 gap-y-1.5 pt-1.5">
                             {/* nowrap keeps the price on one line — a wrapped
-                                "Rs 1,200" made tiles in the grid uneven */}
+                                "Rs 1,200" made tiles in the grid uneven; the
+                                shown price is the EFFECTIVE one (outlet +
+                                service-type overrides resolved) */}
                             <span className="flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap text-[12.5px] font-bold tabular-nums text-foreground">
-                              {fmt(item.price)}
+                              {fmt(effItemPrice(item))}
                               {!showIcons && qty > 0 && (
                                 <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[9.5px] font-bold text-white" aria-label={`In order: ${qty}`}>
                                   {qty}
@@ -4003,7 +4378,15 @@ export function TerminalView({
                                     className="flex size-6.5 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
                                     aria-label={`Reduce ${item.name}`}
                                     disabled={!item.available}
-                                    onClick={() => bumpCart(item.id, -1)}
+                                    onClick={() => {
+                                      // decrement the item's most recent line
+                                      // (the plain line when no modifier
+                                      // variants are in play — identical to
+                                      // the old per-item stepper)
+                                      const lines = cart.filter((l) => l.menuItemId === item.id)
+                                      const last = lines[lines.length - 1]
+                                      if (last) bumpCart(lineId(last), -1)
+                                    }}
                                   >
                                     <Minus className="size-3.5" />
                                   </button>
@@ -4276,13 +4659,15 @@ export function TerminalView({
                   )
                 })}
 
-                {/* unsent cart lines — local QtyBox steppers, 0 removes */}
+                {/* unsent cart lines — local QtyBox steppers, 0 removes.
+                    Identity = item + modifier set, so the same item ordered
+                    with different options sits as separate lines. */}
                 {cart.map((l) => {
                   const item = outletMenu.find((m) => m.id === l.menuItemId)
                   const meta = categoryMeta(item?.category ?? '')
                   const ItemIcon = meta.icon
                   return (
-                    <div key={l.menuItemId} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
+                    <div key={lineId(l)} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
                       {showIcons && (
                         <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
                           <ItemIcon className="size-4" />
@@ -4301,6 +4686,21 @@ export function TerminalView({
                           )}
                           <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase text-amber-700 dark:bg-amber-950 dark:text-amber-300">new</span>
                         </p>
+                        {/* chosen modifiers — the deltas are already inside
+                            l.price; show them only when they change something */}
+                        {l.modifiers && l.modifiers.length > 0 && (
+                          <p
+                            className="truncate text-[10px] text-muted-foreground"
+                            title={l.modifiers.map((m) => m.name).join(' · ')}
+                          >
+                            {l.modifiers.map((m) => m.name + (m.priceDelta ? ` (+${fmt(m.priceDelta)})` : '')).join(' · ')}
+                          </p>
+                        )}
+                        {l.notes && (
+                          <p className="truncate text-[10px] italic text-muted-foreground" title={l.notes}>
+                            ↳ {l.notes}
+                          </p>
+                        )}
                         <p className="text-[11px] tabular-nums text-muted-foreground">
                           {fmt(l.price)}{l.quantity > 1 ? ` × ${l.quantity} = ${fmt(round2(l.price * l.quantity))}` : ''}
                         </p>
@@ -4309,7 +4709,7 @@ export function TerminalView({
                         value={l.quantity}
                         allowZero
                         label={l.name}
-                        onCommit={(n) => setCartQty(l.menuItemId, n)}
+                        onCommit={(n) => setCartQty(lineId(l), n)}
                       />
                       {/* rename an unsent line — the only place item names
                           can be edited now (user request: punched items are
@@ -4325,7 +4725,7 @@ export function TerminalView({
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
                         aria-label={`Remove ${l.name}`}
-                        onClick={() => bumpCart(l.menuItemId, -l.quantity)}
+                        onClick={() => bumpCart(lineId(l), -l.quantity)}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -4879,6 +5279,18 @@ export function TerminalView({
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* modifier picker — an item with modifier groups configures its line
+          here before it lands in the cart (same item + different options =
+          separate lines; the effective price + deltas ride on the line) */}
+      <ModifierDialog
+        open={modifierItem != null}
+        onOpenChange={(v) => { if (!v) setModifierItem(null) }}
+        item={modifierItem}
+        basePrice={modifierItem ? effItemPrice(modifierItem) : 0}
+        format={fmt}
+        onConfirm={handleModifierConfirm}
+      />
 
       <MenuManagerDialog
         open={menuMgrOpen}

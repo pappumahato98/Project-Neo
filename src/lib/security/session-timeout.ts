@@ -280,8 +280,39 @@ export async function setSessionTimeoutMinutes(
 
 // ─── Activity clock (in-memory) ─────────────────────────────────
 
+// The clock lives on globalThis: in Next.js dev, each route handler module
+// gets its OWN instance of this lib (per-route compilation contexts), so a
+// module-local Map would fork the clock per route — a login that re-seeds
+// the clock in /api/auth/login's context would never clear the sticky
+// expiry marker living in /api/pos/menu's context, wedging that route's
+// 401 SESSION_EXPIRED_INACTIVITY until a server restart. Hoisting to
+// globalThis gives every compilation context the SAME clock + marker.
+type SessionClockStore = {
+  __posSessionClock?: {
+    lastActivity: Map<string, number>
+    inactivityExpiredAt: Map<string, number>
+  }
+}
+
+function getClockStore() {
+  const g = globalThis as typeof globalThis & SessionClockStore
+  if (!g.__posSessionClock) {
+    g.__posSessionClock = {
+      lastActivity: new Map<string, number>(),
+      inactivityExpiredAt: new Map<string, number>(),
+    }
+  }
+  return g.__posSessionClock
+}
+
 /** userId → last activity timestamp (ms). Touched by authenticated requests. */
-const _lastActivity = new Map<string, number>()
+function _lastActivityMap(): Map<string, number> {
+  return getClockStore().lastActivity
+}
+
+function _inactivityExpiredAtMap(): Map<string, number> {
+  return getClockStore().inactivityExpiredAt
+}
 
 /**
  * userId → timestamp of the inactivity expiry (ms). STICKY until the user
@@ -298,7 +329,6 @@ const _lastActivity = new Map<string, number>()
  * getting 401 SESSION_EXPIRED_INACTIVITY until the user logs in again
  * (login re-seeds the clock and clears the marker).
  */
-const _inactivityExpiredAt = new Map<string, number>()
 
 /** How long an expiry marker stays authoritative. The access token is dead
  * long before this; the bound just keeps memory tidy across weeks. */
@@ -306,17 +336,17 @@ const EXPIRY_MARKER_TTL_MS = 24 * 60 * 60 * 1000
 
 /** Idle-out users from the clock (logout, admin force-terminate…). */
 export function clearSessionActivity(userId: string): void {
-  _lastActivity.delete(userId)
-  _inactivityExpiredAt.delete(userId)
+  _lastActivityMap().delete(userId)
+  _inactivityExpiredAtMap().delete(userId)
 }
 
 /** Record user activity (an authenticated API request just happened). */
 export function touchSessionActivity(userId: string): void {
-  _lastActivity.set(userId, Date.now())
+  _lastActivityMap().set(userId, Date.now())
   // A live request clears any stale expiry marker — this only happens on
   // login (which re-seeds the clock) or after a not-expired verdict, so it
   // can never resurrect a session the policy just revoked.
-  _inactivityExpiredAt.delete(userId)
+  _inactivityExpiredAtMap().delete(userId)
 }
 
 /**
@@ -326,12 +356,12 @@ export function touchSessionActivity(userId: string): void {
  * the caller just returns the 401 without re-auditing).
  */
 export function markSessionExpiredByInactivity(userId: string): boolean {
-  const existing = _inactivityExpiredAt.get(userId)
+  const existing = _inactivityExpiredAtMap().get(userId)
   const now = Date.now()
   if (existing !== undefined && now - existing < EXPIRY_MARKER_TTL_MS) {
     return false // already expired (and already audited)
   }
-  _inactivityExpiredAt.set(userId, now)
+  _inactivityExpiredAtMap().set(userId, now)
   return true
 }
 
@@ -341,15 +371,15 @@ export function markSessionExpiredByInactivity(userId: string): boolean {
  * callers treat that as "cannot judge yet" and seed the clock.
  */
 export function getSessionIdleMs(userId: string): number | null {
-  const expiredAt = _inactivityExpiredAt.get(userId)
+  const expiredAt = _inactivityExpiredAtMap().get(userId)
   if (expiredAt !== undefined) {
     if (Date.now() - expiredAt >= EXPIRY_MARKER_TTL_MS) {
-      _inactivityExpiredAt.delete(userId) // stale bound — re-evaluate normally
+      _inactivityExpiredAtMap().delete(userId) // stale bound — re-evaluate normally
     } else {
       return Number.MAX_SAFE_INTEGER // sticky: always past any timeout
     }
   }
-  const last = _lastActivity.get(userId)
+  const last = _lastActivityMap().get(userId)
   if (last === undefined) return null
   return Date.now() - last
 }
@@ -387,7 +417,7 @@ export async function expireSessionForInactivity(
   req: NextRequest,
   minutes: number,
 ): Promise<void> {
-  // 0. Sticky marker FIRST — see _inactivityExpiredAt. The session must
+  // 0. Sticky marker FIRST — see the expiry marker above. The session must
   //    stay dead for the remaining life of its access token.
   markSessionExpiredByInactivity(user.userId)
 
@@ -402,7 +432,7 @@ export async function expireSessionForInactivity(
   // 2. Drop the local activity clock (keep the sticky expiry marker —
   //    it is what keeps this session dead for the access token's
   //    remaining lifetime).
-  _lastActivity.delete(user.userId)
+  _lastActivityMap().delete(user.userId)
 
   const name = `${user.firstName} ${user.lastName}`.trim() || user.email
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()

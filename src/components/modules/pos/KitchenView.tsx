@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { EmptyState, ErrorState } from '@/components/shared/states'
 import { useKitchenData, usePosAction, fmt, elapsedMinutes, ORDER_TYPE_LABEL, type PosOrder } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
+import { STATION_LABEL } from '@/lib/pos-admin-types'
 
 const NEXT_ITEM_STATUS: Record<string, string> = {
   pending: 'preparing',
@@ -25,13 +26,28 @@ const NEXT_ORDER_STATUS: Record<string, string> = {
   ready: 'served',
 }
 
+/** Kitchen-station chip colors — one tasteful accent per station so a cook
+ *  spots their block on the board without reading. */
+const STATION_BADGE: Record<string, string> = {
+  hot_kitchen: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+  cold_kitchen: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300',
+  grill: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
+  bar: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+  bakery: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+}
+const STATION_BADGE_FALLBACK = 'bg-muted text-muted-foreground'
+
+/** Station display order on the filter bar — Hot Kitchen first (most
+ *  tickets), then the cold line, grill, bar and bakery; unknowns after. */
+const STATION_FILTER_ORDER = ['hot_kitchen', 'cold_kitchen', 'grill', 'bar', 'bakery']
+
 export function KitchenView() {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
   const { data, isLoading, isError, error, refetch } = useKitchenData(pid)
   const action = usePosAction(pid)
 
-  const orders = data?.orders ?? []
+  const orders = React.useMemo(() => data?.orders ?? [], [data])
 
   // tick every 30s so elapsed timers stay fresh without new data
   const [, setTick] = React.useState(0)
@@ -39,6 +55,22 @@ export function KitchenView() {
     const t = setInterval(() => setTick((x) => x + 1), 30000)
     return () => clearInterval(t)
   }, [])
+
+  // ── station filter (kitchen routing) — chips "All" + every station on
+  //    today's tickets. Filtering hides NON-MATCHING ITEMS; the order cards
+  //    stay visible (a mixed-station ticket still advances its other lines).
+  const [stationFilter, setStationFilter] = React.useState<string>('all')
+  const stationsPresent = React.useMemo(() => {
+    const set = new Set<string>()
+    for (const o of orders) {
+      for (const i of o.items) {
+        if (i.status !== 'voided' && i.station) set.add(i.station)
+      }
+    }
+    return Array.from(set).sort(
+      (a, b) => STATION_FILTER_ORDER.indexOf(a) - STATION_FILTER_ORDER.indexOf(b),
+    )
+  }, [orders])
 
   const queued = orders.filter((o) => o.status === 'open')
   const preparing = orders.filter((o) => o.status === 'in_progress')
@@ -107,7 +139,7 @@ export function KitchenView() {
 
   return (
     <div className="flex min-h-0 flex-col gap-3 lg:h-full">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           Live tickets across all outlets — tap an item to move it forward. Auto-refreshes every 8 seconds.
         </p>
@@ -119,6 +151,46 @@ export function KitchenView() {
           Live
         </Badge>
       </div>
+
+      {/* station filter bar — kitchen routing: All + every station on the
+          board's tickets; hides non-matching ITEMS (orders stay visible) */}
+      {stationsPresent.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter items by kitchen station"
+        >
+          <button
+            type="button"
+            onClick={() => setStationFilter('all')}
+            aria-pressed={stationFilter === 'all'}
+            className={cn(
+              'rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors',
+              stationFilter === 'all'
+                ? 'border-foreground/60 bg-foreground text-background'
+                : 'border-border bg-card text-muted-foreground hover:bg-muted',
+            )}
+          >
+            All stations
+          </button>
+          {stationsPresent.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStationFilter(s)}
+              aria-pressed={stationFilter === s}
+              className={cn(
+                'rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors',
+                stationFilter === s
+                  ? 'border-foreground/60 bg-foreground text-background'
+                  : 'border-border bg-card text-muted-foreground hover:bg-muted',
+              )}
+            >
+              {STATION_LABEL[s] ?? s}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-3">
         {columns.map((col) => (
@@ -132,7 +204,14 @@ export function KitchenView() {
             <ScrollArea className="min-h-0 flex-1 p-2.5">
               <div className="space-y-2">
                 {col.orders.map((o) => (
-                  <TicketCard key={o.id} order={o} onAdvanceItem={advanceItem} onAdvanceOrder={advanceOrder} busy={action.isPending} />
+                  <TicketCard
+                    key={o.id}
+                    order={o}
+                    stationFilter={stationFilter}
+                    onAdvanceItem={advanceItem}
+                    onAdvanceOrder={advanceOrder}
+                    busy={action.isPending}
+                  />
                 ))}
                 {col.orders.length === 0 && (
                   // ① Empty State — per-column quiet state
@@ -153,16 +232,22 @@ export function KitchenView() {
 }
 
 function TicketCard({
-  order, onAdvanceItem, onAdvanceOrder, busy,
+  order, stationFilter, onAdvanceItem, onAdvanceOrder, busy,
 }: {
   order: PosOrder
+  /** active kitchen-station chip ('all' shows every item) */
+  stationFilter: string
   onAdvanceItem: (orderId: string, itemId: string, status: string) => void
   onAdvanceOrder: (order: PosOrder) => void
   busy: boolean
 }) {
   const mins = elapsedMinutes(order.createdAt)
   const timerClass = mins >= 15 ? 'text-rose-600' : mins >= 8 ? 'text-amber-600' : 'text-emerald-600'
-  const items = order.items.filter((i) => i.status !== 'voided')
+  // station filter — hide non-matching ITEMS, keep the ORDER visible so
+  // mixed-station tickets still advance their other lines
+  const items = order.items.filter(
+    (i) => i.status !== 'voided' && (stationFilter === 'all' || i.station === stationFilter),
+  )
   const nextOrderStatus = NEXT_ORDER_STATUS[order.status]
 
   return (
@@ -198,7 +283,7 @@ function TicketCard({
             onClick={() => onAdvanceItem(order.id, i.id, i.status)}
             disabled={busy || i.status === 'served'}
             className={cn(
-              'flex w-full items-center justify-between rounded-lg border px-2 py-1.5 text-left text-xs transition-colors',
+              'flex w-full flex-col items-start rounded-lg border px-2 py-1.5 text-left text-xs transition-colors',
               i.status === 'pending' && 'border-border hover:border-amber-400',
               i.status === 'preparing' && 'border-amber-300 bg-amber-50 dark:bg-amber-950/50',
               i.status === 'ready' && 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/50',
@@ -206,16 +291,45 @@ function TicketCard({
             )}
             aria-label={`${i.name} — ${i.status}`}
           >
-            <span className="truncate font-medium">
-              <span className="mr-1.5 font-bold text-muted-foreground">{i.quantity}×</span>
-              {i.name}
-              {i.notes ? <span className="ml-1 text-[10px] italic text-muted-foreground">“{i.notes}”</span> : null}
+            <span className="flex w-full items-center justify-between gap-1.5">
+              <span className="min-w-0 truncate font-medium">
+                <span className="mr-1.5 font-bold text-muted-foreground">{i.quantity}×</span>
+                {i.name}
+                {i.notes ? <span className="ml-1 text-[10px] italic text-muted-foreground">“{i.notes}”</span> : null}
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                {/* kitchen-station badge — the routing signal (Hot Kitchen /
+                  Cold Kitchen / Grill / Bar / Bakery) */}
+                {i.station && (
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide',
+                      STATION_BADGE[i.station] ?? STATION_BADGE_FALLBACK,
+                    )}
+                    title={`Station: ${STATION_LABEL[i.station] ?? i.station}`}
+                  >
+                    {STATION_LABEL[i.station] ?? i.station}
+                  </span>
+                )}
+                <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {i.status}
+                </span>
+              </span>
             </span>
-            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {i.status}
-            </span>
+            {/* chosen modifiers — the kitchen needs the “no onion”-style
+                labels right under the dish name */}
+            {i.modifiers && i.modifiers.length > 0 && (
+              <span className="w-full truncate text-[10px] text-muted-foreground" title={i.modifiers.map((m) => m.name).join(' · ')}>
+                {i.modifiers.map((m) => m.name).join(' · ')}
+              </span>
+            )}
           </button>
         ))}
+        {items.length === 0 && (
+          <p className="rounded-lg border border-dashed px-2 py-1.5 text-[10px] text-muted-foreground">
+            No {stationFilter === 'all' ? '' : `${STATION_LABEL[stationFilter] ?? stationFilter} `}items on this ticket
+          </p>
+        )}
       </div>
 
       {nextOrderStatus && (
