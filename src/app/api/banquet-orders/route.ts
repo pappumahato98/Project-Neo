@@ -7,6 +7,7 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postEventsRevenue } from '@/lib/accounting/auto-post'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { safeActivityLogCreate } from '@/lib/security/activity-log'
+import { normBillNo } from '@/lib/pos-shared'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -86,10 +87,46 @@ async function GETHandler(req: NextRequest) {
     const draft = banquetOrders.filter((o) => o.status === 'draft').length
     const totalAmount = banquetOrders.reduce((s, o) => s + o.totalAmount, 0)
 
+    // Unlinked banquet tickets — dine-in tickets converted to Banquet via the
+    // POS terminal's Table Transfer WITHOUT an event picked. They belong to
+    // no event's BEO, so they surface separately under "Transferred Tickets"
+    // in Events & Banquet with a Link-to-event action instead of vanishing.
+    const unlinked = await db.posOrder.findMany({
+      where: {
+        propertyId,
+        orderType: 'banquet',
+        eventId: null,
+        status: { notIn: ['closed', 'voided', 'refunded', 'cancelled'] },
+      },
+      include: {
+        items: { include: { menuItem: { select: { name: true } } } },
+        outlet: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    })
+    const unlinkedTickets = unlinked.map((t) => ({
+      id: t.id,
+      billNo: normBillNo(t.billNo),
+      guestName: t.guestName,
+      guestPhone: t.guestPhone,
+      status: t.status,
+      paymentStatus: t.paymentStatus,
+      totalAmount: t.totalAmount,
+      taxAmount: t.taxAmount,
+      kotSeq: t.kotSeq,
+      createdAt: t.createdAt,
+      outletName: t.outlet?.name ?? null,
+      items: t.items
+        .filter((i) => i.status !== 'voided')
+        .map((i) => ({ name: i.menuItem?.name ?? 'Item', quantity: i.quantity, unitPrice: i.unitPrice })),
+    }))
+
     return cachedJson({
       orders: banquetOrders,
       total,
       summary: { confirmed, inProgress, draft, totalAmount },
+      unlinkedTickets,
     }, req, { tier: 'medium' })
   } catch (error) {
     if (isPoolTimeoutError(error)) return poolTimeoutResponse()

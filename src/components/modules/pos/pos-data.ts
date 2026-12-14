@@ -1408,8 +1408,24 @@ export function usePosAction(pid: string | undefined) {
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'terminal'] })
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'kitchen'] })
         void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'orders'] })
+        // room-service feed — transfer_table → Room Service, create_order
+        // (room_service) and update_order_status all change what the Room
+        // Service page shows
+        void queryClient.invalidateQueries({ queryKey: ['pos', pid, 'room-service'] })
         // ticket state (open tables) feeds the Operations audit checklists
         void queryClient.invalidateQueries({ queryKey: ['operations', pid] })
+        // banquet destinations — transfer_table → Banquet and
+        // expand_to_banquet change what Events & Banquet serves (BEO
+        // posTickets + the unlinked Transferred Tickets list). That module
+        // stays mounted (hidden) while the cashier works the terminal, so
+        // without this its feed is stale until its own refetch window.
+        if (
+          variables?.action === 'transfer_table' ||
+          variables?.action === 'expand_to_banquet'
+        ) {
+          void queryClient.invalidateQueries({ queryKey: ['banquet-orders', pid] })
+          void queryClient.invalidateQueries({ queryKey: ['events', pid] })
+        }
         return
       }
       void queryClient.invalidateQueries({ queryKey: ['pos', pid] })
@@ -1420,6 +1436,22 @@ export function usePosAction(pid: string | undefined) {
       // settled revenue / outlet payments feed the Operations dashboard
       // (night audit, day close, cashier summary, shift handover)
       void queryClient.invalidateQueries({ queryKey: ['operations', pid] })
+      // banquet-touching actions — transfer_table → Banquet (unlinked or
+      // event-linked) and link_banquet_ticket change what Events & Banquet
+      // serves (BEO posTickets + the unlinked Transferred Tickets list).
+      // That module stays mounted (hidden) while the cashier works the
+      // terminal, so without this invalidation its feed stays stale until
+      // its own refetch window. Server-side afterMutation('events') has
+      // already busted the /api/banquet-orders 'medium' cache.
+      if (
+        variables?.action === 'transfer_table' ||
+        variables?.action === 'link_banquet_ticket' ||
+        variables?.action === 'banquet_to_pos' ||
+        variables?.action === 'expand_to_banquet'
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['banquet-orders', pid] })
+        void queryClient.invalidateQueries({ queryKey: ['events', pid] })
+      }
     },
   })
 }

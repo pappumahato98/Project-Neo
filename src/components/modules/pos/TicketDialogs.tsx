@@ -37,12 +37,15 @@
 
 import * as React from 'react'
 import { toast } from 'sonner'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertTriangle, Armchair, ArrowRightLeft, BedDouble, Bike, CalendarDays, Check, Divide, Gift,
   ListPlus, Loader2, Mail, Merge, Minus, Pencil, PartyPopper, Phone, Plus, Scissors, ShoppingBag, Trash2,
   UserRound, Users, UtensilsCrossed, X, XCircle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { apiFetch } from '@/lib/api'
+import { usePropertyStore } from '@/lib/store'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -64,6 +67,16 @@ import {
 } from './pos-data'
 
 // ─── shared helpers ───────────────────────────────────────────────
+
+/** Light event shape for the banquet transfer's "Link to event" picker —
+ *  /api/events returns the full Event rows; these are the fields used. */
+interface EventBrief {
+  id: string
+  name: string
+  status: string
+  startDate: string
+  venue?: string | null
+}
 
 /** Group tables by zone (null/empty zone → 'Main Hall'), zones sorted A→Z. */
 export function groupByZone(tables: PosTable[]): { zone: string; tables: PosTable[] }[] {
@@ -361,8 +374,10 @@ export function TransferTableDialog({
    *  take-away order (user request: more transfer destinations) */
   onTransferToTakeAway: (reason?: string, deliveryPersonId?: string) => void
   /** banquet transfer — the ticket becomes a banquet (event) order and the
-   *  table is freed (user request) */
-  onTransferToBanquet: (reason?: string) => void
+   *  table is freed (user request). An optional eventId links it straight to
+   *  that event's BEO; without one it surfaces under "Transferred Tickets"
+   *  in Events & Banquet, where it can be linked later. */
+  onTransferToBanquet: (reason?: string, eventId?: string) => void
   /** item transfer (user request — now MULTI-target): distribute the picked
    *  items from this ticket across SEVERAL other open tickets of the same
    *  outlet in one submit; the unassigned lines stay on this table. The
@@ -378,16 +393,31 @@ export function TransferTableDialog({
   const [roomGuest, setRoomGuest] = React.useState<InHouseGuest | null>(null)
   const [riderId, setRiderId] = React.useState('')
   const [reason, setReason] = React.useState('')
+  // banquet transfer — the optional event the ticket links to ('none' =
+  // unlinked ticket; surfaced under "Transferred Tickets" in Events & Banquet)
+  const [eventPick, setEventPick] = React.useState('none')
   // Item Transfer tab state — MULTI-target (user request: 3x plus bills):
   // tickets staged as destinations + which items go where
   const [staged, setStaged] = React.useState<string[]>([])
   const [itemAssign, setItemAssign] = React.useState<Record<string, string>>({})
   const [itemReason, setItemReason] = React.useState('')
 
+  // events for the banquet link picker — only fetched when the banquet
+  // destination is actually open; shares the Events & Banquet cache key
+  const pid = usePropertyStore((s) => s.activeProperty?.id)
+  const eventsQuery = useQuery({
+    queryKey: ['events', pid],
+    queryFn: () => apiFetch<{ events: EventBrief[] }>('/api/events'),
+    enabled: open && tab === 'table' && mode === 'banquet',
+    staleTime: 30000,
+  })
+  const pickableEvents = (eventsQuery.data?.events ?? []).filter((e) => e.status !== 'cancelled')
+
   React.useEffect(() => {
     if (open) {
       setTab('table')
       setMode('table'); setSelected(null); setRoomGuest(null); setRiderId(''); setReason('')
+      setEventPick('none')
       setStaged([]); setItemAssign({}); setItemReason('')
     }
   }, [open])
@@ -463,7 +493,7 @@ export function TransferTableDialog({
       return
     }
     if (mode === 'banquet') {
-      onTransferToBanquet(reason.trim() || undefined)
+      onTransferToBanquet(reason.trim() || undefined, eventPick !== 'none' && eventPick ? eventPick : undefined)
       return
     }
     if (selected == null) { toast.error('Pick a table to transfer to'); return }
@@ -662,14 +692,47 @@ export function TransferTableDialog({
                 before the next punch.
               </p>
             </div>
-          ) : (
-            <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 p-2.5 text-[11px] leading-relaxed text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-              <PartyPopper className="mt-0.5 size-3.5 shrink-0" />
-              The ticket becomes a <strong>Banquet (event) order</strong> and{' '}
-              {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is freed for the
-              floor immediately. The waiter assignment carries over; settle it like any other ticket.
-            </p>
-          )}
+          ) : mode === 'banquet' ? (
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Link to event (optional)</Label>
+                <Select value={eventPick} onValueChange={setEventPick}>
+                  <SelectTrigger className="h-9 text-xs" aria-label="Link the banquet ticket to an event">
+                    <SelectValue placeholder="No event — unlinked ticket" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none" className="text-xs">No event — unlinked ticket</SelectItem>
+                    {pickableEvents.map((e) => (
+                      <SelectItem key={e.id} value={e.id} className="text-xs">
+                        <span className="inline-flex items-center gap-2">
+                          <PartyPopper className="size-3.5 shrink-0 text-rose-500" />
+                          <span className="font-semibold">{e.name}</span>
+                          {e.startDate && (
+                            <span className="text-[11px] text-muted-foreground">
+                              {new Date(e.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+                            </span>
+                          )}
+                        </span>
+                      </SelectItem>
+                    ))}
+                    {eventsQuery.isLoading && (
+                      <p className="px-2 py-1.5 text-center text-[11px] text-muted-foreground">Loading events…</p>
+                    )}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  Linked tickets appear on the event&apos;s BEO in Events &amp; Banquet; unlinked ones
+                  appear under Transferred Tickets there.
+                </p>
+              </div>
+              <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 p-2.5 text-[11px] leading-relaxed text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                <PartyPopper className="mt-0.5 size-3.5 shrink-0" />
+                The ticket becomes a <strong>Banquet (event) order</strong> and{' '}
+                {order.tableNumber != null ? `T${order.tableNumber}` : 'the table'} is freed for the
+                floor immediately. The waiter assignment carries over; settle it like any other ticket.
+              </p>
+            </div>
+          ) : null}
 
           <ReasonField
             value={reason}

@@ -1623,8 +1623,10 @@ export function TerminalView({
   }
 
   /** Table Transfer → Banquet — the ticket becomes a banquet (event) order
-   *  and the table is freed for the floor (user request). */
-  function handleTransferToBanquet(reason?: string) {
+   *  and the table is freed for the floor (user request). An optional event
+   *  links the ticket straight to that event's BEO; without one it surfaces
+   *  under "Transferred Tickets" in Events & Banquet for later linking. */
+  function handleTransferToBanquet(reason?: string, eventId?: string) {
     if (!activeOrder) return
     action.mutate(
       {
@@ -1632,10 +1634,16 @@ export function TerminalView({
         orderId: activeOrder.id,
         toBanquet: true,
         reason: reason || undefined,
+        ...(eventId ? { eventId } : {}),
       },
       {
         onSuccess: () => {
-          toast.success('Ticket moved to Banquet — table cleared', { duration: 5000 })
+          toast.success(
+            eventId
+              ? 'Ticket moved to Banquet event — table cleared'
+              : 'Ticket moved to Banquet — table cleared',
+            { duration: 5000 },
+          )
           setTableNumber(null)
           // banquet keeps the dine-in terminal context (waiter flow)
           setOrderType('dine_in')

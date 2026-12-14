@@ -82,6 +82,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
 import { usePropertyStore } from '@/lib/store'
+import { timeAgo } from './pos-types'
 import { BanquetReportsView } from './BanquetReportsView'
 
 // ─── types ────────────────────────────────────────────────────────────
@@ -185,6 +186,27 @@ interface BeoOrdersResponse {
     draft: number
     totalAmount: number
   }
+  /** POS tickets transferred to Banquet WITHOUT an event link — they belong
+   *  to no event's BEO and surface under "Transferred Tickets" with a
+   *  Link-to-event action (link_banquet_ticket). */
+  unlinkedTickets?: UnlinkedTicket[]
+}
+
+/** An unlinked banquet ticket — a dine-in ticket moved to Banquet from the
+ *  POS terminal's Table Transfer without picking an event. */
+interface UnlinkedTicket {
+  id: string
+  billNo: string | null
+  guestName: string | null
+  guestPhone?: string | null
+  status: string
+  paymentStatus: string
+  totalAmount: number
+  taxAmount?: number
+  kotSeq?: number
+  createdAt: string
+  outletName?: string | null
+  items: { name: string; quantity: number; unitPrice: number }[]
 }
 
 /** A CRM guest profile as returned by /api/guests */
@@ -1921,6 +1943,16 @@ function BeoTab({
         </div>
       )}
 
+      {/* Transferred Tickets — POS tickets moved to Banquet without an event
+          link; each row can be linked to an event so it lands on that
+          event's BEO (link_banquet_ticket). */}
+      {!!data?.unlinkedTickets?.length && (
+        <UnlinkedTicketsCard
+          tickets={data.unlinkedTickets}
+          events={(eventsData?.events ?? []).filter((e) => e.status !== 'cancelled')}
+        />
+      )}
+
       {/* BEO list */}
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
         {isLoading ? (
@@ -1942,6 +1974,113 @@ function BeoTab({
 
       <BeoEditorDialog open={editing != null || creatingFor != null} order={editing} event={creatingFor} onClose={() => { setEditing(null); setCreatingFor(null) }} />
     </div>
+  )
+}
+
+/** "Transferred Tickets" — unlinked banquet tickets raised from the POS
+ *  terminal's Table Transfer → Banquet (no event picked). Each row links to
+ *  an event via the link_banquet_ticket action, which puts the ticket on
+ *  that event's BEO. */
+function UnlinkedTicketsCard({
+  tickets,
+  events,
+}: {
+  tickets: UnlinkedTicket[]
+  events: EventItem[]
+}) {
+  const invalidate = useBanquetInvalidator()
+  const linkTicket = useMutation({
+    mutationFn: async ({ orderId, eventId }: { orderId: string; eventId: string }) => {
+      return apiFetch('/api/pos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'link_banquet_ticket', orderId, eventId }),
+      })
+    },
+    onSuccess: () => {
+      toast.success('Ticket linked to the event — it now shows on that event\u2019s BEO')
+      invalidate()
+    },
+    onError: (e: Error) => toast.error(e.message || 'Could not link the ticket'),
+  })
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <PartyPopper className="size-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0">
+            <CardTitle className="text-sm">
+              Transferred Tickets — unlinked banquet tickets
+              <Badge variant="outline" className="ml-2 text-[10px]">
+                {tickets.length} ticket{tickets.length === 1 ? '' : 's'}
+              </Badge>
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Moved from the POS terminal to Banquet without an event — link each ticket to its event
+              so it appears on that event&apos;s BEO.
+            </p>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {tickets.map((t) => {
+          const names = t.items.map((i) => i.name)
+          const itemSummary =
+            names.length === 0
+              ? 'No items'
+              : `${names.slice(0, 2).join(', ')}${names.length > 2 ? '…' : ''}`
+          return (
+            <div
+              key={t.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border p-2.5"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold">
+                  {t.guestName || 'Banquet guest'}
+                  {t.billNo ? <span className="font-normal text-muted-foreground"> · {t.billNo}</span> : null}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {itemSummary}
+                  {t.outletName ? ` · ${t.outletName}` : ''}
+                  {` · ${timeAgo(t.createdAt)} ago`}
+                </p>
+              </div>
+              <Badge variant="outline" className="text-[11px] font-medium">
+                {t.status.replace('_', ' ')}
+              </Badge>
+              <Badge variant="outline" className="text-[11px] font-medium">
+                {formatNPR(t.totalAmount)}
+              </Badge>
+              <Select
+                onValueChange={(eventId) => linkTicket.mutate({ orderId: t.id, eventId })}
+                disabled={linkTicket.isPending}
+              >
+                <SelectTrigger
+                  className="h-8 w-[190px] rounded-lg text-[11px] font-semibold"
+                  aria-label={`Link ticket ${t.billNo ?? ''} to an event`}
+                >
+                  <SelectValue placeholder="Link to event…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {events.length === 0 ? (
+                    <p className="px-2 py-1.5 text-center text-xs text-muted-foreground">
+                      No events yet — create one on the Events tab first
+                    </p>
+                  ) : (
+                    events.map((e) => (
+                      <SelectItem key={e.id} value={e.id} className="text-xs">
+                        {e.name}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          )
+        })}
+      </CardContent>
+    </Card>
   )
 }
 

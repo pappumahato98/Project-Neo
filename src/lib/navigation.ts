@@ -113,6 +113,9 @@ export const NAV_ITEMS: NavItem[] = [
       // Events & Banquet relocated INTO the POS module (user request) —
       // its header tab sits right before "New ticket"
       { id: 'banquet', label: 'Events & Banquet' },
+      // Room Service destination view — table transfers to Room Service
+      // and new room-service orders are tracked live here
+      { id: 'room-service', label: 'Room Service' },
       { id: 'kitchen', label: 'Kitchen Display' },
       { id: 'orders', label: 'Orders' },
       { id: 'settlement', label: 'Settlement' },

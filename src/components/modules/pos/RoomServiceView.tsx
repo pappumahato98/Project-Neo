@@ -47,6 +47,32 @@ interface RoomServiceOrder {
   phone: string
   reservationId?: string
   posOrderId?: string
+  /** the guest's open folio — the ticket settles to it (room_charge) */
+  folioId?: string | null
+  paymentStatus?: string
+}
+
+/** One room-service ticket as returned by GET /api/pos?view=room-service —
+ *  a serialized PosOrder (items already flattened) plus room / guest /
+ *  folio context resolved from the linked reservation. */
+interface RsApiOrder {
+  id: string
+  status: string
+  orderType: string
+  paymentStatus: string
+  guestName: string | null
+  guestPhone?: string | null
+  notes?: string | null
+  totalAmount: number
+  taxAmount: number
+  createdAt: string
+  roomNumber: string | null
+  roomFloor: number | null
+  reservationId: string | null
+  folioId: string | null
+  folioStatus: string | null
+  outletName?: string | null
+  items: { id: string; name?: string | null; quantity: number; unitPrice: number; notes?: string | null; status: string }[]
 }
 
 // ─── Menu Config (local, not from DB) ─────────────────────────────────
@@ -126,9 +152,15 @@ function StatusBadge({ status }: { status: RoomServiceOrder['status'] }) {
 function OrderCard({
   order,
   onStatusChange,
+  folioLinked,
+  busy,
 }: {
   order: RoomServiceOrder
   onStatusChange: (id: string, status: RoomServiceOrder['status']) => void
+  /** the ticket carries a folio link — it settles to the guest's folio */
+  folioLinked?: boolean
+  /** a status mutation is in flight for THIS ticket */
+  busy?: boolean
 }) {
   const nextStatus = useMemo(() => {
     if (order.status === 'received') return 'preparing'
@@ -144,13 +176,25 @@ function OrderCard({
             <BedDouble className="h-4 w-4 text-muted-foreground" />
             <CardTitle className="text-sm">Room {order.roomNumber}</CardTitle>
             <StatusBadge status={order.status} />
+            {folioLinked && (
+              <Badge variant="outline" className="text-[10px]" title="Settles to the guest's folio (room charge)">
+                Folio
+              </Badge>
+            )}
           </div>
           <span className="text-[10px] text-muted-foreground flex items-center gap-1">
             <Clock className="h-3 w-3" />
             {timeAgo(order.createdAt)} ago
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">{order.guestName} · {order.phone}</p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="text-xs text-muted-foreground">{order.guestName} · {order.phone}</p>
+          {order.paymentStatus === 'unpaid' && (
+            <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              Unpaid
+            </Badge>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="px-4 pb-3 space-y-2">
         {/* Items */}
@@ -187,6 +231,7 @@ function OrderCard({
               <Button
                 size="sm"
                 className="flex-1 gap-1 text-[11px] h-7"
+                disabled={busy}
                 onClick={() => onStatusChange(order.id, nextStatus as RoomServiceOrder['status'])}
               >
                 {nextStatus === 'preparing' && <ChefHat className="h-3.5 w-3.5" />}
@@ -198,6 +243,7 @@ function OrderCard({
               size="sm"
               variant="destructive"
               className="gap-1 text-[11px] h-7"
+              disabled={busy}
               onClick={() => onStatusChange(order.id, 'cancelled')}
             >
               <XCircle className="h-3.5 w-3.5" />
@@ -226,15 +272,24 @@ function NewOrderDialog({
   onClose,
   onSubmit,
   guests,
+  outlets,
+  defaultOutletId,
   isPending,
 }: {
   open: boolean
   onClose: () => void
-  onSubmit: (order: Omit<RoomServiceOrder, 'id' | 'createdAt' | 'status' | 'total'> & { total: number }) => void
+  onSubmit: (order: Omit<RoomServiceOrder, 'id' | 'createdAt' | 'status' | 'total'> & { total: number; outletId: string }) => void
   guests: InHouseGuest[]
+  /** POS outlets — create_order requires the outlet the ticket lives under */
+  outlets: { id: string; name: string; type?: string }[]
+  defaultOutletId: string
   isPending: boolean
 }) {
   const [selectedGuest, setSelectedGuest] = useState('')
+  // explicit outlet override — falls back to the property default (first
+  // restaurant outlet) until the outlets list finishes loading
+  const [outletOverride, setOutletOverride] = useState('')
+  const outletId = outletOverride || defaultOutletId
   const [orderItems, setOrderItems] = useState<{ name: string; quantity: number; price: number; menuItemId: string }[]>([])
   const [specialInstructions, setSpecialInstructions] = useState('')
   const [selectedMenuCategory, setSelectedMenuCategory] = useState('all')
@@ -272,6 +327,10 @@ function NewOrderDialog({
       toast.error('Please select a guest and add at least one item')
       return
     }
+    if (!outletId) {
+      toast.error('Pick the outlet this order is served from')
+      return
+    }
     onSubmit({
       roomNumber: selectedGuestData!.room,
       floor: selectedGuestData!.floor,
@@ -281,6 +340,7 @@ function NewOrderDialog({
       specialInstructions,
       total,
       reservationId: selectedGuestData!.reservationId,
+      outletId,
     })
     setSelectedGuest('')
     setOrderItems([])
@@ -291,6 +351,7 @@ function NewOrderDialog({
   const handleOpenChange = (v: boolean) => {
     if (!v) {
       setSelectedGuest('')
+      setOutletOverride('')
       setOrderItems([])
       setSpecialInstructions('')
       setSelectedMenuCategory('all')
@@ -320,6 +381,23 @@ function NewOrderDialog({
                 {guests.map((g) => (
                   <SelectItem key={g.id} value={g.id}>
                     {g.name} — Room {g.room} (Floor {g.floor})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Outlet — create_order requires it; defaults to the restaurant */}
+          <div>
+            <Label className="text-sm font-medium">Served from Outlet</Label>
+            <Select value={outletId || undefined} onValueChange={setOutletOverride}>
+              <SelectTrigger className="mt-1.5">
+                <SelectValue placeholder="Pick outlet..." />
+              </SelectTrigger>
+              <SelectContent>
+                {outlets.map((o) => (
+                  <SelectItem key={o.id} value={o.id}>
+                    {o.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -423,7 +501,7 @@ function NewOrderDialog({
 }
 
 // ─── Main RoomServiceView ────────────────────────────────────────────
-export default function RoomServiceView() {
+export default function RoomServiceView({ serverName }: { serverName?: string }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
@@ -453,10 +531,69 @@ export default function RoomServiceView() {
       })
   }, [guestsData])
 
-  const [orders, setOrders] = useState<RoomServiceOrder[]>([])
+  // ─── Server-driven orders — GET /api/pos?view=room-service ─────
+  // Every room-service ticket (its own NEW orders AND table transfers from
+  // the dine-in terminal) lives in the DB and lands here — local useState
+  // used to lose everything on refresh and never saw transferred tickets.
+  const rsQuery = useQuery({
+    queryKey: ['pos', pid, 'room-service'],
+    queryFn: () => apiFetch<{ orders: RsApiOrder[] }>('/api/pos?view=room-service'),
+    enabled: !!pid,
+    refetchInterval: 30000,
+  })
+
+  // outlets for the New Order dialog — same cache key / endpoint the
+  // terminal view uses, so it shares the entry already in the query cache
+  const outletsQuery = useQuery({
+    queryKey: ['pos', pid, 'terminal'],
+    queryFn: () => apiFetch<{ outlets: { id: string; name: string; type?: string }[] }>('/api/pos?view=terminal'),
+    enabled: !!pid,
+    staleTime: 60000,
+  })
+  const outlets = useMemo(() => outletsQuery.data?.outlets ?? [], [outletsQuery.data])
+  const defaultOutletId = useMemo(
+    () => (outlets.find((o) => o.type === 'restaurant') ?? outlets[0])?.id ?? '',
+    [outlets],
+  )
+
+  // map the API tickets onto the card model
+  const orders: RoomServiceOrder[] = useMemo(() => {
+    const statusOf = (s: string): RoomServiceOrder['status'] => {
+      if (s === 'open') return 'received'
+      if (s === 'in_progress' || s === 'ready') return 'preparing'
+      if (s === 'served' || s === 'closed') return 'delivered'
+      return 'cancelled' // cancelled | voided | refunded
+    }
+    return (rsQuery.data?.orders ?? []).map((o) => {
+      const roomNumber = o.roomNumber ?? '—'
+      const floor =
+        o.roomFloor ?? ((roomNumber !== '—' ? Math.floor(parseInt(roomNumber, 10) / 100) : 0) || 0)
+      return {
+        id: o.id,
+        roomNumber,
+        floor,
+        guestName: o.guestName || 'Guest',
+        items: o.items
+          .filter((i) => i.status !== 'voided')
+          .map((i) => ({ name: i.name ?? 'Item', quantity: i.quantity, price: i.unitPrice })),
+        status: statusOf(o.status),
+        total: o.totalAmount,
+        specialInstructions: o.notes ?? '',
+        createdAt: o.createdAt,
+        phone: o.guestPhone ?? '',
+        reservationId: o.reservationId ?? undefined,
+        posOrderId: o.id,
+        folioId: o.folioId,
+        paymentStatus: o.paymentStatus,
+      }
+    })
+  }, [rsQuery.data])
+
   const [statusFilter, setStatusFilter] = useState('all')
   const [floorFilter, setFloorFilter] = useState('all')
   const [newOrderOpen, setNewOrderOpen] = useState(false)
+  // the ticket whose status mutation is in flight (disables its card buttons)
+  const [pendingId, setPendingId] = useState<string | null>(null)
 
   const floors = useMemo(() => {
     const f = [...new Set(orders.map((o) => o.floor))].sort()
@@ -471,11 +608,13 @@ export default function RoomServiceView() {
     })
   }, [orders, statusFilter, floorFilter])
 
-  // ─── Create Order Mutation (persist to PosOrder) ──────────────
+  // ─── Create Order Mutation (create_order — with the REQUIRED outletId) ──
   const createOrderMutation = useMutation({
     mutationFn: async (params: {
+      outletId: string
       reservationId: string
-      serverName: string
+      guestName: string
+      guestPhone?: string
       items: { name: string; quantity: number; price: number }[]
       specialInstructions: string
     }) => {
@@ -484,128 +623,104 @@ export default function RoomServiceView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'create_order',
+          orderType: 'room_service',
+          outletId: params.outletId,
           reservationId: params.reservationId,
-          serverName: `Room Service — ${params.serverName}`,
-          specialInstructions: params.specialInstructions,
+          guestName: params.guestName,
+          ...(params.guestPhone ? { guestPhone: params.guestPhone } : {}),
+          serverName: serverName?.trim() ? `Room Service — ${serverName.trim()}` : 'Room Service',
+          notes: params.specialInstructions,
           items: params.items.map((i) => ({
             menuItemId: null, // local menu items don't have real DB IDs
             name: i.name,
             quantity: i.quantity,
             price: i.price,
-            notes: `Room service for ${params.serverName}`,
           })),
         }),
       })
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pos', pid, 'room-service'] })
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
     },
-    onError: () => {
-      toast.error('Failed to persist order to system')
+    onError: (e: Error) => {
+      toast.error(e.message || 'Failed to place the order')
     },
   })
 
   // ─── Update Order Status Mutation ─────────────────────────────
+  // preparing → in_progress · delivered → served · cancelled → voided.
+  // 'voided' is NOT an update_order_status status (that action only takes
+  // open/in_progress/ready/served) — the cancel path uses void_order, which
+  // also voids the items, releases the table and writes the audit log.
   const updateStatusMutation = useMutation({
     mutationFn: async ({ posOrderId, status }: { posOrderId: string; status: string }) => {
       return apiFetch('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'update_order_status', orderId: posOrderId, status }),
+        body: JSON.stringify(
+          status === 'voided'
+            ? { action: 'void_order', orderId: posOrderId, reason: 'Cancelled from the Room Service view' }
+            : { action: 'update_order_status', orderId: posOrderId, status },
+        ),
       })
     },
-    onSuccess: () => {
+    onSuccess: (_d, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['pos', pid, 'room-service'] })
       queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+      const actionLabels: Record<string, string> = {
+        in_progress: 'Order is now being prepared',
+        served: 'Order marked as delivered',
+        voided: 'Order has been cancelled',
+      }
+      toast.success(actionLabels[vars.status] ?? 'Order updated')
     },
+    onError: (e: Error) => {
+      toast.error(e.message || 'Could not update the order')
+    },
+    onSettled: () => setPendingId(null),
   })
 
-  // ─── Charge to Room Mutation ──────────────────────────────────
-  const chargeToRoomMutation = useMutation({
-    mutationFn: async ({ reservationId, amount, description }: { reservationId: string; amount: number; description: string }) => {
-      return apiFetch('/api/pos', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'charge_to_room', reservationId, amount, description }),
-      })
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
-      queryClient.invalidateQueries({ queryKey: ['folios', pid] })
-    },
-    onError: () => {
-      toast.error('Failed to post charge to room')
-    },
-  })
+  // NOTE — no charge_to_room post on delivery: the folio charge happens at
+  // SETTLEMENT (close_order with method 'room_charge'), so posting here
+  // too would double-charge the guest. The card shows a "Folio" badge when
+  // the ticket carries the folio link instead.
 
   const handleStatusChange = (id: string, newStatus: RoomServiceOrder['status']) => {
     const order = orders.find((o) => o.id === id)
-    if (!order) return
-
-    // Optimistic update
-    setOrders((prev) => prev.map((o) => o.id === id ? { ...o, status: newStatus } : o))
-
-    const actionLabels: Record<string, string> = {
-      preparing: 'Order is now being prepared',
-      delivered: 'Order marked as delivered',
-      cancelled: 'Order has been cancelled',
+    if (!order?.posOrderId) return
+    const statusMap: Record<RoomServiceOrder['status'], string> = {
+      received: 'open',
+      preparing: 'in_progress',
+      delivered: 'served',
+      cancelled: 'voided',
     }
-    toast.success(actionLabels[newStatus] ?? 'Order updated')
-
-    // Sync with API if we have a posOrderId
-    if (order.posOrderId) {
-      if (newStatus === 'preparing') {
-        updateStatusMutation.mutate({ posOrderId: order.posOrderId, status: 'in_progress' })
-      } else if (newStatus === 'delivered') {
-        updateStatusMutation.mutate({ posOrderId: order.posOrderId, status: 'served' })
-
-        // Post charge to guest folio
-        if (order.reservationId) {
-          chargeToRoomMutation.mutate({
-            reservationId: order.reservationId,
-            amount: order.total,
-            description: `Room Service: ${order.items.map((i) => i.name).join(', ')}`,
-          })
-        }
-      } else if (newStatus === 'cancelled') {
-        updateStatusMutation.mutate({ posOrderId: order.posOrderId, status: 'voided' })
-      }
-    }
+    setPendingId(order.posOrderId)
+    updateStatusMutation.mutate({ posOrderId: order.posOrderId, status: statusMap[newStatus] })
   }
 
-  const handleNewOrder = (order: Omit<RoomServiceOrder, 'id' | 'createdAt' | 'status' | 'total'> & { total: number }) => {
-    const newOrder: RoomServiceOrder = {
-      ...order,
-      id: `RS-${String(orders.length + 1).padStart(3, '0')}`,
-      status: 'received',
-      createdAt: new Date().toISOString(),
-    }
-
-    // Optimistic: add to local state immediately
-    setOrders((prev) => [newOrder, ...prev])
-    toast.success(`Room service order placed for Room ${order.roomNumber}`)
-
-    // Persist to POS API in background (mutateAsync returns a Promise)
-    createOrderMutation.mutateAsync({
-      reservationId: order.reservationId || '',
-      serverName: order.guestName,
-      items: order.items,
-      specialInstructions: order.specialInstructions,
-    }).then((result) => {
-      // If we get a real order ID back, update the local order
-      if (result && typeof result === 'object' && 'id' in result) {
-        setOrders((prev) =>
-          prev.map((o) => o.id === newOrder.id ? { ...o, posOrderId: (result as { id: string }).id } : o)
-        )
-      }
-    }).catch(() => {
-      // Mutation error is already handled by the mutation's onError;
-      // the optimistic local order remains visible.
-    })
-
-    setNewOrderOpen(false)
+  const handleNewOrder = (order: Omit<RoomServiceOrder, 'id' | 'createdAt' | 'status' | 'total'> & { total: number; outletId: string }) => {
+    // server-driven: the order is created through create_order and the
+    // room-service query refetch brings it back — no optimistic local rows
+    createOrderMutation.mutate(
+      {
+        outletId: order.outletId,
+        reservationId: order.reservationId || '',
+        guestName: order.guestName,
+        guestPhone: order.phone || undefined,
+        items: order.items,
+        specialInstructions: order.specialInstructions,
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Room service order placed for Room ${order.roomNumber}`)
+          setNewOrderOpen(false)
+        },
+      },
+    )
   }
 
-  if (isLoading && !guestsData) {
+  if ((isLoading && !guestsData) || (rsQuery.isLoading && !rsQuery.data)) {
     return (
       <div className="space-y-2">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -621,6 +736,22 @@ export default function RoomServiceView() {
           <Skeleton className="h-60 rounded-lg" />
           <Skeleton className="h-60 rounded-lg" />
         </div>
+      </div>
+    )
+  }
+
+  // error state — the live feed failed (DB / network); retry instead of an
+  // empty-looking view that silently hides the room-service tickets
+  if (rsQuery.isError) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+        <XCircle className="h-10 w-10 text-muted-foreground/40" />
+        <p className="text-sm text-muted-foreground">
+          {(rsQuery.error as Error)?.message || 'Could not load room service orders'}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => void rsQuery.refetch()}>
+          Retry
+        </Button>
       </div>
     )
   }
@@ -696,6 +827,8 @@ export default function RoomServiceView() {
                       key={order.id}
                       order={order}
                       onStatusChange={handleStatusChange}
+                      folioLinked={!!order.folioId}
+                      busy={pendingId === order.posOrderId}
                     />
                   ))}
                 </div>
@@ -710,6 +843,8 @@ export default function RoomServiceView() {
         onClose={() => setNewOrderOpen(false)}
         onSubmit={handleNewOrder}
         guests={inHouseGuests}
+        outlets={outlets}
+        defaultOutletId={defaultOutletId}
         isPending={createOrderMutation.isPending}
       />
     </div>

@@ -7,6 +7,7 @@ import { usePosRealtime } from '@/hooks/use-pos-realtime'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
 import { BanquetModule } from './BanquetModule'
+import RoomServiceView from './RoomServiceView'
 import { KitchenView } from './KitchenView'
 import { OrdersView } from './OrdersView'
 import { SettlementView } from './SettlementView'
@@ -55,6 +56,12 @@ export function PosModule() {
           opened from the Banquet header tab or the sidebar */}
       <div className={cn('min-h-0 flex-1', activeTab !== 'banquet' && 'hidden')}>
         <BanquetModule />
+      </div>
+      {/* Room Service — the destination view for Table Transfer → Room
+          Service and the New Room Service Order dialog; server-driven so
+          transferred tickets appear live and survive refresh */}
+      <div className={cn('min-h-0 flex-1', activeTab !== 'room-service' && 'hidden')}>
+        <RoomServiceView serverName={serverName} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'kitchen' && 'hidden')}>
         <KitchenView />

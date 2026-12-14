@@ -16,6 +16,8 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   terminal — outlets, menu, open orders, in-house guests (for room service),
  *              floor-plan tables, today's reservations and POS settings
  *   kitchen  — live tickets (open / in_progress / ready)
+ *   room-service — the Room Service view's feed: live + today's room-service
+ *              tickets with room / guest / folio context
  *   orders   — order history with filters
  *   payments — payment ledger: every cash / card / wallet-bank / credit /
  *              room-charge record with method details + method totals
@@ -30,7 +32,8 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
  *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation · force_take_table · expand_to_banquet · link_stay · unlink_stay
- *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge)
+ *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge) ·
+ *   link_banquet_ticket (attach an unlinked banquet ticket to an event)
  *   split_item_qty · transfer_items · move_items (multi-way item moves —
  *     N { fromOrderId, toOrderId, itemIds } in one call: multi-target item
  *     transfer + multi-source item merging) · split_multi (one ticket's
@@ -605,6 +608,56 @@ async function GETHandler(request: NextRequest) {
       return NextResponse.json({ orders: orders.map(serializeOrder) }, { headers: NO_STORE })
     }
 
+    // ── room-service — the Room Service view's feed: every live
+    //    room-service ticket (open → served) plus today's terminal ones,
+    //    enriched with room / guest / folio context so the view renders
+    //    cards without extra round-trips. Table transfers to Room Service
+    //    land here (orderType flip + reservation/folio link). ──
+    if (view === 'room-service') {
+      const now = new Date()
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      const orders = await db.posOrder.findMany({
+        where: {
+          propertyId,
+          orderType: 'room_service',
+          OR: [{ status: { notIn: TERMINAL_STATUSES } }, { createdAt: { gte: startOfToday } }],
+        },
+        include: {
+          items: { include: { menuItem: { select: { name: true, taxRate: true, category: true } } } },
+          outlet: { select: { name: true } },
+          reservation: {
+            select: {
+              id: true,
+              room: { select: { number: true, floor: true } },
+              guest: { select: { firstName: true, lastName: true, phone: true } },
+            },
+          },
+          folio: { select: { id: true, balance: true, status: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      })
+      return NextResponse.json(
+        {
+          orders: orders.map(({ reservation, folio, ...o }) => {
+            const reservationGuest =
+              `${reservation?.guest?.firstName ?? ''} ${reservation?.guest?.lastName ?? ''}`.trim()
+            return {
+              ...serializeOrder(o),
+              roomNumber: reservation?.room?.number ?? null,
+              roomFloor: reservation?.room?.floor ?? null,
+              guestName: o.guestName ?? (reservationGuest || null),
+              guestPhone: reservation?.guest?.phone ?? o.guestPhone ?? null,
+              reservationId: o.reservationId,
+              folioId: o.folioId,
+              folioStatus: folio?.status ?? null,
+            }
+          }),
+        },
+        { headers: NO_STORE },
+      )
+    }
+
     if (view === 'orders') {
       const range = searchParams.get('range') ?? 'today'
       const outletId = searchParams.get('outletId')
@@ -869,7 +922,7 @@ async function GETHandler(request: NextRequest) {
       )
     }
 
-    return bad('Unknown view. Use terminal | kitchen | orders | payments | bills | analyzer.')
+    return bad('Unknown view. Use terminal | kitchen | room-service | orders | payments | bills | analyzer.')
   } catch (err) {
     console.error('[pos:GET]', err)
     return badFrom('Could not load POS data', err)
@@ -2039,12 +2092,26 @@ async function handlePosPost(request: NextRequest) {
       }
 
       // ── Transfer to Banquet — the ticket becomes a banquet (event) order
-      //    and the table is freed for the floor (user request). ──
+      //    and the table is freed for the floor (user request). An optional
+      //    eventId links it straight to that event's BEO; without one the
+      //    ticket surfaces under "Transferred Tickets" in Events & Banquet
+      //    where it can be linked later (link_banquet_ticket). ──
       if (toBanquet) {
+        const eventId = body.eventId ? String(body.eventId) : null
+        let event: { id: string; name: string } | null = null
+        if (eventId) {
+          const found = await db.event.findFirst({ where: { id: eventId, propertyId } })
+          if (!found) return bad('Event not found', 404)
+          event = found
+        }
         const fromTable = order.tableNumber
         await db.posOrder.update({
           where: { id: orderId },
-          data: { orderType: 'banquet', tableNumber: null },
+          data: {
+            orderType: 'banquet',
+            tableNumber: null,
+            ...(event ? { eventId: event.id } : {}),
+          },
         })
         if (order.outletId && fromTable != null) {
           await releaseTable(propertyId, order.outletId, fromTable)
@@ -2053,9 +2120,11 @@ async function handlePosPost(request: NextRequest) {
           propertyId,
           orderId,
           'table_transferred',
-          `T${fromTable ?? '—'} → Banquet (table cleared)${reason ? `: ${reason}` : ''}`,
+          `T${fromTable ?? '—'} → Banquet${event ? ` (${event.name})` : ' (table cleared)'}${reason ? `: ${reason}` : ''}`,
           postedBy,
         )
+        afterMutation('events') // the Events & Banquet feed (BEO posTickets + unlinked Transferred Tickets) must not serve its 'medium' server cache after this
+        afterMutation('operations')
         const updatedBq = await loadOrder(orderId)
         return NextResponse.json({ order: updatedBq ? serializeOrder(updatedBq) : null }, { headers: NO_STORE })
       }
@@ -3745,6 +3814,29 @@ async function handlePosPost(request: NextRequest) {
       )
       afterMutation('operations') // open banquet ticket feeds the audit checklists
       return NextResponse.json({ order: updated ? serializeOrder(updated) : null }, { headers: NO_STORE })
+    }
+
+    // ── link_banquet_ticket (Events & Banquet ↔ POS bridge) ──
+    // Attaches an unlinked banquet ticket (a dine-in ticket moved to Banquet
+    // via Table Transfer WITHOUT picking an event) to a real Event, so it
+    // shows on that event's BEO. The reverse-direction companion of
+    // banquet_to_pos.
+    if (action === 'link_banquet_ticket') {
+      const orderId = String(body.orderId ?? '')
+      const eventId = String(body.eventId ?? '')
+      if (!orderId || !eventId) return bad('orderId and eventId are required')
+      const order = await db.posOrder.findFirst({ where: { id: orderId, propertyId } })
+      if (!order) return bad('Order not found', 404)
+      if (order.orderType !== 'banquet') return bad('Only banquet tickets can be linked to an event')
+      if (isTerminal(order.status)) return bad('Order is already settled')
+      const event = await db.event.findFirst({ where: { id: eventId, propertyId } })
+      if (!event) return bad('Event not found', 404)
+      await db.posOrder.update({ where: { id: orderId }, data: { eventId } })
+      await logActivity(propertyId, orderId, 'banquet_linked', `Linked to event "${event.name}"`, postedBy)
+      afterMutation('events') // the Events & Banquet feed (BEO posTickets + unlinked Transferred Tickets) must not serve its 'medium' server cache after this
+      afterMutation('operations') // banquet feeds the Operations audit checklists
+      const linked = await loadOrder(orderId)
+      return NextResponse.json({ order: linked ? serializeOrder(linked) : null }, { headers: NO_STORE })
     }
 
     // ── charge_to_room (manual folio post — legacy quick-charge dialogs in
