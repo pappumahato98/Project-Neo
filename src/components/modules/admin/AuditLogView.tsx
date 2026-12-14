@@ -11,7 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Search, Activity, ChevronLeft, ChevronRight, XCircle,
   Calendar, Filter, Download,
@@ -244,8 +243,7 @@ export function AuditLogView() {
               </div>
             )
           ) : (
-            <ScrollArea className="max-h-[600px]">
-              <Table>
+            <Table scrollClassName="max-h-[600px] overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Timestamp</TableHead>
@@ -284,8 +282,7 @@ export function AuditLogView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           )}
         </CardContent>
       </Card>

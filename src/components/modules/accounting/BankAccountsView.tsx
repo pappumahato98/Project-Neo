@@ -23,7 +23,6 @@ import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Building2, CreditCard, ArrowRightLeft, Plus, Pencil, DollarSign,
   Calendar, Search, Upload, AlertTriangle, CheckCircle, Loader2,
@@ -722,8 +721,7 @@ export function BankAccountsView() {
                 />
               )
             ) : (
-              <ScrollArea className="max-h-[420px]">
-                <Table>
+              <Table scrollClassName="max-h-[420px] overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Date</TableHead>
@@ -770,8 +768,7 @@ export function BankAccountsView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             )}
           </Card>
         </TabsContent>
@@ -953,8 +950,7 @@ export function BankAccountsView() {
                   description="Inter-account transfers will appear here once recorded."
                 />
               ) : (
-                <ScrollArea className="max-h-[320px]">
-                  <Table>
+                <Table scrollClassName="max-h-[320px] overflow-y-auto">
                     <TableHeader>
                       <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                         <TableHead className="text-xs h-8">Date</TableHead>
@@ -995,8 +991,7 @@ export function BankAccountsView() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
-                </ScrollArea>
+                </Table>
               )}
             </CardContent>
           </Card>

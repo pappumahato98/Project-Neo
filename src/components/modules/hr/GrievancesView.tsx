@@ -585,8 +585,7 @@ export function GrievancesView() {
         {/* Grievances Tab */}
         <TabsContent value="grievances" className="mt-2">
           <Card>
-            <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Number</TableHead>
@@ -686,16 +685,14 @@ export function GrievancesView() {
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         </TabsContent>
 
         {/* Disciplinary Actions Tab */}
         <TabsContent value="disciplinary" className="mt-2">
           <Card>
-            <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Employee</TableHead>
@@ -778,8 +775,7 @@ export function GrievancesView() {
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         </TabsContent>
       </Tabs>

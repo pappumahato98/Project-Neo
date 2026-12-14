@@ -721,8 +721,11 @@ export function InHouseView() {
 
       {/* In-House Table */}
       <Card className="py-0">
-        <CardContent className="p-0 overflow-auto max-h-[calc(100vh-220px)]">
-          <Table>
+        {/* overflow-hidden clips table corners at the card radius; the vertical
+            scroll + max-h lives on the Table's own scroll pane (single scroller —
+            nested scrollers break touch gestures). */}
+        <CardContent className="p-0 overflow-hidden">
+          <Table scrollClassName="max-h-[calc(100vh-220px)] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="w-[40px]" />

@@ -757,8 +757,7 @@ export function DepartureSettlementView() {
       {/* Table */}
       <Card className="py-0">
         <CardContent className="p-0">
-          <div className="max-h-[500px] overflow-y-auto">
-            <Table>
+          <Table scrollClassName="max-h-[500px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="w-[40px] px-2">
@@ -957,8 +956,7 @@ export function DepartureSettlementView() {
                   })
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         </CardContent>
       </Card>
 
@@ -1002,8 +1000,8 @@ export function DepartureSettlementView() {
                     No other pending folios for this guest.
                   </p>
                 ) : (
-                  <div className="rounded-lg border max-h-48 overflow-y-auto">
-                    <Table>
+                  <div className="rounded-lg border overflow-hidden">
+                    <Table scrollClassName="max-h-48 overflow-y-auto">
                       <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                         <TableRow>
                           <TableHead className="text-xs">Reservation #</TableHead>
@@ -1064,8 +1062,8 @@ export function DepartureSettlementView() {
               {/* Charges & Payments */}
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold">Charges &amp; Payments</h4>
-                <div className="rounded-lg border max-h-48 overflow-y-auto">
-                  <Table>
+                <div className="rounded-lg border overflow-hidden">
+                  <Table scrollClassName="max-h-48 overflow-y-auto">
                     <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableRow>
                         <TableHead className="text-xs">Description</TableHead>

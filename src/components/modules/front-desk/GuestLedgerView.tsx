@@ -457,8 +457,7 @@ function AgingTab({ summary, stays, onNavigateToFolio, onNavigateToReservation }
             <h4 className="text-xs font-semibold text-muted-foreground mb-3 uppercase tracking-wide">
               Balance by Stay
             </h4>
-            <div className="max-h-64 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-64 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead className="text-xs">Confirmation #</TableHead>
@@ -516,8 +515,7 @@ function AgingTab({ summary, stays, onNavigateToFolio, onNavigateToReservation }
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </div>
         </CardContent>
       </Card>
@@ -1235,8 +1233,7 @@ export function GuestLedgerView() {
                           </CollapsibleTrigger>
 
                           <CollapsibleContent>
-                            <div className="max-h-96 overflow-y-auto">
-                              <Table>
+                            <Table scrollClassName="max-h-96 overflow-y-auto">
                                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                                   <TableRow>
                                     <TableHead className="text-xs">Date</TableHead>
@@ -1289,8 +1286,7 @@ export function GuestLedgerView() {
                                     </TableRow>
                                   ))}
                                 </TableBody>
-                              </Table>
-                            </div>
+                            </Table>
                           </CollapsibleContent>
                         </Card>
                       </Collapsible>
@@ -1329,8 +1325,7 @@ export function GuestLedgerView() {
                             {formatCurrency(methodTotal)}
                           </span>
                         </div>
-                        <div className="max-h-96 overflow-y-auto">
-                          <Table>
+                        <Table scrollClassName="max-h-96 overflow-y-auto">
                             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                               <TableRow>
                                 <TableHead className="text-xs">Date</TableHead>
@@ -1375,8 +1370,7 @@ export function GuestLedgerView() {
                                 </TableRow>
                               ))}
                             </TableBody>
-                          </Table>
-                        </div>
+                        </Table>
                       </Card>
                     )
                   })}
@@ -1399,8 +1393,7 @@ export function GuestLedgerView() {
             <CardTitle className="text-sm font-semibold">All Transactions</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="max-h-96 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead className="text-xs">Date</TableHead>
@@ -1471,8 +1464,7 @@ export function GuestLedgerView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </CardContent>
         </Card>
       )}

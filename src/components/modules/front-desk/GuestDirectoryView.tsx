@@ -474,8 +474,7 @@ export function GuestDirectoryView() {
       ) : (
         /* Table View */
         <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <Table>
+          <Table scrollClassName="overflow-y-auto">
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-xs">Room</TableHead>
@@ -542,8 +541,7 @@ export function GuestDirectoryView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         </Card>
       )}
 

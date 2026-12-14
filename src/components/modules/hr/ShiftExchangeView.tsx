@@ -338,8 +338,7 @@ export function ShiftExchangeView() {
           <CardTitle className="text-sm font-semibold">Exchange Requests</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="max-h-96 overflow-y-auto">
-            <Table>
+          <Table scrollClassName="max-h-96 overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="pl-4">ID</TableHead>
@@ -435,8 +434,7 @@ export function ShiftExchangeView() {
                   ))
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         </CardContent>
       </Card>
     </div>

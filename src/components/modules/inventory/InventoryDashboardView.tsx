@@ -391,8 +391,7 @@ export function InventoryDashboardView() {
             <CardTitle className="text-sm font-medium">Top Vendors</CardTitle>
           </CardHeader>
           <CardContent className="p-2 pt-0">
-            <ScrollArea className="max-h-[300px]">
-              <Table>
+            <Table scrollClassName="max-h-[300px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead>Vendor</TableHead>
@@ -450,8 +449,7 @@ export function InventoryDashboardView() {
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           </CardContent>
         </Card>
 

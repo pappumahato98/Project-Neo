@@ -19,7 +19,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Plus, Users, Clock, BookOpen, Calendar, Eye } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
@@ -458,8 +457,7 @@ export function TrainingView() {
             <DialogTitle className="text-sm">Enrollments — {selectedSession?.courseName}</DialogTitle>
             <DialogDescription className="sr-only">View training session enrollments</DialogDescription>
           </DialogHeader>
-          <ScrollArea className="max-h-96">
-            <Table>
+          <Table scrollClassName="max-h-96 overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Employee</TableHead>
@@ -497,8 +495,7 @@ export function TrainingView() {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </DialogContent>
       </Dialog>
     </div>

@@ -484,8 +484,7 @@ export function EmployeeDocumentsView() {
 
         <TabsContent value="documents" className="mt-2">
           <Card>
-            <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Employee</TableHead>
@@ -568,15 +567,13 @@ export function EmployeeDocumentsView() {
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         </TabsContent>
 
         <TabsContent value="expiring" className="mt-2">
           <Card>
-            <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Employee</TableHead>
@@ -636,8 +633,7 @@ export function EmployeeDocumentsView() {
                     })
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         </TabsContent>
       </Tabs>

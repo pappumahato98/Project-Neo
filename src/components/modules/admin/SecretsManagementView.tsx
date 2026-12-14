@@ -385,8 +385,7 @@ export function SecretsManagementView() {
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Credential</TableHead>
@@ -480,8 +479,7 @@ export function SecretsManagementView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>

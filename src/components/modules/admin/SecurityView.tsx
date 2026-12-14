@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -883,8 +882,7 @@ export function SecurityView() {
                   <p className="text-sm font-medium text-emerald-600">All user accounts are currently active</p>
                 </div>
               ) : (
-                <ScrollArea className="max-h-80">
-                  <Table>
+                <Table scrollClassName="max-h-80 overflow-y-auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-xs">User</TableHead>
@@ -924,8 +922,7 @@ export function SecurityView() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
-                </ScrollArea>
+                </Table>
               )}
             </CardContent>
           </Card>

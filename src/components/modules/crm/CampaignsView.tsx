@@ -18,7 +18,6 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
   Plus, Megaphone, Users, BarChart3, Play, Pause,
@@ -267,8 +266,7 @@ export function CampaignsView() {
             <LoadingState variant="table" rows={6} columns={5} label="Loading campaigns…" />
           </div>
         ) : (
-          <ScrollArea className="max-h-[480px]">
-            <Table>
+          <Table scrollClassName="max-h-[480px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Campaign</TableHead>
@@ -373,8 +371,7 @@ export function CampaignsView() {
                   ))
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         )}
       </Card>
 

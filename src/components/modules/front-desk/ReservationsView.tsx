@@ -1237,8 +1237,7 @@ export function ReservationsView() {
             </div>
           ) : (
           /* ── Desktop Table View ────────────────────────────────── */
-          <div className="overflow-x-auto">
-            <Table>
+          <Table scrollClassName="overflow-y-auto">
               <TableHeader className="bg-card border-b shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="w-[40px] pl-3">
@@ -1412,8 +1411,7 @@ export function ReservationsView() {
                   ))
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
           )}
         </CardContent>
       </Card>

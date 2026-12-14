@@ -422,8 +422,7 @@ export function TaxPayrollView() {
                     </div>
 
                     {/* Slab-by-slab table */}
-                    <div className="overflow-x-auto">
-                      <Table>
+                    <Table scrollClassName="overflow-y-auto">
                         <TableHeader>
                           <TableRow>
                             <TableHead className="text-xs h-8">Slab</TableHead>
@@ -462,8 +461,7 @@ export function TaxPayrollView() {
                             </TableRow>
                           ))}
                         </TableBody>
-                      </Table>
-                    </div>
+                    </Table>
                   </>
                 )}
               </CardContent>
@@ -704,8 +702,8 @@ export function TaxPayrollView() {
                     </div>
 
                     {/* Detailed breakdown table */}
-                    <div className="overflow-x-auto rounded-lg">
-                      <Table>
+                    <div className="rounded-lg overflow-hidden">
+                      <Table scrollClassName="overflow-y-auto">
                         <TableBody>
                           <BreakdownSection title="Earnings (monthly)" />
                           <BreakdownRow label="Gross Salary" value={formatNPR(breakdown.grossSalary, { noSuffix: true })} strong />

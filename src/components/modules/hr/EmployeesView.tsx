@@ -15,7 +15,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -382,8 +381,7 @@ export function EmployeesView() {
       {/* Table */}
       <Card>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[500px]">
-            <Table>
+          <Table scrollClassName="max-h-[500px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Employee</TableHead>
@@ -469,8 +467,7 @@ export function EmployeesView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 

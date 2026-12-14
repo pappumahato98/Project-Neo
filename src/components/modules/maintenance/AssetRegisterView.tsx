@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, Wrench, CheckCircle, AlertTriangle, DollarSign, Package, X } from 'lucide-react'
 import { useState } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
@@ -180,8 +179,7 @@ export function AssetRegisterView() {
       {/* Assets Table */}
       <Card className="py-0">
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[500px]">
-            <Table>
+          <Table scrollClassName="max-h-[500px] overflow-y-auto">
               <TableHeader>
                 <TableRow>
                   <TableHead>Asset</TableHead>
@@ -275,8 +273,7 @@ export function AssetRegisterView() {
                   ))
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
     </div>

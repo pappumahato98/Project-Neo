@@ -1785,8 +1785,8 @@ function FolioDetailPanel({
                 </div>
 
                 {/* Desktop Table */}
-                <div className="hidden md:block overflow-x-auto">
-                  <Table>
+                <div className="hidden md:block overflow-hidden">
+                  <Table scrollClassName="overflow-y-auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-[140px]">Date</TableHead>
@@ -1895,8 +1895,8 @@ function FolioDetailPanel({
             ) : (
               <>
                 {/* Desktop Table */}
-                <div className="hidden md:block overflow-x-auto">
-                  <Table>
+                <div className="hidden md:block overflow-hidden">
+                  <Table scrollClassName="overflow-y-auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-[140px]">Date</TableHead>

@@ -1404,8 +1404,7 @@ function SecurityEventsTab() {
         </CardHeader>
         <CardContent className="p-0">
           {securityEvents.length > 0 ? (
-            <ScrollArea className="max-h-[300px]">
-              <Table>
+            <Table scrollClassName="max-h-[300px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="w-[140px]">Date</TableHead>
@@ -1432,8 +1431,7 @@ function SecurityEventsTab() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           ) : (
             <div className="p-6 text-center text-sm text-muted-foreground">No security events found</div>
           )}
@@ -1879,8 +1877,7 @@ function ActivityLogTab() {
               <Skeleton className="h-10 w-full" />
             </div>
           ) : (
-            <ScrollArea className="max-h-[600px]">
-              <Table>
+            <Table scrollClassName="max-h-[600px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="w-[140px]">Date</TableHead>
@@ -1929,8 +1926,7 @@ function ActivityLogTab() {
                     </TableRow>
                   )}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           )}
         </CardContent>
       </Card>

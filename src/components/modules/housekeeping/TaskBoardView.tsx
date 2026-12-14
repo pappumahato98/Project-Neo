@@ -1278,10 +1278,12 @@ export function TaskBoardView() {
         </div>
       )}
 
-      {/* Data Table with sticky header */}
+      {/* Data Table with sticky header.
+          Single-scroller pattern: the Table primitive's own scroll pane owns BOTH axes
+          (max-h + sticky thead vertically, edge-fade horizontal). Never wrap <Table> in
+          another overflow container — nested same-axis scrollers break touch gestures. */}
       <div className="rounded-lg bg-card shadow-sm overflow-hidden">
-        <div className="max-h-[calc(100vh-280px)] overflow-auto">
-          <Table>
+        <Table scrollClassName="max-h-[calc(100vh-280px)] overflow-y-auto">
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
               <TableRow className="hover:bg-muted/40">
                 <TableHead className="w-10" />
@@ -1426,7 +1428,6 @@ export function TaskBoardView() {
                 )}
               </TableBody>
           </Table>
-        </div>
       </div>
     </div>
   )

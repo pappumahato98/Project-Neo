@@ -385,8 +385,7 @@ export function AuditLogView() {
             />
           ) : (
             <>
-              <div className="overflow-x-auto">
-                <Table>
+              <Table scrollClassName="overflow-y-auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-xs h-8">Time</TableHead>
@@ -520,8 +519,7 @@ export function AuditLogView() {
                       )
                     })}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
 
               {/* Pagination footer */}
               <div className="mt-3 flex items-center justify-between gap-2">

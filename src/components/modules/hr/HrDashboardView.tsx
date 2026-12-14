@@ -724,11 +724,10 @@ export function HrDashboardView() {
               </div>
             )}
             {/* Table view */}
-            <ScrollArea className="max-h-[200px]">
-              {departmentDistribution.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-6">No active employees yet.</p>
-              ) : (
-                <Table>
+            {departmentDistribution.length === 0 ? (
+              <p className="text-xs text-muted-foreground text-center py-6">No active employees yet.</p>
+            ) : (
+              <Table scrollClassName="max-h-[200px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Department</TableHead>
@@ -755,7 +754,6 @@ export function HrDashboardView() {
                   </TableBody>
                 </Table>
               )}
-            </ScrollArea>
           </CardContent>
         </Card>
 

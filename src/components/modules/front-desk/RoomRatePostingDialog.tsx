@@ -316,8 +316,7 @@ export function RoomRatePostingDialog({
 
               {/* Posting Schedule Table */}
               <div className="rounded-lg overflow-hidden">
-                <div className="max-h-[320px] overflow-y-auto">
-                  <Table>
+                <Table scrollClassName="max-h-[320px] overflow-y-auto">
                     <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                       <TableRow>
                         <TableHead className="text-xs font-semibold w-[150px]">Date</TableHead>
@@ -407,8 +406,7 @@ export function RoomRatePostingDialog({
                         ))
                       )}
                     </TableBody>
-                  </Table>
-                </div>
+                </Table>
               </div>
 
               {/* Summary Section */}

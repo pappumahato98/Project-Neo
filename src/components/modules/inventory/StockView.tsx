@@ -23,7 +23,6 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, History, ScanBarcode, Boxes } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
@@ -433,8 +432,7 @@ export function StockView() {
       ) : (
       <Card className="py-0">
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[500px]">
-            <Table>
+          <Table scrollClassName="max-h-[500px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Item</TableHead>
@@ -531,8 +529,7 @@ export function StockView() {
                   ))
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
       )}

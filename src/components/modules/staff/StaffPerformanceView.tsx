@@ -10,7 +10,6 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -296,8 +295,7 @@ export function StaffPerformanceView() {
           <CardTitle className="text-base font-semibold">All Staff Performance</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-72">
-            <Table>
+          <Table scrollClassName="max-h-72 overflow-y-auto">
               <TableHeader>
                 <TableRow>
                   <TableHead>Employee</TableHead>
@@ -332,8 +330,7 @@ export function StaffPerformanceView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
     </div>

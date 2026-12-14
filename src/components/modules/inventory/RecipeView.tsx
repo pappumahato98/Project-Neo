@@ -24,7 +24,6 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   ChefHat, Search, Plus, Pencil, Trash2, DollarSign, Package,
   Calculator, X, UtensilsCrossed, GlassWater, Sparkles,
@@ -539,8 +538,7 @@ export function RecipeView() {
               {formIngredients.length === 0 ? (
                 <p className="text-xs text-muted-foreground text-center py-4">No ingredients added yet</p>
               ) : (
-                <ScrollArea className="max-h-64">
-                  <Table>
+                <Table scrollClassName="max-h-64 overflow-y-auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-[10px]">Inventory Item</TableHead>
@@ -596,8 +594,7 @@ export function RecipeView() {
                         )
                       })}
                     </TableBody>
-                  </Table>
-                </ScrollArea>
+                </Table>
               )}
 
               {/* Cost summary */}

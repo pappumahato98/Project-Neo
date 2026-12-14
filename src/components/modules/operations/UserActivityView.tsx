@@ -315,8 +315,7 @@ export function UserActivityView() {
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[420px]">
-            <Table>
+          <Table scrollClassName="max-h-[420px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>User</TableHead>
@@ -406,8 +405,7 @@ export function UserActivityView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 

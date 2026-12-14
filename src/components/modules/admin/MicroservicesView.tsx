@@ -807,8 +807,7 @@ export function MicroservicesView() {
                     description="Queue your first async report with the New Report button."
                   />
                 ) : (
-                  <ScrollArea className="max-h-96">
-                    <Table>
+                  <Table scrollClassName="max-h-96 overflow-y-auto">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="text-xs">Type</TableHead>
@@ -868,8 +867,7 @@ export function MicroservicesView() {
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
-                  </ScrollArea>
+                  </Table>
                 )}
               </>
             )}

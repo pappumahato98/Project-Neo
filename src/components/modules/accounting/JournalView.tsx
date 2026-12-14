@@ -30,7 +30,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
@@ -854,8 +853,7 @@ export function JournalView() {
       {/* ── Entries Table ──────────────────────────────────── */}
       <Card className="py-0">
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[calc(100vh-380px)]">
-            <Table>
+          <Table scrollClassName="max-h-[calc(100vh-380px)] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="w-8" />
@@ -1003,8 +1001,7 @@ export function JournalView() {
                   })
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
 
           {/* ── Pagination ─────────────────────────────────── */}
             {pagination && pagination.totalPages > 1 && (
@@ -1137,8 +1134,7 @@ export function JournalView() {
                   <Plus className="h-3 w-3" /> Add Row
                 </Button>
               </div>
-              <ScrollArea className="max-h-[340px]">
-                <Table>
+              <Table scrollClassName="max-h-[340px] overflow-y-auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-[11px] w-[32px]" /> {/* Drag handle */}
@@ -1298,8 +1294,7 @@ export function JournalView() {
                       )
                     })}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
 
               {/* Totals Section */}
               <div className="flex items-center justify-between px-3 py-2.5 border-t border-border">
@@ -1423,8 +1418,8 @@ export function JournalView() {
                   <p>{savedEntry.narration}</p>
                 </div>
               )}
-              <div className="rounded-md overflow-x-auto">
-                <Table>
+              <div className="rounded-md overflow-hidden">
+                <Table scrollClassName="overflow-y-auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="text-[10px]">Ledger</TableHead>
@@ -1527,8 +1522,8 @@ export function JournalView() {
                 )}
 
                 {/* Lines table — Correction 10: renamed labels */}
-                <div className="rounded-md overflow-x-auto">
-                  <Table>
+                <div className="rounded-md overflow-hidden">
+                  <Table scrollClassName="overflow-y-auto">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="text-[11px] w-[30px] text-center">SN</TableHead>

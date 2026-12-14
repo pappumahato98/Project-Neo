@@ -444,8 +444,7 @@ export function WorkflowView() {
 
                 {/* Table */}
                 {!isCollapsed && (
-                  <div className="overflow-x-auto">
-                    <Table>
+                  <Table scrollClassName="overflow-y-auto">
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="text-[11px] font-medium text-muted-foreground h-9 min-w-[200px]">Task Title</TableHead>
@@ -548,8 +547,7 @@ export function WorkflowView() {
                           </TableRow>
                         )}
                       </TableBody>
-                    </Table>
-                  </div>
+                  </Table>
                 )}
               </div>
             )

@@ -30,7 +30,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 
 // ─── Types ──────────────────────────────────────────────────────
 interface ChecklistItem {
@@ -417,8 +416,7 @@ export function NightAuditView() {
               <p className="text-sm">No previous audit records found</p>
             </div>
           ) : (
-            <ScrollArea className="max-h-96">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead>Date</TableHead>
@@ -451,8 +449,7 @@ export function NightAuditView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           )}
         </CardContent>
       </Card>

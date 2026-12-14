@@ -560,8 +560,7 @@ export function FinancialDashboardView() {
               description="Budget versus actual comparisons will appear here."
             />
           ) : (
-            <div className="max-h-64 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-64 overflow-y-auto">
                 <TableHeader>
                   <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableHead className="text-xs h-7">Category</TableHead>
@@ -585,8 +584,7 @@ export function FinancialDashboardView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>
@@ -691,8 +689,7 @@ export function FinancialDashboardView() {
               description="Transactions from POS, Front Desk, Payroll &amp; Inventory will appear here"
             />
           ) : (
-            <div className="max-h-64 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-64 overflow-y-auto">
                 <TableHeader>
                   <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableHead className="text-xs h-7">Date</TableHead>
@@ -733,8 +730,7 @@ export function FinancialDashboardView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>

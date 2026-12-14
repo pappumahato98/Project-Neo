@@ -10,7 +10,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Shield, Users, Activity, Database, Lock, AlertTriangle,
   CheckCircle, Server, Clock, UserCheck, UserX, ArrowRight,
@@ -347,8 +346,7 @@ export function AdminDashboardView() {
           {auditLoading ? (
             <LoadingState variant="table" rows={5} columns={4} />
           ) : auditLogs?.logs.length ? (
-            <ScrollArea className="max-h-64">
-              <Table>
+            <Table scrollClassName="max-h-64 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Time</TableHead>
@@ -373,8 +371,7 @@ export function AdminDashboardView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           ) : (
             <EmptyState
               size="sm"

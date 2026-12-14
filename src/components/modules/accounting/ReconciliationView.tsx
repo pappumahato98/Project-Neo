@@ -299,8 +299,7 @@ export function ReconciliationView() {
             />
           )
         ) : (
-          <div className="max-h-96 overflow-y-auto">
-            <Table>
+          <Table scrollClassName="max-h-96 overflow-y-auto">
               <TableHeader>
                 <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableHead className="text-xs h-8">Account</TableHead>
@@ -335,8 +334,7 @@ export function ReconciliationView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         )}
       </Card>
 

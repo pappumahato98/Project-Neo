@@ -18,7 +18,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Separator } from '@/components/ui/separator'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -617,8 +616,7 @@ export function CompensationView() {
               <CardTitle className="text-sm">Employee Salary Breakdown</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[400px]">
-                <Table>
+              <Table scrollClassName="max-h-[400px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Employee</TableHead>
@@ -694,8 +692,7 @@ export function CompensationView() {
                           </TableRow>
                         ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
 
@@ -705,8 +702,7 @@ export function CompensationView() {
               <CardTitle className="text-sm">Department-wise Salary Breakdown</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[250px]">
-                <Table>
+              <Table scrollClassName="max-h-[250px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Department</TableHead>
@@ -737,8 +733,7 @@ export function CompensationView() {
                           </TableRow>
                         ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>
@@ -767,8 +762,7 @@ export function CompensationView() {
               <CardTitle className="text-sm">Employee Benefits</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[400px]">
-                <Table>
+              <Table scrollClassName="max-h-[400px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Employee</TableHead>
@@ -875,8 +869,7 @@ export function CompensationView() {
                             )
                           })}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>
@@ -946,8 +939,7 @@ export function CompensationView() {
               <CardTitle className="text-sm">Employee Deductions</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[350px]">
-                <Table>
+              <Table scrollClassName="max-h-[350px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Employee</TableHead>
@@ -1054,8 +1046,7 @@ export function CompensationView() {
                             )
                           })}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>

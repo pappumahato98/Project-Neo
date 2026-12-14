@@ -644,8 +644,7 @@ export function SettlementView() {
       <div className="relative">
       <Card className="py-0">
         <CardContent className="p-0">
-          <div className="max-h-[600px] overflow-y-auto">
-            <Table>
+          <Table scrollClassName="max-h-[600px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="w-[40px] pl-4">
@@ -800,8 +799,7 @@ export function SettlementView() {
                   })
                 )}
               </TableBody>
-            </Table>
-          </div>
+          </Table>
         </CardContent>
       </Card>
 

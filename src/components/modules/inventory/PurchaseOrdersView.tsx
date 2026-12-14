@@ -25,7 +25,6 @@ import {
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@/components/ui/tabs'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   FileText, Plus, Eye, Search, CheckCircle, XCircle, Truck,
   Clock, DollarSign, AlertCircle, Package, ThumbsUp, ThumbsDown,
@@ -610,8 +609,7 @@ export function PurchaseOrdersView() {
           {/* PO Table */}
           <Card className="py-0">
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[500px]">
-                <Table>
+              <Table scrollClassName="max-h-[500px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>PO #</TableHead>
@@ -742,8 +740,7 @@ export function PurchaseOrdersView() {
                       ))
                     )}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>
@@ -775,8 +772,7 @@ export function PurchaseOrdersView() {
           ) : (
             <Card className="py-0">
               <CardContent className="p-0">
-                <ScrollArea className="max-h-[500px]">
-                  <Table>
+                <Table scrollClassName="max-h-[500px] overflow-y-auto">
                     <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableRow>
                         <TableHead className="text-xs h-8">GRN #</TableHead>
@@ -811,8 +807,7 @@ export function PurchaseOrdersView() {
                         </TableRow>
                       ))}
                     </TableBody>
-                  </Table>
-                </ScrollArea>
+                </Table>
               </CardContent>
             </Card>
           )}
@@ -1079,8 +1074,7 @@ export function PurchaseOrdersView() {
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Line Items</Label>
                 <div className="rounded-lg overflow-hidden">
-                  <ScrollArea className="max-h-[300px]">
-                    <Table>
+                  <Table scrollClassName="max-h-[300px] overflow-y-auto">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="text-xs">Item</TableHead>
@@ -1168,8 +1162,7 @@ export function PurchaseOrdersView() {
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
-                  </ScrollArea>
+                  </Table>
                 </div>
               </div>
 

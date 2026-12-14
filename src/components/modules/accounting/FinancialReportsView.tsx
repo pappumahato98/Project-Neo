@@ -714,8 +714,7 @@ function VatReport({ data }: { data: VatResponse }) {
               <p className="text-sm">No VAT transactions found for this period.</p>
             </div>
           ) : (
-            <div className="max-h-96 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Date</TableHead>
@@ -751,8 +750,7 @@ function VatReport({ data }: { data: VatResponse }) {
                     </TableCell>
                   </TableRow>
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>
@@ -821,8 +819,7 @@ function AccountStatementReport({ data }: { data: StatementResponse }) {
               <p className="text-sm">No transactions found for this period.</p>
             </div>
           ) : (
-            <div className="max-h-96 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Date</TableHead>
@@ -865,8 +862,7 @@ function AccountStatementReport({ data }: { data: StatementResponse }) {
                     </TableCell>
                   </TableRow>
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>

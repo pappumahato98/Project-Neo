@@ -21,7 +21,6 @@ import {
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@/components/ui/tabs'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
@@ -1010,8 +1009,7 @@ export function FixedAssetsView() {
                 }
               />
             ) : (
-              <div className="max-h-96 overflow-y-auto">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8 px-2 sm:px-4">Asset Name</TableHead>
@@ -1084,8 +1082,7 @@ export function FixedAssetsView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </Card>
         </TabsContent>
@@ -1130,8 +1127,7 @@ export function FixedAssetsView() {
           ) : !showMonthly ? (
             /* Yearly Depreciation Table */
             <Card className="p-3">
-              <ScrollArea className="max-h-[28rem]">
-                <Table>
+              <Table scrollClassName="max-h-[28rem] overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Asset Name</TableHead>
@@ -1186,8 +1182,7 @@ export function FixedAssetsView() {
                       </TableCell>
                     </TableRow>
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </Card>
           ) : (
             /* Monthly Breakdown — per asset */
@@ -1204,8 +1199,7 @@ export function FixedAssetsView() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="p-0">
-                    <ScrollArea className="max-h-64">
-                      <Table>
+                    <Table scrollClassName="max-h-64 overflow-y-auto">
                         <TableHeader>
                           <TableRow className="text-xs">
                             <TableHead className="text-xs h-7">Month</TableHead>
@@ -1228,8 +1222,7 @@ export function FixedAssetsView() {
                             </TableRow>
                           ))}
                         </TableBody>
-                      </Table>
-                    </ScrollArea>
+                    </Table>
                   </CardContent>
                 </Card>
               ))}
@@ -1276,8 +1269,7 @@ export function FixedAssetsView() {
             </Card>
           ) : (
             <Card className="p-3">
-              <ScrollArea className="max-h-96">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Period</TableHead>
@@ -1302,8 +1294,7 @@ export function FixedAssetsView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </Card>
           )}
         </TabsContent>
@@ -1344,8 +1335,7 @@ export function FixedAssetsView() {
             </Card>
           ) : (
             <Card className="p-3">
-              <ScrollArea className="max-h-96">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Asset Name</TableHead>
@@ -1372,8 +1362,7 @@ export function FixedAssetsView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </Card>
           )}
         </TabsContent>
@@ -1654,8 +1643,7 @@ export function FixedAssetsView() {
               <p className="font-medium text-muted-foreground">
                 Assets to Depreciate ({activeAssets.length} active)
               </p>
-              <ScrollArea className="max-h-40">
-                <Table>
+              <Table scrollClassName="max-h-40 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="text-xs">
                       <TableHead className="text-xs h-7">Asset</TableHead>
@@ -1674,8 +1662,7 @@ export function FixedAssetsView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </div>
 
             {/* Depreciation Results Preview */}

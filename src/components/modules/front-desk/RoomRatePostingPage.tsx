@@ -802,8 +802,7 @@ export function RoomRatePostingPage() {
           )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
-            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-[calc(100vh-220px)] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
                     <TableHead className="text-xs">Room</TableHead>
@@ -828,8 +827,7 @@ export function RoomRatePostingPage() {
                     />
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         )
       ) : activeTab === 'all' ? (
@@ -852,8 +850,7 @@ export function RoomRatePostingPage() {
           )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
-            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-[calc(100vh-220px)] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
                     <TableHead className="text-xs">Type</TableHead>
@@ -887,8 +884,7 @@ export function RoomRatePostingPage() {
                     )
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         )
       ) : (
@@ -911,8 +907,7 @@ export function RoomRatePostingPage() {
           )
         ) : (
           <Card className="overflow-hidden border-0 p-0 shadow-none">
-            <div className="max-h-[calc(100vh-220px)] overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-[calc(100vh-220px)] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm">
                   <TableRow>
                     <TableHead className="text-xs w-[36px] p-1.5">
@@ -948,8 +943,7 @@ export function RoomRatePostingPage() {
                     />
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           </Card>
         )
       )}

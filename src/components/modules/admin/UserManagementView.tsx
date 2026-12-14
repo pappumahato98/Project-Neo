@@ -473,8 +473,7 @@ export function UserManagementView() {
               </div>
             )
           ) : (
-            <div className="max-h-[500px] overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-[500px] overflow-y-auto">
                 <TableHeader>
                   <TableRow className="bg-sky-500/90 hover:bg-sky-500/90 dark:bg-sky-600/80 dark:hover:bg-sky-600/80 sticky top-0 z-10">
                     <TableHead className="w-10 text-xs font-semibold text-white">Sn</TableHead>
@@ -576,8 +575,7 @@ export function UserManagementView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>

@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -218,8 +217,7 @@ export function StaffAttendanceView() {
                 />
               )
             ) : (
-            <ScrollArea className="max-h-96">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Employee</TableHead>
@@ -265,8 +263,7 @@ export function StaffAttendanceView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
             )}
           </CardContent>
         </Card>

@@ -376,8 +376,7 @@ export function LostFoundView() {
 
       {/* Items Table */}
       <Card className="py-0">
-        <ScrollArea className="max-h-[480px]">
-          <Table>
+        <Table scrollClassName="max-h-[480px] overflow-y-auto">
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
               <TableRow>
                 <TableHead className="w-[50px]"></TableHead>
@@ -472,8 +471,7 @@ export function LostFoundView() {
                 })
               )}
             </TableBody>
-          </Table>
-        </ScrollArea>
+        </Table>
       </Card>
 
       {/* View Item Dialog */}

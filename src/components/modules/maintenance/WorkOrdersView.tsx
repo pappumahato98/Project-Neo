@@ -18,7 +18,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Search, AlertTriangle, Wrench, Clock, ArrowRight, X, Plus, UserCog, Play, CheckCircle2, Lock, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
@@ -355,8 +354,7 @@ export function WorkOrdersView() {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <ScrollArea className="max-h-[600px]">
-              <Table>
+            <Table scrollClassName="max-h-[600px] overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead className="pl-4">Title</TableHead>
@@ -448,8 +446,7 @@ export function WorkOrdersView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           </CardContent>
         </Card>
       )}

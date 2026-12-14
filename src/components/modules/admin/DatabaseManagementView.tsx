@@ -174,8 +174,7 @@ export function DatabaseManagementView() {
           {isLoading ? (
             <LoadingState variant="table" rows={8} columns={3} />
           ) : (
-            <div className="max-h-80 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-80 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Table</TableHead>
@@ -205,8 +204,7 @@ export function DatabaseManagementView() {
                     ))
                   )}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           )}
         </CardContent>
       </Card>

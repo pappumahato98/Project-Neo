@@ -20,7 +20,6 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog,
   DialogContent,
@@ -423,8 +422,7 @@ export function OvertimeView() {
           <CardTitle className="text-sm">Department OT Summary</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[200px]">
-            <Table>
+          <Table scrollClassName="max-h-[200px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Department</TableHead>
@@ -459,8 +457,7 @@ export function OvertimeView() {
                       </TableRow>
                     ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 
@@ -470,8 +467,7 @@ export function OvertimeView() {
           <CardTitle className="text-sm">Overtime Entries</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[400px]">
-            <Table>
+          <Table scrollClassName="max-h-[400px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead className="pl-4">Employee Name</TableHead>
@@ -556,8 +552,7 @@ export function OvertimeView() {
                   </TableRow>
                 )}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 

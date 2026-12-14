@@ -207,8 +207,7 @@ export function ApiKeysView() {
           {isLoading ? (
             <LoadingState variant="table" rows={5} columns={7} />
           ) : data?.keys.length ? (
-            <div className="max-h-96 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Name</TableHead>
@@ -267,8 +266,7 @@ export function ApiKeysView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           ) : (
             <EmptyState
               icon={Key}

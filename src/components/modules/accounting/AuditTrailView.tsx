@@ -358,9 +358,7 @@ export function AuditTrailView() {
               />
             )
           ) : (
-            <ScrollArea className="max-h-[520px]">
-              <div className="overflow-x-auto">
-              <Table>
+            <Table scrollClassName="max-h-[520px] overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-8" />
@@ -441,9 +439,7 @@ export function AuditTrailView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-              </div>
-            </ScrollArea>
+            </Table>
           )}
         </CardContent>
       </Card>

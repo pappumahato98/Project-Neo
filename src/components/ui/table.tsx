@@ -4,17 +4,34 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+/* Scroll affordance — the "why can't I scroll" fix (Sessions 64 + 67).
+   Two problems, one primitive:
+   1. MOBILE: touch overlay scrollbars NEVER render — the edge fades are
+      the ONLY cue that a table continues past the viewport. The original
+      20px fade was pixel-verified too subtle (users read wide tables as
+      "cut off, not scrollable"). Now: 32px wide, solid card surface for
+      the first 40% so edge text visibly DISSOLVES into the card, plus a
+      deeper inset shadow — unmistakable on any surface.
+   2. NESTED SCROLLERS: views used to wrap <Table> in their own
+      overflow-auto/max-h div (or Radix ScrollArea) for sticky-header
+      vertical scrolling — putting the Table's x-scroller INSIDE another
+      scroller. Same-axis nested scrollers are the classic touch-gesture
+      breaker on real phones (the swipe gets captured by the outer
+      scroller, which cannot scroll horizontally, so NOTHING moves).
+      Now: views pass max-h via `scrollClassName` and the Table's own
+      scroller owns BOTH axes — one scroller, unambiguous gestures.
+   Edge state driven by direct style writes through refs (never
+   setState) so scrolling never re-renders the table rows. */
+
+function Table({
+  className,
+  scrollClassName,
+  ...props
+}: React.ComponentProps<"table"> & { scrollClassName?: string }) {
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const leftEdgeRef = React.useRef<HTMLDivElement>(null)
   const rightEdgeRef = React.useRef<HTMLDivElement>(null)
 
-  /* Scroll affordance: wide ERP tables overflow their card on smaller
-     screens; the scroller below is fully scrollable but gives no visual
-     cue (touch scrollbars are overlay-only, the pointer one is thin).
-     The pinned edge shadows below light up on the sides that can still
-     scroll. Driven by direct style writes through refs (never setState)
-     so scrolling never re-renders the table rows. */
   const updateScrollEdges = React.useCallback(() => {
     const el = scrollRef.current
     if (!el) return
@@ -36,10 +53,13 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
 
   return (
     <div data-slot="table-container" className="relative w-full">
+      {/* ONE scroller owns both axes. Views that need a height-capped
+          sticky-header table pass e.g. scrollClassName="max-h-[60vh]
+          overflow-y-auto" — never an outer overflow wrapper. */}
       <div
         ref={scrollRef}
         data-slot="table-scroll"
-        className="w-full overflow-x-auto"
+        className={cn("w-full overflow-x-auto", scrollClassName)}
         onScroll={updateScrollEdges}
       >
         <table
@@ -48,15 +68,17 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
           {...props}
         />
       </div>
+      {/* Edge fades: solid card surface → dissolve. On touch devices
+          (overlay scrollbars) this is the only scroll affordance. */}
       <div
         ref={leftEdgeRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 z-20 w-5 opacity-0 transition-opacity duration-200 bg-gradient-to-r from-card to-transparent shadow-[inset_16px_0_16px_-16px_rgba(0,0,0,0.30)] dark:shadow-[inset_16px_0_16px_-16px_rgba(0,0,0,0.60)]"
+        className="pointer-events-none absolute inset-y-0 left-0 z-20 w-8 opacity-0 transition-opacity duration-200 bg-gradient-to-r from-card from-40% via-card/70 via-75% to-transparent shadow-[inset_20px_0_24px_-14px_rgba(0,0,0,0.35)] dark:shadow-[inset_20px_0_24px_-14px_rgba(0,0,0,0.65)]"
       />
       <div
         ref={rightEdgeRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 right-0 z-20 w-5 opacity-0 transition-opacity duration-200 bg-gradient-to-l from-card to-transparent shadow-[inset_-16px_0_16px_-16px_rgba(0,0,0,0.30)] dark:shadow-[inset_-16px_0_16px_-16px_rgba(0,0,0,0.60)]"
+        className="pointer-events-none absolute inset-y-0 right-0 z-20 w-8 opacity-0 transition-opacity duration-200 bg-gradient-to-l from-card from-40% via-card/70 via-75% to-transparent shadow-[inset_-20px_0_24px_-14px_rgba(0,0,0,0.35)] dark:shadow-[inset_-20px_0_24px_-14px_rgba(0,0,0,0.65)]"
       />
     </div>
   )

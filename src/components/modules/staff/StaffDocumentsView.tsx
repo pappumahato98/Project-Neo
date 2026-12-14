@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -193,8 +192,7 @@ export function StaffDocumentsView() {
         <TabsContent value={activeTab} className="mt-4">
           <Card>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-96">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Document</TableHead>
@@ -256,8 +254,7 @@ export function StaffDocumentsView() {
                       )
                     })}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>

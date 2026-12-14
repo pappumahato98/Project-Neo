@@ -12,7 +12,6 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -297,8 +296,7 @@ export function DepartmentsView() {
                   <CardTitle className="text-base">Staff Members</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
-                  <ScrollArea className="max-h-[350px]">
-                    <Table>
+                  <Table scrollClassName="max-h-[350px] overflow-y-auto">
                       <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                         <TableRow>
                           <TableHead>Name</TableHead>
@@ -340,8 +338,7 @@ export function DepartmentsView() {
                           ))
                         )}
                       </TableBody>
-                    </Table>
-                  </ScrollArea>
+                  </Table>
                 </CardContent>
               </Card>
             </div>

@@ -15,7 +15,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
   DialogDescription,
@@ -386,8 +385,7 @@ export function PerformanceView() {
           <Card>
             <CardHeader className="pb-3"><CardTitle className="text-sm">Performance Reviews</CardTitle></CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[400px]">
-                <Table>
+              <Table scrollClassName="max-h-[400px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Employee</TableHead>
@@ -429,8 +427,7 @@ export function PerformanceView() {
                         </TableRow>
                       ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>
@@ -485,8 +482,7 @@ export function PerformanceView() {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[500px]">
-                <Table>
+              <Table scrollClassName="max-h-[500px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead>Employee</TableHead>
@@ -511,8 +507,7 @@ export function PerformanceView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>
@@ -527,8 +522,7 @@ export function PerformanceView() {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <ScrollArea className="max-h-[500px]">
-                <Table>
+              <Table scrollClassName="max-h-[500px] overflow-y-auto">
                   <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                     <TableRow>
                       <TableHead className="text-center">Rank</TableHead>
@@ -562,8 +556,7 @@ export function PerformanceView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </ScrollArea>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>

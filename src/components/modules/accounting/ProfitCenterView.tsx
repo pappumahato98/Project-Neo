@@ -365,8 +365,7 @@ export function ProfitCenterView() {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-96">
-            <Table>
+          <Table scrollClassName="max-h-96 overflow-y-auto">
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-xs">Center</TableHead>
@@ -448,8 +447,7 @@ export function ProfitCenterView() {
                   <TableCell />
                 </TableRow>
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 
@@ -496,8 +494,7 @@ export function ProfitCenterView() {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-80">
-            <Table>
+          <Table scrollClassName="max-h-80 overflow-y-auto">
               <TableHeader>
                 <TableRow>
                   <TableHead className="text-xs">Center</TableHead>
@@ -553,8 +550,7 @@ export function ProfitCenterView() {
                   )
                 })}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 

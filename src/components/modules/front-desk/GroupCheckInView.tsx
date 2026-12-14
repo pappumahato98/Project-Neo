@@ -454,8 +454,8 @@ export function GroupCheckInView() {
               </div>
             )}
 
-            <div className="rounded-lg overflow-x-auto">
-              <Table>
+            <div className="rounded-lg overflow-hidden">
+              <Table scrollClassName="overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Room</TableHead>
@@ -1098,8 +1098,8 @@ function InHouseGroupsSection({
                   </div>
 
                   {isOpen && (
-                    <div className="rounded-lg overflow-x-auto">
-                      <Table>
+                    <div className="rounded-lg overflow-hidden">
+                      <Table scrollClassName="overflow-y-auto">
                         <TableHeader>
                           <TableRow>
                             <TableHead>Room</TableHead>

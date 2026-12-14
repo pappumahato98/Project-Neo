@@ -414,8 +414,7 @@ export function BackupRestoreView() {
           {isLoading ? (
             <LoadingState variant="table" rows={4} columns={6} />
           ) : snapshots.length ? (
-            <div className="max-h-80 overflow-y-auto">
-              <Table>
+            <Table scrollClassName="max-h-80 overflow-y-auto">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-xs">Created</TableHead>
@@ -487,8 +486,7 @@ export function BackupRestoreView() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
-            </div>
+            </Table>
           ) : (
             <EmptyState
               icon={HardDrive}

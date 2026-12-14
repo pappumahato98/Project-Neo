@@ -17,7 +17,6 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Percent, Tag, Settings2, Plus, UserCircle2, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState, ErrorState, LoadingState, PermissionDeniedState } from '@/components/shared/states'
@@ -179,8 +178,7 @@ export function PricingView() {
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[400px]">
-            <Table>
+          <Table scrollClassName="max-h-[400px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Rate Plan</TableHead>
@@ -239,8 +237,7 @@ export function PricingView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
 

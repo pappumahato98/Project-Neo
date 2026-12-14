@@ -9,7 +9,6 @@ import { Badge } from '@/components/ui/badge'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Globe, Wifi, WifiOff, DollarSign, RefreshCw } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 import { formatNPR } from '@/lib/utils'
@@ -196,8 +195,7 @@ export function ChannelsView() {
           <CardTitle className="text-sm">Channel Details</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <ScrollArea className="max-h-[300px]">
-            <Table>
+          <Table scrollClassName="max-h-[300px] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                 <TableRow>
                   <TableHead>Channel</TableHead>
@@ -257,8 +255,7 @@ export function ChannelsView() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
-          </ScrollArea>
+          </Table>
         </CardContent>
       </Card>
       )}

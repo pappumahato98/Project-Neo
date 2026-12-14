@@ -37,7 +37,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   DropdownMenu,
@@ -609,8 +608,7 @@ export function CashierView() {
               size="sm"
             />
           ) : (
-            <ScrollArea className="max-h-96">
-              <Table>
+            <Table scrollClassName="max-h-96 overflow-y-auto">
                 <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                   <TableRow>
                     <TableHead className="w-8 text-xs">{' '}</TableHead>
@@ -746,8 +744,7 @@ export function CashierView() {
                     )
                   })}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+            </Table>
           )}
         </CardContent>
       </Card>

@@ -471,8 +471,7 @@ export function CostCenterView() {
                 />
               )
             ) : (
-              <div className="max-h-96 overflow-y-auto">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Code</TableHead>
@@ -532,8 +531,7 @@ export function CostCenterView() {
                       )
                     })}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </Card>
         </TabsContent>
@@ -580,8 +578,7 @@ export function CostCenterView() {
                 }
               />
             ) : (
-              <div className="max-h-96 overflow-y-auto">
-                <Table>
+              <Table scrollClassName="max-h-96 overflow-y-auto">
                   <TableHeader>
                     <TableRow className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
                       <TableHead className="text-xs h-8">Cost Center</TableHead>
@@ -622,8 +619,7 @@ export function CostCenterView() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </Card>
         </TabsContent>

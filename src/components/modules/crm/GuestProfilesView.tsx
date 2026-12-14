@@ -17,7 +17,6 @@ import {
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from '@/components/ui/sheet'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Progress } from '@/components/ui/progress'
 import {
   Search, Filter, Users, Crown, Star, CalendarDays, DollarSign,
@@ -413,8 +412,7 @@ export function GuestProfilesView() {
 
       {/* Guest/Company Table */}
       <Card className="py-0">
-        <ScrollArea className="max-h-[520px]">
-          <Table>
+        <Table scrollClassName="max-h-[520px] overflow-y-auto">
             <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
               <TableRow>
                 <TableHead>Profile</TableHead>
@@ -515,8 +513,7 @@ export function GuestProfilesView() {
                 ))
               )}
             </TableBody>
-          </Table>
-        </ScrollArea>
+        </Table>
       </Card>
 
       {/* Profile Sheet */}
