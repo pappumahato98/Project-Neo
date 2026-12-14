@@ -83,6 +83,39 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+/**
+ * Flatten a menu item's recipe link into wire-friendly fields (recipeName,
+ * costPerServing, …) — the same shape GET /api/pos/menu returns, so the
+ * terminal/menu-manager UI can show recipe cost + margin without extra calls.
+ */
+function menuItemWithRecipeBrief<
+  T extends {
+    recipeId: string | null
+    recipe?: {
+      name: string
+      servings: number
+      isActive: boolean
+      ingredients: { quantity: number; inventoryItem: { unitCost: number | null } }[]
+    } | null
+  },
+>(item: T) {
+  return {
+    ...item,
+    recipeName: item.recipe?.name ?? null,
+    recipeServings: item.recipe?.servings ?? null,
+    recipeActive: item.recipe?.isActive ?? null,
+    recipeCostPerServing: item.recipe
+      ? round2(
+          item.recipe.ingredients.reduce(
+            (s, i) => s + i.quantity * (i.inventoryItem.unitCost ?? 0),
+            0,
+          ) / Math.max(1, item.recipe.servings),
+        )
+      : null,
+    recipe: undefined,
+  }
+}
+
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE })
 }
@@ -342,7 +375,14 @@ async function recomputeOrder(orderId: string) {
   })
 }
 
-/** Decrement inventory for recipe-linked items and log stock movements. */
+/**
+ * Decrement inventory for recipe-linked items and log stock movements.
+ *
+ * Per-serving semantics: a recipe's ingredient quantities describe a WHOLE
+ * BATCH (recipe.servings portions), while each sold menu item consumes ONE
+ * portion. So every ingredient deducts `ing.quantity / servings × item.qty` —
+ * deducting the full batch per item would over-consume by `servings`×.
+ */
 async function decrementInventoryForOrder(orderId: string): Promise<void> {
   try {
     const [items, order] = await Promise.all([
@@ -358,17 +398,19 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
     for (const item of items) {
       const recipe = item.menuItem.recipe
       if (!recipe) continue
+      // Ingredient quantities are per BATCH — each sold item eats one servings-th.
       for (const ing of recipe.ingredients) {
+        const perServing = ing.quantity / Math.max(1, recipe.servings)
         await db.inventoryItem.update({
           where: { id: ing.inventoryItemId },
-          data: { currentStock: { decrement: ing.quantity * item.quantity } },
+          data: { currentStock: { decrement: perServing * item.quantity } },
         })
         await db.stockMovement.create({
           data: {
             ...(propertyId ? { propertyId } : {}),
             inventoryItemId: ing.inventoryItemId,
             type: 'sale',
-            quantity: -round2(ing.quantity * item.quantity),
+            quantity: -round2(perServing * item.quantity),
             reference: `POS-${orderId.slice(0, 8)}`,
             notes: `${item.menuItem.name} × ${item.quantity}`,
           },
@@ -381,7 +423,13 @@ async function decrementInventoryForOrder(orderId: string): Promise<void> {
   }
 }
 
-/** Restore recipe-linked stock when a settled order is refunded / unsettled. */
+/**
+ * Restore recipe-linked stock when a settled order is refunded / unsettled.
+ *
+ * Mirrors decrementInventoryForOrder's per-serving math (ingredients are per
+ * BATCH; each refunded item restores one servings-th) so refunds always give
+ * back exactly what the settlement took.
+ */
 async function restoreInventoryForOrder(orderId: string): Promise<void> {
   try {
     const [items, order] = await Promise.all([
@@ -397,17 +445,19 @@ async function restoreInventoryForOrder(orderId: string): Promise<void> {
     for (const item of items) {
       const recipe = item.menuItem.recipe
       if (!recipe) continue
+      // Same per-serving math as the deduction (batch ÷ servings per item).
       for (const ing of recipe.ingredients) {
+        const perServing = ing.quantity / Math.max(1, recipe.servings)
         await db.inventoryItem.update({
           where: { id: ing.inventoryItemId },
-          data: { currentStock: { increment: ing.quantity * item.quantity } },
+          data: { currentStock: { increment: perServing * item.quantity } },
         })
         await db.stockMovement.create({
           data: {
             ...(propertyId ? { propertyId } : {}),
             inventoryItemId: ing.inventoryItemId,
             type: 'return',
-            quantity: round2(ing.quantity * item.quantity),
+            quantity: round2(perServing * item.quantity),
             reference: `POS-RF-${orderId.slice(0, 8)}`,
             notes: `Refund — ${item.menuItem.name} × ${item.quantity} restored`,
           },
@@ -446,6 +496,17 @@ async function GETHandler(request: NextRequest) {
         db.menuItem.findMany({
           where: { propertyId },
           orderBy: [{ outletId: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+          include: {
+            recipe: {
+              select: {
+                id: true,
+                name: true,
+                servings: true,
+                isActive: true,
+                ingredients: { select: { quantity: true, inventoryItem: { select: { unitCost: true } } } },
+              },
+            },
+          },
         }),
         db.posOrder.findMany({
           where: { propertyId, status: { notIn: TERMINAL_STATUSES } },
@@ -568,7 +629,7 @@ async function GETHandler(request: NextRequest) {
       return NextResponse.json(
         {
           outlets: outlets.map((o) => ({ id: o.id, name: o.name, code: o.code, type: o.type })),
-          menuItems,
+          menuItems: menuItems.map(menuItemWithRecipeBrief),
           openOrders: openOrders.map(serializeOrder),
           inHouseGuests,
           // dedupe legacy double-seeded floor plans — Radix Select in the

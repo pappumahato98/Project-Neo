@@ -19,6 +19,10 @@ function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: NO_STORE })
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
 export const GET = withModuleResilience(GETHandler)
 
 async function GETHandler(request: NextRequest) {
@@ -32,10 +36,39 @@ async function GETHandler(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const outletId = searchParams.get('outletId')
 
-    const items = await db.menuItem.findMany({
+    const rows = await db.menuItem.findMany({
       where: { propertyId, ...(outletId ? { outletId } : {}) },
       orderBy: [{ outletId: 'asc' }, { category: 'asc' }, { name: 'asc' }],
+      include: {
+        recipe: {
+          select: {
+            id: true,
+            name: true,
+            servings: true,
+            isActive: true,
+            ingredients: { select: { quantity: true, inventoryItem: { select: { unitCost: true } } } },
+          },
+        },
+      },
     })
+    // Flatten the recipe link into menu-friendly fields (name, per-serving
+    // cost) so the POS settings UI can show cost + margin without extra calls.
+    const items = rows.map((item) => ({
+      ...item,
+      recipeId: item.recipeId,
+      recipeName: item.recipe?.name ?? null,
+      recipeServings: item.recipe?.servings ?? null,
+      recipeActive: item.recipe?.isActive ?? null,
+      recipeCostPerServing: item.recipe
+        ? round2(
+            item.recipe.ingredients.reduce(
+              (s, i) => s + i.quantity * (i.inventoryItem.unitCost ?? 0),
+              0,
+            ) / Math.max(1, item.recipe.servings),
+          )
+        : null,
+      recipe: undefined,
+    }))
     return NextResponse.json({ items }, { headers: NO_STORE })
   } catch (err) {
     console.error('[pos/menu:GET]', err)
@@ -80,6 +113,13 @@ async function POSTHandler(request: NextRequest) {
     const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
     if (!outlet) return bad('Outlet not found', 404)
 
+    // Optional recipe link — '' or null means "no recipe"
+    const recipeId = typeof body?.recipeId === 'string' && body.recipeId.trim() !== '' ? body.recipeId.trim() : null
+    if (recipeId) {
+      const recipe = await db.recipe.findFirst({ where: { id: recipeId, propertyId } })
+      if (!recipe) return bad('Recipe not found', 404)
+    }
+
     const item = await db.menuItem.create({
       data: {
         outletId,
@@ -90,6 +130,7 @@ async function POSTHandler(request: NextRequest) {
         taxRate: Number.isFinite(Number(body?.taxRate)) ? Number(body.taxRate) : 0.13,
         available: body?.available !== false,
         sortOrder: Number(body?.sortOrder ?? 0) || 0,
+        ...(recipeId ? { recipeId } : {}),
       },
     })
     return NextResponse.json({ item }, { headers: NO_STORE })
@@ -131,6 +172,16 @@ async function PATCHHandler(request: NextRequest) {
       data.taxRate = rate
     }
     if (body?.available != null) data.available = Boolean(body.available)
+    // Recipe link: '' or null unlinks; a real id must belong to this property.
+    if (body?.recipeId !== undefined) {
+      const recipeId =
+        typeof body.recipeId === 'string' && body.recipeId.trim() !== '' ? body.recipeId.trim() : null
+      if (recipeId) {
+        const recipe = await db.recipe.findFirst({ where: { id: recipeId, propertyId } })
+        if (!recipe) return bad('Recipe not found', 404)
+      }
+      data.recipeId = recipeId
+    }
     if (Object.keys(data).length === 0) return bad('Nothing to update')
 
     const item = await db.menuItem.update({ where: { id }, data })

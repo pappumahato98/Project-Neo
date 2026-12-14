@@ -39,6 +39,7 @@ interface InventoryItemBrief {
   unit: string
   unitCost: number
   category: string
+  currentStock: number
 }
 
 interface IngredientInfo {
@@ -56,6 +57,23 @@ interface OutletBrief {
   code: string
 }
 
+/** Menu items linked to a recipe (GET /api/inventory/recipes → menuItems). */
+interface RecipeMenuItemBrief {
+  id: string
+  name: string
+  price: number
+  outlet: { name: string } | null
+}
+
+/** Outlet menu item row (GET /api/pos/menu) — for the link-menu-item action. */
+interface MenuBrief {
+  id: string
+  name: string
+  price: number
+  outletId: string
+  recipeId: string | null
+}
+
 interface RecipeData {
   id: string
   name: string
@@ -70,6 +88,7 @@ interface RecipeData {
   ingredients: IngredientInfo[]
   totalCost: number
   costPerServing: number
+  menuItems?: RecipeMenuItemBrief[]
 }
 
 // ── Constants ────────────────────────────────────────────────
@@ -85,6 +104,52 @@ interface FormIngredient {
   quantity: number
   unit: string
   notes: string
+}
+
+// ── Link-menu-item select (per recipe card) ──────────────────
+/** Action select: choosing an option immediately PATCHes the menu item's
+ *  recipe link. Controlled with a blank value so it always shows the
+ *  "Link menu item…" placeholder after firing (no per-card state leakage). */
+function LinkMenuSelect({
+  menuItems,
+  recipeId,
+  disabled,
+  onLink,
+}: {
+  menuItems: MenuBrief[]
+  recipeId: string
+  disabled: boolean
+  onLink: (item: MenuBrief) => void
+}) {
+  const [value, setValue] = useState('')
+  return (
+    <div onClick={e => e.stopPropagation()}>
+      <Select
+        value={value}
+        onValueChange={(v) => {
+          const item = menuItems.find(m => m.id === v)
+          if (item) onLink(item)
+          setValue('')
+        }}
+      >
+        <SelectTrigger className="text-xs h-7 w-[160px]" disabled={disabled}>
+          <SelectValue placeholder="Link menu item…" />
+        </SelectTrigger>
+        <SelectContent>
+          {menuItems.length === 0 ? (
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">No menu items</p>
+          ) : (
+            menuItems.map(m => (
+              <SelectItem key={m.id} value={m.id}>
+                {m.name} — Rs {m.price}
+                {m.recipeId && m.recipeId !== recipeId ? ' · linked' : ''}
+              </SelectItem>
+            ))
+          )}
+        </SelectContent>
+      </Select>
+    </div>
+  )
 }
 
 // ── Component ────────────────────────────────────────────────
@@ -136,6 +201,14 @@ export function RecipeView() {
       return (json.items ?? json ?? []) as InventoryItemBrief[]
     },
   })
+
+  // Query POS menu items (all outlets) for the "Link menu item" action
+  const { data: menuData } = useQuery({
+    queryKey: ['pos', pid, 'menu'],
+    queryFn: () => apiFetch<{ items: MenuBrief[] }>('/api/pos/menu'),
+    enabled: !!pid,
+  })
+  const menuItems = menuData?.items ?? []
 
   const inventoryItems = inventoryData ?? []
   const recipes = data?.recipes ?? []
@@ -193,6 +266,24 @@ export function RecipeView() {
       setDeleteRecipe(null)
     },
     onError: () => toast.error('Failed to delete recipe'),
+  })
+
+  // Link a menu item to a recipe (PATCH /api/pos/menu → recipeId)
+  const linkMutation = useMutation({
+    mutationFn: async ({ item, recipeId }: { item: MenuBrief; recipeId: string }) => {
+      return apiFetch(`/api/pos/menu?id=${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipeId }),
+      })
+    },
+    onSuccess: (_res, vars) => {
+      toast.success(`Recipe linked to ${vars.item.name}`)
+      queryClient.invalidateQueries({ queryKey: ['recipes', pid] })
+      queryClient.invalidateQueries({ queryKey: ['pos', pid] })
+      queryClient.invalidateQueries({ queryKey: ['inventory-recipes', pid] })
+    },
+    onError: () => toast.error('Failed to link menu item'),
   })
 
   // ── Form helpers ────────────────────────────────────────────
@@ -405,6 +496,12 @@ export function RecipeView() {
           {recipes.map(recipe => {
             const catConfig = CATEGORIES.find(c => c.value === recipe.category)
             const CatIcon = catConfig?.icon ?? ChefHat
+            // Per-serving ingredient need vs stock on hand → portions makeable
+            const perServing = (i: IngredientInfo) => i.quantity / Math.max(1, recipe.servings)
+            const rawPortions = recipe.ingredients.length
+              ? Math.min(...recipe.ingredients.map(i => (perServing(i) > 0 ? Math.floor(i.inventoryItem.currentStock / perServing(i)) : Infinity)))
+              : null
+            const portions = rawPortions != null && Number.isFinite(rawPortions) ? rawPortions : null
             return (
               <Card
                 key={recipe.id}
@@ -453,6 +550,43 @@ export function RecipeView() {
                   <div className="flex items-center gap-2 mt-1.5">
                     <Badge variant="secondary" className="text-[10px]">{recipe.servings} servings</Badge>
                     {!recipe.isActive && <Badge variant="outline" className="text-[10px]">Inactive</Badge>}
+                  </div>
+
+                  {/* Menu linkage + portions makeable from stock on hand */}
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {recipe.menuItems && recipe.menuItems.length > 0 ? (
+                        <>
+                          <span className="text-[10px] font-medium text-muted-foreground">Used by:</span>
+                          {recipe.menuItems.map(mi => (
+                            <Badge key={mi.id} variant="secondary" className="text-[10px]">
+                              {mi.name} (Rs {mi.price}){mi.outlet ? ` · ${mi.outlet.name}` : ''}
+                            </Badge>
+                          ))}
+                        </>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground">Not linked to any menu item</span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-2" onClick={e => e.stopPropagation()}>
+                      {portions != null ? (
+                        portions > 0 ? (
+                          <span className="text-[10px] text-muted-foreground">Portions in stock: can make ~{portions} serving(s)</span>
+                        ) : (
+                          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px]">
+                            Out of stock for this recipe
+                          </Badge>
+                        )
+                      ) : (
+                        <span />
+                      )}
+                      <LinkMenuSelect
+                        menuItems={menuItems}
+                        recipeId={recipe.id}
+                        disabled={linkMutation.isPending}
+                        onLink={item => linkMutation.mutate({ item, recipeId: recipe.id })}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>

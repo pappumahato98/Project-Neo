@@ -33,10 +33,11 @@ async function GETHandler(req: NextRequest) {
         outlet: { select: { id: true, name: true, code: true } },
         ingredients: {
           include: {
-            inventoryItem: { select: { id: true, name: true, unit: true, unitCost: true, category: true } },
+            inventoryItem: { select: { id: true, name: true, unit: true, unitCost: true, category: true, currentStock: true } },
           },
           orderBy: { inventoryItem: { name: 'asc' } },
         },
+        menuItems: { select: { id: true, name: true, price: true, outlet: { select: { name: true } } } },
       },
       orderBy: { name: 'asc' },
     })

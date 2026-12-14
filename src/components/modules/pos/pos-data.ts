@@ -68,6 +68,11 @@ export interface PosMenuItem {
   taxRate: number
   available: boolean
   recipeId: string | null
+  /** Recipe link context (GET /api/pos/menu) — cost per serving, name, etc. */
+  recipeName?: string | null
+  recipeCostPerServing?: number | null
+  recipeServings?: number | null
+  recipeActive?: boolean | null
 }
 
 export interface PosOrderItem {

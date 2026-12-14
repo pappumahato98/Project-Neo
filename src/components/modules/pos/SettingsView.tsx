@@ -20,7 +20,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash, Store, BookOpen, LayoutGrid, type LucideIcon,
+  Armchair, Hash, Store, BookOpen, LayoutGrid, ChefHat, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/select'
 import { EmptyState, ErrorState, FieldError, type FieldRule } from '@/components/shared/states'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
@@ -1237,6 +1237,17 @@ function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; o
 
 // ─── Menu & Categories card ─────────────────────────────────────────
 
+/** Brief recipe shape consumed by the menu manager's recipe picker
+ *  (subset of GET /api/inventory/recipes rows). */
+interface RecipeBrief {
+  id: string
+  name: string
+  servings: number
+  isActive: boolean
+  outletId: string | null
+  costPerServing: number
+}
+
 function MenuCard({
   outlets,
   menuItems,
@@ -1247,6 +1258,7 @@ function MenuCard({
   busy: boolean
 }) {
   const queryClient = useQueryClient()
+  const pid = usePropertyStore((s) => s.activeProperty?.id)
   const [outletId, setOutletId] = React.useState('')
   const [tab, setTab] = React.useState<'items' | 'categories'>('items')
   const [saving, setSaving] = React.useState(false)
@@ -1269,8 +1281,28 @@ function MenuCard({
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
   }, [items])
 
+  // Recipes for the picker (shared with the Inventory module's recipe list)
+  const recipesQuery = useQuery({
+    queryKey: ['inventory-recipes', pid],
+    queryFn: () => apiFetch<{ recipes: RecipeBrief[] }>('/api/inventory/recipes'),
+    staleTime: 30000,
+    enabled: !!pid,
+  })
+  const recipes = recipesQuery.data?.recipes ?? []
+  // Pickable for the selected outlet: active + outlet-scoped or global. The
+  // edited item's current link stays listed even if inactive/out-of-scope.
+  const pickableRecipes = recipes.filter(
+    (r) =>
+      (r.isActive && (!r.outletId || r.outletId === outletId)) ||
+      (editItem?.recipeId != null && r.id === editItem.recipeId),
+  )
+
   function onChanged() {
     void queryClient.invalidateQueries({ queryKey: ['pos'] })
+  }
+
+  function onRecipesChanged() {
+    void queryClient.invalidateQueries({ queryKey: ['inventory-recipes', pid] })
   }
 
   async function api(url: string, init: RequestInit): Promise<Record<string, unknown>> {
@@ -1427,6 +1459,15 @@ function MenuCard({
                     <p className="truncate text-[10px] text-muted-foreground">
                       {m.category} · Rs {m.price.toLocaleString('en-IN')} · VAT {(m.taxRate * 100).toFixed(0)}%
                     </p>
+                    {m.recipeName ? (
+                      <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted-foreground">
+                        <ChefHat className="size-3 shrink-0 text-cyan-600" aria-hidden />
+                        <span className="truncate">
+                          Recipe: {m.recipeName} · Cost Rs {(m.recipeCostPerServing ?? 0).toLocaleString('en-IN')} ·
+                          Margin {m.price > 0 ? Math.round((1 - (m.recipeCostPerServing ?? 0) / m.price) * 100) : 0}%
+                        </span>
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Switch
@@ -1541,7 +1582,15 @@ function MenuCard({
             <DialogTitle>Edit item</DialogTitle>
             <DialogDescription>Update the name, category or price.</DialogDescription>
           </DialogHeader>
-          {editItem && <EditMenuItemForm item={editItem} onDone={() => setEditItem(null)} onSaved={() => { setEditItem(null); onChanged() }} />}
+          {editItem && (
+            <EditMenuItemForm
+              item={editItem}
+              recipes={pickableRecipes}
+              onDone={() => setEditItem(null)}
+              onSaved={() => { setEditItem(null); onChanged() }}
+              onRecipesChanged={onRecipesChanged}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1595,16 +1644,21 @@ function MenuCard({
 
 function EditMenuItemForm({
   item,
+  recipes,
   onDone,
   onSaved,
+  onRecipesChanged,
 }: {
   item: PosMenuItem
+  recipes: RecipeBrief[]
   onDone: () => void
   onSaved: () => void
+  onRecipesChanged: () => void
 }) {
   const [name, setName] = React.useState(item.name)
   const [category, setCategory] = React.useState(item.category)
   const [price, setPrice] = React.useState(String(item.price))
+  const [recipePick, setRecipePick] = React.useState(item.recipeId ?? 'none')
   const [saving, setSaving] = React.useState(false)
 
   async function save() {
@@ -1617,10 +1671,12 @@ function EditMenuItemForm({
           name: name.trim(),
           category: category.trim() || 'General',
           price: Number(price.replace(/[,_\sRs]/gi, '')),
+          recipeId: recipePick === 'none' ? '' : recipePick,
         }),
       })
       toast.success(`${name.trim()} updated`)
       onSaved()
+      onRecipesChanged()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not update item')
     } finally {
@@ -1643,6 +1699,23 @@ function EditMenuItemForm({
           <Label className="text-xs">Price (Rs)</Label>
           <Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 text-xs" />
         </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label className="text-xs">Recipe (inventory)</Label>
+        <Select value={recipePick} onValueChange={setRecipePick} disabled={saving}>
+          <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Select a recipe" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No recipe (no stock deduction)</SelectItem>
+            {recipes.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.name} · Rs {r.costPerServing.toLocaleString('en-IN')}/serving
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-[10px] text-muted-foreground">
+          Linked recipes deduct ingredients from Inventory stock automatically when the ticket settles (per serving).
+        </p>
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onDone} disabled={saving}>Cancel</Button>
