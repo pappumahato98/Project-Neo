@@ -51,6 +51,62 @@ function Table({
     return () => ro.disconnect()
   }, [updateScrollEdges])
 
+  /* Dead-end wheel→horizontal pan (Session 68). With `contain` removed
+     from the generic overflow utilities, a vertical wheel over a table
+     chains naturally to the page. This handler adds the last mile: when
+     the entire chain (pane + every ancestor) is at its vertical boundary
+     but the table still has columns out of view, translate the wheel
+     into a horizontal pan so mouse-only users can reach the right edge
+     without knowing Shift+Wheel (mirrors the precedent in tabs.tsx
+     handleTabsWheel, but boundary-aware). Native non-passive listener —
+     React's synthetic onWheel is passive and cannot preventDefault. */
+  React.useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+
+    // Can `node` still scroll vertically in the wheel direction (dy)?
+    // documentElement's computed overflow-y is treated as auto.
+    const canScrollVertically = (node: HTMLElement, dy: number): boolean => {
+      if (node !== document.documentElement) {
+        const oy = window.getComputedStyle(node).overflowY
+        if (oy !== "auto" && oy !== "scroll" && oy !== "overlay") return false
+      }
+      if (node.scrollHeight <= node.clientHeight + 1) return false
+      if (dy > 0) return node.scrollTop + node.clientHeight < node.scrollHeight - 1
+      return node.scrollTop > 0
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      // Never hijack pinch-zoom (ctrl), shift+wheel (native horizontal),
+      // or trackpad horizontal gestures.
+      if (e.defaultPrevented || e.ctrlKey || e.shiftKey || e.deltaX !== 0) return
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+      if (dy === 0) return
+      // Pane itself can still scroll vertically → stay native.
+      if (canScrollVertically(el, dy)) return
+      // Any ancestor can still scroll vertically → native chaining
+      // moves it (the page).
+      let p: HTMLElement | null = el.parentElement
+      while (p) {
+        if (canScrollVertically(p, dy)) return
+        p = p.parentElement
+      }
+      // Dead end: nobody can scroll vertically. If the pane still has
+      // horizontal room in the translation direction, pan it.
+      const canPan =
+        dy > 0
+          ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+          : el.scrollLeft > 0
+      if (canPan) {
+        el.scrollLeft += dy
+        e.preventDefault()
+      }
+    }
+
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [])
+
   return (
     <div data-slot="table-container" className="relative w-full">
       {/* ONE scroller owns both axes. Views that need a height-capped

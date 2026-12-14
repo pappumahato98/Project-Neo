@@ -420,12 +420,16 @@ body {
    them. Written in @layer base so explicit Tailwind overscroll-*
    utilities (POS's overscroll-y-auto panes, the welcome overlay's
    overscroll-contain) still override it per element — unlayered rules
-   used to beat the utilities layer and silently defeat them. */
+   used to beat the utilities layer and silently defeat them.
+   Session 68: generic overflow utilities must NOT carry contain —
+   table panes (overflow-x-auto computes overflow-y to auto per CSS
+   spec, making them two-axis containers) need open scroll chaining so
+   wheel/touch chains from the table to the page; contain on them
+   killed ALL scrolling over every uncapped table at ≥1024px (desktop
+   mice + iPad/Android tablets). contain remains only on the two named
+   shell surfaces below (sidebar + locked-frame page scroller). */
 @layer base {
   @media (min-width: 1024px) {
-    .overflow-y-auto,
-    .overflow-auto,
-    .overflow-x-auto,
     .sidebar-scroll-area,
     .app-shell-scroll {
       overscroll-behavior: contain;

@@ -2004,35 +2004,33 @@ function BeoCard({ order, onEdit }: { order: BeoOrder; onEdit: () => void }) {
       </CardHeader>
       <CardContent>
         {order.items.length > 0 ? (
-          <ScrollArea className="max-h-[260px]">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
-                <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="text-center">Qty</TableHead>
-                  <TableHead className="text-right">Unit Price</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+          <Table scrollClassName="max-h-[260px] overflow-y-auto">
+            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+              <TableRow>
+                <TableHead>Service</TableHead>
+                <TableHead>Description</TableHead>
+                <TableHead className="text-center">Qty</TableHead>
+                <TableHead className="text-right">Unit Price</TableHead>
+                <TableHead className="text-right">Total</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {order.items.map((item, idx) => (
+                <TableRow key={item.id ?? idx}>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      {serviceIcons[item.service] ?? <ClipboardList className="size-4" />}
+                      <span className="text-xs font-medium">{item.service}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-xs">{item.description || '—'}</TableCell>
+                  <TableCell className="text-center text-xs">{item.quantity}</TableCell>
+                  <TableCell className="text-right text-xs">{formatNPR(item.unitPrice)}</TableCell>
+                  <TableCell className="text-right text-xs font-medium">{formatNPR(item.total)}</TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {order.items.map((item, idx) => (
-                  <TableRow key={item.id ?? idx}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        {serviceIcons[item.service] ?? <ClipboardList className="size-4" />}
-                        <span className="text-xs font-medium">{item.service}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs">{item.description || '—'}</TableCell>
-                    <TableCell className="text-center text-xs">{item.quantity}</TableCell>
-                    <TableCell className="text-right text-xs">{formatNPR(item.unitPrice)}</TableCell>
-                    <TableCell className="text-right text-xs font-medium">{formatNPR(item.total)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollArea>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
           <p className="rounded-lg border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
             No service lines yet — edit the sheet to add catering, AV and decoration lines.
