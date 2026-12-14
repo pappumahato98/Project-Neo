@@ -19,9 +19,16 @@ function rand(min: number, max: number): number { return Math.floor(Math.random(
 function pick<T>(arr: T[]): T { return arr[Math.floor(Math.random() * arr.length)] }
 function randFloat(min: number, max: number): number { return Math.round((Math.random() * (max - min) + min) * 100) / 100 }
 
-const PROP_ID = 'prop-1'
+// Property ID — resolved dynamically in main() (env override wins).
+// Never hardcode 'prop-001'/'prop-1': the same class of mismatch caused
+// the prod FK 23503 on RecipeIngredient. All seeds resolve from the DB.
+let PROP_ID = 'prop-001'
 
 async function main() {
+  const resolved =
+    process.env.SEED_PROPERTY_ID ||
+    (await db.property.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } }))?.id
+  if (resolved) PROP_ID = resolved
   console.log('🌱 Supplement Seed — Meridian Hotel PMS')
   console.log('   Property ID:', PROP_ID)
 

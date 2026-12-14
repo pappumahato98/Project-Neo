@@ -4,6 +4,17 @@ import { Prisma } from "@prisma/client";
 async function main() {
   console.log("🌱 Seeding accounting data...\n");
 
+  // ── Property resolution ──────────────────────────────────────
+  // Never hardcode 'prop-001'/'prop-1' — resolve the actual first
+  // property from the DB (env override wins). This is the same class
+  // of bug as the prod FK 23503 on RecipeIngredient (propertyId
+  // mismatch), so all seeds must resolve dynamically.
+  const PROP =
+    process.env.SEED_PROPERTY_ID ||
+    (await db.property.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } }))?.id ||
+    "prop-001";
+  console.log(`   Property: ${PROP}`);
+
   // ═══════════════════════════════════════════════════════════════
   // 1. CHART OF ACCOUNTS (55 accounts)
   // ═══════════════════════════════════════════════════════════════
@@ -82,15 +93,32 @@ async function main() {
       { id: "acct-5600", code: "5600", name: "Rent Expense", type: "expense", subtype: null, description: "Lease and rental payments", department: "Administration" },
       { id: "acct-5610", code: "5610", name: "Property Tax", type: "expense", subtype: null, description: "Property and municipal taxes", department: "Finance" },
     ].map((a) =>
+      // Upsert on the compound unique (code, propertyId) — the chart may
+      // already exist with different ids (auto-created via /api/accounting
+      // setup), so id-based upserts would hit unique-constraint failures.
       db.ledgerAccount.upsert({
-        where: { id: a.id },
+        where: { code_propertyId: { code: a.code, propertyId: PROP } },
         update: {},
-        create: { ...a, propertyId: process.env.SEED_PROPERTY_ID || "prop-001" },
+        create: { ...a, propertyId: PROP },
       })
     )
   );
 
   console.log(`   ✅ Created ${accounts.length} ledger accounts`);
+
+  // ── Resolve the REAL account ids (the chart may pre-exist with
+  // cuid ids from the auto-init) so FK'd journal lines point at rows
+  // that actually exist, regardless of which path created them. ──
+  const chartRows = await db.ledgerAccount.findMany({
+    where: { propertyId: PROP },
+    select: { id: true, code: true },
+  });
+  const codeToId = new Map(chartRows.map((r) => [r.code, r.id]));
+  const seedIdToCode = new Map(accounts.map((a) => [a.id, a.code]));
+  const resolveAccountId = (seedAccountId: string): string => {
+    const code = seedIdToCode.get(seedAccountId) ?? seedAccountId.replace(/^acct-/, "");
+    return codeToId.get(code) ?? seedAccountId;
+  };
 
   // ═══════════════════════════════════════════════════════════════
   // 2. ACCOUNTING PERIODS (Jan-Jul 2025)
@@ -112,7 +140,7 @@ async function main() {
       // Use findFirst + create instead of upsert to avoid
       // PostgreSQL ON CONFLICT errors with compound unique constraints.
       const existing = await db.accountingPeriod.findFirst({
-        where: { period: p.period, propertyId: 'prop-1' },
+        where: { period: p.period, propertyId: PROP },
       })
       if (existing) return existing
       return db.accountingPeriod.create({
@@ -126,7 +154,7 @@ async function main() {
           closedAt: p.status === "closed" ? new Date(p.end + "T18:00:00") : null,
           openingTrialBalance: null,
           notes: p.status === "open" ? "Current open period for July 2025" : `Closed period - ${p.period}`,
-          propertyId: 'prop-1',
+          propertyId: PROP,
         },
       })
     })
@@ -666,7 +694,7 @@ async function main() {
         lines: {
           create: je.lines.map((line, idx) => ({
             id: `${je.id}-L${idx + 1}`,
-            accountId: line.accountId,
+            accountId: resolveAccountId(line.accountId),
             debit: line.debit,
             credit: line.credit,
             narration: line.narration,

@@ -18,13 +18,19 @@
 import { PrismaClient } from '@prisma/client'
 
 const db = new PrismaClient()
-const PROP = 'prop-001'
+// Resolved in main() from the DB (env override wins). Never hardcode —
+// a prop-1/prop-001 mismatch caused the prod FK 23503 on RecipeIngredient.
+let PROP = 'prop-001'
 
 function log(step) {
   console.log(`  ✅ ${step}`)
 }
 
 async function main() {
+  const resolved =
+    process.env.SEED_PROPERTY_ID ||
+    (await db.property.findFirst({ orderBy: { createdAt: 'asc' }, select: { id: true } }))?.id
+  if (resolved) PROP = resolved
   console.log('Seeding POS admin console data (floors, menus, modifiers, pricing)…')
 
   const outlets = await db.outlet.findMany({
