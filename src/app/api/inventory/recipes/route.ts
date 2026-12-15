@@ -84,6 +84,15 @@ async function POSTHandler(req: NextRequest) {
       return NextResponse.json({ error: 'Recipe name is required' }, { status: 400 })
     }
 
+    // Validate outletId BEFORE inserting: a stale or cross-property outlet id
+    // from the client would violate Recipe_outletId_fkey (prod 23503, 2026-12-15).
+    if (outletId) {
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId }, select: { id: true } })
+      if (!outlet) {
+        return NextResponse.json({ error: 'Selected outlet is not valid for this property' }, { status: 400 })
+      }
+    }
+
     const ingredientInputs = (ingredients || []) as Array<{ inventoryItemId: string; quantity: number; unit?: string; notes?: string }>
 
     // Reject ingredients from another property before creating anything

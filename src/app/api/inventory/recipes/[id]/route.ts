@@ -65,6 +65,15 @@ async function PATCHHandler(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'Recipe not found' }, { status: 404 })
     }
 
+    // Validate outletId BEFORE updating: a stale or cross-property outlet id
+    // from the client would violate Recipe_outletId_fkey (prod 23503, 2026-12-15).
+    if (outletId) {
+      const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId }, select: { id: true } })
+      if (!outlet) {
+        return NextResponse.json({ error: 'Selected outlet is not valid for this property' }, { status: 400 })
+      }
+    }
+
     // If ingredients are provided, replace them
     if (ingredients !== undefined) {
       const ingredientInputs = (Array.isArray(ingredients) ? ingredients : []) as Array<{ inventoryItemId: string; quantity: number; unit?: string; notes?: string }>
@@ -78,22 +87,26 @@ async function PATCHHandler(req: NextRequest, context: RouteContext) {
         }
       }
 
-      // Delete existing ingredients
-      await db.recipeIngredient.deleteMany({ where: { recipeId: id } })
+      // Replace ingredients atomically: without a transaction, a failure after
+      // deleteMany would silently leave the recipe with NO ingredients.
+      await db.$transaction(async tx => {
+        // Delete existing ingredients
+        await tx.recipeIngredient.deleteMany({ where: { recipeId: id } })
 
-      // Create new ingredients (createMany rejects an empty list, so guard it)
-      if (ingredientInputs.length > 0) {
-        await db.recipeIngredient.createMany({
-          data: ingredientInputs.map(ing => ({
-            propertyId,
-            recipeId: id,
-            inventoryItemId: ing.inventoryItemId,
-            quantity: ing.quantity,
-            unit: ing.unit || null,
-            notes: ing.notes || null,
-          })),
-        })
-      }
+        // Create new ingredients (createMany rejects an empty list, so guard it)
+        if (ingredientInputs.length > 0) {
+          await tx.recipeIngredient.createMany({
+            data: ingredientInputs.map(ing => ({
+              propertyId,
+              recipeId: id,
+              inventoryItemId: ing.inventoryItemId,
+              quantity: ing.quantity,
+              unit: ing.unit || null,
+              notes: ing.notes || null,
+            })),
+          })
+        }
+      })
     }
 
     // Update recipe fields
