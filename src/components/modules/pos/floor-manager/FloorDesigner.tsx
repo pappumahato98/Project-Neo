@@ -78,7 +78,7 @@ export function FloorDesigner({ active }: { active: boolean }) {
     () => [...(planQ.data?.floors ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
     [planQ.data],
   )
-  const outlets = React.useMemo(() => deriveOutlets(allTables), [allTables])
+  const outlets = React.useMemo(() => deriveOutlets(allTables, planQ.data?.outlets), [allTables, planQ.data])
 
   // ── scope: outlet + floor selection ──
   // Derived defaults (no effects): an empty/healed raw value falls back to
@@ -497,8 +497,8 @@ export function FloorDesigner({ active }: { active: boolean }) {
       <div className="flex h-full min-h-64 items-center justify-center">
         <EmptyState
           icon={Layers}
-          title="No outlets with tables yet"
-          description="Floors and tables appear here as soon as your property has POS outlets. Create outlets in Settings, then add tables from the terminal settings."
+          title="No POS outlets yet"
+          description="Floors and tables are designed per outlet. Create outlets in Settings, then come back to add floors and tables here."
           className="w-full max-w-md"
         />
       </div>

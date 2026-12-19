@@ -24,6 +24,18 @@ export type TableStatus =
 
 export type TableShape = 'square' | 'round' | 'rect'
 
+/**
+ * Outlet summary carried by the floor-plan payload so the Floor Plan UI can
+ * list every POS outlet — even ones that have no tables/floors yet. Without
+ * it the designer derived outlets from existing tables and a fresh property
+ * hit a dead-end empty state (user report: "only one table showing").
+ */
+export interface PosOutletSummaryDTO {
+  id: string
+  name: string
+  type: string
+}
+
 export interface PosFloorDTO {
   id: string
   outletId: string

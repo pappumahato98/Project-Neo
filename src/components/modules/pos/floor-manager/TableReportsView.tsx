@@ -73,7 +73,10 @@ export function TableReportsView() {
 
   // outlet options come from the shared floor-plan query (deduped)
   const planQ = useFloorPlan(pid)
-  const outlets = React.useMemo(() => deriveOutlets(planQ.data?.tables ?? []), [planQ.data])
+  const outlets = React.useMemo(
+    () => deriveOutlets(planQ.data?.tables ?? [], planQ.data?.outlets),
+    [planQ.data],
+  )
 
   // ── filters ──
   const [fromStr, setFromStr] = React.useState(() => isoDate(addDays(new Date(), -6)))

@@ -452,25 +452,39 @@ async function POSTHandler(request: NextRequest) {
       return NextResponse.json({ ok: true, created }, { headers: NO_STORE })
     }
 
-    // ── Regular single-item create ──
-    const outletId = String(body?.outletId ?? '')
+    // ── Regular single/multi-outlet create ──
+    // `outletIds` (array) creates the SAME item in every selected outlet in one
+    // request (user request: pick multiple branches when adding a menu item);
+    // the legacy single `outletId` string still works and takes precedence.
+    const rawOutletIds = Array.isArray(body?.outletIds)
+      ? [...new Set(body.outletIds.map((v) => String(v)).filter((s) => s !== ''))]
+      : []
+    const outletIds = rawOutletIds.length > 0
+      ? rawOutletIds
+      : String(body?.outletId ?? '') !== ''
+        ? [String(body?.outletId)]
+        : []
     const name = String(body?.name ?? '').trim()
     const price = parsePrice(body?.price)
-    if (!outletId || !name) {
+    if (outletIds.length === 0 || !name) {
       return bad('outletId and name are required')
     }
     if (!Number.isFinite(price) || price < 0) {
       return bad('A valid price is required — e.g. 450 or 1,200')
     }
-    const outlet = await db.outlet.findFirst({ where: { id: outletId, propertyId } })
-    if (!outlet) return bad('Outlet not found', 404)
+    const outlets = await db.outlet.findMany({
+      where: { id: { in: outletIds }, propertyId },
+      select: { id: true, name: true },
+    })
+    if (outlets.length !== new Set(outletIds).size) {
+      return bad('One or more outlets were not found', 404)
+    }
 
     const collected = await collectMenuPatchFields(body, propertyId)
     if (collected.error) return bad(collected.error, collected.errorStatus ?? 400)
 
     const createData: Record<string, unknown> = {
       propertyId,
-      outletId,
       ...collected.data,
     }
     createData.name = name // required — never silently dropped
@@ -479,18 +493,47 @@ async function POSTHandler(request: NextRequest) {
     createData.taxRate = createData.taxRate ?? 0.13
     createData.available = createData.available ?? true
 
-    const item = await db.menuItem.create({ data: createData })
+    // SKU is property-scoped — when the same body creates the item in several
+    // outlets, suffix -2, -3… per extra outlet so the unique index holds.
+    const sku = createData.sku as string | null | undefined
+    const createdItems: { id: string }[] = []
+    for (let i = 0; i < outlets.length; i++) {
+      const outlet = outlets[i]
+      const perOutlet = { ...createData, outletId: outlet.id }
+      if (i > 0 && typeof sku === 'string' && sku !== '') {
+        let n = i + 1
+        let candidate = `${sku}-${n}`
+        while (await db.menuItem.findFirst({ where: { sku: candidate, propertyId }, select: { id: true } })) {
+          candidate = `${sku}-${++n}`
+        }
+        perOutlet.sku = candidate
+      }
+      const item = await db.menuItem.create({ data: perOutlet })
+      createdItems.push({ id: item.id })
+    }
 
     await logMenuActivity(
       propertyId,
       'menu_item_created',
-      `Menu item "${name}" created for ${outlet.name} (Rs ${round2(price)})`,
+      outlets.length === 1
+        ? `Menu item "${name}" created for ${outlets[0].name} (Rs ${round2(price)})`
+        : `Menu item "${name}" created for ${outlets.length} outlets (Rs ${round2(price)})`,
       postedBy,
     )
     void broadcast('pos:changed', { propertyId, action: 'menu_updated' })
     afterMutation('pos')
 
-    return NextResponse.json({ item: await fetchMenuItemDTO(item.id) }, { headers: NO_STORE })
+    // single-outlet callers keep the legacy { item } shape; multi-outlet gets
+    // { items } (plus `item` = the first, so legacy readers never break)
+    const items = await Promise.all(createdItems.map((it) => fetchMenuItemDTO(it.id)))
+    return NextResponse.json(
+      {
+        item: items[0] ?? null,
+        items: items.filter((it): it is MenuItemDTOWithNames => it !== null),
+        created: createdItems.length,
+      },
+      { headers: NO_STORE },
+    )
   } catch (err) {
     console.error('[pos/menu:POST]', err)
     return bad('Could not create menu item', 500)

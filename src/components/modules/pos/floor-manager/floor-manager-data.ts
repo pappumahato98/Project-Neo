@@ -34,6 +34,8 @@ import type {
 export interface FloorPlanPayload {
   floors: PosFloorDTO[]
   tables: PosTableDTO[]
+  /** every active POS outlet — even ones with no tables/floors yet */
+  outlets?: FloorOutlet[]
 }
 
 /** Outlet summary derived from the floor-plan payload (a property has ~4). */
@@ -142,9 +144,18 @@ export function useFloorAction(pid: string | undefined) {
 // Derived helpers
 // ─────────────────────────────────────────────────────────────────
 
-/** Unique outlet list from the floor-plan tables (insertion order). */
-export function deriveOutlets(tables: PosTableDTO[]): FloorOutlet[] {
+/**
+ * Unique outlet list for the outlet pickers. The payload's active-outlet
+ * list comes FIRST (so outlets with no tables yet still show up — the
+ * designer/live/reports views are no dead ends on a fresh property);
+ * table-derived outlets are merged in afterwards as a fallback for older
+ * payloads that do not carry the `outlets` field.
+ */
+export function deriveOutlets(tables: PosTableDTO[], payloadOutlets?: FloorOutlet[]): FloorOutlet[] {
   const seen = new Map<string, FloorOutlet>()
+  for (const o of payloadOutlets ?? []) {
+    if (!seen.has(o.id)) seen.set(o.id, { id: o.id, name: o.name, type: o.type })
+  }
   for (const t of tables) {
     if (!seen.has(t.outletId)) seen.set(t.outletId, { id: t.outletId, name: t.outletName, type: t.outletType })
   }

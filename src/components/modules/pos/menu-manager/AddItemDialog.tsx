@@ -5,13 +5,15 @@
  *
  * Creates an outlet item with the menu-manager extras (menu + category
  * link, sku/code, Nepali name, image, spice, station, prep, dietary).
- * POST /api/pos/menu → { item }.
+ * MULTIPLE OUTLETS: check several branches (or Select all) and the same item
+ * is created once per outlet in a single request — POST /api/pos/menu
+ * → { item, items, created }.
  */
 
 import * as React from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Flame, Loader2, Plus, UtensilsCrossed } from 'lucide-react'
+import { Flame, Loader2, Plus, Store, UtensilsCrossed } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { MenuCategoryDTO, MenuDTO, MenuItemDTO } from '@/lib/pos-admin-types'
 import { DIETARY_OPTIONS, STATION_LABEL } from '@/lib/pos-admin-types'
@@ -57,7 +59,7 @@ export function AddItemDialog({
   const invalidate = useMenuInvalidation(pid)
 
   const [form, setForm] = React.useState({
-    outletId: '',
+    outletIds: [] as string[],
     name: '',
     nameNp: '',
     price: '',
@@ -79,7 +81,7 @@ export function AddItemDialog({
   React.useEffect(() => {
     if (!open) return
     setForm({
-      outletId: defaultOutletId ?? outlets[0]?.id ?? '',
+      outletIds: defaultOutletId ? [defaultOutletId] : outlets[0] ? [outlets[0].id] : [],
       name: '',
       nameNp: '',
       price: '',
@@ -110,13 +112,12 @@ export function AddItemDialog({
     mutationFn: async () => {
       const price = tolerantNumber(form.price)
       if (!Number.isFinite(price) || price < 0) throw new Error('Enter a valid price — e.g. 450 or 1,200')
+      // dedupe while preserving order
+      const outletIds = [...new Set(form.outletIds)]
+      if (outletIds.length === 0) throw new Error('Pick at least one outlet (branch)')
       const menuId = form.menuId === 'none' ? '' : form.menuId
-      const selectedMenu = menus.find((m) => m.id === menuId)
-      const outletId =
-        form.outletId || selectedMenu?.outletId || outlets.find((o) => o.id === form.outletId)?.id || ''
-      if (!outletId) throw new Error('Pick an outlet first')
       const body: Record<string, unknown> = {
-        outletId,
+        outletIds,
         name: form.name.trim(),
         price,
         category: form.category.trim() || 'General',
@@ -134,12 +135,17 @@ export function AddItemDialog({
         prepMinutes: form.prepMinutes.trim(),
         dietary: form.dietary,
       }
-      return mmFetch<{ item: MenuItemDTO }>('/api/pos/menu', 'POST', body)
+      return mmFetch<{ item: MenuItemDTO; items: MenuItemDTO[]; created: number }>('/api/pos/menu', 'POST', body)
     },
     onSuccess: (res) => {
-      toast.success(`"${res.item.name}" added`)
+      const n = res.created ?? res.items?.length ?? 1
+      toast.success(
+        n > 1
+          ? `"${res.item?.name ?? 'Item'}" added to ${n} outlets`
+          : `"${res.item?.name ?? res.items?.[0]?.name ?? 'Item'}" added`,
+      )
       invalidate()
-      onCreated?.(res.item)
+      onCreated?.(res.item ?? res.items?.[0])
       onOpenChange(false)
     },
     onError: (e) => toastApiError(e, 'Could not add the item'),
@@ -150,8 +156,21 @@ export function AddItemDialog({
       toast.error('Give the item a name')
       return
     }
+    if (form.outletIds.length === 0) {
+      toast.error('Pick at least one outlet (branch)')
+      return
+    }
     create.mutate()
   }
+
+  function toggleOutlet(id: string) {
+    setForm((f) => ({
+      ...f,
+      outletIds: f.outletIds.includes(id) ? f.outletIds.filter((x) => x !== id) : [...f.outletIds, id],
+    }))
+  }
+
+  const allOutletsSelected = form.outletIds.length === outlets.length && outlets.length > 0
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -167,16 +186,51 @@ export function AddItemDialog({
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label className="text-xs">Outlet</Label>
-            <Select value={form.outletId} onValueChange={(v) => setForm((f) => ({ ...f, outletId: v }))}>
-              <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Outlet" /></SelectTrigger>
-              <SelectContent>
-                {outlets.map((o) => (
-                  <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {/* OUTLETS — multi-select branches (user request): the same item can
+              be created in every checked outlet with one submit */}
+          <div className="space-y-1.5 sm:col-span-2">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs">Outlets (branches)</Label>
+              {outlets.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, outletIds: allOutletsSelected ? [] : outlets.map((o) => o.id) }))}
+                  className="text-[11px] font-semibold text-primary underline-offset-2 hover:underline"
+                >
+                  {allOutletsSelected ? 'Clear all' : 'Select all'}
+                </button>
+              )}
+            </div>
+            <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
+              {outlets.map((o) => {
+                const on = form.outletIds.includes(o.id)
+                return (
+                  <label
+                    key={o.id}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors',
+                      on ? 'bg-primary/10 font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/50',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() => toggleOutlet(o.id)}
+                      className="size-3.5 accent-[hsl(var(--primary))]"
+                      aria-label={`Add to ${o.name}`}
+                    />
+                    <Store className="size-3.5 shrink-0" aria-hidden />
+                    <span className="truncate">{o.name}</span>
+                    {on && <span className="ml-auto text-[10px] font-semibold text-primary">added</span>}
+                  </label>
+                )
+              })}
+            </div>
+            <p className="text-[10px] text-muted-foreground">
+              {form.outletIds.length === 0
+                ? 'Pick at least one outlet — or Select all for every branch'
+                : `${form.outletIds.length} of ${outlets.length} selected`}
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="mm-add-name" className="text-xs">Item name</Label>

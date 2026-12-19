@@ -14,7 +14,7 @@ import * as React from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  Boxes, ChefHat, Flame, PackageSearch, Sparkles, UtensilsCrossed,
+  Boxes, ChefHat, Copy, Flame, Loader2, PackageSearch, Sparkles, UtensilsCrossed,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
@@ -51,6 +51,7 @@ function ItemRow({
   onToggleBulk,
   onPatch,
   patching,
+  pid,
 }: {
   item: MenuItemDTO
   selected: boolean
@@ -60,7 +61,27 @@ function ItemRow({
   onToggleBulk: (checked: boolean) => void
   onPatch: (body: Record<string, unknown>) => void
   patching: boolean
+  pid: string | undefined
 }) {
+  const invalidate = useMenuInvalidation(pid)
+
+  // one-click duplicate — clones the item inside its own outlet via the
+  // server's copy_to_outlets action (name gets a " (copy)" suffix, the SKU
+  // de-dupes with a -2/-3… suffix, history stays intact)
+  const duplicate = useMutation({
+    mutationFn: () =>
+      mmFetch<{ ok: boolean; created: number }>('/api/pos/menu', 'POST', {
+        action: 'copy_to_outlets',
+        ids: [item.id],
+        outletIds: [item.outletId],
+      }),
+    onSuccess: () => {
+      toast.success(`"${item.name}" duplicated — edit the copy`)
+      invalidate()
+    },
+    onError: (e) => toastApiError(e, 'Could not duplicate the item'),
+  })
+
   const margin = marginPct(item.price, item.recipeCostPerServing)
 
   return (
@@ -224,6 +245,20 @@ function ItemRow({
         >
           86
         </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            duplicate.mutate()
+          }}
+          disabled={duplicate.isPending}
+          title="Duplicate — clone this item in the same outlet"
+          aria-label={`Duplicate ${item.name}`}
+          className="flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground transition-colors hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-50 dark:hover:bg-amber-950/40"
+        >
+          {duplicate.isPending ? <Loader2 className="size-2.5 animate-spin" /> : <Copy className="size-2.5" />}
+          Copy
+        </button>
       </div>
     </div>
   )
@@ -331,6 +366,7 @@ export function ItemsList({
                   onToggleBulk={(checked) => onToggleBulk(item, checked)}
                   onPatch={(body) => patchItem.mutate({ id: item.id, body })}
                   patching={patchItem.isPending}
+                  pid={pid}
                 />
               ))}
             </div>

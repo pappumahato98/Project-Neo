@@ -347,6 +347,88 @@ function QtyBox({
 }
 
 /**
+ * Item-card stepper (user request): a JOINED three-segment bar on every menu
+ * card — "−" (violet) on the left, the quantity digit in the middle (DIRECTLY
+ * TYPEABLE — commit on blur / Enter, the draft lives only while focused), and
+ * a green "+" on the right. One fluid control, usable at any card width
+ * (phone grid → desktop grid); 44px touch targets on phones, 36px on desktop.
+ */
+function ItemCardStepper({
+  name,
+  qty,
+  disabled,
+  onMinus,
+  onPlus,
+  onSetTotal,
+}: {
+  name: string
+  /** item's TOTAL quantity across its cart lines */
+  qty: number
+  disabled?: boolean
+  onMinus: () => void
+  onPlus: () => void
+  onSetTotal: (n: number) => void
+}) {
+  const [text, setText] = React.useState(String(qty))
+  const [focused, setFocused] = React.useState(false)
+  // follow external changes (steppers, ticket loads, realtime) while not editing
+  React.useEffect(() => {
+    if (!focused) setText(String(qty))
+  }, [qty, focused])
+
+  function commit() {
+    const digits = text.replace(/\D/g, '')
+    // an EMPTY draft is no intent — revert to the current quantity instead
+    // of accidentally wiping the item off the ticket
+    if (digits === '') {
+      setText(String(qty))
+      return
+    }
+    const n = Math.max(0, Math.min(9999, Math.floor(Number(digits))))
+    setText(String(n))
+    if (n !== qty) onSetTotal(n)
+  }
+
+  return (
+    <div className="mx-auto mt-1.5 flex w-fit items-stretch overflow-hidden rounded-lg border border-border bg-card">
+      {/* left — minus (solid violet fill) */}
+      <button
+        type="button"
+        className="flex h-11 w-11 shrink-0 items-center justify-center border-r border-border bg-violet-600 text-white transition-colors hover:bg-violet-500 disabled:opacity-40 sm:h-9 sm:w-9"
+        aria-label={`Reduce ${name}`}
+        disabled={disabled || qty <= 0}
+        onClick={onMinus}
+      >
+        <Minus className="size-3.5" />
+      </button>
+      {/* middle — the typeable quantity digit */}
+      <input
+        type="text"
+        inputMode="numeric"
+        value={text}
+        disabled={disabled}
+        aria-label={`${name} quantity`}
+        onChange={(e) => setText(e.target.value.replace(/\D/g, '').slice(0, 4))}
+        onFocus={(e) => { setFocused(true); e.target.select() }}
+        onBlur={() => { setFocused(false); commit() }}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        className="h-11 w-12 min-w-0 bg-card text-center text-[13px] font-bold tabular-nums text-foreground outline-none focus-visible:bg-muted/30 sm:h-9"
+      />
+      {/* right — plus (solid green fill — the add emphasis) */}
+      <button
+        type="button"
+        className="flex h-11 w-11 shrink-0 items-center justify-center border-l border-border bg-green-600 text-white transition-colors hover:bg-green-500 disabled:opacity-40 sm:h-9 sm:w-9"
+        aria-label={`Add ${name}`}
+        disabled={disabled}
+        onClick={onPlus}
+      >
+        <Plus className="size-4" />
+      </button>
+    </div>
+  )
+}
+
+/**
  * Annotate the outlet's PosTable rows with live occupancy (open orders) and
  * today's bookings; when the outlet has no PosTable rows, derive numbers
  * 1–12 plus any occupied table so the selector always has options.
@@ -1103,6 +1185,65 @@ export function TerminalView({
       const existing = c.find((l) => lineId(l) === key)
       if (existing) return c.map((l) => (lineId(l) === key ? { ...l, quantity: l.quantity + 1 } : l))
       return [...c, { key, menuItemId: item.id, name: item.name, price, taxRate: item.taxRate, quantity: 1 }]
+    })
+  }
+
+  /** Set an item's TOTAL quantity across its cart lines — the commit path
+   *  of the item-card stepper's TYPEABLE digit (user request: arrange the
+   *  qty by typing it directly on the card).
+   *  0 → the item leaves the ticket; N>0 with no lines yet → a fresh plain
+   *  line (modifier items still configure in the picker first, exactly like
+   *  the + button); with lines already on the ticket the total is
+   *  rebalanced walking from the MOST RECENT line backwards — reductions
+   *  eat the newest line first (the same line the − button touches) and any
+   *  surplus lands on it, so modifier-variant lines survive edits. */
+  function setItemTotalQty(item: PosMenuItem, n: number) {
+    // same gate as addToCart — sold-out / out-of-stock explain WHY, plain
+    // unavailable stays silent (its stepper is disabled)
+    const gate = isItemOrderable(item)
+    if (!gate.ok) {
+      if (gate.reason === 'sold_out' || gate.reason === 'out_of_stock') {
+        toast.error(`${item.name} is ${gate.reason === 'sold_out' ? 'sold out' : 'out of stock'} — pick another item`, { duration: 3500 })
+      }
+      return
+    }
+    const lines = cart.filter((l) => l.menuItemId === item.id)
+    if (n <= 0) {
+      if (lines.length > 0) setCart((c) => c.filter((l) => l.menuItemId !== item.id))
+      return
+    }
+    if (lines.length === 0) {
+      // items with modifier groups configure their line in the picker first
+      // (same rule as the + button); plain items land as a single line
+      if ((item.modifierGroups ?? []).some((g) => g.options.length > 0)) {
+        setModifierItem(item)
+        return
+      }
+      const price = effItemPrice(item)
+      const key = cartLineKey(item.id)
+      setCart((c) => [...c, { key, menuItemId: item.id, name: item.name, price, taxRate: item.taxRate, quantity: n }])
+      return
+    }
+    // rebalance the existing lines to total exactly n
+    setCart((c) => {
+      let remaining = n
+      const next = c.map((l) => ({ ...l }))
+      for (let i = next.length - 1; i >= 0; i--) {
+        if (next[i].menuItemId !== item.id) continue
+        const take = Math.min(next[i].quantity, remaining)
+        next[i].quantity = take
+        remaining -= take
+      }
+      if (remaining > 0) {
+        // surplus (typed more than was on the ticket) tops up the newest line
+        for (let i = next.length - 1; i >= 0; i--) {
+          if (next[i].menuItemId === item.id) {
+            next[i].quantity += remaining
+            break
+          }
+        }
+      }
+      return next.filter((l) => l.quantity > 0)
     })
   }
   function bumpCart(lineKeyValue: string, delta: number) {
@@ -4354,54 +4495,33 @@ export function TerminalView({
                               )}
                             </span>
                           )}
-                          {/* price + stepper — flex-wrap drops the stepper onto
-                              its own row when the card is narrow, so the −/+
-                              buttons and the price are always fully visible
-                              (they were clipped/overlapping before). */}
-                          <div className="mt-auto flex flex-wrap items-end justify-between gap-x-1 gap-y-1.5 pt-1.5">
+                          {/* price row + the joined stepper bar (user request:
+                              "−" violet, typeable digit, "+" green, pinned to
+                              the card bottom). */}
+                          <div className="mt-auto w-full pt-1.5">
                             {/* nowrap keeps the price on one line — a wrapped
                                 "Rs 1,200" made tiles in the grid uneven; the
                                 shown price is the EFFECTIVE one (outlet +
                                 service-type overrides resolved) */}
                             <span className="flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap text-[12.5px] font-bold tabular-nums text-foreground">
                               {fmt(effItemPrice(item))}
-                              {!showIcons && qty > 0 && (
-                                <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-[9.5px] font-bold text-white" aria-label={`In order: ${qty}`}>
-                                  {qty}
-                                </span>
-                              )}
                             </span>
-                            <span className="ml-auto flex items-center gap-1">
-                              {qty > 0 && (
-                                <>
-                                  <button
-                                    className="flex size-6.5 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
-                                    aria-label={`Reduce ${item.name}`}
-                                    disabled={!item.available}
-                                    onClick={() => {
-                                      // decrement the item's most recent line
-                                      // (the plain line when no modifier
-                                      // variants are in play — identical to
-                                      // the old per-item stepper)
-                                      const lines = cart.filter((l) => l.menuItemId === item.id)
-                                      const last = lines[lines.length - 1]
-                                      if (last) bumpCart(lineId(last), -1)
-                                    }}
-                                  >
-                                    <Minus className="size-3.5" />
-                                  </button>
-                                  {showIcons && <span className="w-4 text-center text-xs font-bold text-foreground">{qty}</span>}
-                                </>
-                              )}
-                              <button
-                                className="flex size-6.5 items-center justify-center rounded-full border border-border bg-muted font-bold text-foreground transition-colors hover:bg-muted/70 disabled:opacity-40"
-                                aria-label={`Add ${item.name}`}
-                                disabled={!item.available}
-                                onClick={() => addToCart(item)}
-                              >
-                                <Plus className="size-4" />
-                              </button>
-                            </span>
+                            <ItemCardStepper
+                              name={item.name}
+                              qty={qty}
+                              disabled={!item.available}
+                              onMinus={() => {
+                                // decrement the item's most recent line
+                                // (the plain line when no modifier
+                                // variants are in play — identical to
+                                // the old per-item stepper)
+                                const lines = cart.filter((l) => l.menuItemId === item.id)
+                                const last = lines[lines.length - 1]
+                                if (last) bumpCart(lineId(last), -1)
+                              }}
+                              onPlus={() => addToCart(item)}
+                              onSetTotal={(n) => setItemTotalQty(item, n)}
+                            />
                           </div>
                         </div>
                       </div>

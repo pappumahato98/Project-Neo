@@ -21,6 +21,7 @@
 import { db } from '@/lib/db'
 import type {
   PosFloorDTO,
+  PosOutletSummaryDTO,
   PosTableDTO,
   TableOpenOrderDTO,
   TableShape,
@@ -69,10 +70,12 @@ interface OpenOrderWithItems {
   items: { status: string }[]
 }
 
-/** The { floors, tables } payload both GET endpoints return. */
+/** The { floors, tables, outlets } payload both GET endpoints return. */
 export interface FloorPlanPayload {
   floors: PosFloorDTO[]
   tables: PosTableDTO[]
+  /** every ACTIVE POS outlet of the property — even with 0 tables/floors */
+  outlets: PosOutletSummaryDTO[]
 }
 
 function toOpenOrderDTO(order: OpenOrderWithItems): TableOpenOrderDTO {
@@ -143,7 +146,7 @@ export async function loadFloorPlan(
 ): Promise<FloorPlanPayload> {
   const outletFilter = outletId ? { outletId } : {}
 
-  const [floors, tables, openOrders] = await Promise.all([
+  const [floors, tables, openOrders, outlets] = await Promise.all([
     db.posFloor.findMany({
       where: { propertyId, ...outletFilter },
       include: { outlet: { select: { name: true, type: true } } },
@@ -168,6 +171,14 @@ export async function loadFloorPlan(
       },
       include: { items: { select: { status: true } } },
       orderBy: { createdAt: 'desc' },
+    }),
+    // every active POS outlet — the designer/live/reports scoping lists these
+    // so a property whose outlets have no PosTable rows yet still gets a
+    // full outlet picker instead of a dead-end empty state
+    db.outlet.findMany({
+      where: { propertyId, active: true },
+      select: { id: true, name: true, type: true },
+      orderBy: { name: 'asc' },
     }),
   ])
 
@@ -196,7 +207,9 @@ export async function loadFloorPlan(
     ),
   )
 
-  return { floors: floorDTOs, tables: tableDTOs }
+  const outletDTOs: PosOutletSummaryDTO[] = outlets.map((o) => ({ id: o.id, name: o.name, type: o.type }))
+
+  return { floors: floorDTOs, tables: tableDTOs, outlets: outletDTOs }
 }
 
 /**

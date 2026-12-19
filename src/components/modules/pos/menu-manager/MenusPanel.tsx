@@ -413,6 +413,15 @@ export function MenusPanel({
             description="Create your first menu — then add categories, items and a QR digital menu."
           />
         </div>
+        {/* the form dialog must ALSO render in the empty branch — without it
+            the very first "New menu" click set state but nothing opened */}
+        <MenuFormDialog
+          open={formOpen}
+          onOpenChange={setFormOpen}
+          editing={editing}
+          outlets={outlets}
+          pid={pid}
+        />
       </div>
     )
   }

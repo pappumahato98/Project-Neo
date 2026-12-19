@@ -55,7 +55,7 @@ export function LiveFloorView() {
     () => [...(planQ.data?.floors ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
     [planQ.data],
   )
-  const outlets = React.useMemo(() => deriveOutlets(allTables), [allTables])
+  const outlets = React.useMemo(() => deriveOutlets(allTables, planQ.data?.outlets), [allTables, planQ.data])
 
   // ── scope: outlet + floor ──
   const [outletScope, setOutletScope] = React.useState(ALL_OUTLETS)
@@ -140,8 +140,8 @@ export function LiveFloorView() {
       <div className="flex h-full min-h-64 items-center justify-center">
         <EmptyState
           icon={Search}
-          title="No outlets with tables yet"
-          description="The live floor shows one canvas per floor. It fills in as soon as your outlets have tables."
+          title="No POS outlets yet"
+          description="The live floor shows one canvas per floor. Create outlets in Settings, then design them in the Floor Designer tab."
           className="w-full max-w-md"
         />
       </div>
