@@ -5,7 +5,7 @@ import { requireAuth, requireRole } from '@/lib/security/auth-helpers'
 import { postPosSettlement, postPosRoomCharge, postPosRefund } from '@/lib/accounting/auto-post'
 import { broadcast } from '@/lib/realtime-broadcast'
 import { notifyHub, resolveHubNotifications } from '@/lib/notify-hub'
-import { getOrCreatePosSetting, ensurePosTables, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
+import { getOrCreatePosSetting, ensurePosTables, ensureTableRow, dedupeTables, normPrefix, normBillNo } from '@/lib/pos-shared'
 import { afterMutation } from '@/lib/cache'
 import { withModuleResilience } from '@/lib/resilience/guard'
 
@@ -712,6 +712,40 @@ async function GETHandler(request: NextRequest) {
         ),
       ).sort((a, b) => a.localeCompare(b))
 
+      // ── floor-plan row heal (terminal ↔ floor plan sync) — every open
+      //    dine-in ticket whose tableNumber has NO PosTable row gets one
+      //    created (first free grid spot on the outlet's first floor).
+      //    Before this heal those tables only existed as derived cards on
+      //    the terminal while the Floor Plan (designer + live views, which
+      //    render geometric rows only) never showed them — the two views
+      //    disagreed and "not all tables" were visible. heal happens BEFORE
+      //    the status pass so the fresh rows land as `occupied`. ──
+      const tableKeySet = new Set(tables.map((t) => `${t.outletId ?? ''}:${t.number}`))
+      const missingPairs = new Map<string, { outletId: string; number: number }>()
+      for (const o of openOrders) {
+        if (o.orderType !== 'dine_in' || !o.outletId || o.tableNumber == null) continue
+        const key = `${o.outletId}:${o.tableNumber}`
+        if (!tableKeySet.has(key)) missingPairs.set(key, { outletId: o.outletId, number: o.tableNumber })
+      }
+      if (missingPairs.size > 0) {
+        for (const pair of missingPairs.values()) {
+          await ensureTableRow(propertyId, pair.outletId, pair.number)
+        }
+        const healed = await db.posTable.findMany({
+          where: {
+            propertyId,
+            outletId: { in: [...missingPairs.values()].map((p) => p.outletId) },
+            number: { in: [...missingPairs.values()].map((p) => p.number) },
+          },
+          orderBy: [{ outletId: 'asc' }, { number: 'asc' }],
+        })
+        const existingIds = new Set(tables.map((t) => t.id))
+        for (const row of healed) {
+          if (!existingIds.has(row.id)) tables.push(row)
+        }
+        tables.sort((a, b) => (a.outletId ?? '').localeCompare(b.outletId ?? '') || a.number - b.number)
+      }
+
       // ── floor-status heal — reconcile stale PosTable statuses with the live
       //    order feed: a table with an open dine-in ticket IS occupied, and a
       //    table still marked occupied with no open order is available again.
@@ -1261,6 +1295,10 @@ async function handlePosPost(request: NextRequest) {
       const order = await recomputeOrder(orderId)
 
       if (orderType === 'dine_in' && body.tableNumber != null) {
+        // terminal ↔ floor-plan sync: the table the ticket lands on must
+        // exist as a PosTable row — create it (first free grid spot on the
+        // outlet's first floor) when a quick-add / typed number has none
+        await ensureTableRow(propertyId, outletId, Number(body.tableNumber))
         await db.posTable.updateMany({
           where: { propertyId, outletId, number: Number(body.tableNumber) },
           data: { status: 'occupied' },
@@ -2148,6 +2186,8 @@ async function handlePosPost(request: NextRequest) {
           data: { status: 'available', notes: `Merged into T${primaryTableNumber}` },
         })
       }
+      // the primary table must exist as a floor-plan row (sync guarantee)
+      await ensureTableRow(propertyId, outletId, primaryTableNumber)
       await db.posTable.updateMany({
         where: { propertyId, outletId, number: primaryTableNumber },
         data: { status: 'occupied' },
@@ -2324,6 +2364,9 @@ async function handlePosPost(request: NextRequest) {
       const fromTable = order.tableNumber
       await db.posOrder.update({ where: { id: orderId }, data: { tableNumber: toTableNumber } })
       if (order.outletId) {
+        // the destination table must exist as a floor-plan row (sync
+        // guarantee — same rule as create_order)
+        await ensureTableRow(propertyId, order.outletId, toTableNumber)
         if (fromTable != null) {
           await releaseTable(propertyId, order.outletId, fromTable)
         }

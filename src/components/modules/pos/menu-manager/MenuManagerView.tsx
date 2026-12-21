@@ -29,7 +29,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ErrorState } from '@/components/shared/states'
 import {
-  allCategoryIds, deriveOutlets, flattenCategoryTree, itemMatchesSearch, itemsInMenu,
+  ALL_ITEMS_SCOPE, allCategoryIds, deriveOutlets, flattenCategoryTree, itemMatchesSearch, itemsInMenu,
   RecipeBrief, subtreeIds,
 } from './menu-manager-lib'
 import { MenusPanel } from './MenusPanel'
@@ -93,7 +93,7 @@ export function MenuManagerView() {
       apiFetch<{ categories: MenuCategoryDTO[] }>(
         `/api/pos/menu/categories?menuId=${encodeURIComponent(selectedMenuId ?? '')}`,
       ),
-    enabled: !!pid && !!selectedMenuId,
+    enabled: !!pid && !!selectedMenuId && selectedMenuId !== ALL_ITEMS_SCOPE,
   })
   const categories = React.useMemo(
     () => categoriesQuery.data?.categories ?? [],
@@ -110,11 +110,19 @@ export function MenuManagerView() {
 
   const outlets = React.useMemo(() => deriveOutlets(items, menus), [items, menus])
 
+  // all-items scope — the virtual "every item in every outlet" view. The
+  // default selection (and the fallback whenever nothing valid is picked)
+  // so the manager never hides items that exist but are not linked to a
+  // menu (a fresh property with 0 menus used to show a dead-empty list).
+  const allItemsMode = selectedMenuId === ALL_ITEMS_SCOPE || selectedMenuId == null
+
   // ─── auto-selection effects ────────────────────────────────────
   React.useEffect(() => {
-    if (menus.length === 0) return
-    if (!selectedMenuId || !menus.some((m) => m.id === selectedMenuId)) {
-      setSelectedMenuId(menus[0].id)
+    const valid = selectedMenuId === ALL_ITEMS_SCOPE || menus.some((m) => m.id === selectedMenuId)
+    if (!valid) {
+      // default to the all-items scope — every item is visible on first
+      // load; picking a menu card scopes the middle column as before
+      setSelectedMenuId(ALL_ITEMS_SCOPE)
     }
   }, [menus, selectedMenuId])
 
@@ -131,8 +139,11 @@ export function MenuManagerView() {
   // ─── scoping & filtering ───────────────────────────────────────
   const categoryIds = React.useMemo(() => allCategoryIds(categories), [categories])
   const scopedItems = React.useMemo(
-    () => itemsInMenu(items, selectedMenu, categoryIds),
-    [items, selectedMenu, categoryIds],
+    () =>
+      selectedMenuId === ALL_ITEMS_SCOPE
+        ? items
+        : itemsInMenu(items, selectedMenu, categoryIds),
+    [items, selectedMenuId, selectedMenu, categoryIds],
   )
 
   const searched = React.useMemo(
@@ -144,8 +155,11 @@ export function MenuManagerView() {
   const byId = React.useMemo(() => new Map(flatCats.map((f) => [f.node.id, f])), [flatCats])
 
   const uncategorizedItems = React.useMemo(
-    () => scopedItems.filter((it) => it.categoryId == null || !byId.has(it.categoryId)),
-    [scopedItems, byId],
+    () =>
+      allItemsMode
+        ? scopedItems.filter((it) => it.categoryId == null)
+        : scopedItems.filter((it) => it.categoryId == null || !byId.has(it.categoryId)),
+    [allItemsMode, scopedItems, byId],
   )
 
   /** Root category node of a category id (walks up the tree), or null. */
@@ -163,10 +177,27 @@ export function MenuManagerView() {
   )
 
   /** Group items for the list: 'all' groups by top-level section; a node
-   * with children groups by child; a leaf is a single flat group. */
+   * with children groups by child; a leaf is a single flat group.
+   * In the all-items scope the tree is empty, so items group by OUTLET. */
   const groups: ItemGroup[] = React.useMemo(() => {
     const sorter = (a: MenuItemDTO, b: MenuItemDTO) =>
       a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+
+    if (allItemsMode) {
+      if (categoryFilter === 'uncategorized') {
+        return [{ key: 'uncategorized', label: 'Uncategorized', items: [...uncategorizedItems].sort(sorter) }]
+      }
+      const buckets = new Map<string, { key: string; label: string; items: MenuItemDTO[] }>()
+      for (const item of searched) {
+        const bucket =
+          buckets.get(item.outletId) ?? { key: item.outletId, label: item.outletName || 'Outlet', items: [] }
+        bucket.items.push(item)
+        buckets.set(item.outletId, bucket)
+      }
+      return [...buckets.values()]
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((g) => ({ ...g, items: [...g.items].sort(sorter) }))
+    }
 
     if (categoryFilter === 'uncategorized') {
       return [{ key: 'uncategorized', label: 'Uncategorized', items: [...uncategorizedItems].sort(sorter) }]
@@ -215,7 +246,7 @@ export function MenuManagerView() {
       }
     }
     return childGroups
-  }, [categoryFilter, categories, searched, flatCats, topAncestor, uncategorizedItems])
+  }, [categoryFilter, categories, searched, flatCats, topAncestor, uncategorizedItems, allItemsMode])
 
   const selectedItem = React.useMemo(
     () => items.find((it) => it.id === selectedItemId) ?? null,
@@ -308,7 +339,7 @@ export function MenuManagerView() {
                 size="sm"
                 className="h-8 gap-1.5 bg-amber-600 text-xs text-white hover:bg-amber-700"
                 onClick={() => {
-                  setQrMenuId(selectedMenuId)
+                  setQrMenuId(allItemsMode ? menus[0]?.id ?? null : selectedMenuId)
                   setQrOpen(true)
                 }}
                 disabled={menus.length === 0}
@@ -359,6 +390,8 @@ export function MenuManagerView() {
                 loading={loading}
                 selectedMenuId={selectedMenuId}
                 onSelectMenu={setSelectedMenuId}
+                allItemsCount={items.length}
+                allSelected={allItemsMode}
                 outlets={outlets}
                 pid={pid}
                 onOpenQr={(menu) => {
@@ -437,7 +470,7 @@ export function MenuManagerView() {
                 <CategoryTree
                   categories={categories}
                   loading={categoriesQuery.isLoading}
-                  menuName={selectedMenu?.name ?? ''}
+                  menuName={allItemsMode ? 'All items — every outlet' : selectedMenu?.name ?? ''}
                   selected={categoryFilter}
                   onSelect={setCategoryFilter}
                   allCount={scopedItems.length}
@@ -459,8 +492,8 @@ export function MenuManagerView() {
                 ) : (
                   <ItemsList
                     groups={groups}
-                    loading={loading || (!!selectedMenuId && categoriesQuery.isLoading)}
-                    noMenuSelected={!selectedMenu && !loading}
+                    loading={loading || (!allItemsMode && !!selectedMenuId && categoriesQuery.isLoading)}
+                    noMenuSelected={!allItemsMode && !selectedMenu && !loading}
                     bulkMode={bulkMode}
                     selectedIds={bulkIds}
                     onToggleBulk={toggleBulkItem}
@@ -527,7 +560,7 @@ export function MenuManagerView() {
         outlets={outlets}
         menus={menus}
         categories={categories}
-        defaultMenuId={selectedMenuId}
+        defaultMenuId={allItemsMode ? null : selectedMenuId}
         defaultOutletId={selectedMenu?.outletId ?? outlets[0]?.id ?? null}
         categoryStrings={categoryStrings}
         pid={pid}

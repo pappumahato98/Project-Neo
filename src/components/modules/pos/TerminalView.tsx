@@ -143,7 +143,7 @@ import {
   PreOrderSetupDialog, type PreSetupMode, type PreSetupValues,
   type ReservationCreatePayload, type ReservationUpdatePayload, type ReservationStatus,
 } from './PreOrderSetupDialog'
-import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore, useSettingsStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle, type PosTableView } from '@/lib/pos-prefs'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 
@@ -1025,6 +1025,12 @@ export function TerminalView({
   //    icons, non-touch screens hide them for a compact text layout. The
   //    preference is per user per device (Menu List ⋯ menu / POS Settings)
   //    and applies live through the 'pos-prefs-changed' event. ──
+  // ── Admin Display toggles (Admin Panel → Display) come first — property-
+  //    wide gates that hide visual features when the admin disables them.
+  //    Defaults are ON (undefined = enabled for pre-toggle stores). ──
+  const displayFloorMapView = useSettingsStore((s) => s.settings.displayPosFloorMapView) !== false
+  const displayItemIcons = useSettingsStore((s) => s.settings.displayPosItemIcons) !== false
+
   const [iconStyle, setIconStyle] = React.useState<PosIconStyle>('auto')
   React.useEffect(() => {
     const apply = () => setIconStyle(getPosPrefs(user?.id).iconStyle)
@@ -1032,7 +1038,7 @@ export function TerminalView({
     window.addEventListener('pos-prefs-changed', apply)
     return () => window.removeEventListener('pos-prefs-changed', apply)
   }, [user?.id])
-  const showIcons = resolveShowIcons(iconStyle)
+  const showIcons = displayItemIcons && resolveShowIcons(iconStyle)
   /** Save the icon density from the Menu List ⋯ menu (live-applies). */
   function pickIconStyle(v: PosIconStyle) {
     setPosPrefs(user?.id, { iconStyle: v })
@@ -1042,7 +1048,7 @@ export function TerminalView({
   // ── Table tab floor view — occupancy CARDS vs the visual MAP (dine-in).
   //    Per-user device preference, same pattern as the icon density: the
   //    terminal reads it live through 'pos-prefs-changed' so the ⋯-style
-  //    toggle applies instantly and survives reloads.
+  //    toggle applies instantly and survives reloads. ──
   const [tableView, setTableView] = React.useState<PosTableView>('cards')
   React.useEffect(() => {
     const apply = () => setTableView(getPosPrefs(user?.id).tableView)
@@ -1050,6 +1056,9 @@ export function TerminalView({
     window.addEventListener('pos-prefs-changed', apply)
     return () => window.removeEventListener('pos-prefs-changed', apply)
   }, [user?.id])
+  // the admin switch wins — when the floor map is disabled property-wide the
+  // terminal falls back to the card grid whatever the user preference says
+  const effTableView: PosTableView = displayFloorMapView ? tableView : 'cards'
   function pickTableView(v: PosTableView) {
     setPosPrefs(user?.id, { tableView: v })
     setTableView(v)
@@ -3084,8 +3093,10 @@ export function TerminalView({
                   </div>
 
                   {/* floor view toggle (dine-in only, user pref): occupancy
-                      CARDS vs the visual MAP — saved per user per device */}
-                  {orderType === 'dine_in' && (
+                      CARDS vs the visual MAP — saved per user per device.
+                      Hidden when the admin disabled the floor map (Admin
+                      Panel → Display) — cards stay the only view. */}
+                  {orderType === 'dine_in' && displayFloorMapView && (
                     <div
                       className="flex shrink-0 items-center overflow-hidden rounded-lg border"
                       role="group"
@@ -3439,7 +3450,7 @@ export function TerminalView({
                     </div>
                   )}
 
-                  {tableView === 'map' ? (
+                  {effTableView === 'map' ? (
                   /* ── visual floor map — the outlet's live floor plan from the
                       floor-plan API: status colors, guest + timer on occupied
                       tables, pannable canvas. Clicks mirror the card grid
@@ -3727,7 +3738,7 @@ export function TerminalView({
                   {/* empty state — counts the ACTIVE view's tables (the map
                       renders geometric rows only; derived numbers stay on
                       the cards) */}
-                  {(tableView === 'map'
+                  {(effTableView === 'map'
                     ? outletFloorTables.length === 0
                     : searchedTables.length === 0
                   ) && searchedTickets.length === 0 && (

@@ -207,6 +207,11 @@ export function itemsInMenu(
   })
 }
 
+/** Sentinel scope id — the virtual "All Items" view (every item in every
+ * outlet) shown above the menu cards. Used as the DEFAULT selection so the
+ * manager never hides items that exist but are not linked to any menu. */
+export const ALL_ITEMS_SCOPE = '__all__'
+
 /** Unique outlets from the items payload (+ any menu-scoped outlets). */
 export function deriveOutlets(items: MenuItemDTO[], menus: MenuDTO[]): OutletOption[] {
   const map = new Map<string, string>()

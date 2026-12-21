@@ -13,7 +13,7 @@ import * as React from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  BookOpen, CheckCircle2, CircleDashed, Layers, Loader2, MoreVertical, Pencil,
+  BookOpen, Boxes, CheckCircle2, CircleDashed, Layers, Loader2, MoreVertical, Pencil,
   Plus, QrCode, Rocket, Store, Trash2, UtensilsCrossed,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -40,7 +40,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { EmptyState } from '@/components/shared/states'
 import {
-  MENU_TYPE_LIST, mmFetch, OutletOption, scheduleSummary, toastApiError, useMenuInvalidation,
+  ALL_ITEMS_SCOPE, MENU_TYPE_LIST, mmFetch, OutletOption, scheduleSummary, toastApiError, useMenuInvalidation,
 } from './menu-manager-lib'
 
 // ─── New / Edit menu dialog ────────────────────────────────────
@@ -334,11 +334,60 @@ function MenuCard({
 
 // ─── Panel ──────────────────────────────────────────────────────
 
+// ─── Pinned "All Items" virtual scope ────────────────────────────
+
+/** The virtual every-item scope row pinned above the menu cards — the
+ *  default view so items without a menu link (or a property with no
+ *  menus at all) are never hidden. */
+function AllItemsRow({
+  count,
+  selected,
+  onSelect,
+}: {
+  count: number
+  selected: boolean
+  onSelect: () => void
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect()
+        }
+      }}
+      aria-pressed={selected}
+      className={cn(
+        'flex w-full cursor-pointer items-center gap-2 rounded-xl border p-3 text-left transition-colors',
+        selected
+          ? 'border-amber-400/70 bg-amber-50/60 ring-1 ring-amber-300/60 dark:border-amber-500/50 dark:bg-amber-950/20'
+          : 'border-border bg-card hover:border-amber-300/60 hover:bg-muted/40',
+      )}
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+        <Boxes className="size-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold leading-tight">All Items</p>
+        <p className="truncate text-[11px] text-muted-foreground">Every item, every outlet — including menu-less items</p>
+      </div>
+      <Badge variant="secondary" className="h-5 shrink-0 px-1.5 text-[10px] font-medium tabular-nums">
+        {count} item{count === 1 ? '' : 's'}
+      </Badge>
+    </div>
+  )
+}
+
 export function MenusPanel({
   menus,
   loading,
   selectedMenuId,
   onSelectMenu,
+  allItemsCount,
+  allSelected,
   outlets,
   pid,
   onOpenQr,
@@ -347,6 +396,10 @@ export function MenusPanel({
   loading: boolean
   selectedMenuId: string | null
   onSelectMenu: (id: string) => void
+  /** every item across outlets — the pinned scope row's badge */
+  allItemsCount: number
+  /** the pinned All Items scope is the active selection */
+  allSelected: boolean
   outlets: OutletOption[]
   pid: string | undefined
   onOpenQr: (menu: MenuDTO) => void
@@ -399,19 +452,28 @@ export function MenusPanel({
 
   if (menus.length === 0) {
     return (
-      <div className="flex flex-col">
+      <div className="flex h-full min-h-0 flex-col">
         <div className="border-b p-3">
           <Button size="sm" className="h-8 w-full gap-1.5 text-xs" onClick={() => { setEditing(null); setFormOpen(true) }}>
             <Plus className="size-3.5" /> New menu
           </Button>
         </div>
-        <div className="flex flex-1 items-center justify-center p-4">
-          <EmptyState
-            size="sm"
-            icon={BookOpen}
-            title="No menus yet"
-            description="Create your first menu — then add categories, items and a QR digital menu."
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+          {/* the all-items scope stays pickable even with zero menus —
+              otherwise the manager looked empty while items exist */}
+          <AllItemsRow
+            count={allItemsCount}
+            selected={allSelected}
+            onSelect={() => onSelectMenu(ALL_ITEMS_SCOPE)}
           />
+          <div className="flex flex-1 items-center justify-center p-4">
+            <EmptyState
+              size="sm"
+              icon={BookOpen}
+              title="No menus yet"
+              description="Create your first menu — then add categories, items and a QR digital menu."
+            />
+          </div>
         </div>
         {/* the form dialog must ALSO render in the empty branch — without it
             the very first "New menu" click set state but nothing opened */}
@@ -444,6 +506,12 @@ export function MenusPanel({
       </div>
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+        {/* pinned every-item scope — the default view */}
+        <AllItemsRow
+          count={allItemsCount}
+          selected={allSelected}
+          onSelect={() => onSelectMenu(ALL_ITEMS_SCOPE)}
+        />
         {menus.map((menu) => (
           <MenuCard
             key={menu.id}

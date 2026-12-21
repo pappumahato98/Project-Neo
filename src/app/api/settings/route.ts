@@ -138,6 +138,13 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   notifMaintenanceAlerts: true,
   notifShiftHandover: true,
   notifHkTaskCompleted: false,
+
+  // Display (admin visual feature toggles — Admin Panel → Display)
+  displayPosFloorMapView: true,
+  displayPosItemIcons: true,
+  displayDashboardCharts: true,
+  displayDashboardActivity: true,
+  displayBsDates: true,
 }
 
 // ─── Category Mapping ───────────────────────────────────────────
@@ -238,6 +245,13 @@ const KEY_CATEGORY_MAP: Record<string, string> = {
   notifMaintenanceAlerts: 'notifications',
   notifShiftHandover: 'notifications',
   notifHkTaskCompleted: 'notifications',
+
+  // Display
+  displayPosFloorMapView: 'display',
+  displayPosItemIcons: 'display',
+  displayDashboardCharts: 'display',
+  displayDashboardActivity: 'display',
+  displayBsDates: 'display',
 }
 
 // ─── Type Detection ─────────────────────────────────────────────

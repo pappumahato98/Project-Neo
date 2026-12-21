@@ -147,6 +147,85 @@ export async function ensurePosTables(propertyId: string): Promise<void> {
 }
 
 /**
+ * Terminal ↔ floor-plan sync guarantee: a ticket can only sit on a table
+ * that EXISTS as a PosTable row (quick-add table numbers, pre-orders and
+ * legacy orders can reference numbers with no row — the terminal renders
+ * them as derived cards, but the floor designer/live views only render
+ * geometric rows, so the two views disagreed). This helper creates the
+ * missing row: default 4-seat square placed on the outlet's first floor
+ * at the first free grid spot (or the unassigned pool when the outlet has
+ * no floors). Race-safe — the [outletId, number] unique index (P2002)
+ * means a concurrent creator wins and this call becomes a no-op.
+ */
+export async function ensureTableRow(
+  propertyId: string,
+  outletId: string,
+  number: number,
+  seats = 4,
+): Promise<void> {
+  if (!Number.isFinite(number) || number <= 0) return
+  const exists = await db.posTable.findFirst({
+    where: { propertyId, outletId, number },
+    select: { id: true },
+  })
+  if (exists) return
+
+  const floor = await db.posFloor.findFirst({
+    where: { outletId },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+  })
+  let x = 40
+  let y = 60
+  if (floor) {
+    const placed = await db.posTable.findMany({
+      where: { outletId, floorId: floor.id },
+      select: { x: true, y: true, width: true, height: true },
+    })
+    // first free 20px-grid spot for a 90×90 table (same geometry contract
+    // as the designer's findFreeSpot)
+    let found = false
+    for (let yy = 20; !found && yy + 90 <= 800 - 20; yy += 20) {
+      for (let xx = 20; xx + 90 <= 1200 - 20; xx += 20) {
+        const clear = !placed.some(
+          (t) => xx < t.x + t.width && xx + 90 > t.x && yy < t.y + t.height && yy + 90 > t.y,
+        )
+        if (clear) {
+          x = xx
+          y = yy
+          found = true
+          break
+        }
+      }
+    }
+    if (!found) {
+      const bottom = placed.reduce((m, t) => Math.max(m, t.y + t.height), 0)
+      x = 40
+      y = Math.round((bottom + 40) / 10) * 10
+    }
+  }
+  try {
+    await db.posTable.create({
+      data: {
+        propertyId,
+        outletId,
+        number,
+        seats,
+        shape: 'square',
+        x,
+        y,
+        width: 90,
+        height: 90,
+        rotation: 0,
+        floorId: floor?.id ?? null,
+        status: 'available',
+      },
+    })
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'P2002') throw err
+  }
+}
+
+/**
  * Keep one row per (outletId, number) — the terminal's table picker feeds
  * Radix Select, which requires unique option values. Deployments that were
  * double-seeded before the boot-time unique-index healing ran (or that

@@ -20,7 +20,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash, Store, BookOpen, LayoutGrid, ChefHat, type LucideIcon,
+  Armchair, Hash, Store, BookOpen, LayoutGrid, ChefHat, Map, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -46,6 +46,8 @@ import {
   usePosSettings, useSettingsAction, useTerminalData, useTaxConfigs,
   type PosOutlet, type PosTable, type PosMenuItem, type TaxConfig,
 } from './pos-data'
+import { FloorPlanView } from './floor-manager/FloorPlanView'
+import { MenuManagerView } from './menu-manager/MenuManagerView'
 import { usePropertyStore, useAuthStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
 
@@ -62,7 +64,7 @@ function nextBillNo(prefix: string, n: number): string {
 }
 
 // ── settings sections: left heading rail → right detail pane ──
-type SectionId = 'billing' | 'terminal' | 'outlets' | 'menu' | 'tables' | 'tax'
+type SectionId = 'billing' | 'terminal' | 'outlets' | 'menu' | 'menu-manager' | 'tables' | 'floor-plan' | 'tax'
 
 type SectionMeta = {
   label: string
@@ -71,7 +73,12 @@ type SectionMeta = {
   node: React.ReactNode
 }
 
-const SECTION_ORDER: SectionId[] = ['billing', 'terminal', 'outlets', 'menu', 'tables', 'tax']
+const SECTION_ORDER: SectionId[] = ['billing', 'terminal', 'outlets', 'menu', 'menu-manager', 'tables', 'floor-plan', 'tax']
+
+/** Sections that embed a full-height console (Floor Plan / Menu Manager) —
+ *  their detail pane drops the page padding + scroll so the embedded view
+ *  manages its own internal scrolling. */
+const FULL_HEIGHT_SECTIONS: SectionId[] = ['floor-plan', 'menu-manager']
 
 export function SettingsView() {
   const { activeProperty } = usePropertyStore()
@@ -560,6 +567,16 @@ export function SettingsView() {
         />
       ),
     },
+    'menu-manager': {
+      label: 'Menu Manager',
+      icon: BookOpen,
+      desc: 'Full menu console — menus, categories, items, modifiers, pricing, QR menus',
+      node: (
+        <div className="h-[68dvh] lg:h-full">
+          <MenuManagerView />
+        </div>
+      ),
+    },
     tables: {
       label: 'Tables & Floor',
       icon: Armchair,
@@ -686,6 +703,16 @@ export function SettingsView() {
         </Card>
       ),
     },
+    'floor-plan': {
+      label: 'Floor Plan',
+      icon: Map,
+      desc: 'Drag-and-drop floor designer, live floor status and table reports',
+      node: (
+        <div className="h-[68dvh] lg:h-full">
+          <FloorPlanView />
+        </div>
+      ),
+    },
     tax: {
       label: 'Tax Setup',
       icon: Percent,
@@ -750,7 +777,14 @@ export function SettingsView() {
               <p className="truncate text-xs text-muted-foreground">{activeSection.desc}</p>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {/* full-height consoles (Floor Plan / Menu Manager) drop the page
+              padding + scroll — the embedded view manages its own overflow */}
+          <div
+            className={cn(
+              'min-h-0 flex-1',
+              FULL_HEIGHT_SECTIONS.includes(section) ? 'overflow-hidden p-0' : 'overflow-y-auto p-4',
+            )}
+          >
             {activeSection.node}
           </div>
         </div>

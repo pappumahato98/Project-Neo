@@ -840,7 +840,10 @@ export function AppHeader() {
   const { setSearchOpen, activeModule, activeSubModule } = useNavigationStore()
   const { preferences } = usePreferencesStore()
   const { user } = useAuthStore()
-  const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false
+  // dual calendar chip — user preference AND the admin Display toggle both
+  // have to allow it (Admin Panel → Display → Bilingual AD | BS dates)
+  const bsDatesEnabled = useSettingsStore((s) => s.settings.displayBsDates) !== false
+  const showDualCalendar = preferences.nepaliStandards?.dualCalendar !== false && bsDatesEnabled
   // Hide search button on calendar page to maximize space
   const isCalendarPage = activeModule === 'front-desk' && activeSubModule === 'calendar'
   // Order-type pills on the POS terminal + Banquet pages (after the

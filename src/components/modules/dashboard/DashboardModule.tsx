@@ -1555,6 +1555,10 @@ function RealtimeStatusCard() {
 export function DashboardModule() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
+  // Admin Display toggles (Admin Panel → Display) — property-wide gates.
+  // Defaults ON (undefined = enabled for stores saved before the switch).
+  const displayCharts = useSettingsStore(s => s.settings.displayDashboardCharts) !== false
+  const displayActivity = useSettingsStore(s => s.settings.displayDashboardActivity) !== false
   // Dashboard view mode: 'overview' for KPI dashboard, 'integration' for Integration Flow
   // Sync with sidebar sub-module navigation (dashboard > overview / integration-flow)
   const { activeSubModule } = useNavigationStore()
@@ -1759,20 +1763,26 @@ export function DashboardModule() {
             <KpiTile type="checkout" data={safeData} />
           </div>
 
-          {/* 6. Occupancy Chart */}
-          <div className="md:col-span-2 lg:col-span-2 xl:col-span-2">
-            <OccupancyChart data={safeData} />
-          </div>
+          {/* 6. Occupancy Chart (admin Display toggle) */}
+          {displayCharts && (
+            <div className="md:col-span-2 lg:col-span-2 xl:col-span-2">
+              <OccupancyChart data={safeData} />
+            </div>
+          )}
 
-          {/* 7. Room Type Donut */}
-          <div className="md:col-span-1 lg:col-span-1 xl:col-span-1">
-            <RoomTypeDonut data={safeData} />
-          </div>
+          {/* 7. Room Type Donut — hidden when the admin disabled dashboard charts */}
+          {displayCharts && (
+            <div className="md:col-span-1 lg:col-span-1 xl:col-span-1">
+              <RoomTypeDonut data={safeData} />
+            </div>
+          )}
 
-          {/* 8. Revenue Overview */}
-          <div className="md:col-span-1 lg:col-span-2 xl:col-span-1">
-            <RevenueOverview data={safeData} />
-          </div>
+          {/* 8. Revenue Overview — hidden when the admin disabled dashboard charts */}
+          {displayCharts && (
+            <div className="md:col-span-1 lg:col-span-2 xl:col-span-1">
+              <RevenueOverview data={safeData} />
+            </div>
+          )}
 
           {/* 9. Activity Timeline */}
           <div className="md:col-span-1 lg:col-span-1 xl:col-span-2">
@@ -1799,13 +1809,15 @@ export function DashboardModule() {
             <RealtimeStatusCard />
           </div>
 
-          {/* 14. Live Activity Feed - full width */}
-          <div className="md:col-span-2 lg:col-span-3 xl:col-span-4">
-            <div className="rounded-2xl bg-white p-4 sm:p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
-              <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Live Activity Feed</h3>
-              <LiveActivityFeed maxHeight="max-h-64" />
+          {/* 14. Live Activity Feed - full width (admin Display toggle) */}
+          {displayActivity && (
+            <div className="md:col-span-2 lg:col-span-3 xl:col-span-4">
+              <div className="rounded-2xl bg-white p-4 sm:p-6" style={{ boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)' }}>
+                <h3 className="mb-4 text-sm font-semibold" style={{ color: '#111827' }}>Live Activity Feed</h3>
+                <LiveActivityFeed maxHeight="max-h-64" />
+              </div>
             </div>
-          </div>
+          )}
         </div>
           </>
         )}

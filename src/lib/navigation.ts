@@ -50,6 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
       { id: 'import-export', label: 'Import / Export' },
       { id: 'data-management', label: 'Data Management' },
       { id: 'feature-flags', label: 'Feature Flags' },
+      { id: 'display-settings', label: 'Display' },
       { id: 'api-keys', label: 'API Keys' },
       { id: 'secrets-management', label: 'Secrets' },
       { id: 'integrations', label: 'Integrations' },

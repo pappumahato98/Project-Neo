@@ -433,6 +433,13 @@ export interface SystemSettings {
   notifMaintenanceAlerts: boolean
   notifShiftHandover: boolean
   notifHkTaskCompleted: boolean
+
+  // Display — property-wide visual feature toggles (Admin Panel → Display)
+  displayPosFloorMapView: boolean
+  displayPosItemIcons: boolean
+  displayDashboardCharts: boolean
+  displayDashboardActivity: boolean
+  displayBsDates: boolean
 }
 
 interface SettingsState {
@@ -528,6 +535,12 @@ const DEFAULT_SETTINGS: SystemSettings = {
   notifMaintenanceAlerts: true,
   notifShiftHandover: true,
   notifHkTaskCompleted: false,
+
+  displayPosFloorMapView: true,
+  displayPosItemIcons: true,
+  displayDashboardCharts: true,
+  displayDashboardActivity: true,
+  displayBsDates: true,
 }
 
 export const useSettingsStore = create<SettingsState>()(
