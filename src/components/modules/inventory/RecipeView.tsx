@@ -646,7 +646,7 @@ export function RecipeView() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs">Servings</Label>
-                <Input type="number" min={1} value={formServings} onChange={e => setFormServings(Math.max(1, parseInt(e.target.value) || 1))} className="text-xs h-8" />
+                <Input inputMode="numeric" type="number" min={1} value={formServings} onChange={e => setFormServings(Math.max(1, parseInt(e.target.value) || 1))} className="text-xs h-8" />
               </div>
               <div className="space-y-1 flex items-end gap-2">
                 <Label className="text-xs">Active</Label>
@@ -700,7 +700,7 @@ export function RecipeView() {
                               </Select>
                             </TableCell>
                             <TableCell className="py-1">
-                              <Input
+                              <Input inputMode="numeric"
                                 type="number"
                                 min={0}
                                 step="0.01"

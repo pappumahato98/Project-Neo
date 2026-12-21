@@ -301,7 +301,7 @@ function PriceDialog({
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="mm-bulk-pct" className="text-xs">Percentage</Label>
-              <Input
+              <Input inputMode="numeric"
                 id="mm-bulk-pct"
                 type="number"
                 min={0}

@@ -1571,7 +1571,7 @@ export function GuestLedgerView() {
             {/* Amount */}
             <div className="space-y-1.5">
               <Label className="text-xs">Amount <span className="text-destructive">*</span></Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 className="h-9 text-sm"
                 placeholder="0.00"
@@ -1693,7 +1693,7 @@ export function GuestLedgerView() {
             {/* Amount */}
             <div className="space-y-1.5">
               <Label className="text-xs">Amount <span className="text-destructive">*</span></Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 className="h-9 text-sm"
                 placeholder="0.00"

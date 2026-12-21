@@ -352,7 +352,7 @@ export function PricingView() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rp-rate">Base rate (NPR)</Label>
-              <Input
+              <Input inputMode="decimal"
                 id="rp-rate"
                 type="number"
                 min="0"

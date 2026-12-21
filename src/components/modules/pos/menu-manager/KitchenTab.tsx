@@ -367,7 +367,7 @@ export function KitchenTab({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="mm-k-prep" className="text-xs">Prep minutes (KDS)</Label>
-          <Input
+          <Input inputMode="numeric"
             id="mm-k-prep"
             type="number"
             min={0}

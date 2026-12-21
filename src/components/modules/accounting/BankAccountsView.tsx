@@ -835,7 +835,7 @@ export function BankAccountsView() {
                   {/* Amount */}
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Amount *</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       type="number" className="h-7 text-xs"
                       value={transferAmount}
                       onChange={e => setTransferAmount(e.target.value)}
@@ -1027,6 +1027,7 @@ export function BankAccountsView() {
                 className="h-8 text-xs" value={formAccountNumber}
                 onChange={e => setFormAccountNumber(e.target.value)}
                 placeholder="e.g. 1234567890"
+                inputMode="numeric"
               />
             </div>
 
@@ -1061,7 +1062,7 @@ export function BankAccountsView() {
             {/* Opening Balance */}
             <div className="grid gap-1.5">
               <Label className="text-xs">Opening Balance</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number" className="h-8 text-xs"
                 value={formOpeningBalance}
                 onChange={e => setFormOpeningBalance(e.target.value)}

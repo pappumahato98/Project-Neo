@@ -1212,7 +1212,7 @@ export function ReservationCalendarView() {
               </div>
               <div className="space-y-1">
                 <Label>Adults</Label>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={1}
                   max={6}
@@ -1225,7 +1225,7 @@ export function ReservationCalendarView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Rate / Night</Label>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={0}
                   value={newResForm.roomRate}

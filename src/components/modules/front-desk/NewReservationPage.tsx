@@ -37,6 +37,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore, usePropertyStore } from '@/lib/store'
 import { EmptyState, FieldError, LoadingState, NoResultsInline, ValidationSummary } from '@/components/shared/states'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import type { DateRange } from 'react-day-picker'
 
 // ─── Types ────────────────────────────────────────────────────────────────
@@ -201,6 +202,25 @@ const REQUEST_CHIPS = [
   { label: 'Non-smoking', icon: Shield },
 ]
 
+/** Field name → DOM id of the control that owns it — powers the
+ *  ValidationSummary error links (focusFirstError) and jumpToInvalidFields(). */
+const FIELD_CONTROL_IDS: Record<string, string> = {
+  guest: 'nr-guest-search',
+  rate: 'nr-rate-input',
+  room: 'nr-room-grid',
+  checkIn: 'nr-dates-step',
+  checkOut: 'nr-dates-step',
+}
+
+/** Which wizard step each validated field lives on. */
+const FIELD_STEP: Record<string, number> = {
+  checkIn: 1,
+  checkOut: 1,
+  room: 2,
+  rate: 2,
+  guest: 4,
+}
+
 // ─── Amenity Icon Mapping ─────────────────────────────────────────────────
 
 const AMENITY_ICONS: Record<string, ComponentType<{ className?: string }>> = {
@@ -360,13 +380,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
       setCheckOutDate('')
       setSelectedRoom(null)
       setSelectedGuest(null)
-      setCreateNewGuest(false)
       setGuestSearchQuery('')
-      setGuestFields({
-        title: '', firstName: '', lastName: '', email: '', phone: '',
-        nationality: '', dateOfBirth: '', gender: '', idType: '', idNumber: '',
-        address: '', city: '', country: '', vipLevel: 'none',
-      })
       setNotes('')
       setAdults(1)
       setChildren(0)
@@ -542,6 +556,12 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
   const handleGuestSelect = useCallback((guest: GuestData) => {
     setSelectedGuest(guest)
     setGuestSearchOpen(false)
+    setErrors((prev) => {
+      if (!prev.guest) return prev
+      const next = { ...prev }
+      delete next.guest
+      return next
+    })
     setGuestSearchQuery(`${guest.firstName} ${guest.lastName}`)
     if (sameAsGuest) {
       setBookingContact((prev) => ({
@@ -624,7 +644,11 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     }
     if (!selectedRoom && !selectedRoomTypeId) errs.room = 'Room or room type is required'
     setErrors(errs)
-    return Object.keys(errs).length === 0
+    if (Object.keys(errs).length > 0) {
+      jumpToInvalidFields()
+      return false
+    }
+    return true
   }, [selectedGuest, checkInDate, checkOutDate, selectedRoom, selectedRoomTypeId])
 
   // ── Submit Handler ──
@@ -724,14 +748,17 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
         ...(checkInDate ? {} : { checkIn: 'Please select both check-in and check-out dates' }),
         ...(checkOutDate ? {} : { checkOut: 'Please select both check-in and check-out dates' }),
       }))
+      jumpToInvalidFields()
       return
     }
     if (step === 2 && !selectedRoom) {
       setErrors((prev) => ({ ...prev, room: 'Please select a room' }))
+      jumpToInvalidFields()
       return
     }
     if (step === 2 && roomRate <= 0) {
       setErrors((prev) => ({ ...prev, rate: 'Please enter a rate per night' }))
+      jumpToInvalidFields()
       return
     }
     setStep((s) => Math.min(s + 1, TOTAL_STEPS))
@@ -742,6 +769,28 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     setStep((s) => Math.max(s - 1, 1))
     setErrors({})
   }, [])
+
+  // ── Focus a named error field (ValidationSummary links) ──
+  const focusFieldError = useCallback((fieldName: string) => {
+    // the field may live on another wizard step — navigate there first,
+    // then jump to the first invalid control once it has rendered
+    const ownerStep = FIELD_STEP[fieldName]
+    if (ownerStep && ownerStep !== step) {
+      setStep(ownerStep)
+      requestAnimationFrame(() => jumpToInvalidFields())
+      return
+    }
+    const el = document.getElementById(FIELD_CONTROL_IDS[fieldName] ?? '')
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      const focusTarget = el.matches('input, textarea, select, button, [tabindex]:not([tabindex="-1"])')
+        ? el
+        : el.querySelector<HTMLElement>('input, textarea, select, button, [tabindex]:not([tabindex="-1"])')
+      focusTarget?.focus({ preventScroll: true })
+    } else {
+      jumpToInvalidFields()
+    }
+  }, [step])
 
   // ──────────────────────────────────────────────────────────────────────
   //  STEP INDICATOR
@@ -803,7 +852,11 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
     today.setHours(0, 0, 0, 0)
 
     return (
-      <div className="space-y-4">
+      <div
+        className="space-y-4"
+        id="nr-dates-step"
+        data-invalid={(errors.checkIn || errors.checkOut) ? 'true' : undefined}
+      >
         {/* Calendar */}
         <div className="flex justify-center">
           <Calendar
@@ -934,7 +987,11 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
             description="Try different dates, or clear the type and floor filters above."
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-1">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-1"
+            id="nr-room-grid"
+            data-invalid={errors.room ? 'true' : undefined}
+          >
             {filteredRooms.map((room) => {
               const isSelected = selectedRoom?.id === room.id
               // a reservation already covers this room for the picked dates
@@ -1056,7 +1113,9 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 </Select>
               )}
               <Input
+                id="nr-rate-input"
                 type="number"
+                inputMode="decimal"
                 min={0}
                 value={roomRate || ''}
                 onChange={(e) => {
@@ -1072,10 +1131,11 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                 className="h-9 text-sm w-[120px]"
                 placeholder="Rate"
                 aria-invalid={!!errors.rate || undefined}
+                aria-describedby={errors.rate ? 'nr-rate-error' : undefined}
               />
               <span className="text-xs text-muted-foreground whitespace-nowrap">/night</span>
             </div>
-            <FieldError>{errors.rate}</FieldError>
+            <FieldError id="nr-rate-error">{errors.rate}</FieldError>
             {roomRate > 0 && (
               <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
                 <span>{nights} night{nights !== 1 ? 's' : ''} × {formatCurrency(roomRate)}</span>
@@ -1260,6 +1320,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
+                  id="nr-guest-search"
                   className="h-10 text-sm pl-10 pr-10"
                   placeholder="Search guests by name, company, phone…"
                   value={guestSearchQuery}
@@ -1267,8 +1328,16 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
                     setGuestSearchQuery(e.target.value)
                     setGuestSearchOpen(true)
                     if (selectedGuest) setSelectedGuest(null)
+                    setErrors((prev) => {
+                      if (!prev.guest) return prev
+                      const next = { ...prev }
+                      delete next.guest
+                      return next
+                    })
                   }}
                   onFocus={() => setGuestSearchOpen(true)}
+                  aria-invalid={!!errors.guest || undefined}
+                  aria-describedby={errors.guest ? 'nr-guest-error' : undefined}
                 />
                 {(guestSearchQuery || selectedGuest) && (
                   <button
@@ -1333,7 +1402,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
               </div>
             )}
             {errors.guest && (
-              <p className="text-xs font-medium text-destructive">{errors.guest}</p>
+              <FieldError id="nr-guest-error">{errors.guest}</FieldError>
             )}
 
             {/* New profile — shared Guest/Company Profile popup form
@@ -1585,6 +1654,7 @@ export function NewReservationDialog({ open, onOpenChange, onCreated }: NewReser
         <ValidationSummary
           errors={errors}
           title="Please fix the following before continuing:"
+          focusFirstError={focusFieldError}
         />
 
         {/* Step Content */}

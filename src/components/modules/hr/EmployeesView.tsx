@@ -602,7 +602,7 @@ export function EmployeesView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Email</Label>
-                <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-8 text-xs" />
+                <Input inputMode="email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Phone</Label>
@@ -658,7 +658,7 @@ export function EmployeesView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Salary (NPR)</Label>
-                <Input type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} className="h-8 text-xs" />
+                <Input inputMode="numeric" type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Hire Date</Label>

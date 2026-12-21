@@ -876,12 +876,12 @@ export function PurchaseOrdersView() {
                         newItems[idx] = { ...newItems[idx], name: e.target.value }
                         updateFormItems(newItems)
                       }} />
-                      <Input type="number" placeholder="Qty" min="1" value={item.quantity || ''} onChange={(e) => {
+                      <Input inputMode="numeric" type="number" placeholder="Qty" min="1" value={item.quantity || ''} onChange={(e) => {
                         const newItems = [...form.items]
                         newItems[idx] = { ...newItems[idx], quantity: Math.max(1, Number(e.target.value)) }
                         updateFormItems(newItems)
                       }} />
-                      <Input type="number" placeholder="Price" step="0.01" value={item.unitPrice || ''} onChange={(e) => {
+                      <Input inputMode="decimal" type="number" placeholder="Price" step="0.01" value={item.unitPrice || ''} onChange={(e) => {
                         const newItems = [...form.items]
                         newItems[idx] = { ...newItems[idx], unitPrice: Math.max(0, Number(e.target.value)) }
                         updateFormItems(newItems)
@@ -1111,7 +1111,7 @@ export function PurchaseOrdersView() {
                             </TableCell>
                             <TableCell className="text-center text-xs">{line.orderedQty}</TableCell>
                             <TableCell className="text-center">
-                              <Input
+                              <Input inputMode="numeric"
                                 type="number"
                                 min={0}
                                 max={line.orderedQty}
@@ -1127,7 +1127,7 @@ export function PurchaseOrdersView() {
                               />
                             </TableCell>
                             <TableCell className="text-center">
-                              <Input
+                              <Input inputMode="numeric"
                                 type="number"
                                 min={0}
                                 max={line.receivedQty}

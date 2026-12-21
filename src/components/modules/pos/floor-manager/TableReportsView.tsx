@@ -226,7 +226,7 @@ export function TableReportsView() {
         </div>
         <div className="space-y-1">
           <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">Open hours / day</Label>
-          <Input
+          <Input inputMode="numeric"
             type="number" min={1} max={24}
             value={openHoursStr}
             onChange={(e) => setOpenHoursStr(e.target.value)}

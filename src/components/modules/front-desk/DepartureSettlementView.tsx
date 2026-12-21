@@ -1167,7 +1167,7 @@ export function DepartureSettlementView() {
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs">Amount ({preferences.currency})</Label>
-                      <Input
+                      <Input inputMode="numeric"
                         type="number"
                         className="h-8 text-xs"
                         value={paymentAmount}
@@ -1352,7 +1352,7 @@ export function DepartureSettlementView() {
             </div>
             <div className="space-y-2">
               <Label className="text-xs">Amount ({preferences.currency})</Label>
-              <Input type="number" className="h-8 text-xs" value={chargeAmount} onChange={(e) => setChargeAmount(e.target.value)} min={1} placeholder="0.00" />
+              <Input inputMode="numeric" type="number" className="h-8 text-xs" value={chargeAmount} onChange={(e) => setChargeAmount(e.target.value)} min={1} placeholder="0.00" />
               {chargeAmount && parseFloat(chargeAmount) > 0 && (
                 <p className="text-[10px] text-muted-foreground">
                   Tax ({settings.taxRate}%): {formatCurrency(parseFloat(chargeAmount) * settings.taxRate / 100)} — Total: {formatCurrency(parseFloat(chargeAmount) * (1 + settings.taxRate / 100))}

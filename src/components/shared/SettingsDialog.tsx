@@ -280,7 +280,7 @@ function GeneralTab() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="prop-email" className="text-xs">Email</Label>
-              <Input
+              <Input inputMode="email"
                 id="prop-email"
                 type="email"
                 value={email}

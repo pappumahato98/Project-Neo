@@ -670,7 +670,7 @@ export function CostCenterView() {
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Budget Allocated (NPR)</Label>
-              <Input className="h-8 text-xs" type="number" value={ccBudget} onChange={e => setCcBudget(e.target.value)} placeholder="0" />
+              <Input inputMode="numeric" className="h-8 text-xs" type="number" value={ccBudget} onChange={e => setCcBudget(e.target.value)} placeholder="0" />
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Parent Cost Center</Label>
@@ -751,7 +751,7 @@ export function CostCenterView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Amount (NPR) *</Label>
-                <Input className="h-8 text-xs" type="number" value={aAmount} onChange={e => setAAmount(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={aAmount} onChange={e => setAAmount(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Date *</Label>

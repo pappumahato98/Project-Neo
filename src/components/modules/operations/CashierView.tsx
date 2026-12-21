@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -783,11 +784,13 @@ export function CashierView() {
               </div>
             </div>
             <div className="space-y-1.5">
-              <p className="text-xs font-medium">Opening float (NPR)</p>
+              <Label htmlFor="open-float" className="text-xs font-medium">Opening float (NPR)</Label>
               <Input
+                id="open-float"
                 type="number"
                 min={0}
                 step="0.01"
+                inputMode="decimal"
                 placeholder="e.g. 5000"
                 value={openFloat}
                 onChange={(e) => setOpenFloat(e.target.value)}
@@ -846,11 +849,13 @@ export function CashierView() {
               <span className="font-mono">{formatNPR(expectedClosing)}</span>
             </div>
             <div className="space-y-1.5 pt-1">
-              <p className="font-medium">Counted closing float (NPR)</p>
+              <Label htmlFor="close-float" className="text-xs font-medium">Counted closing float (NPR)</Label>
               <Input
+                id="close-float"
                 type="number"
                 min={0}
                 step="0.01"
+                inputMode="decimal"
                 placeholder={`e.g. ${expectedClosing.toFixed(2)}`}
                 value={closeFloatInput}
                 onChange={(e) => setCloseFloatInput(e.target.value)}

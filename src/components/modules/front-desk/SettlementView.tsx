@@ -921,7 +921,7 @@ export function SettlementView() {
                 <Label htmlFor="settle-amount" className="text-sm font-medium">
                   Amount (NPR)
                 </Label>
-                <Input
+                <Input inputMode="decimal"
                   id="settle-amount"
                   type="number"
                   min="1"

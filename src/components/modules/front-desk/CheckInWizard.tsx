@@ -32,6 +32,8 @@ import {
 import { StatusBadge } from '@/components/shared/status-badge'
 import { StepIndicator, StepContent, StepNav, type StepConfig } from '@/components/shared/step-indicator'
 import { LoadingState } from '@/components/shared/states'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { invalidate } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
@@ -250,6 +252,17 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
   const [advanceMethod, setAdvanceMethod] = useState<string>('')
   const [advanceReference, setAdvanceReference] = useState('')
   const [confirmChecked, setConfirmChecked] = useState(false)
+
+  // ─── Inline form errors (shown next to the field) ──────────────
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const clearFieldError = useCallback((field: string) => {
+    setErrors(prev => {
+      if (!prev[field]) return prev
+      const next = { ...prev }
+      delete next[field]
+      return next
+    })
+  }, [])
 
   // ─── Success ──────────────────────────────────────────────────
   const [checkInResult, setCheckInResult] = useState<CheckInResult | null>(null)
@@ -509,8 +522,13 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
   }, [fillFromReservation])
 
   const handleWalkInContinue = useCallback(() => {
-    if (!guestFirstName || !guestLastName) {
-      toast.error('Please enter guest first and last name')
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const next: Record<string, string> = {}
+    if (!guestFirstName.trim()) next.guestFirstName = 'First name is required'
+    if (!guestLastName.trim()) next.guestLastName = 'Last name is required'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     setCheckInDate(walkInDate)
@@ -523,6 +541,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
 
   const handleSelectRoom = useCallback((roomId: string) => {
     setSelectedRoomId(roomId)
+    clearFieldError('room')
     const room = roomsData?.rooms.find(r => r.id === roomId)
     if (room) {
       const rt = roomsData?.roomTypes.find(r => r.id === room.type.id)
@@ -533,17 +552,22 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
         setRoomRate(0)
       }
     }
-  }, [roomsData])
+  }, [roomsData, clearFieldError])
 
   const handleRatePlanChange = useCallback((rpId: string) => {
     setSelectedRatePlanId(rpId)
+    clearFieldError('rate')
     const rp = ratePlans.find(r => r.id === rpId)
     if (rp) setRoomRate(rp.baseRate)
-  }, [ratePlans])
+  }, [ratePlans, clearFieldError])
 
   const handleAddDocument = useCallback(() => {
-    if (!editingDoc.docType) {
-      toast.error('Please select a document type')
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const next: Record<string, string> = {}
+    if (!editingDoc.docType) next.docType = 'Please select a document type'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     const newDoc: GuestDocument = {
@@ -564,12 +588,13 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
   }, [])
 
   const handleCompleteCheckIn = useCallback(() => {
-    if (!selectedRoomId) {
-      toast.error('Please select a room')
-      return
-    }
-    if (!confirmChecked) {
-      toast.error('Please confirm all details are correct')
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const next: Record<string, string> = {}
+    if (!selectedRoomId) next.room = 'Please select a room'
+    if (!confirmChecked) next.confirm = 'Please confirm all details are correct'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
 
@@ -627,21 +652,20 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
   }, [currentStep])
 
   const handleNext = useCallback(() => {
-    if (currentStep === 1) {
-      if (isDirectWalkIn && (!guestFirstName || !guestLastName)) {
-        toast.error('Please enter guest name for walk-in')
-        return
-      }
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const next: Record<string, string> = {}
+    if (currentStep === 1 && isDirectWalkIn) {
+      if (!guestFirstName.trim()) next.guestFirstName = 'First name is required'
+      if (!guestLastName.trim()) next.guestLastName = 'Last name is required'
     }
     if (currentStep === 2) {
-      if (!selectedRoomId) {
-        toast.error('Please select a room')
-        return
-      }
-      if (roomRate <= 0) {
-        toast.error('Please set a valid room rate')
-        return
-      }
+      if (!selectedRoomId) next.room = 'Please select a room'
+      if (roomRate <= 0) next.rate = 'Set a valid room rate (greater than 0)'
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
+      return
     }
     setCurrentStep(prev => Math.min(prev + 1, 3))
   }, [currentStep, isDirectWalkIn, guestFirstName, guestLastName, selectedRoomId, roomRate])
@@ -869,6 +893,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                       value={searchQuery}
                       onChange={e => setSearchQuery(e.target.value)}
                       className="pl-9 h-10 text-sm"
+                      aria-label="Search reservations"
                     />
                     {searchQuery && (
                       <button
@@ -1086,20 +1111,42 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                     <CardTitle className="text-sm mb-3">Guest Information</CardTitle>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <Label className="text-xs">First Name <span className="text-red-500">*</span></Label>
-                        <Input value={guestFirstName} onChange={e => setGuestFirstName(e.target.value)} placeholder="First name" className="h-9 text-sm" />
+                        <Label htmlFor="walkin-first-name" className="text-xs">First Name <span className="text-red-500">*</span></Label>
+                        <Input
+                          id="walkin-first-name"
+                          value={guestFirstName}
+                          onChange={e => { setGuestFirstName(e.target.value); clearFieldError('guestFirstName') }}
+                          placeholder="First name"
+                          className="h-9 text-sm"
+                          aria-invalid={errors.guestFirstName ? true : undefined}
+                          aria-describedby={errors.guestFirstName ? 'walkin-first-name-error' : undefined}
+                        />
+                        {errors.guestFirstName && (
+                          <FieldError id="walkin-first-name-error">{errors.guestFirstName}</FieldError>
+                        )}
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs">Last Name <span className="text-red-500">*</span></Label>
-                        <Input value={guestLastName} onChange={e => setGuestLastName(e.target.value)} placeholder="Last name" className="h-9 text-sm" />
+                        <Label htmlFor="walkin-last-name" className="text-xs">Last Name <span className="text-red-500">*</span></Label>
+                        <Input
+                          id="walkin-last-name"
+                          value={guestLastName}
+                          onChange={e => { setGuestLastName(e.target.value); clearFieldError('guestLastName') }}
+                          placeholder="Last name"
+                          className="h-9 text-sm"
+                          aria-invalid={errors.guestLastName ? true : undefined}
+                          aria-describedby={errors.guestLastName ? 'walkin-last-name-error' : undefined}
+                        />
+                        {errors.guestLastName && (
+                          <FieldError id="walkin-last-name-error">{errors.guestLastName}</FieldError>
+                        )}
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs">Email</Label>
-                        <Input type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} placeholder="guest@email.com" className="h-9 text-sm" />
+                        <Label htmlFor="walkin-email" className="text-xs">Email</Label>
+                        <Input id="walkin-email" type="email" inputMode="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} placeholder="guest@email.com" className="h-9 text-sm" />
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs">Phone</Label>
-                        <Input value={guestPhone} onChange={e => setGuestPhone(e.target.value)} placeholder="+977-98XXXXXXXX" className="h-9 text-sm" />
+                        <Label htmlFor="walkin-phone" className="text-xs">Phone</Label>
+                        <Input id="walkin-phone" type="tel" inputMode="tel" value={guestPhone} onChange={e => setGuestPhone(e.target.value)} placeholder="+977-98XXXXXXXX" className="h-9 text-sm" />
                       </div>
                       <div className="space-y-1.5 sm:col-span-2">
                         <Label className="text-xs">Nationality</Label>
@@ -1354,29 +1401,49 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs">First Name</Label>
+              <Label htmlFor="ciw-first-name" className="text-xs">First Name</Label>
               {canEdit ? (
-                <Input value={guestFirstName} onChange={e => setGuestFirstName(e.target.value)} className="h-9 text-sm" />
+                <Input
+                  id="ciw-first-name"
+                  value={guestFirstName}
+                  onChange={e => { setGuestFirstName(e.target.value); clearFieldError('guestFirstName') }}
+                  className="h-9 text-sm"
+                  aria-invalid={errors.guestFirstName ? true : undefined}
+                  aria-describedby={errors.guestFirstName ? 'ciw-first-name-error' : undefined}
+                />
               ) : (
                 <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm font-medium">
                   {reservationData?.guest?.firstName || '—'}
                 </div>
               )}
+              {errors.guestFirstName && (
+                <FieldError id="ciw-first-name-error">{errors.guestFirstName}</FieldError>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Last Name</Label>
+              <Label htmlFor="ciw-last-name" className="text-xs">Last Name</Label>
               {canEdit ? (
-                <Input value={guestLastName} onChange={e => setGuestLastName(e.target.value)} className="h-9 text-sm" />
+                <Input
+                  id="ciw-last-name"
+                  value={guestLastName}
+                  onChange={e => { setGuestLastName(e.target.value); clearFieldError('guestLastName') }}
+                  className="h-9 text-sm"
+                  aria-invalid={errors.guestLastName ? true : undefined}
+                  aria-describedby={errors.guestLastName ? 'ciw-last-name-error' : undefined}
+                />
               ) : (
                 <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm font-medium">
                   {reservationData?.guest?.lastName || '—'}
                 </div>
               )}
+              {errors.guestLastName && (
+                <FieldError id="ciw-last-name-error">{errors.guestLastName}</FieldError>
+              )}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Email</Label>
+              <Label htmlFor="ciw-email" className="text-xs">Email</Label>
               {canEdit ? (
-                <Input type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="h-9 text-sm" />
+                <Input id="ciw-email" type="email" inputMode="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="h-9 text-sm" />
               ) : (
                 <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                   {reservationData?.guest?.email || '—'}
@@ -1384,9 +1451,9 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
               )}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Phone</Label>
+              <Label htmlFor="ciw-phone" className="text-xs">Phone</Label>
               {canEdit ? (
-                <Input value={guestPhone} onChange={e => setGuestPhone(e.target.value)} className="h-9 text-sm" />
+                <Input id="ciw-phone" type="tel" inputMode="tel" value={guestPhone} onChange={e => setGuestPhone(e.target.value)} className="h-9 text-sm" />
               ) : (
                 <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                   {reservationData?.guest?.phone || '—'}
@@ -1523,6 +1590,9 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
             <Badge variant="secondary" className="text-[10px] h-4">{filteredRooms.length} rooms</Badge>
           )}
         </div>
+        {errors.room && (
+          <FieldError id="ciw-room-error" className="mb-2">{errors.room}</FieldError>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -1531,6 +1601,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
               value={roomSearchFilter}
               onChange={e => setRoomSearchFilter(e.target.value)}
               className="pl-8 h-8 text-xs"
+              aria-label="Search rooms"
             />
           </div>
           {roomsData && (
@@ -1564,7 +1635,10 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
         </div>
 
         {/* Room Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
+        <div
+          className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto"
+          data-invalid={errors.room ? 'true' : undefined}
+        >
           {filteredRooms.length === 0 && (
             <div className="col-span-full py-8 text-center">
               <BedDouble className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
@@ -1680,14 +1754,21 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Room Rate</Label>
+              <Label htmlFor="ciw-room-rate" className="text-xs">Room Rate</Label>
               <Input
+                id="ciw-room-rate"
                 type="number"
+                inputMode="decimal"
                 value={roomRate || ''}
-                onChange={e => setRoomRate(parseFloat(e.target.value) || 0)}
+                onChange={e => { setRoomRate(parseFloat(e.target.value) || 0); clearFieldError('rate') }}
                 placeholder="Enter room rate"
                 className="h-8 text-sm"
+                aria-invalid={errors.rate ? true : undefined}
+                aria-describedby={errors.rate ? 'ciw-room-rate-error' : undefined}
               />
+              {errors.rate && (
+                <FieldError id="ciw-room-rate-error">{errors.rate}</FieldError>
+              )}
             </div>
           </div>
           <div className="mt-3 p-3 rounded-lg bg-muted/40">
@@ -1753,7 +1834,7 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Amount</Label>
-                <Input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} placeholder={String(Math.round(grandTotal))} className="h-8 text-sm" />
+                <Input type="number" inputMode="decimal" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} placeholder={String(Math.round(grandTotal))} className="h-8 text-sm" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Payment Method</Label>
@@ -1803,8 +1884,12 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Document Type *</Label>
-                <Select value={editingDoc.docType || ''} onValueChange={v => setEditingDoc(prev => ({ ...prev, docType: v }))}>
-                  <SelectTrigger className="h-8 text-sm">
+                <Select value={editingDoc.docType || ''} onValueChange={v => { setEditingDoc(prev => ({ ...prev, docType: v })); clearFieldError('docType') }}>
+                  <SelectTrigger
+                    className="h-8 text-sm"
+                    aria-invalid={errors.docType ? true : undefined}
+                    aria-describedby={errors.docType ? 'ciw-doc-type-error' : undefined}
+                  >
                     <SelectValue placeholder="Select type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1813,6 +1898,9 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
                     ))}
                   </SelectContent>
                 </Select>
+                {errors.docType && (
+                  <FieldError id="ciw-doc-type-error">{errors.docType}</FieldError>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Document Number</Label>
@@ -1939,13 +2027,18 @@ export function CheckInWizard({ onBack, onOpenRatePosting, prefillReservationId 
             <Checkbox
               id="confirm-details"
               checked={confirmChecked}
-              onCheckedChange={v => setConfirmChecked(!!v)}
+              onCheckedChange={v => { setConfirmChecked(!!v); clearFieldError('confirm') }}
               className="mt-0.5"
+              aria-invalid={errors.confirm ? true : undefined}
+              aria-describedby={errors.confirm ? 'ciw-confirm-error' : undefined}
             />
             <Label htmlFor="confirm-details" className="text-xs leading-relaxed cursor-pointer">
               I confirm all details are correct and the guest identity has been verified
             </Label>
           </div>
+          {errors.confirm && (
+            <FieldError id="ciw-confirm-error" className="mt-2">{errors.confirm}</FieldError>
+          )}
         </Card>
       </StepContent>
     )

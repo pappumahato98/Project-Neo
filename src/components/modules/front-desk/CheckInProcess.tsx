@@ -905,7 +905,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
             <div className="space-y-1">
               <Label className="text-xs">Email</Label>
               {canEdit ? (
-                <Input type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="h-9 text-sm" />
+                <Input inputMode="email" type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} className="h-9 text-sm" />
               ) : (
                 <div className="h-9 flex items-center px-3 rounded-md bg-muted/30 text-sm">
                   {reservationData?.guest?.email || '—'}
@@ -1220,7 +1220,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               </div>
               <div className="flex items-center gap-2">
                 <Label className="text-xs whitespace-nowrap">Rate/night</Label>
-                <Input
+                <Input inputMode="decimal"
                   type="number"
                   min={0}
                   step={100}
@@ -1298,7 +1298,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
           {ratePlans.length > 0 && (
             <div className="flex items-center gap-2 mt-2">
               <Label className="text-xs whitespace-nowrap">Custom rate</Label>
-              <Input
+              <Input inputMode="decimal"
                 type="number"
                 min={0}
                 step={100}
@@ -1366,7 +1366,7 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-xs">Amount</Label>
-                <Input type="number" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} placeholder={String(Math.round(grandTotal))} className="h-8 text-sm" />
+                <Input inputMode="numeric" type="number" value={advanceAmount} onChange={e => setAdvanceAmount(e.target.value)} placeholder={String(Math.round(grandTotal))} className="h-8 text-sm" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Payment Method</Label>

@@ -384,14 +384,14 @@ function ChargeServiceDialog({
           </div>
           <div>
             <Label className="text-sm font-medium">Room Number</Label>
-            <Input placeholder="e.g., 301" className="mt-1.5" value={roomNumber} onChange={(e) => setRoomNumber(e.target.value)} />
+            <Input placeholder="e.g., 301" className="mt-1.5" value={roomNumber} onChange={(e) => setRoomNumber(e.target.value)} inputMode="numeric" />
           </div>
           {(service.category === 'printing' || service.category === 'calls') && (
             <div>
               <Label className="text-sm font-medium">
                 Quantity ({service.unit}s)
               </Label>
-              <Input type="number" placeholder="1" className="mt-1.5" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+              <Input inputMode="numeric" type="number" placeholder="1" className="mt-1.5" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             </div>
           )}
           <div className="flex justify-between text-sm font-bold pt-2 border-t">

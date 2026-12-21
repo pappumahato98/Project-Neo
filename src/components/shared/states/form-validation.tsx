@@ -35,15 +35,19 @@ import { AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react'
 export function FieldError({
   children,
   className,
+  id,
 }: {
   children: React.ReactNode
   className?: string
+  /** wire to the input's aria-describedby for screen readers */
+  id?: string
 }) {
   if (!children) return null
   return (
     <p
       role="alert"
-      className={cn('flex items-start gap-1.5 text-xs font-medium text-destructive', className)}
+      id={id}
+      className={cn('flex items-start gap-1.5 text-xs font-medium text-destructive animate-in fade-in slide-in-from-top-1 duration-200', className)}
     >
       <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">{children}</span>

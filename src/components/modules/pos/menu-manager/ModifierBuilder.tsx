@@ -28,6 +28,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { mmFetch, toastApiError, tolerantNumber } from './menu-manager-lib'
+import { FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Add-group dialog ─────────────────────────────────────────
 
@@ -46,9 +48,14 @@ function AddGroupDialog({
 }) {
   const queryClient = useQueryClient()
   const [form, setForm] = React.useState({ name: '', nameNp: '', min: '0', max: '1', required: false })
+  // Inline per-field validation (shown after a failed submit)
+  const [errors, setErrors] = React.useState<{ name?: string; max?: string }>({})
 
   React.useEffect(() => {
-    if (open) setForm({ name: '', nameNp: '', min: '0', max: '1', required: false })
+    if (open) {
+      setForm({ name: '', nameNp: '', min: '0', max: '1', required: false })
+      setErrors({})
+    }
   }, [open])
 
   const create = useMutation({
@@ -90,10 +97,13 @@ function AddGroupDialog({
               <Input
                 id="mm-mg-name"
                 value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) => { setForm((f) => ({ ...f, name: e.target.value })); setErrors((er) => ({ ...er, name: undefined })) }}
                 placeholder="Add-ons"
                 className="h-9 text-xs"
+                aria-invalid={!!errors.name || undefined}
+                aria-describedby={errors.name ? 'mm-mg-name-field-error' : undefined}
               />
+              {errors.name && <FieldError id="mm-mg-name-field-error">{errors.name}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mm-mg-np" className="text-xs">Nepali name</Label>
@@ -113,8 +123,9 @@ function AddGroupDialog({
                 id="mm-mg-min"
                 type="number"
                 min={0}
+                inputMode="numeric"
                 value={form.min}
-                onChange={(e) => setForm((f) => ({ ...f, min: e.target.value }))}
+                onChange={(e) => { setForm((f) => ({ ...f, min: e.target.value })); setErrors((er) => ({ ...er, max: undefined })) }}
                 className="h-9 text-xs"
               />
             </div>
@@ -124,10 +135,14 @@ function AddGroupDialog({
                 id="mm-mg-max"
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={form.max}
-                onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))}
+                onChange={(e) => { setForm((f) => ({ ...f, max: e.target.value })); setErrors((er) => ({ ...er, max: undefined })) }}
                 className="h-9 text-xs"
+                aria-invalid={!!errors.max || undefined}
+                aria-describedby={errors.max ? 'mm-mg-max-field-error' : undefined}
               />
+              {errors.max && <FieldError id="mm-mg-max-field-error">{errors.max}</FieldError>}
             </div>
             <label className="flex h-9 cursor-pointer items-center gap-1.5 text-xs">
               <Switch
@@ -143,12 +158,12 @@ function AddGroupDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={create.isPending}>Cancel</Button>
           <Button
             onClick={() => {
-              if (!form.name.trim()) {
-                toast.error('Give the group a name')
-                return
-              }
-              if ((Number(form.min) || 0) > (Number(form.max) || 1)) {
-                toast.error('Max picks must be at least the min picks')
+              const next: { name?: string; max?: string } = {}
+              if (!form.name.trim()) next.name = 'Group name is required'
+              if ((Number(form.min) || 0) > (Number(form.max) || 1)) next.max = 'Max picks must be at least the min picks'
+              setErrors(next)
+              if (Object.keys(next).length > 0) {
+                jumpToInvalidFields()
                 return
               }
               create.mutate()
@@ -180,10 +195,13 @@ function OptionRow({
 }) {
   const queryClient = useQueryClient()
   const [delta, setDelta] = React.useState(String(option.priceDelta))
+  // Inline validation for the price delta (shown after a failed save)
+  const [deltaError, setDeltaError] = React.useState('')
   const [dirty, setDirty] = React.useState(false)
 
   React.useEffect(() => {
     setDelta(String(option.priceDelta))
+    setDeltaError('')
     setDirty(false)
   }, [option.priceDelta])
 
@@ -252,16 +270,24 @@ function OptionRow({
         {option.nameNp ? <p className="truncate text-[10px] text-muted-foreground">{option.nameNp}</p> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <Input
-          value={delta}
-          onChange={(e) => {
-            setDelta(e.target.value)
-            setDirty(e.target.value !== String(option.priceDelta))
-          }}
-          inputMode="decimal"
-          aria-label={`Price delta for ${option.name}`}
-          className="h-7 w-[68px] border-border bg-background px-1.5 text-right text-[11px] tabular-nums"
-        />
+        <div className="flex flex-col items-end">
+          <Input
+            value={delta}
+            onChange={(e) => {
+              setDelta(e.target.value)
+              setDeltaError('')
+              setDirty(e.target.value !== String(option.priceDelta))
+            }}
+            inputMode="decimal"
+            aria-label={`Price delta for ${option.name}`}
+            aria-invalid={!!deltaError || undefined}
+            aria-describedby={deltaError ? `modifier-option-${option.id}-delta-field-error` : undefined}
+            className="h-7 w-[68px] border-border bg-background px-1.5 text-right text-[11px] tabular-nums"
+          />
+          {deltaError && (
+            <FieldError id={`modifier-option-${option.id}-delta-field-error`} className="mt-0.5">{deltaError}</FieldError>
+          )}
+        </div>
         {dirty ? (
           <Button
             variant="outline"
@@ -272,7 +298,8 @@ function OptionRow({
             onClick={() => {
               const value = tolerantNumber(delta)
               if (!Number.isFinite(value)) {
-                toast.error('Enter a valid amount')
+                setDeltaError('Enter a valid amount')
+                jumpToInvalidFields()
                 return
               }
               saveDelta.mutate(value)
@@ -343,6 +370,8 @@ function GroupCard({
     max: String(group.maxSelection),
     required: group.isRequired,
   })
+  // Inline per-field validation for the inline edit form (shown after a failed save)
+  const [formErrors, setFormErrors] = React.useState<{ name?: string; max?: string }>({})
   const [newOption, setNewOption] = React.useState({ name: '', delta: '0' })
 
   React.useEffect(() => {
@@ -353,6 +382,7 @@ function GroupCard({
       max: String(group.maxSelection),
       required: group.isRequired,
     })
+    setFormErrors({})
   }, [group.name, group.nameNp, group.minSelection, group.maxSelection, group.isRequired])
 
   function invalidate() {
@@ -485,12 +515,17 @@ function GroupCard({
       {editing ? (
         <div className="space-y-2 border-t border-border bg-muted/30 px-2.5 py-2.5">
           <div className="grid grid-cols-[1fr_1fr] gap-2">
-            <Input
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              aria-label="Group name"
-              className="h-8 text-xs"
-            />
+            <div className="space-y-1">
+              <Input
+                value={form.name}
+                onChange={(e) => { setForm((f) => ({ ...f, name: e.target.value })); setFormErrors((er) => ({ ...er, name: undefined })) }}
+                aria-label="Group name"
+                className="h-8 text-xs"
+                aria-invalid={!!formErrors.name || undefined}
+                aria-describedby={formErrors.name ? `modifier-group-${group.id}-name-field-error` : undefined}
+              />
+              {formErrors.name && <FieldError id={`modifier-group-${group.id}-name-field-error`}>{formErrors.name}</FieldError>}
+            </div>
             <Input
               value={form.nameNp}
               onChange={(e) => setForm((f) => ({ ...f, nameNp: e.target.value }))}
@@ -503,20 +538,27 @@ function GroupCard({
             <Input
               type="number"
               min={0}
+              inputMode="numeric"
               value={form.min}
-              onChange={(e) => setForm((f) => ({ ...f, min: e.target.value }))}
+              onChange={(e) => { setForm((f) => ({ ...f, min: e.target.value })); setFormErrors((er) => ({ ...er, max: undefined })) }}
               aria-label="Minimum picks"
               className="h-8 w-16 text-xs"
             />
             <span className="text-[10px] text-muted-foreground">to</span>
-            <Input
-              type="number"
-              min={1}
-              value={form.max}
-              onChange={(e) => setForm((f) => ({ ...f, max: e.target.value }))}
-              aria-label="Maximum picks"
-              className="h-8 w-16 text-xs"
-            />
+            <div className="flex flex-col">
+              <Input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                value={form.max}
+                onChange={(e) => { setForm((f) => ({ ...f, max: e.target.value })); setFormErrors((er) => ({ ...er, max: undefined })) }}
+                aria-label="Maximum picks"
+                className="h-8 w-16 text-xs"
+                aria-invalid={!!formErrors.max || undefined}
+                aria-describedby={formErrors.max ? `modifier-group-${group.id}-max-field-error` : undefined}
+              />
+              {formErrors.max && <FieldError id={`modifier-group-${group.id}-max-field-error`}>{formErrors.max}</FieldError>}
+            </div>
             <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px]">
               <Switch
                 checked={form.required}
@@ -532,12 +574,12 @@ function GroupCard({
               onClick={() => {
                 const min = Number(form.min) || 0
                 const max = Number(form.max) || 1
-                if (!form.name.trim()) {
-                  toast.error('Group name cannot be empty')
-                  return
-                }
-                if (max < min) {
-                  toast.error('Max picks must be at least the min picks')
+                const next: { name?: string; max?: string } = {}
+                if (!form.name.trim()) next.name = 'Group name cannot be empty'
+                if (max < min) next.max = 'Max picks must be at least the min picks'
+                setFormErrors(next)
+                if (Object.keys(next).length > 0) {
+                  jumpToInvalidFields()
                   return
                 }
                 patchGroup.mutate(

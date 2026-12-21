@@ -193,7 +193,7 @@ function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; o
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Rate (%)</Label>
-              <Input type="number" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 text-xs" />
+              <Input inputMode="numeric" type="number" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 text-xs" />
             </div>
           </div>
           <div className="space-y-1.5">

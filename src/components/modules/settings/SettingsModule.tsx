@@ -43,6 +43,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 import { FieldError, LoadingState } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Constants ───────────────────────────────────────────────────────
 
@@ -331,7 +332,7 @@ function GeneralTab() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Email</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={async () => { await handleSaveField('email', email) }} className="h-7" />
+              <Input inputMode="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={async () => { await handleSaveField('email', email) }} className="h-7" />
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Website</Label>
@@ -628,7 +629,7 @@ function TaxFeesTab() {
         <CardContent className="space-y-3">
           <SettingRow icon={Receipt} label="Value Added Tax (VAT)" description="Primary tax rate applied to room charges and services">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={taxRate}
                 onChange={(e) => setTaxRate(e.target.value)}
@@ -642,7 +643,7 @@ function TaxFeesTab() {
           <Separator className="ml-11" />
           <SettingRow icon={CircleDollarSign} label="Service Charge" description="Additional service charge applied to guest folios">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={serviceCharge}
                 onChange={(e) => setServiceCharge(e.target.value)}
@@ -656,7 +657,7 @@ function TaxFeesTab() {
           <Separator className="ml-11" />
           <SettingRow icon={Landmark} label="Tourism / Local Tax" description="Local government tourism levy per night">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={tourismTax}
                 onChange={(e) => setTourismTax(e.target.value)}
@@ -782,7 +783,7 @@ function BookingPoliciesTab() {
               <p className="text-[11px] text-muted-foreground">Hours before check-in for free cancellation</p>
             </div>
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={cancelHours}
                 onChange={(e) => setCancelHours(e.target.value)}
@@ -826,7 +827,7 @@ function BookingPoliciesTab() {
                 description="Percentage of total amount required as deposit"
               >
                 <div className="flex items-center gap-1.5">
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     value={depositPercent}
                     onChange={(e) => setDepositPercent(e.target.value)}
@@ -846,7 +847,7 @@ function BookingPoliciesTab() {
             description="Percentage charged for no-show guests"
           >
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={noShowCharge}
                 onChange={(e) => setNoShowCharge(e.target.value)}
@@ -873,7 +874,7 @@ function BookingPoliciesTab() {
           >
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground">Rs.</span>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={earlyCheckInCharge}
                 onChange={(e) => setEarlyCheckInCharge(e.target.value)}
@@ -891,7 +892,7 @@ function BookingPoliciesTab() {
           >
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground">Rs.</span>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={lateCheckoutCharge}
                 onChange={(e) => setLateCheckoutCharge(e.target.value)}
@@ -1053,7 +1054,7 @@ function RoomDefaultsTab() {
         <CardContent className="space-y-3">
           <SettingRow icon={Users} label="Default Max Occupancy" description="Standard guest count per room">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={maxOccupancy}
                 onChange={(e) => setMaxOccupancy(e.target.value)}
@@ -1067,7 +1068,7 @@ function RoomDefaultsTab() {
           <Separator className="ml-11" />
           <SettingRow icon={Building2} label="Default Floor Assignment" description="Floor number for new rooms by default">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={defaultFloor}
                 onChange={(e) => setDefaultFloor(e.target.value)}
@@ -1103,7 +1104,7 @@ function RoomDefaultsTab() {
         <CardContent className="space-y-3">
           <SettingRow icon={Calendar} label="Minimum Nights Default" description="Shortest allowed stay duration">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={minNights}
                 onChange={(e) => setMinNights(e.target.value)}
@@ -1117,7 +1118,7 @@ function RoomDefaultsTab() {
           <Separator className="ml-11" />
           <SettingRow icon={Calendar} label="Maximum Nights Default" description="Longest allowed stay duration">
             <div className="flex items-center gap-1.5">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={maxNights}
                 onChange={(e) => setMaxNights(e.target.value)}
@@ -1182,7 +1183,7 @@ function EmailTab() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">SMTP Port</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={smtpPort}
                 onChange={(e) => setSmtpPort(e.target.value)}
@@ -1716,6 +1717,8 @@ function SecurityTab() {
   const [showCurrentPw, setShowCurrentPw] = React.useState(false)
   const [showNewPw, setShowNewPw] = React.useState(false)
   const [showConfirmPw, setShowConfirmPw] = React.useState(false)
+  // Inline per-field validation for the change-password form (set on failed submit)
+  const [pwErrors, setPwErrors] = React.useState<{ current?: string; next?: string; confirm?: string }>({})
 
   const sessionDuration = React.useMemo(() => {
     const diff = Date.now() - loginTime.getTime()
@@ -1739,16 +1742,15 @@ function SecurityTab() {
   }
 
   const handleChangePassword = async () => {
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      toast.error('Please fill in all password fields')
-      return
-    }
-    if (newPassword !== confirmPassword) {
-      toast.error('New passwords do not match')
-      return
-    }
-    if (newPassword.length < 8) {
-      toast.error('Password must be at least 8 characters')
+    const next: { current?: string; next?: string; confirm?: string } = {}
+    if (!currentPassword) next.current = 'Current password is required'
+    if (!newPassword) next.next = 'New password is required'
+    else if (newPassword.length < 8) next.next = 'Password must be at least 8 characters'
+    if (!confirmPassword) next.confirm = 'Confirm your new password'
+    else if (newPassword !== confirmPassword) next.confirm = 'New passwords do not match'
+    setPwErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     try {
@@ -1774,6 +1776,13 @@ function SecurityTab() {
       toast.error('Failed to change password. Please try again.')
     }
   }
+
+  // submit-driven error takes precedence; falls back to the live while-typing hint
+  const currentPwError = pwErrors.current
+  const nextPwError = pwErrors.next
+    ?? (newPassword.length > 0 && newPassword.length < 8 ? 'Password must be at least 8 characters' : undefined)
+  const confirmPwError = pwErrors.confirm
+    ?? (confirmPassword.length > 0 && newPassword !== confirmPassword ? 'Passwords do not match' : undefined)
 
   const roleColorMap: Record<string, string> = {
     admin: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
@@ -1824,14 +1833,18 @@ function SecurityTab() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-xs">Current Password</Label>
+            <Label htmlFor="settings-current-password" className="text-xs">Current Password</Label>
             <div className="relative">
               <Input
+                id="settings-current-password"
                 type={showCurrentPw ? 'text' : 'password'}
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={(e) => { setCurrentPassword(e.target.value); setPwErrors((p) => ({ ...p, current: undefined })) }}
                 className="h-9 pr-9"
                 placeholder="Enter current password"
+                autoComplete="current-password"
+                aria-invalid={!!currentPwError || undefined}
+                aria-describedby={currentPwError ? 'settings-current-password-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1841,16 +1854,21 @@ function SecurityTab() {
                 {showCurrentPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
             </div>
+            {currentPwError && <FieldError id="settings-current-password-field-error">{currentPwError}</FieldError>}
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">New Password</Label>
+            <Label htmlFor="settings-new-password" className="text-xs">New Password</Label>
             <div className="relative">
               <Input
+                id="settings-new-password"
                 type={showNewPw ? 'text' : 'password'}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => { setNewPassword(e.target.value); setPwErrors((p) => ({ ...p, next: undefined })) }}
                 className="h-9 pr-9"
                 placeholder="Enter new password"
+                autoComplete="new-password"
+                aria-invalid={!!nextPwError || undefined}
+                aria-describedby={nextPwError ? 'settings-new-password-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1860,19 +1878,21 @@ function SecurityTab() {
                 {showNewPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
             </div>
-            {newPassword.length > 0 && newPassword.length < 8 && (
-              <FieldError>Password must be at least 8 characters</FieldError>
-            )}
+            {nextPwError && <FieldError id="settings-new-password-field-error">{nextPwError}</FieldError>}
           </div>
           <div className="space-y-1.5">
-            <Label className="text-xs">Confirm New Password</Label>
+            <Label htmlFor="settings-confirm-password" className="text-xs">Confirm New Password</Label>
             <div className="relative">
               <Input
+                id="settings-confirm-password"
                 type={showConfirmPw ? 'text' : 'password'}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => { setConfirmPassword(e.target.value); setPwErrors((p) => ({ ...p, confirm: undefined })) }}
                 className="h-9 pr-9"
                 placeholder="Re-enter new password"
+                autoComplete="new-password"
+                aria-invalid={!!confirmPwError || undefined}
+                aria-describedby={confirmPwError ? 'settings-confirm-password-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1882,9 +1902,7 @@ function SecurityTab() {
                 {showConfirmPw ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
               </button>
             </div>
-            {confirmPassword.length > 0 && newPassword !== confirmPassword && (
-              <FieldError>Passwords do not match</FieldError>
-            )}
+            {confirmPwError && <FieldError id="settings-confirm-password-field-error">{confirmPwError}</FieldError>}
           </div>
           <Button size="sm" onClick={handleChangePassword} className="h-7 text-xs">
             <Key className="size-3.5 mr-1.5" />

@@ -1058,7 +1058,7 @@ export function ArrivalsView() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="wi-email" className="text-xs">Email</Label>
-                  <Input
+                  <Input inputMode="email"
                     id="wi-email"
                     type="email"
                     value={walkInForm.email}
@@ -1142,7 +1142,7 @@ export function ArrivalsView() {
                 {/* Rate (auto-filled) */}
                 <div className="grid gap-1.5">
                   <Label htmlFor="wi-rate" className="text-xs">Rate per Night (NPR)</Label>
-                  <Input
+                  <Input inputMode="decimal"
                     id="wi-rate"
                     type="number"
                     value={walkInForm.roomRate || ''}

@@ -28,6 +28,7 @@ import {
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -146,6 +147,8 @@ export function CompensationView() {
   const [editTransport, setEditTransport] = useState('')
   const [editMedical, setEditMedical] = useState('')
   const [editSpecial, setEditSpecial] = useState('')
+  // Show inline validation for the salary dialog only after a failed save
+  const [salarySubmitted, setSalarySubmitted] = useState(false)
 
   // ── Benefit Dialog State ────────────────────────────────────
   const [benefitDialogOpen, setBenefitDialogOpen] = useState(false)
@@ -179,6 +182,9 @@ export function CompensationView() {
   const deductionNameError = deductionSubmitted && !dName.trim() ? 'Deduction name is required' : undefined
   const deductionAmountError = deductionSubmitted && (dAmount.trim() === '' || isNaN(Number(dAmount)) || Number(dAmount) < 0)
     ? 'Enter a valid non-negative amount'
+    : undefined
+  const salaryBaseError = salarySubmitted && (isNaN(Number(editBase)) || Number(editBase) < 0)
+    ? 'Enter a valid non-negative base salary'
     : undefined
 
   // ── Delete Confirm ──────────────────────────────────────────
@@ -372,6 +378,7 @@ export function CompensationView() {
 
   function openSalaryDialog(emp: Employee) {
     setEditingSalaryEmp(emp)
+    setSalarySubmitted(false)
     const existing = salaryOverrides[emp.id]
     const base = emp.salary ?? 0
     const comp = existing ?? computeSalaryComponents(base)
@@ -387,13 +394,15 @@ export function CompensationView() {
   function closeSalaryDialog() {
     setSalaryDialogOpen(false)
     setEditingSalaryEmp(null)
+    setSalarySubmitted(false)
   }
 
   function handleSalarySave() {
     if (!editingSalaryEmp) return
     const base = Number(editBase)
     if (isNaN(base) || base < 0) {
-      toast.error('Invalid base salary')
+      setSalarySubmitted(true)
+      jumpToInvalidFields()
       return
     }
     updateSalaryMutation.mutate({
@@ -436,10 +445,10 @@ export function CompensationView() {
 
   function handleBenefitSave() {
     setBenefitSubmitted(true)
-    if (!bName.trim()) { toast.error('Benefit name is required'); return }
-    if (!bEmployeeId) { toast.error('Please select an employee'); return }
+    if (!bName.trim()) { jumpToInvalidFields(); return }
+    if (!bEmployeeId) { jumpToInvalidFields(); return }
     const amount = Number(bAmount)
-    if (isNaN(amount) || amount < 0) { toast.error('Invalid amount'); return }
+    if (isNaN(amount) || amount < 0) { jumpToInvalidFields(); return }
 
     if (editingBenefit) {
       updateBenefitMutation.mutate({
@@ -491,10 +500,10 @@ export function CompensationView() {
 
   function handleDeductionSave() {
     setDeductionSubmitted(true)
-    if (!dName.trim()) { toast.error('Deduction name is required'); return }
-    if (!dEmployeeId) { toast.error('Please select an employee'); return }
+    if (!dName.trim()) { jumpToInvalidFields(); return }
+    if (!dEmployeeId) { jumpToInvalidFields(); return }
     const amount = Number(dAmount)
-    if (isNaN(amount) || amount < 0) { toast.error('Invalid amount'); return }
+    if (isNaN(amount) || amount < 0) { jumpToInvalidFields(); return }
 
     if (editingDeduction) {
       updateDeductionMutation.mutate({
@@ -1067,28 +1076,29 @@ export function CompensationView() {
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Base Salary</Label>
-                <Input type="number" value={editBase} onChange={(e) => setEditBase(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-base" className="text-xs">Base Salary</Label>
+                <Input id="salary-base" type="number" inputMode="decimal" value={editBase} onChange={(e) => setEditBase(e.target.value)} className="h-8 text-xs" aria-invalid={!!salaryBaseError || undefined} aria-describedby={salaryBaseError ? 'salary-base-field-error' : undefined} />
+                <FieldError id="salary-base-field-error">{salaryBaseError}</FieldError>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">HRA</Label>
-                <Input type="number" value={editHra} onChange={(e) => setEditHra(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-hra" className="text-xs">HRA</Label>
+                <Input id="salary-hra" type="number" inputMode="decimal" value={editHra} onChange={(e) => setEditHra(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">DA</Label>
-                <Input type="number" value={editDa} onChange={(e) => setEditDa(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-da" className="text-xs">DA</Label>
+                <Input id="salary-da" type="number" inputMode="decimal" value={editDa} onChange={(e) => setEditDa(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Transport</Label>
-                <Input type="number" value={editTransport} onChange={(e) => setEditTransport(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-transport" className="text-xs">Transport</Label>
+                <Input id="salary-transport" type="number" inputMode="decimal" value={editTransport} onChange={(e) => setEditTransport(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Medical</Label>
-                <Input type="number" value={editMedical} onChange={(e) => setEditMedical(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-medical" className="text-xs">Medical</Label>
+                <Input id="salary-medical" type="number" inputMode="decimal" value={editMedical} onChange={(e) => setEditMedical(e.target.value)} className="h-8 text-xs" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Special Allowance</Label>
-                <Input type="number" value={editSpecial} onChange={(e) => setEditSpecial(e.target.value)} className="h-8 text-xs" />
+                <Label htmlFor="salary-special" className="text-xs">Special Allowance</Label>
+                <Input id="salary-special" type="number" inputMode="decimal" value={editSpecial} onChange={(e) => setEditSpecial(e.target.value)} className="h-8 text-xs" />
               </div>
             </div>
 
@@ -1136,7 +1146,7 @@ export function CompensationView() {
               <div className="space-y-1.5">
                 <Label className="text-xs">Employee</Label>
                 <Select value={bEmployeeId} onValueChange={setBEmployeeId}>
-                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!benefitEmployeeError || undefined}>
+                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!benefitEmployeeError || undefined} aria-describedby={benefitEmployeeError ? 'benefit-employee-field-error' : undefined}>
                     <SelectValue placeholder="Select employee" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1147,13 +1157,13 @@ export function CompensationView() {
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldError>{benefitEmployeeError}</FieldError>
+                <FieldError id="benefit-employee-field-error">{benefitEmployeeError}</FieldError>
               </div>
             )}
             <div className="space-y-1.5">
-              <Label className="text-xs">Benefit Name</Label>
-              <Input value={bName} onChange={(e) => setBName(e.target.value)} placeholder="e.g. Health Insurance" className="h-8 text-xs" aria-invalid={!!benefitNameError || undefined} />
-              <FieldError>{benefitNameError}</FieldError>
+              <Label htmlFor="benefit-name" className="text-xs">Benefit Name</Label>
+              <Input id="benefit-name" value={bName} onChange={(e) => setBName(e.target.value)} placeholder="e.g. Health Insurance" className="h-8 text-xs" aria-invalid={!!benefitNameError || undefined} aria-describedby={benefitNameError ? 'benefit-name-field-error' : undefined} />
+              <FieldError id="benefit-name-field-error">{benefitNameError}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -1181,9 +1191,9 @@ export function CompensationView() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Amount (Rs)</Label>
-                <Input type="number" value={bAmount} onChange={(e) => setBAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!benefitAmountError || undefined} />
-                <FieldError>{benefitAmountError}</FieldError>
+                <Label htmlFor="benefit-amount" className="text-xs">Amount (Rs)</Label>
+                <Input id="benefit-amount" type="number" inputMode="decimal" value={bAmount} onChange={(e) => setBAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!benefitAmountError || undefined} aria-describedby={benefitAmountError ? 'benefit-amount-field-error' : undefined} />
+                <FieldError id="benefit-amount-field-error">{benefitAmountError}</FieldError>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Status</Label>
@@ -1224,7 +1234,7 @@ export function CompensationView() {
               <div className="space-y-1.5">
                 <Label className="text-xs">Employee</Label>
                 <Select value={dEmployeeId} onValueChange={setDEmployeeId}>
-                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!deductionEmployeeError || undefined}>
+                  <SelectTrigger className="h-8 text-xs" aria-invalid={!!deductionEmployeeError || undefined} aria-describedby={deductionEmployeeError ? 'deduction-employee-field-error' : undefined}>
                     <SelectValue placeholder="Select employee" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1235,13 +1245,13 @@ export function CompensationView() {
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldError>{deductionEmployeeError}</FieldError>
+                <FieldError id="deduction-employee-field-error">{deductionEmployeeError}</FieldError>
               </div>
             )}
             <div className="space-y-1.5">
-              <Label className="text-xs">Deduction Name</Label>
-              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. Provident Fund" className="h-8 text-xs" aria-invalid={!!deductionNameError || undefined} />
-              <FieldError>{deductionNameError}</FieldError>
+              <Label htmlFor="deduction-name" className="text-xs">Deduction Name</Label>
+              <Input id="deduction-name" value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. Provident Fund" className="h-8 text-xs" aria-invalid={!!deductionNameError || undefined} aria-describedby={deductionNameError ? 'deduction-name-field-error' : undefined} />
+              <FieldError id="deduction-name-field-error">{deductionNameError}</FieldError>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -1269,9 +1279,9 @@ export function CompensationView() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Amount (Rs)</Label>
-                <Input type="number" value={dAmount} onChange={(e) => setDAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!deductionAmountError || undefined} />
-                <FieldError>{deductionAmountError}</FieldError>
+                <Label htmlFor="deduction-amount" className="text-xs">Amount (Rs)</Label>
+                <Input id="deduction-amount" type="number" inputMode="decimal" value={dAmount} onChange={(e) => setDAmount(e.target.value)} className="h-8 text-xs" aria-invalid={!!deductionAmountError || undefined} aria-describedby={deductionAmountError ? 'deduction-amount-field-error' : undefined} />
+                <FieldError id="deduction-amount-field-error">{deductionAmountError}</FieldError>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Status</Label>

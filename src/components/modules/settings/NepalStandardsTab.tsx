@@ -392,7 +392,7 @@ export function NepalStandardsTab() {
           >
             <div className="flex items-center gap-1.5">
               <span className="text-xs text-muted-foreground">Rs.</span>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={previewAmount}
                 onChange={(e) => setPreviewAmount(parseInt(e.target.value) || 0)}
@@ -436,7 +436,7 @@ export function NepalStandardsTab() {
             <SettingRow icon={Landmark} label="Tourism Fee / Night" description="Per-night tourism levy">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">Rs.</span>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   value={String(ns.tourismFee)}
                   onChange={(e) => updateNS({ tourismFee: parseInt(e.target.value) || 0 })}
@@ -447,7 +447,7 @@ export function NepalStandardsTab() {
             </SettingRow>
             <SettingRow icon={Building} label="Local Body Tax %" description="Municipality tax rate">
               <div className="flex items-center gap-1.5">
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   value={String(ns.localBodyTaxRate)}
                   onChange={(e) => updateNS({ localBodyTaxRate: parseFloat(e.target.value) || 0 })}
@@ -490,7 +490,7 @@ export function NepalStandardsTab() {
               <span className="text-sm font-medium">Tax Calculator Preview</span>
             </div>
             <SettingRow icon={Landmark} label="Base Amount" description="">
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 value={taxBase}
                 onChange={(e) => setTaxBase(parseInt(e.target.value) || 0)}
@@ -657,7 +657,7 @@ export function NepalStandardsTab() {
               <div className="grid grid-cols-3 gap-2">
                 <div className="space-y-1">
                   <Label className="text-[10px] text-muted-foreground">BS Year</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     value={bsInputYear}
                     onChange={(e) => setBsInputYear(e.target.value)}
@@ -682,7 +682,7 @@ export function NepalStandardsTab() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-[10px] text-muted-foreground">Day</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     value={bsInputDay}
                     onChange={(e) => setBsInputDay(e.target.value)}
@@ -722,7 +722,7 @@ export function NepalStandardsTab() {
         </CardHeader>
         <CardContent className="space-y-3">
           <SettingRow icon={Phone} label="Phone Number" description="Enter a Nepal phone number">
-            <Input
+            <Input inputMode="tel"
               type="tel"
               value={phoneInput}
               onChange={(e) => setPhoneInput(e.target.value)}
@@ -800,7 +800,7 @@ export function NepalStandardsTab() {
             label={areaUnit === 'sqft' ? 'Square Feet' : 'Square Meters'}
             description=""
           >
-            <Input
+            <Input inputMode="numeric"
               type="number"
               value={areaInput}
               onChange={(e) => setAreaInput(e.target.value)}

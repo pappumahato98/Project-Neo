@@ -327,7 +327,7 @@ export function StockAdjustmentsView() {
 
             <div className="space-y-2">
               <Label>Quantity *</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="1"
                 value={form.quantity || ''}

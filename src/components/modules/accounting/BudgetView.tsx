@@ -535,7 +535,7 @@ export function BudgetView() {
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Budgeted Amount (NPR) *</Label>
-              <Input className="h-8 text-xs" type="number" value={formAmount} onChange={e => setFormAmount(e.target.value)} placeholder="0" />
+              <Input inputMode="numeric" className="h-8 text-xs" type="number" value={formAmount} onChange={e => setFormAmount(e.target.value)} placeholder="0" />
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Notes</Label>

@@ -27,6 +27,7 @@ import {
   type NotificationSeverity,
 } from '@/lib/realtime-notifications'
 import { FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 import { cn } from '@/lib/utils'
 import { isSuperAdmin } from '@/lib/auth/super-admins'
@@ -532,6 +533,8 @@ function PersonalInfoTab() {
               <Input
                 id="email"
                 type="email"
+                inputMode="email"
+                autoComplete="email"
                 value={formData.email}
                 onChange={(e) => handleChange('email', e.target.value)}
                 placeholder="name@hotel.com"
@@ -542,6 +545,8 @@ function PersonalInfoTab() {
               <Input
                 id="phone"
                 type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={formData.phone}
                 onChange={(e) => handleChange('phone', e.target.value)}
                 placeholder="+977-98XXXXXXXX"
@@ -858,30 +863,38 @@ function SecurityTab() {
     confirm: false,
   })
   const [isChangingPassword, setIsChangingPassword] = React.useState(false)
+  // Inline per-field validation for the change-password form (set on failed submit)
+  const [pwErrors, setPwErrors] = React.useState<{ currentPassword?: string; newPassword?: string; confirmPassword?: string }>({})
 
   const handlePasswordChange = (field: string, value: string) => {
     setPasswords((prev) => ({ ...prev, [field]: value }))
+    setPwErrors((prev) => ({ ...prev, [field]: undefined }))
   }
 
   const toggleShowPassword = (field: 'current' | 'new' | 'confirm') => {
     setShowPasswords((prev) => ({ ...prev, [field]: !prev[field] }))
   }
 
+  // submit-driven error takes precedence; falls back to the live while-typing hint
+  const currentPwError = pwErrors.currentPassword
+  const nextPwError = pwErrors.newPassword
+    ?? (passwords.newPassword && passwords.newPassword.length < 8 ? 'Password must be at least 8 characters' : undefined)
+  const confirmPwError = pwErrors.confirmPassword
+    ?? (passwords.confirmPassword && passwords.newPassword !== passwords.confirmPassword ? 'Passwords do not match' : undefined)
+
   const handleChangePassword = async () => {
-    if (!passwords.currentPassword || !passwords.newPassword || !passwords.confirmPassword) {
-      toast.error('Please fill in all password fields')
-      return
+    const next: { currentPassword?: string; newPassword?: string; confirmPassword?: string } = {}
+    if (!passwords.currentPassword) next.currentPassword = 'Current password is required'
+    if (!passwords.newPassword) next.newPassword = 'New password is required'
+    else if (passwords.newPassword.length < 8) next.newPassword = 'New password must be at least 8 characters'
+    if (!passwords.confirmPassword) next.confirmPassword = 'Confirm your new password'
+    else if (passwords.newPassword !== passwords.confirmPassword) next.confirmPassword = 'New passwords do not match'
+    if (!next.newPassword && passwords.currentPassword && passwords.currentPassword === passwords.newPassword) {
+      next.newPassword = 'New password must be different from current password'
     }
-    if (passwords.newPassword.length < 8) {
-      toast.error('New password must be at least 8 characters')
-      return
-    }
-    if (passwords.newPassword !== passwords.confirmPassword) {
-      toast.error('New passwords do not match')
-      return
-    }
-    if (passwords.currentPassword === passwords.newPassword) {
-      toast.error('New password must be different from current password')
+    setPwErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
 
@@ -994,6 +1007,9 @@ function SecurityTab() {
                 onChange={(e) => handlePasswordChange('currentPassword', e.target.value)}
                 placeholder="Enter current password"
                 className="pr-10"
+                autoComplete="current-password"
+                aria-invalid={!!currentPwError || undefined}
+                aria-describedby={currentPwError ? 'currentPassword-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1003,6 +1019,7 @@ function SecurityTab() {
                 {showPasswords.current ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            {currentPwError && <FieldError id="currentPassword-field-error">{currentPwError}</FieldError>}
           </div>
 
           <div className="space-y-2">
@@ -1015,6 +1032,9 @@ function SecurityTab() {
                 onChange={(e) => handlePasswordChange('newPassword', e.target.value)}
                 placeholder="Enter new password"
                 className="pr-10"
+                autoComplete="new-password"
+                aria-invalid={!!nextPwError || undefined}
+                aria-describedby={nextPwError ? 'newPassword-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1024,9 +1044,7 @@ function SecurityTab() {
                 {showPasswords.new ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            {passwords.newPassword && passwords.newPassword.length < 8 && (
-              <FieldError>Password must be at least 8 characters</FieldError>
-            )}
+            {nextPwError && <FieldError id="newPassword-field-error">{nextPwError}</FieldError>}
           </div>
 
           <div className="space-y-2">
@@ -1039,6 +1057,9 @@ function SecurityTab() {
                 onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)}
                 placeholder="Confirm new password"
                 className="pr-10"
+                autoComplete="new-password"
+                aria-invalid={!!confirmPwError || undefined}
+                aria-describedby={confirmPwError ? 'confirmPassword-field-error' : undefined}
               />
               <button
                 type="button"
@@ -1048,9 +1069,7 @@ function SecurityTab() {
                 {showPasswords.confirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            {passwords.confirmPassword && passwords.newPassword !== passwords.confirmPassword && (
-              <FieldError>Passwords do not match</FieldError>
-            )}
+            {confirmPwError && <FieldError id="confirmPassword-field-error">{confirmPwError}</FieldError>}
           </div>
 
           <div className="flex justify-end pt-2">

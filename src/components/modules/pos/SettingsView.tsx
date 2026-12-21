@@ -387,7 +387,7 @@ export function SettingsView() {
                     disabled={!form}
                   />
                 </div>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={0}
                   step="0.5"
@@ -646,7 +646,7 @@ export function SettingsView() {
               {/* 2 columns on phones keeps the tiny number/capacity inputs usable */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <div className="space-y-1">
-                  <Input
+                  <Input inputMode="numeric"
                     type="number" min={1}
                     value={newTable.number}
                     onChange={(e) => { setNewTable((f) => ({ ...f, number: e.target.value })); setTableErrors((x) => ({ ...x, number: undefined })) }}
@@ -659,7 +659,7 @@ export function SettingsView() {
                   {tableErrors.number && <FieldError>{tableErrors.number}</FieldError>}
                 </div>
                 <div className="space-y-1">
-                  <Input
+                  <Input inputMode="numeric"
                     type="number" min={1}
                     value={newTable.seats}
                     onChange={(e) => { setNewTable((f) => ({ ...f, seats: e.target.value })); setTableErrors((x) => ({ ...x, seats: undefined })) }}
@@ -770,7 +770,7 @@ export function SettingsView() {
           </DialogHeader>
           <div className="space-y-1.5">
             <Label className="text-xs">Next number</Label>
-            <Input
+            <Input inputMode="numeric"
               type="number" min={1}
               value={counterInput}
               onChange={(e) => setCounterInput(e.target.value)}
@@ -1201,7 +1201,7 @@ function TaxDialog({ initial, onClose, onSaved }: { initial: TaxConfig | null; o
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Rate (%)</Label>
-              <Input type="number" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 text-xs" />
+              <Input inputMode="numeric" type="number" value={rate} onChange={(e) => setRate(e.target.value)} className="h-9 text-xs" />
             </div>
           </div>
           <div className="space-y-1.5">
@@ -1523,7 +1523,7 @@ function MenuCard({
                   className="h-8 text-xs"
                   aria-label="Category"
                 />
-                <Input
+                <Input inputMode="decimal"
                   type="number" min={0}
                   value={newItem.price}
                   onChange={(e) => setNewItem((f) => ({ ...f, price: e.target.value }))}
@@ -1697,7 +1697,7 @@ function EditMenuItemForm({
         </div>
         <div className="space-y-1.5">
           <Label className="text-xs">Price (Rs)</Label>
-          <Input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 text-xs" />
+          <Input inputMode="numeric" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="h-9 text-xs" />
         </div>
       </div>
       <div className="space-y-1.5">

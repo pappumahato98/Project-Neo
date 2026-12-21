@@ -76,6 +76,7 @@ import { useNavigationStore, usePropertyStore } from '@/lib/store'
 import { invalidate } from '@/lib/queryKeys'
 import { optimisticOptions } from '@/lib/optimistic'
 import { FieldError, LoadingState, SuccessDialog } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Types (same as RoomBoard) ───────────────────────────────
 interface RoomGuest {
@@ -353,7 +354,10 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
 
   const handleOOO = () => {
     setOooSubmitted(true)
-    if (!oooReason.trim()) return
+    if (!oooReason.trim()) {
+      jumpToInvalidFields()
+      return
+    }
     updateRoomMutation.mutate(
       { id: room.id, status: 'out_of_order', notes: oooReason },
       {
@@ -405,9 +409,10 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
 
   const handleSaveEdit = async () => {
     setEditSubmitted(true)
-    if (!editForm.number.trim()) return
-    if (!editForm.typeId) return
-    if (!editForm.floor || editForm.floor < 1) return
+    if (!editForm.number.trim() || !editForm.typeId || !editForm.floor || editForm.floor < 1) {
+      jumpToInvalidFields()
+      return
+    }
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
@@ -542,6 +547,7 @@ export function RoomDetailDrawer({ room, open, onOpenChange }: RoomDetailDrawerP
                           id="edit-floor"
                           type="number"
                           min={1}
+                          inputMode="numeric"
                           className="h-9 text-xs"
                           value={editForm.floor}
                           onChange={(e) => setEditForm(f => ({ ...f, floor: parseInt(e.target.value) || 1 }))}

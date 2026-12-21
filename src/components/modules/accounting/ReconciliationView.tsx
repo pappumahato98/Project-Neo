@@ -368,7 +368,7 @@ export function ReconciliationView() {
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Statement Balance (NPR) *</Label>
-                <Input className="h-8 text-xs" type="number" value={formStatementBalance} onChange={e => setFormStatementBalance(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={formStatementBalance} onChange={e => setFormStatementBalance(e.target.value)} placeholder="0" />
               </div>
             </div>
           </div>
@@ -417,7 +417,7 @@ export function ReconciliationView() {
                 </div>
                 <div className="grid gap-1.5">
                   <Label className="text-xs">Statement Balance</Label>
-                  <Input className="h-8 text-xs" type="number" value={editStatementBalance} onChange={e => setEditStatementBalance(e.target.value)} />
+                  <Input inputMode="numeric" className="h-8 text-xs" type="number" value={editStatementBalance} onChange={e => setEditStatementBalance(e.target.value)} />
                 </div>
               </div>
 
@@ -448,7 +448,7 @@ export function ReconciliationView() {
                   <p className="text-xs font-medium mb-2">Add Adjustment</p>
                   <div className="flex gap-2">
                     <Input className="h-7 text-xs flex-1" placeholder="Description" value={adjustmentDesc} onChange={e => setAdjustmentDesc(e.target.value)} />
-                    <Input className="h-7 text-xs w-24" type="number" placeholder="Amount" value={adjustmentAmount} onChange={e => setAdjustmentAmount(e.target.value)} />
+                    <Input inputMode="decimal" className="h-7 text-xs w-24" type="number" placeholder="Amount" value={adjustmentAmount} onChange={e => setAdjustmentAmount(e.target.value)} />
                     <Button size="sm" className="h-7 text-xs" onClick={handleAddAdjustment} disabled={completeMutation.isPending}>Add</Button>
                   </div>
                 </div>

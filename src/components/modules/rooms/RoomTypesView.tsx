@@ -33,6 +33,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   BedDouble,
   Users,
@@ -332,9 +334,11 @@ function RoomTypeFormDialog({
   const isEdit = !!editingRoomType
   const [form, setForm] = useState<RoomTypeFormData>(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
+  const [errors, setErrors] = useState<{ name?: string; code?: string; maxOccupancy?: string }>({})
 
   // Pre-fill form when editing
   React.useEffect(() => {
+    setErrors({})
     if (open && editingRoomType) {
       const amenitiesStr = editingRoomType.amenities
         ? (Array.isArray(JSON.parse(editingRoomType.amenities)) ? JSON.parse(editingRoomType.amenities).join(', ') : editingRoomType.amenities)
@@ -356,12 +360,15 @@ function RoomTypeFormDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.name.trim() || !form.code.trim()) {
-      toast.error('Name and Code are required')
-      return
-    }
+    const next: typeof errors = {}
+    if (!form.name.trim()) next.name = 'Name is required'
+    if (!form.code.trim()) next.code = 'Code is required'
     if (form.baseOccupancy < 1 || form.maxOccupancy < form.baseOccupancy) {
-      toast.error('Max occupancy must be ≥ base occupancy (min 1)')
+      next.maxOccupancy = 'Max occupancy must be ≥ base occupancy (min 1)'
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
 
@@ -418,7 +425,7 @@ function RoomTypeFormDialog({
             {isEdit ? 'Update room type details below.' : 'Define a new room type for your property.'}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-3">
             {/* Name */}
@@ -428,9 +435,15 @@ function RoomTypeFormDialog({
                 id="rt-name"
                 placeholder="e.g. Deluxe King"
                 value={form.name}
-                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                onChange={e => {
+                  setForm(f => ({ ...f, name: e.target.value }))
+                  if (errors.name) setErrors(prev => ({ ...prev, name: undefined }))
+                }}
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? 'rt-name-field-error' : undefined}
                 required
               />
+              {errors.name && <FieldError id="rt-name-field-error">{errors.name}</FieldError>}
             </div>
             {/* Code */}
             <div className="space-y-1.5">
@@ -439,10 +452,16 @@ function RoomTypeFormDialog({
                 id="rt-code"
                 placeholder="e.g. DLX-K"
                 value={form.code}
-                onChange={e => setForm(f => ({ ...f, code: e.target.value }))}
+                onChange={e => {
+                  setForm(f => ({ ...f, code: e.target.value }))
+                  if (errors.code) setErrors(prev => ({ ...prev, code: undefined }))
+                }}
+                aria-invalid={errors.code ? true : undefined}
+                aria-describedby={errors.code ? 'rt-code-field-error' : undefined}
                 required
                 className="uppercase"
               />
+              {errors.code && <FieldError id="rt-code-field-error">{errors.code}</FieldError>}
             </div>
             {/* Bed Config */}
             <div className="space-y-1.5">
@@ -465,6 +484,7 @@ function RoomTypeFormDialog({
                 id="rt-base-occ"
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={form.baseOccupancy}
                 onChange={e => setForm(f => ({ ...f, baseOccupancy: Math.max(1, parseInt(e.target.value) || 1) }))}
               />
@@ -476,9 +496,16 @@ function RoomTypeFormDialog({
                 id="rt-max-occ"
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={form.maxOccupancy}
-                onChange={e => setForm(f => ({ ...f, maxOccupancy: Math.max(1, parseInt(e.target.value) || 1) }))}
+                onChange={e => {
+                  setForm(f => ({ ...f, maxOccupancy: Math.max(1, parseInt(e.target.value) || 1) }))
+                  if (errors.maxOccupancy) setErrors(prev => ({ ...prev, maxOccupancy: undefined }))
+                }}
+                aria-invalid={errors.maxOccupancy ? true : undefined}
+                aria-describedby={errors.maxOccupancy ? 'rt-max-occ-field-error' : undefined}
               />
+              {errors.maxOccupancy && <FieldError id="rt-max-occ-field-error">{errors.maxOccupancy}</FieldError>}
             </div>
             {/* Area (sq ft) */}
             <div className="space-y-1.5">
@@ -487,6 +514,7 @@ function RoomTypeFormDialog({
                 id="rt-area"
                 type="number"
                 min={0}
+                inputMode="numeric"
                 placeholder="e.g. 350"
                 value={form.areaSqFt}
                 onChange={e => setForm(f => ({ ...f, areaSqFt: e.target.value }))}

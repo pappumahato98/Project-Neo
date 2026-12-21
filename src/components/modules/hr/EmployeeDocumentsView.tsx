@@ -686,7 +686,7 @@ export function EmployeeDocumentsView() {
             </div>
             <div className="grid gap-1.5">
               <Label className="text-xs">Document Number</Label>
-              <Input className="h-8 text-xs" value={formDocNumber} onChange={e => setFormDocNumber(e.target.value)} placeholder="Reference number" />
+              <Input className="h-8 text-xs" value={formDocNumber} onChange={e => setFormDocNumber(e.target.value)} placeholder="Reference number" inputMode="numeric" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">

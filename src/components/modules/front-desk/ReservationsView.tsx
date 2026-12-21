@@ -811,7 +811,7 @@ export function ReservationsView() {
                   </div>
                   <div className="space-y-1">
                     <Label>Email</Label>
-                    <Input
+                    <Input inputMode="email"
                       placeholder="Email address"
                       type="email"
                       value={form.email}
@@ -850,7 +850,7 @@ export function ReservationsView() {
                   </div>
                   <div className="space-y-1">
                     <Label>Rate / Night (Rs.)</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       type="number"
                       min={0}
                       value={form.roomRate || currentRate}
@@ -906,7 +906,7 @@ export function ReservationsView() {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Label>Adults</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       type="number"
                       min={1}
                       max={10}
@@ -916,7 +916,7 @@ export function ReservationsView() {
                   </div>
                   <div className="space-y-1">
                     <Label>Children</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       type="number"
                       min={0}
                       max={10}
@@ -1677,7 +1677,7 @@ export function ReservationsView() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label>Rate / Night (Rs.)</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={0}
                     value={editForm.roomRate}
@@ -1694,7 +1694,7 @@ export function ReservationsView() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label>Adults</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={1}
                     max={10}
@@ -1704,7 +1704,7 @@ export function ReservationsView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Children</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={0}
                     max={10}
@@ -1806,7 +1806,7 @@ export function ReservationsView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Email</Label>
-                  <Input
+                  <Input inputMode="email"
                     type="email"
                     value={duplicateForm.email}
                     onChange={(e) => setDuplicateForm({ ...duplicateForm, email: e.target.value })}
@@ -1887,7 +1887,7 @@ export function ReservationsView() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label>Adults</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={1}
                     max={10}
@@ -1897,7 +1897,7 @@ export function ReservationsView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Children</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={0}
                     max={10}

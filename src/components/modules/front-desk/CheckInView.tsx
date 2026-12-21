@@ -32,6 +32,8 @@ import {
 import { StatusBadge } from '@/components/shared/status-badge'
 import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { EmptyState, LoadingState, SuccessState } from '@/components/shared/states'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import { formatDate, formatCurrency, formatTime, getTodayString } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSettingsStore, usePropertyStore } from '@/lib/store'
@@ -185,6 +187,15 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
   const [regCity, setRegCity] = useState('')
   const [regCountry, setRegCountry] = useState('')
 
+  // ─── Registration form errors (inline, next to the field) ────────
+  const [regErrors, setRegErrors] = useState<Record<string, string>>({})
+  const clearRegError = (field: string) => setRegErrors(prev => {
+    if (!prev[field]) return prev
+    const next = { ...prev }
+    delete next[field]
+    return next
+  })
+
   // ─── Stay preferences ─────────────────────────────────────────
   const [earlyCheckIn, setEarlyCheckIn] = useState(false)
   const [checkOutTime, setCheckOutTime] = useState(settings.defaultCheckOut)
@@ -322,6 +333,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
       setRegAddress(g.address || '')
       setRegCity(g.city || '')
       setRegCountry(g.country || '')
+      setRegErrors({})
     }
   }, [activeReservation?.guest])
 
@@ -452,6 +464,24 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
         }
       )
       return
+    }
+
+    // Step 3 (Preferences & Registration) — validate the registration
+    // row before moving on: errors NEXT TO the field + shake + screen-jump
+    if (currentStep === 3) {
+      const next: Record<string, string> = {}
+      if (!regFirstName.trim()) next.firstName = 'First name is required'
+      if (!regLastName.trim()) next.lastName = 'Last name is required'
+      if (!regContactNo.trim()) next.contactNo = 'Contact number is required'
+      if (!regIdNumber.trim()) next.idNumber = 'ID / passport number is required'
+      if (regEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
+        next.email = 'Enter a valid email address'
+      }
+      setRegErrors(next)
+      if (Object.keys(next).length > 0) {
+        jumpToInvalidFields()
+        return
+      }
     }
 
     setCurrentStep((prev) => Math.min(prev + 1, 5))
@@ -861,6 +891,7 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
             value={roomSearchFilter}
             onChange={(e) => setRoomSearchFilter(e.target.value)}
             className="pl-9"
+            aria-label="Search rooms"
           />
         </div>
 
@@ -1000,8 +1031,11 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         <input
                           type="text"
                           value={regFirstName}
-                          onChange={(e) => setRegFirstName(e.target.value)}
+                          onChange={(e) => { setRegFirstName(e.target.value); clearRegError('firstName') }}
                           placeholder="First name"
+                          aria-label="First Name"
+                          aria-invalid={regErrors.firstName ? true : undefined}
+                          aria-describedby={regErrors.firstName ? 'reg-first-name-error' : undefined}
                           className="h-8 w-full border border-input rounded-sm px-2 pr-7 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                         />
                         <button
@@ -1012,16 +1046,25 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                           <Search className="size-3" />
                         </button>
                       </div>
+                      {regErrors.firstName && (
+                        <FieldError id="reg-first-name-error" className="mt-1">{regErrors.firstName}</FieldError>
+                      )}
                     </td>
                     {/* Last Name */}
                     <td className="px-1 py-1">
                       <input
                         type="text"
                         value={regLastName}
-                        onChange={(e) => setRegLastName(e.target.value)}
+                        onChange={(e) => { setRegLastName(e.target.value); clearRegError('lastName') }}
                         placeholder="Last name"
+                        aria-label="Last Name"
+                        aria-invalid={regErrors.lastName ? true : undefined}
+                        aria-describedby={regErrors.lastName ? 'reg-last-name-error' : undefined}
                         className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
+                      {regErrors.lastName && (
+                        <FieldError id="reg-last-name-error" className="mt-1">{regErrors.lastName}</FieldError>
+                      )}
                     </td>
                     {/* Nationality dropdown */}
                     <td className="px-1 py-1">
@@ -1040,11 +1083,18 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                     <td className="px-1 py-1">
                       <input
                         type="email"
+                        inputMode="email"
                         value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
+                        onChange={(e) => { setRegEmail(e.target.value); clearRegError('email') }}
                         placeholder="Email address"
+                        aria-label="Email"
+                        aria-invalid={regErrors.email ? true : undefined}
+                        aria-describedby={regErrors.email ? 'reg-email-error' : undefined}
                         className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
+                      {regErrors.email && (
+                        <FieldError id="reg-email-error" className="mt-1">{regErrors.email}</FieldError>
+                      )}
                     </td>
                     {/* Address */}
                     <td className="px-1 py-1">
@@ -1053,18 +1103,26 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                         value={regAddress}
                         onChange={(e) => setRegAddress(e.target.value)}
                         placeholder="Street address"
+                        aria-label="Address"
                         className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
                     </td>
                     {/* Contact No */}
                     <td className="px-1 py-1">
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="tel"
                         value={regContactNo}
-                        onChange={(e) => setRegContactNo(e.target.value)}
+                        onChange={(e) => { setRegContactNo(e.target.value); clearRegError('contactNo') }}
                         placeholder="Phone number"
+                        aria-label="Contact No"
+                        aria-invalid={regErrors.contactNo ? true : undefined}
+                        aria-describedby={regErrors.contactNo ? 'reg-contact-no-error' : undefined}
                         className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                       />
+                      {regErrors.contactNo && (
+                        <FieldError id="reg-contact-no-error" className="mt-1">{regErrors.contactNo}</FieldError>
+                      )}
                     </td>
                   </tr>
                 </tbody>
@@ -1097,21 +1155,28 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                 </Select>
               </div>
               <div className="grid gap-1.5 sm:col-span-2">
-                <Label className="text-xs">ID Number</Label>
+                <Label htmlFor="reg-id-number" className="text-xs">ID Number</Label>
                 <input
                   type="text"
+                  id="reg-id-number"
                   value={regIdNumber}
-                  onChange={(e) => setRegIdNumber(e.target.value)}
+                  onChange={(e) => { setRegIdNumber(e.target.value); clearRegError('idNumber') }}
                   placeholder="Enter ID or passport number"
+                  aria-invalid={regErrors.idNumber ? true : undefined}
+                  aria-describedby={regErrors.idNumber ? 'reg-id-number-error' : undefined}
                   className="h-8 w-full border border-input rounded-sm px-2 text-xs bg-white dark:bg-gray-900 placeholder:text-gray-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30"
                 />
+                {regErrors.idNumber && (
+                  <FieldError id="reg-id-number-error">{regErrors.idNumber}</FieldError>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
               <div className="grid gap-1.5">
-                <Label className="text-xs">City</Label>
+                <Label htmlFor="reg-city" className="text-xs">City</Label>
                 <input
                   type="text"
+                  id="reg-city"
                   value={regCity}
                   onChange={(e) => setRegCity(e.target.value)}
                   placeholder="City"
@@ -1119,9 +1184,10 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label className="text-xs">Country</Label>
+                <Label htmlFor="reg-country" className="text-xs">Country</Label>
                 <input
                   type="text"
+                  id="reg-country"
                   value={regCountry}
                   onChange={(e) => setRegCountry(e.target.value)}
                   placeholder="Country"
@@ -1295,12 +1361,14 @@ export function CheckInView({ reservationId, onComplete }: CheckInViewProps) {
 
               {/* Deposit Amount */}
               <div className="grid gap-1.5">
-                <Label className="text-xs flex items-center gap-1">
+                <Label htmlFor="deposit-amount" className="text-xs flex items-center gap-1">
                   <Banknote className="size-3" />
                   Deposit Amount
                 </Label>
                 <Input
+                  id="deposit-amount"
                   type="number"
+                  inputMode="decimal"
                   value={depositAmount}
                   onChange={(e) => setDepositAmount(e.target.value)}
                   placeholder="Enter deposit amount (NPR)"

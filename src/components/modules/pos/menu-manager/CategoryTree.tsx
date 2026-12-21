@@ -195,7 +195,7 @@ function CategoryFormDialog({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mm-cat-sort" className="text-xs">Sort order</Label>
-              <Input
+              <Input inputMode="numeric"
                 id="mm-cat-sort"
                 type="number"
                 value={form.sortOrder}

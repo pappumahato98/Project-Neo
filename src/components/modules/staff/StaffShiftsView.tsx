@@ -371,7 +371,7 @@ export function StaffShiftsView() {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Break (minutes)</label>
-              <Input type="number" defaultValue="30" />
+              <Input inputMode="numeric" type="number" defaultValue="30" />
             </div>
           </div>
           <DialogFooter>

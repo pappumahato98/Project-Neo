@@ -1266,7 +1266,7 @@ export function InHouseView() {
                 </div>
                 <div className="space-y-1">
                   <Label>Amount (NPR) *</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     placeholder="0"
                     min={0}

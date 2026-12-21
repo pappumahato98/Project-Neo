@@ -229,7 +229,7 @@ export function TrainingView() {
                   </div>
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Max Capacity *</Label>
-                    <Input type="number" min={1} value={formCapacity} onChange={(e) => setFormCapacity(Number(e.target.value))} className="h-8 text-xs" />
+                    <Input inputMode="numeric" type="number" min={1} value={formCapacity} onChange={(e) => setFormCapacity(Number(e.target.value))} className="h-8 text-xs" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">

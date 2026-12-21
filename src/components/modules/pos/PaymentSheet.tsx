@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { AnimatedCheck, FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -117,6 +118,10 @@ export function PaymentSheet({
   const [guestQuery, setGuestQuery] = React.useState('')
   const [settledDrafts, setSettledDrafts] = React.useState<DraftPayment[]>([])
   const [settledBillNo, setSettledBillNo] = React.useState<string | null>(null)
+  // ⑩ Form Validation — submit-time field errors that the live computed
+  // checks cannot cover (empty amount on a zero balance, credit payee)
+  const [amountRequiredError, setAmountRequiredError] = React.useState<string | undefined>(undefined)
+  const [creditNameError, setCreditNameError] = React.useState<string | undefined>(undefined)
 
   // preset guest via ref — the reset effect must only fire on open/close,
   // otherwise resetTicket() (which nulls the terminal guest) would wipe the
@@ -130,6 +135,7 @@ export function PaymentSheet({
       setAmountStr(''); setTenderedStr(''); setCardLast4(''); setAuthCode('')
       setReferenceNo(''); setCustomerName(''); setCustomerPhone(''); setDueDate('')
       setRoomGuest(presetGuestRef.current); setGuestQuery(''); setSettledDrafts([])
+      setAmountRequiredError(undefined); setCreditNameError(undefined)
     }
   }, [open])
 
@@ -174,6 +180,8 @@ export function PaymentSheet({
     setMethod(m)
     setAmountStr(remaining > 0 ? String(remaining) : '')
     setTenderedStr('')
+    setAmountRequiredError(undefined)
+    setCreditNameError(undefined)
     if (m === 'room_charge') setRoomGuest(roomGuest ?? presetGuestRef.current)
   }
 
@@ -183,7 +191,13 @@ export function PaymentSheet({
 
   /** Validate the current form → draft line. Returns null when invalid. */
   function buildDraft(): DraftPayment | null {
-    if (amount <= 0) { toast.error('Enter a payment amount'); return null }
+    // ⑩ Form Validation — client-side misses land INLINE under the field and
+    // jump + shake it (server/business rules below keep their toasts)
+    if (amount <= 0) {
+      setAmountRequiredError('Enter a payment amount')
+      jumpToInvalidFields()
+      return null
+    }
     if (method !== 'room_charge' && amount - remaining > 0.011) {
       toast.error(`Amount exceeds the remaining balance (${fmt(remaining)})`)
       return null
@@ -224,7 +238,11 @@ export function PaymentSheet({
       draft.provider = provider
       if (referenceNo) draft.referenceNo = referenceNo
     } else if (method === 'credit') {
-      if (!customerName.trim()) { toast.error('Credit needs a customer / company name'); return null }
+      if (!customerName.trim()) {
+        setCreditNameError('Credit needs a customer / company name')
+        jumpToInvalidFields()
+        return null
+      }
       draft.customerName = customerName.trim()
       if (customerPhone) draft.customerPhone = customerPhone
       if (dueDate) draft.dueDate = dueDate
@@ -422,21 +440,29 @@ export function PaymentSheet({
                     {/* amount input (all methods) */}
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
-                        <Label className="text-xs">
+                        <Label htmlFor="pay-amount" className="text-xs">
                           {method === 'room_charge' ? 'Charge amount (full ticket)' : 'Payment amount'}
                         </Label>
                         <Input
+                          id="pay-amount"
                           type="number"
                           min={0}
                           step="0.01"
+                          inputMode="decimal"
                           value={amountStr}
-                          onChange={(e) => setAmountStr(e.target.value)}
+                          onChange={(e) => {
+                            setAmountStr(e.target.value)
+                            if (amountRequiredError) setAmountRequiredError(undefined)
+                          }}
                           placeholder={String(remaining)}
                           className="h-10 text-base font-semibold tabular-nums"
-                          aria-invalid={!!amountError || undefined}
+                          aria-invalid={!!amountError || !!amountRequiredError || undefined}
+                          aria-describedby={amountError || amountRequiredError ? 'pay-amount-error' : undefined}
                         />
                         {/* ⑨ Form Validation — inline field error */}
-                        {amountError && <FieldError>{amountError}</FieldError>}
+                        {(amountError || amountRequiredError) && (
+                          <FieldError id="pay-amount-error">{amountError || amountRequiredError}</FieldError>
+                        )}
                         {/* quick amount chips — "Half" splits the balance for
                             split settlements on every method (except charge-to-room,
                             which must cover the full ticket) */}
@@ -486,18 +512,21 @@ export function PaymentSheet({
                       <div className="space-y-1.5">
                         {method === 'cash' && (
                           <>
-                            <Label className="text-xs">Cash received (optional)</Label>
+                            <Label htmlFor="pay-cash-tendered" className="text-xs">Cash received (optional)</Label>
                             <Input
+                              id="pay-cash-tendered"
                               type="number"
                               min={0}
+                              inputMode="decimal"
                               value={tenderedStr}
                               onChange={(e) => setTenderedStr(e.target.value)}
                               placeholder="Exact amount…"
                               className="h-10 tabular-nums"
                               aria-invalid={!!tenderedError || undefined}
+                              aria-describedby={tenderedError ? 'pay-cash-tendered-error' : undefined}
                             />
                             {/* ⑨ Form Validation — inline field error */}
-                            {tenderedError && <FieldError>{tenderedError}</FieldError>}
+                            {tenderedError && <FieldError id="pay-cash-tendered-error">{tenderedError}</FieldError>}
                             {Number(tenderedStr) > 0 && (
                               <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
                                 <span className="text-xs text-muted-foreground">Change due</span>
@@ -545,17 +574,37 @@ export function PaymentSheet({
                         {method === 'credit' && (
                           <>
                             <div className="space-y-1">
-                              <Label className="text-[11px] text-muted-foreground">Customer / company *</Label>
-                              <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="e.g. ABC Tours & Travels" className="h-9" />
+                              <Label htmlFor="pay-credit-name" className="text-[11px] text-muted-foreground">Customer / company *</Label>
+                              <Input
+                                id="pay-credit-name"
+                                value={customerName}
+                                onChange={(e) => {
+                                  setCustomerName(e.target.value)
+                                  if (creditNameError) setCreditNameError(undefined)
+                                }}
+                                placeholder="e.g. ABC Tours & Travels"
+                                className="h-9"
+                                aria-invalid={!!creditNameError || undefined}
+                                aria-describedby={creditNameError ? 'pay-credit-name-error' : undefined}
+                              />
+                              {creditNameError && <FieldError id="pay-credit-name-error">{creditNameError}</FieldError>}
                             </div>
                             <div className="grid grid-cols-2 gap-2">
                               <div className="space-y-1">
-                                <Label className="text-[11px] text-muted-foreground">Phone</Label>
-                                <Input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="98…" className="h-9" inputMode="tel" />
+                                <Label htmlFor="pay-credit-phone" className="text-[11px] text-muted-foreground">Phone</Label>
+                                <Input
+                                  id="pay-credit-phone"
+                                  type="tel"
+                                  inputMode="tel"
+                                  value={customerPhone}
+                                  onChange={(e) => setCustomerPhone(e.target.value)}
+                                  placeholder="98…"
+                                  className="h-9"
+                                />
                               </div>
                               <div className="space-y-1">
-                                <Label className="text-[11px] text-muted-foreground">Due date</Label>
-                                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9" />
+                                <Label htmlFor="pay-credit-due" className="text-[11px] text-muted-foreground">Due date</Label>
+                                <Input id="pay-credit-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9" />
                               </div>
                             </div>
                           </>

@@ -878,7 +878,7 @@ export function FolioView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Amount ({preferences.currency}) *</Label>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   placeholder="0"
                   min={0}
@@ -889,7 +889,7 @@ export function FolioView() {
               </div>
               <div className="space-y-1.5">
                 <Label>Quantity</Label>
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={1}
                   value={chargeQty}
@@ -970,7 +970,7 @@ export function FolioView() {
             </div>
             <div className="space-y-1.5">
               <Label>Amount ({preferences.currency}) *</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 placeholder="0"
                 min={0}

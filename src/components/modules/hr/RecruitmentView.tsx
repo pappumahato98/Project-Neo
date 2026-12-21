@@ -321,11 +321,11 @@ export function RecruitmentView() {
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Salary Min (NPR)</Label>
-                    <Input type="number" value={formSalaryMin} onChange={(e) => setFormSalaryMin(e.target.value)} className="h-8 text-xs" placeholder="e.g. 25000" />
+                    <Input inputMode="numeric" type="number" value={formSalaryMin} onChange={(e) => setFormSalaryMin(e.target.value)} className="h-8 text-xs" placeholder="e.g. 25000" />
                   </div>
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Salary Max (NPR)</Label>
-                    <Input type="number" value={formSalaryMax} onChange={(e) => setFormSalaryMax(e.target.value)} className="h-8 text-xs" placeholder="e.g. 40000" />
+                    <Input inputMode="numeric" type="number" value={formSalaryMax} onChange={(e) => setFormSalaryMax(e.target.value)} className="h-8 text-xs" placeholder="e.g. 40000" />
                   </div>
                 </div>
                 <div className="grid gap-1.5">

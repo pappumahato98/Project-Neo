@@ -569,6 +569,7 @@ export function RequisitionsView() {
                       />
                       <Input
                         placeholder="Qty"
+                        inputMode="numeric"
                         value={item.quantity}
                         aria-invalid={(itemsTouched && !!item.name.trim() && !(Number(item.quantity) > 0)) || undefined}
                         onChange={(e) => {

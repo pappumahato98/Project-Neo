@@ -444,7 +444,7 @@ export function CampaignsView() {
             </div>
             <div className="space-y-2">
               <Label>Budget (NPR)</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 placeholder="e.g., 50000"
                 value={createForm.budget}

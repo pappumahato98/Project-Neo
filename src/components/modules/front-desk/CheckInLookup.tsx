@@ -807,7 +807,7 @@ export function CheckInLookup({ onBack, prefillReservationId }: CheckInLookupPro
                         </div>
                         <div className="space-y-1">
                           <Label className="text-xs">Email</Label>
-                          <Input type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} placeholder="guest@email.com" className="h-9 text-sm" />
+                          <Input inputMode="email" type="email" value={guestEmail} onChange={e => setGuestEmail(e.target.value)} placeholder="guest@email.com" className="h-9 text-sm" />
                         </div>
                         <div className="space-y-1">
                           <Label className="text-xs">Phone</Label>

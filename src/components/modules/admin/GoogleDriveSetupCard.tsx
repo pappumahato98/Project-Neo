@@ -7,7 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import { Progress } from '@/components/ui/progress'
 import {
   HardDrive, CheckCircle, XCircle, AlertCircle, Loader2,
@@ -59,6 +62,8 @@ export function GoogleDriveSetupCard() {
   const qc = useQueryClient()
   const [keyJson, setKeyJson] = useState('')
   const [showKey, setShowKey] = useState(false)
+  // Inline validation for the key textarea (shown after a failed submit)
+  const [keyJsonError, setKeyJsonError] = useState('')
   const [activeStep, setActiveStep] = useState(1)
   const [isDragging, setIsDragging] = useState(false)
 
@@ -145,7 +150,8 @@ export function GoogleDriveSetupCard() {
 
   const handleConnect = () => {
     if (!keyJson.trim()) {
-      toast.error('Please paste the JSON key first')
+      setKeyJsonError('Paste the service account JSON key first')
+      jumpToInvalidFields()
       return
     }
     validateMutation.mutate(keyJson.trim())
@@ -312,12 +318,17 @@ export function GoogleDriveSetupCard() {
               className={cn('rounded-lg border-2 border-dashed p-2 transition-colors', isDragging ? 'border-amber-400 bg-amber-100/50' : 'border-muted-foreground/20')}
               onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}
             >
+              <Label htmlFor="gdrive-key-json" className="text-xs font-medium">Service account key (JSON)</Label>
               <Textarea
+                id="gdrive-key-json"
                 placeholder='Drag & drop the JSON file here, or paste content...'
-                className={cn('min-h-[60px] font-mono text-[10px] resize-none border-0 p-0 focus-visible:ring-0', !showKey && keyJson ? 'filter blur-sm' : '')}
+                className={cn('mt-1.5 min-h-[60px] font-mono text-[10px] resize-none border-0 p-0 focus-visible:ring-0', !showKey && keyJson ? 'filter blur-sm' : '')}
                 value={keyJson}
-                onChange={(e) => { setKeyJson(e.target.value) }}
+                onChange={(e) => { setKeyJson(e.target.value); setKeyJsonError('') }}
+                aria-invalid={!!keyJsonError || undefined}
+                aria-describedby={keyJsonError ? 'gdrive-key-json-field-error' : undefined}
               />
+              {keyJsonError && <FieldError id="gdrive-key-json-field-error" className="mt-1">{keyJsonError}</FieldError>}
               {keyJson && (
                 <div className="mt-1 flex items-center justify-between">
                   <Badge variant="outline" className="text-[10px]">{keyJson.length.toLocaleString()} chars</Badge>

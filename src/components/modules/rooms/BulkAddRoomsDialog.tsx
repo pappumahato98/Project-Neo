@@ -13,6 +13,8 @@ import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { Plus, Layers, Loader2, CheckCircle2, XCircle } from 'lucide-react'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 interface BulkAddRoomsDialogProps {
   open: boolean
@@ -43,6 +45,7 @@ export function BulkAddRoomsDialog({
   const [newFloorValue, setNewFloorValue] = useState('')
   const [wing, setWing] = useState('')
   const [status, setStatus] = useState('vacant_clean')
+  const [errors, setErrors] = useState<{ startNumber?: string; typeId?: string; floor?: string }>({})
 
   // Progress state
   const [creating, setCreating] = useState(false)
@@ -75,6 +78,7 @@ export function BulkAddRoomsDialog({
     setNewFloorValue('')
     setWing('')
     setStatus('vacant_clean')
+    setErrors({})
     setProgress(0)
     setResults([])
     setCompleted(false)
@@ -86,6 +90,26 @@ export function BulkAddRoomsDialog({
   }
 
   const handleBulkCreate = async () => {
+    // Per-field validation — errors NEXT TO the field + shake + screen-jump
+    const next: typeof errors = {}
+    const start = parseInt(startNumber)
+    if (!startNumber.trim()) next.startNumber = 'Starting room number is required'
+    else if (isNaN(start) || start < 1) next.startNumber = 'Starting room number must be 1 or higher'
+    if (!typeId) next.typeId = 'Room type is required'
+    if (!isNewFloor && !floor) {
+      next.floor = 'Floor is required'
+    } else if (isNewFloor) {
+      const newFloorNum = parseInt(newFloorValue)
+      if (!newFloorValue.trim() || isNaN(newFloorNum) || newFloorNum < 1) {
+        next.floor = 'Enter a floor number (1 or higher)'
+      }
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
+      return
+    }
+
     if (previewRooms.length === 0 || !typeId || effectiveFloor <= 0) return
 
     setCreating(true)
@@ -142,7 +166,6 @@ export function BulkAddRoomsDialog({
 
   const successCount = results.filter(r => r.success).length
   const failCount = results.filter(r => !r.success).length
-  const isValid = previewRooms.length > 0 && typeId && effectiveFloor > 0
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -161,20 +184,30 @@ export function BulkAddRoomsDialog({
           {/* Starting room number + count */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Starting Room Number *</Label>
+              <Label htmlFor="bulk-start-number">Starting Room Number *</Label>
               <Input
+                id="bulk-start-number"
                 placeholder="e.g., 101"
                 value={startNumber}
-                onChange={(e) => setStartNumber(e.target.value)}
+                onChange={(e) => {
+                  setStartNumber(e.target.value)
+                  if (errors.startNumber) setErrors(prev => ({ ...prev, startNumber: undefined }))
+                }}
+                inputMode="numeric"
+                aria-invalid={errors.startNumber ? true : undefined}
+                aria-describedby={errors.startNumber ? 'bulk-start-number-field-error' : undefined}
                 disabled={creating}
               />
+              {errors.startNumber && <FieldError id="bulk-start-number-field-error">{errors.startNumber}</FieldError>}
             </div>
             <div className="space-y-2">
-              <Label>Number of Rooms *</Label>
+              <Label htmlFor="bulk-count">Number of Rooms *</Label>
               <Input
+                id="bulk-count"
                 type="number"
                 min={1}
                 max={50}
+                inputMode="numeric"
                 value={count}
                 onChange={(e) => setCount(Math.min(50, Math.max(1, parseInt(e.target.value) || 1)))}
                 disabled={creating}
@@ -184,9 +217,20 @@ export function BulkAddRoomsDialog({
 
           {/* Room Type */}
           <div className="space-y-2">
-            <Label>Room Type *</Label>
-            <Select value={typeId} onValueChange={setTypeId} disabled={creating}>
-              <SelectTrigger>
+            <Label htmlFor="bulk-type">Room Type *</Label>
+            <Select
+              value={typeId}
+              onValueChange={(v) => {
+                setTypeId(v)
+                if (errors.typeId) setErrors(prev => ({ ...prev, typeId: undefined }))
+              }}
+              disabled={creating}
+            >
+              <SelectTrigger
+                id="bulk-type"
+                aria-invalid={errors.typeId ? true : undefined}
+                aria-describedby={errors.typeId ? 'bulk-type-field-error' : undefined}
+              >
                 <SelectValue placeholder="Select room type" />
               </SelectTrigger>
               <SelectContent>
@@ -197,11 +241,12 @@ export function BulkAddRoomsDialog({
                 ))}
               </SelectContent>
             </Select>
+            {errors.typeId && <FieldError id="bulk-type-field-error">{errors.typeId}</FieldError>}
           </div>
 
           {/* Floor selection */}
           <div className="space-y-2">
-            <Label>Floor *</Label>
+            <Label htmlFor={isNewFloor ? 'bulk-new-floor' : 'bulk-floor'}>Floor *</Label>
             {!isNewFloor ? (
               <Select
                 value={floor}
@@ -212,10 +257,15 @@ export function BulkAddRoomsDialog({
                   } else {
                     setFloor(v)
                   }
+                  if (errors.floor) setErrors(prev => ({ ...prev, floor: undefined }))
                 }}
                 disabled={creating}
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  id="bulk-floor"
+                  aria-invalid={errors.floor ? true : undefined}
+                  aria-describedby={errors.floor ? 'bulk-floor-field-error' : undefined}
+                >
                   <SelectValue placeholder="Select floor" />
                 </SelectTrigger>
                 <SelectContent>
@@ -236,11 +286,18 @@ export function BulkAddRoomsDialog({
             ) : (
               <div className="flex items-center gap-2">
                 <Input
+                  id="bulk-new-floor"
                   type="number"
                   min={1}
                   placeholder="New floor number"
                   value={newFloorValue}
-                  onChange={(e) => setNewFloorValue(e.target.value)}
+                  onChange={(e) => {
+                    setNewFloorValue(e.target.value)
+                    if (errors.floor) setErrors(prev => ({ ...prev, floor: undefined }))
+                  }}
+                  inputMode="numeric"
+                  aria-invalid={errors.floor ? true : undefined}
+                  aria-describedby={errors.floor ? 'bulk-floor-field-error' : undefined}
                   disabled={creating}
                   className="flex-1"
                 />
@@ -251,6 +308,7 @@ export function BulkAddRoomsDialog({
                   onClick={() => {
                     setIsNewFloor(false)
                     setNewFloorValue('')
+                    if (errors.floor) setErrors(prev => ({ ...prev, floor: undefined }))
                   }}
                   disabled={creating}
                 >
@@ -258,13 +316,15 @@ export function BulkAddRoomsDialog({
                 </Button>
               </div>
             )}
+            {errors.floor && <FieldError id="bulk-floor-field-error">{errors.floor}</FieldError>}
           </div>
 
           {/* Wing + Status */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Wing</Label>
+              <Label htmlFor="bulk-wing">Wing</Label>
               <Input
+                id="bulk-wing"
                 placeholder="e.g., East"
                 value={wing}
                 onChange={(e) => setWing(e.target.value)}
@@ -272,9 +332,9 @@ export function BulkAddRoomsDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label>Initial Status</Label>
+              <Label htmlFor="bulk-status">Initial Status</Label>
               <Select value={status} onValueChange={setStatus} disabled={creating}>
-                <SelectTrigger>
+                <SelectTrigger id="bulk-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -363,7 +423,7 @@ export function BulkAddRoomsDialog({
           {!completed && (
             <Button
               onClick={handleBulkCreate}
-              disabled={creating || !isValid}
+              disabled={creating}
               className="bg-teal-600 hover:bg-teal-700 text-white"
             >
               {creating ? (

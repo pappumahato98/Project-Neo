@@ -17,6 +17,8 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Add Room Dialog ─────────────────────────────────────────
 interface AddRoomDialogProps {
@@ -39,6 +41,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
     accessibility: false,
     notes: '',
   })
+  const [errors, setErrors] = useState<{ number?: string; typeId?: string }>({})
 
   // Fetch room types for the select dropdown
   const { data: roomsData } = useQuery({
@@ -70,6 +73,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       toast.success(`Room ${form.number} created successfully`)
+      setErrors({})
       setForm({
         number: '',
         typeId: '',
@@ -89,8 +93,12 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.number || !form.typeId) {
-      toast.error('Room number and type are required')
+    const next: typeof errors = {}
+    if (!form.number.trim()) next.number = 'Room number is required'
+    if (!form.typeId) next.typeId = 'Room type is required'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     createRoomMutation.mutate(form)
@@ -113,7 +121,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-4">
             {/* Room Number */}
@@ -122,10 +130,16 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
               <Input
                 id="roomNumber"
                 value={form.number}
-                onChange={(e) => updateForm('number', e.target.value)}
+                onChange={(e) => {
+                  updateForm('number', e.target.value)
+                  if (errors.number) setErrors(prev => ({ ...prev, number: undefined }))
+                }}
                 placeholder="e.g., 101, 201A"
+                aria-invalid={errors.number ? true : undefined}
+                aria-describedby={errors.number ? 'roomNumber-field-error' : undefined}
                 required
               />
+              {errors.number && <FieldError id="roomNumber-field-error">{errors.number}</FieldError>}
             </div>
 
             {/* Floor */}
@@ -148,8 +162,15 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
             {/* Room Type */}
             <div className="space-y-2">
               <Label htmlFor="roomType">Room Type *</Label>
-              <Select value={form.typeId} onValueChange={(v) => updateForm('typeId', v)}>
-                <SelectTrigger>
+              <Select value={form.typeId} onValueChange={(v) => {
+                updateForm('typeId', v)
+                if (errors.typeId) setErrors(prev => ({ ...prev, typeId: undefined }))
+              }}>
+                <SelectTrigger
+                  id="roomType"
+                  aria-invalid={errors.typeId ? true : undefined}
+                  aria-describedby={errors.typeId ? 'roomType-field-error' : undefined}
+                >
                   <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -160,6 +181,7 @@ export function AddRoomDialog({ open, onOpenChange }: AddRoomDialogProps) {
                   ))}
                 </SelectContent>
               </Select>
+              {errors.typeId && <FieldError id="roomType-field-error">{errors.typeId}</FieldError>}
             </div>
 
             {/* Status */}
@@ -296,6 +318,7 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
     view: '',
     selectedAmenities: [] as string[],
   })
+  const [errors, setErrors] = useState<{ name?: string; code?: string }>({})
 
   const createRoomTypeMutation = useMutation({
     mutationFn: async (data: typeof form) => {
@@ -319,6 +342,7 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
       queryClient.invalidateQueries({ queryKey: ['rooms', pid] })
       queryClient.invalidateQueries({ queryKey: ['room-types', pid] })
       toast.success(`Room type "${form.name}" created successfully`)
+      setErrors({})
       setForm({
         name: '',
         code: '',
@@ -339,8 +363,12 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.name || !form.code) {
-      toast.error('Name and code are required')
+    const next: typeof errors = {}
+    if (!form.name.trim()) next.name = 'Type name is required'
+    if (!form.code.trim()) next.code = 'Code is required'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     createRoomTypeMutation.mutate(form)
@@ -372,7 +400,7 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-4">
             {/* Name */}
@@ -381,10 +409,16 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
               <Input
                 id="rtName"
                 value={form.name}
-                onChange={(e) => updateForm('name', e.target.value)}
+                onChange={(e) => {
+                  updateForm('name', e.target.value)
+                  if (errors.name) setErrors(prev => ({ ...prev, name: undefined }))
+                }}
                 placeholder="e.g., Deluxe Twin"
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? 'rtName-field-error' : undefined}
                 required
               />
+              {errors.name && <FieldError id="rtName-field-error">{errors.name}</FieldError>}
             </div>
 
             {/* Code */}
@@ -393,11 +427,17 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
               <Input
                 id="rtCode"
                 value={form.code}
-                onChange={(e) => updateForm('code', e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  updateForm('code', e.target.value.toUpperCase())
+                  if (errors.code) setErrors(prev => ({ ...prev, code: undefined }))
+                }}
                 placeholder="e.g., DLT"
+                aria-invalid={errors.code ? true : undefined}
+                aria-describedby={errors.code ? 'rtCode-field-error' : undefined}
                 required
                 maxLength={5}
               />
+              {errors.code && <FieldError id="rtCode-field-error">{errors.code}</FieldError>}
             </div>
           </div>
 
@@ -475,6 +515,7 @@ export function AddRoomTypeDialog({ open, onOpenChange }: AddRoomTypeDialogProps
                 value={form.areaSqFt}
                 onChange={(e) => updateForm('areaSqFt', e.target.value)}
                 placeholder="e.g., 350"
+                inputMode="numeric"
               />
             </div>
 

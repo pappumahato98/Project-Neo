@@ -1411,7 +1411,7 @@ export function FixedAssetsView() {
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Purchase Cost (NPR) *</Label>
-                <Input className="h-8 text-xs" type="number" value={formPurchaseCost} onChange={e => setFormPurchaseCost(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={formPurchaseCost} onChange={e => setFormPurchaseCost(e.target.value)} placeholder="0" />
               </div>
             </div>
 
@@ -1419,11 +1419,11 @@ export function FixedAssetsView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Salvage Value (NPR)</Label>
-                <Input className="h-8 text-xs" type="number" value={formSalvageValue} onChange={e => setFormSalvageValue(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={formSalvageValue} onChange={e => setFormSalvageValue(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Useful Life (years) *</Label>
-                <Input className="h-8 text-xs" type="number" min="1" value={formUsefulLife} onChange={e => setFormUsefulLife(e.target.value)} placeholder="5" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" min="1" value={formUsefulLife} onChange={e => setFormUsefulLife(e.target.value)} placeholder="5" />
               </div>
             </div>
 
@@ -1574,7 +1574,7 @@ export function FixedAssetsView() {
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Disposal Value (NPR) *</Label>
-                <Input className="h-8 text-xs" type="number" value={disposalValue} onChange={e => setDisposalValue(e.target.value)} placeholder="Sale proceeds" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={disposalValue} onChange={e => setDisposalValue(e.target.value)} placeholder="Sale proceeds" />
               </div>
             </div>
 
@@ -1793,7 +1793,7 @@ export function FixedAssetsView() {
               <div className="rounded-md border border-orange-200 dark:border-orange-900 bg-orange-50/60 dark:bg-orange-950/20 p-2 space-y-2">
                 <div className="grid gap-1.5">
                   <Label className="text-xs">Impairment / Write-down (NPR)</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     className="h-8 text-xs"
                     type="number"
                     min="0"

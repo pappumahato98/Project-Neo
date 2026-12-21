@@ -795,7 +795,7 @@ export function CheckInPage() {
                       </div>
                       <div className="space-y-1.5">
                         <Label>Email</Label>
-                        <Input
+                        <Input inputMode="email"
                           type="email"
                           placeholder="guest@email.com"
                           value={walkInGuest.email}
@@ -1075,7 +1075,7 @@ export function CheckInPage() {
                       <Label>Room Rate (per night)</Label>
                       <div className="relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">NPR</span>
-                        <Input
+                        <Input inputMode="numeric"
                           type="number"
                           min={0}
                           value={roomRate || ''}
@@ -1366,7 +1366,7 @@ export function CheckInPage() {
                     <Label>Advance Amount</Label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">NPR</span>
-                      <Input
+                      <Input inputMode="numeric"
                         type="number"
                         min={0}
                         placeholder="0"

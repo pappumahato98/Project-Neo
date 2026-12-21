@@ -1251,7 +1251,7 @@ export function JournalView() {
                           </TableCell>
                           {/* Debit — Correction 3: keyboard handler */}
                           <TableCell className="p-1.5">
-                            <Input
+                            <Input inputMode="numeric"
                               type="number"
                               min="0"
                               step="0.01"
@@ -1264,7 +1264,7 @@ export function JournalView() {
                           </TableCell>
                           {/* Credit — Correction 3: keyboard handler */}
                           <TableCell className="p-1.5">
-                            <Input
+                            <Input inputMode="numeric"
                               type="number"
                               min="0"
                               step="0.01"

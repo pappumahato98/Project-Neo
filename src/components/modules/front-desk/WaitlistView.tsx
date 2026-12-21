@@ -558,11 +558,11 @@ export function WaitlistView() {
             <div className="grid grid-cols-3 gap-3">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Adults</Label>
-                <Input type="number" min={1} max={10} value={formAdults} onChange={(e) => setFormAdults(parseInt(e.target.value) || 1)} className="h-8 text-sm" />
+                <Input inputMode="numeric" type="number" min={1} max={10} value={formAdults} onChange={(e) => setFormAdults(parseInt(e.target.value) || 1)} className="h-8 text-sm" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Children</Label>
-                <Input type="number" min={0} max={10} value={formChildren} onChange={(e) => setFormChildren(parseInt(e.target.value) || 0)} className="h-8 text-sm" />
+                <Input inputMode="numeric" type="number" min={0} max={10} value={formChildren} onChange={(e) => setFormChildren(parseInt(e.target.value) || 0)} className="h-8 text-sm" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Priority</Label>
@@ -635,11 +635,11 @@ export function WaitlistView() {
             <div className="grid grid-cols-3 gap-3">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Adults</Label>
-                <Input type="number" min={1} max={10} value={formAdults} onChange={(e) => setFormAdults(parseInt(e.target.value) || 1)} className="h-8 text-sm" />
+                <Input inputMode="numeric" type="number" min={1} max={10} value={formAdults} onChange={(e) => setFormAdults(parseInt(e.target.value) || 1)} className="h-8 text-sm" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Children</Label>
-                <Input type="number" min={0} max={10} value={formChildren} onChange={(e) => setFormChildren(parseInt(e.target.value) || 0)} className="h-8 text-sm" />
+                <Input inputMode="numeric" type="number" min={0} max={10} value={formChildren} onChange={(e) => setFormChildren(parseInt(e.target.value) || 0)} className="h-8 text-sm" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Priority</Label>

@@ -119,6 +119,8 @@ import {
 import {
   LoadingState, ErrorState, NoResultsState,
 } from '@/components/shared/states'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   useTerminalData, usePosAction, useSettingsAction, cartTotals, cartLineKey, fmt, fmtTime, elapsedMinutes,
   ORDER_TYPE_LABEL,
@@ -168,6 +170,15 @@ function sanitizePanVat(raw: string): string {
 }
 
 const isValidPanVat = (v: string): boolean => /^\d{6,12}$/.test(v.trim())
+
+/** ⑩ Form Validation — error-element ids for the Customer Info fields
+ *  (wired to the input's aria-describedby; unique across the terminal). */
+const CUST_FIELD_ERROR_IDS: Record<string, string> = {
+  name: 'pos-customer-name-error',
+  phone: 'pos-customer-phone-error',
+  address: 'pos-customer-address-error',
+  panVat: 'pos-customer-panvat-error',
+}
 
 const OUTLET_ICONS: Record<string, React.ElementType> = {
   restaurant: UtensilsCrossed,
@@ -768,6 +779,9 @@ export function TerminalView({
   //    their keystrokes land straight in the draft that travels with the
   //    create_order payload, so every field reacts live. ──
   const [custBuffer, setCustBuffer] = React.useState<Record<string, string>>({})
+  // ⑩ Form Validation — inline per-field errors for the Customer Info tab
+  // (name / phone / address); cleared per field as the cashier types
+  const [custErrors, setCustErrors] = React.useState<Partial<Record<string, string>>>({})
   // reset the buffer when the underlying ticket changes — React's
   // "adjust state during rendering" pattern (no effect needed)
   const custStamp = activeOrderId ?? 'draft'
@@ -775,6 +789,7 @@ export function TerminalView({
   if (custStampApplied !== custStamp) {
     setCustStampApplied(custStamp)
     setCustBuffer({})
+    setCustErrors({})
   }
   // ── buffered qty edits on a PUNCHED ticket's lines — committed with the
   //    "Update Order" button (user request: modifications surface Update
@@ -1135,6 +1150,13 @@ export function TerminalView({
   // discount — the Amount (Rs) box is the source of truth; the % box derives
   // from it and vice versa (user request: discount by Amount & %)
   const discountAmount = round2(Math.min(discountAmt, baseSubtotal))
+  // ⑩ Form Validation — the discount boxes validate inline: % must be
+  // 0–100 and the amount ≥ 0. Out-of-range edits are HELD (the old silent
+  // clamping is gone) so the error can point at the exact box; the punch /
+  // update guards below block sending while either is set.
+  const discountPctError =
+    discountPct < 0 || discountPct > 100 ? 'Discount % must be between 0 and 100' : undefined
+  const discountAmtError = discountAmt < 0 ? 'Discount amount cannot be negative' : undefined
   // cart preview WITHOUT discount — the mock's totals rows compose the
   // whole ticket (server side + cart side) instead
   const totals = cartTotals(cart, 0, settings)
@@ -1587,6 +1609,21 @@ export function TerminalView({
     ? (cart.length > 0 ? 'punch' : null)
     : (pendingOrderChanges || pendingCustomerChanges) ? 'update' : 'confirm'
 
+  /** take-away punch guard → the CUSTOMER-side misses as inline field
+   *  errors (form-UX overhaul): marks name / phone / address and reports
+   *  whether anything was marked, so the caller can jump + shake. */
+  function markMissingCustomerFields(): boolean {
+    const next: Partial<Record<string, string>> = {}
+    if (orderType === 'take_away') {
+      if (!ticketCustomerName) next.name = 'Customer name is required for take-away'
+      if (!isValidPhone(ticketPhone)) next.phone = 'Enter a 9–10 digit number — or start with + for international.'
+      if (!ticketAddress) next.address = 'Delivery address is required'
+    }
+    if (Object.keys(next).length === 0) return false
+    setCustErrors(next)
+    return true
+  }
+
   /** Shared punch core — used by the cart's Send button AND the Open Order
    *  manual-item popup. `items` may reference menu items (menuItemId, with
    *  the line's chosen modifiers) or carry ad-hoc rows (name/price/taxRate)
@@ -1598,6 +1635,13 @@ export function TerminalView({
     if (!outlet || items.length === 0) return
     if (missingFields.length > 0) {
       toast.error(`Cannot punch yet — add: ${missingFields.join(', ')}`, { duration: 5000 })
+      if (markMissingCustomerFields()) jumpToInvalidFields()
+      return
+    }
+    if (discountPctError || discountAmtError) {
+      if (!totalsOpen) setTotalsOpen(true)
+      toast.error('Fix the discount before sending', { duration: 4000 })
+      requestAnimationFrame(() => jumpToInvalidFields())
       return
     }
     const payload: Record<string, unknown> = {
@@ -1686,6 +1730,13 @@ export function TerminalView({
     if (!activeOrder) return
     if (cart.length > 0 && missingFields.length > 0) {
       toast.error(`Cannot update yet — add: ${missingFields.join(', ')}`, { duration: 5000 })
+      if (markMissingCustomerFields()) jumpToInvalidFields()
+      return
+    }
+    if (discountPctError || discountAmtError) {
+      if (!totalsOpen) setTotalsOpen(true)
+      toast.error('Fix the discount before sending', { duration: 4000 })
+      requestAnimationFrame(() => jumpToInvalidFields())
       return
     }
     const items = cart.map((l) => (
@@ -1828,18 +1879,19 @@ export function TerminalView({
     }
   }
 
-  /** % box edited — derive the amount from the current subtotal. */
+  /** % box edited — derive the amount from the current subtotal. An
+   *  out-of-range value is HELD with an inline error (⑩ form validation)
+   * instead of silently clamped; the punch / update guards block while
+   * the error is up, and the amount stays capped at the subtotal. */
   function changeDiscountPct(v: number) {
-    const pct = Math.min(100, Math.max(0, v))
-    setDiscountPct(pct)
-    setDiscountAmt(round2(baseSubtotal * pct / 100))
+    setDiscountPct(v)
+    setDiscountAmt(round2(baseSubtotal * v / 100))
   }
 
   /** Amount box edited — derive the percent from the current subtotal. */
   function changeDiscountAmt(v: number) {
-    const amt = Math.max(0, v)
-    setDiscountAmt(amt)
-    setDiscountPct(baseSubtotal > 0 ? round2(amt / baseSubtotal * 100) : 0)
+    setDiscountAmt(v)
+    setDiscountPct(baseSubtotal > 0 ? round2(v / baseSubtotal * 100) : 0)
   }
 
   // ── ticket operations ──
@@ -2332,6 +2384,10 @@ export function TerminalView({
    * keystroke locally — the "Update Details" button at the tab's bottom
    * commits the whole buffer in one update_guest call (user request: no
    * more silent blur-saves).
+   *
+   * ⑩ Form Validation — the returned props also carry the field's inline
+   * error wiring (aria-invalid + aria-describedby) and clear that error on
+   * the first keystroke after a failed save.
    */
   function custFieldProps(
     field: string,
@@ -2339,20 +2395,33 @@ export function TerminalView({
     commit: (v: string) => void,
     sanitize?: (v: string) => string,
   ) {
+    const clearFieldError = () => {
+      if (custErrors[field]) setCustErrors((prev) => ({ ...prev, [field]: undefined }))
+    }
+    const invalid = custErrors[field] ? true : undefined
+    const describedBy = custErrors[field] ? CUST_FIELD_ERROR_IDS[field] : undefined
     if (!activeOrder) {
       return {
         value: sourceValue,
-        onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-          commit(sanitize ? sanitize(e.target.value) : e.target.value),
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+          clearFieldError()
+          commit(sanitize ? sanitize(e.target.value) : e.target.value)
+        },
+        'aria-invalid': invalid,
+        'aria-describedby': describedBy,
       }
     }
     return {
       value: custBuffer[field] ?? sourceValue,
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        clearFieldError()
         setCustBuffer((b) => ({
           ...b,
           [field]: sanitize ? sanitize(e.target.value) : e.target.value,
-        })),
+        }))
+      },
+      'aria-invalid': invalid,
+      'aria-describedby': describedBy,
     }
   }
 
@@ -2360,6 +2429,21 @@ export function TerminalView({
    *  saved ticket in ONE update_guest mutation (user request). */
   function updateCustomerDetails() {
     if (!activeOrder) return
+    // ⑩ Form Validation — the buffered edits are validated INLINE first
+    // (phone must be digits, a typed name cannot be blank); a failed save
+    // shakes + jumps to the field instead of toasting
+    const next: Partial<Record<string, string>> = {}
+    const nameShown = custBuffer.name ?? activeOrder.guestName ?? ''
+    const phoneShown = custBuffer.phone ?? activeOrder.guestPhone ?? ''
+    if (nameShown.length > 0 && nameShown.trim() === '') next.name = 'Customer name cannot be blank'
+    if (phoneShown && !isValidPhone(phoneShown)) {
+      next.phone = 'Enter a 9–10 digit number — or start with + for international.'
+    }
+    setCustErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
+      return
+    }
     const patch: Record<string, string | number | null> = {}
     const nameV = custBuffer.name
     if (nameV !== undefined && nameV !== (activeOrder.guestName ?? '')) patch.guestName = nameV.trim() || null
@@ -2380,6 +2464,7 @@ export function TerminalView({
         onSuccess: () => {
           toast.success('Customer details updated')
           setCustBuffer({})
+          setCustErrors({})
         },
         onError: (e: Error) => toast.error(e.message || 'Could not update customer details'),
       },
@@ -3895,9 +3980,14 @@ export function TerminalView({
                         value={nameField.value}
                         onChange={nameField.onChange}
                         onPick={applyCrmProfile}
+                        invalid={!!custErrors.name}
+                        ariaDescribedBy={custErrors.name ? CUST_FIELD_ERROR_IDS.name : undefined}
                       />
                     )
                   })()}
+                  {custErrors.name && (
+                    <FieldError id={CUST_FIELD_ERROR_IDS.name}>{custErrors.name}</FieldError>
+                  )}
                 </div>
 
                 {/* Phone — 9–10 digits, or "+" for international (no limit);
@@ -3926,6 +4016,11 @@ export function TerminalView({
                     const shown = activeOrder
                       ? custBuffer.phone ?? activeOrder.guestPhone ?? ''
                       : preGuestDetails?.guestPhone ?? ''
+                    if (custErrors.phone) {
+                      return (
+                        <FieldError id={CUST_FIELD_ERROR_IDS.phone}>{custErrors.phone}</FieldError>
+                      )
+                    }
                     return shown && !isValidPhone(shown) ? (
                       <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
                         Enter a 9–10 digit number — or start with + for international.
@@ -3952,6 +4047,9 @@ export function TerminalView({
                         (v) => setCustomerAddress(v))}
                     />
                   </div>
+                  {custErrors.address && (
+                    <FieldError id={CUST_FIELD_ERROR_IDS.address}>{custErrors.address}</FieldError>
+                  )}
                 </div>
 
                 {/* Pan/Vat No. — numeric, 6+ digits (after Address — user
@@ -4934,10 +5032,13 @@ export function TerminalView({
                       <input
                         type="number"
                         min={0}
+                        inputMode="decimal"
                         value={discountAmt || ''}
-                        onChange={(e) => changeDiscountAmt(Math.max(0, Number(e.target.value) || 0))}
+                        onChange={(e) => changeDiscountAmt(Number(e.target.value) || 0)}
                         placeholder="0"
                         aria-label="Discount amount"
+                        aria-invalid={discountAmtError ? true : undefined}
+                        aria-describedby={discountAmtError ? 'pos-discount-amt-error' : undefined}
                         className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
                       />
                     </span>
@@ -4946,10 +5047,13 @@ export function TerminalView({
                         type="number"
                         min={0}
                         max={100}
+                        inputMode="decimal"
                         value={discountPct || ''}
                         onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
                         placeholder="0"
                         aria-label="Discount percent"
+                        aria-invalid={discountPctError ? true : undefined}
+                        aria-describedby={discountPctError ? 'pos-discount-pct-error' : undefined}
                         className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
                       />
                       <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
@@ -4960,6 +5064,17 @@ export function TerminalView({
                       </span>
                     )}
                   </div>
+                  {/* ⑩ Form Validation — inline errors under the discount boxes */}
+                  {(discountAmtError || discountPctError) && (
+                    <div className="space-y-1 pb-1 pl-6">
+                      {discountAmtError && (
+                        <FieldError id="pos-discount-amt-error">{discountAmtError}</FieldError>
+                      )}
+                      {discountPctError && (
+                        <FieldError id="pos-discount-pct-error">{discountPctError}</FieldError>
+                      )}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between py-px">
                     <span className="text-muted-foreground">
                       VAT ({vatRate}%)
@@ -6007,12 +6122,12 @@ function MenuManagerDialog({
         <div className="grid grid-cols-[1fr_90px_70px_auto] gap-1.5">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Item name" className="h-8 text-xs" />
           <Input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" className="h-8 text-xs" />
-          <Input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" type="number" className="h-8 text-xs" />
+          <Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" type="number" className="h-8 text-xs" />
           <Button size="sm" className="h-8 gap-1 text-xs" onClick={addItem} disabled={saving}>
             {saving ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />} Add
           </Button>
         </div>
-        <p className="text-[10px] text-muted-foreground">VAT rate: {taxRate}% · <input
+        <p className="text-[10px] text-muted-foreground">VAT rate: {taxRate}% · <input inputMode="numeric"
           type="number" value={taxRate} onChange={(e) => setTaxRate(e.target.value)}
           className="w-12 rounded border border-border bg-transparent px-1 text-[10px]"
         /></p>
@@ -6658,7 +6773,7 @@ function ReservationDetailDialog({
                 <Label className="text-xs" htmlFor="banquet-pax">
                   Expected pax <span className="text-rose-500">*</span>
                 </Label>
-                <Input
+                <Input inputMode="numeric"
                   id="banquet-pax"
                   type="number"
                   min={1}
@@ -6742,7 +6857,7 @@ function ReservationDetailDialog({
                 <Label className="text-xs" htmlFor="resv-edit-party">
                   Party size <span className="text-rose-500">*</span>
                 </Label>
-                <Input
+                <Input inputMode="numeric"
                   id="resv-edit-party"
                   type="number"
                   min={1}
@@ -7227,6 +7342,7 @@ function TableLayoutForm({
   const [number, setNumber] = React.useState('')
   const [seats, setSeats] = React.useState('4')
   const [zone, setZone] = React.useState('')
+  const [numErr, setNumErr] = React.useState<string>()
 
   // group tables by zone — unzoned first ("Main Hall" label), then A→Z
   const zones = React.useMemo(() => {
@@ -7244,7 +7360,12 @@ function TableLayoutForm({
 
   function add() {
     const n = Number(number)
-    if (!Number.isInteger(n) || n < 1) return
+    if (!Number.isInteger(n) || n < 1) {
+      setNumErr('Enter a table number (1 or higher)')
+      jumpToInvalidFields()
+      return
+    }
+    setNumErr(undefined)
     const s = Math.max(1, Math.floor(Number(seats) || 4))
     onAddTable({ number: n, seats: s, zone: zone.trim() || null })
     setNumber(''); setSeats('4'); setZone('')
@@ -7282,13 +7403,16 @@ function TableLayoutForm({
       </DialogHeader>
 
       {/* add-table inline form */}
+      <div className="space-y-1">
       <div className="grid grid-cols-[70px_60px_1fr_auto] gap-1.5">
         <Input
           value={number}
-          onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))}
+          onChange={(e) => { setNumber(e.target.value.replace(/\D/g, '')); if (numErr) setNumErr(undefined) }}
           placeholder="No."
           inputMode="numeric"
           aria-label="Table number"
+          aria-invalid={numErr ? true : undefined}
+          aria-describedby={numErr ? 'layout-quick-number-error' : undefined}
           className="h-8 text-xs"
         />
         <Input
@@ -7306,9 +7430,11 @@ function TableLayoutForm({
           aria-label="Zone"
           className="h-8 text-xs"
         />
-        <Button size="sm" className="h-8 gap-1 text-xs" onClick={add} disabled={busy || !number}>
+        <Button size="sm" className="h-8 gap-1 text-xs" onClick={add} disabled={busy}>
           {busy ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3" />} Add
         </Button>
+      </div>
+      {numErr && <FieldError id="layout-quick-number-error">{numErr}</FieldError>}
       </div>
 
       {/* zones */}
@@ -7665,11 +7791,16 @@ function CrmNameAutocomplete({
   value,
   onChange,
   onPick,
+  invalid,
+  ariaDescribedBy,
 }: {
   inputId: string
   value: string
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   onPick: (g: GuestProfileInput) => void
+  /** ⑩ Form Validation — inline error wiring on the inner input */
+  invalid?: boolean
+  ariaDescribedBy?: string
 }) {
   const [focused, setFocused] = React.useState(false)
   const [debounced, setDebounced] = React.useState('')
@@ -7710,6 +7841,8 @@ function CrmNameAutocomplete({
         onFocus={() => { setFocused(true); setHiddenFor(null) }}
         onBlur={() => setFocused(false)}
         onKeyDown={(e) => { if (e.key === 'Escape') setHiddenFor(value) }}
+        aria-invalid={invalid || undefined}
+        aria-describedby={ariaDescribedBy}
       />
       {show && (
         <div

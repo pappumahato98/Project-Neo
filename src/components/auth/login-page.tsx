@@ -34,6 +34,11 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from '@/components/ui/input-otp'
 import { AvatarPicker } from '@/components/shared/avatar-picker'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
+
+// Shared email shape (kept in sync with the API's validator)
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 const LOGIN_TIMEOUT_MS = 15_000
 const LOCKOUT_STORAGE_KEY = 'pms_auth_lockout'
@@ -168,6 +173,8 @@ export function LoginPage() {
   // Sign In
   const [email, setEmail] = React.useState('')
   const [password, setPassword] = React.useState('')
+  // per-field errors (user request: error NEXT TO the field, shake + screen-jump)
+  const [signInFieldErrors, setSignInFieldErrors] = React.useState<{ email?: string; password?: string }>({})
   const [showPassword, setShowPassword] = React.useState(false)
 
   // Sign Up
@@ -176,6 +183,9 @@ export function LoginPage() {
   const [signUpEmail, setSignUpEmail] = React.useState('')
   const [signUpPassword, setSignUpPassword] = React.useState('')
   const [confirmPassword, setConfirmPassword] = React.useState('')
+  const [signUpFieldErrors, setSignUpFieldErrors] = React.useState<{
+    firstName?: string; lastName?: string; signUpEmail?: string; signUpPassword?: string; confirmPassword?: string
+  }>({})
   const [showSignUpPassword, setShowSignUpPassword] = React.useState(false)
   const [signUpSuccess, setSignUpSuccess] = React.useState(false)
   const [selectedGender, setSelectedGender] = React.useState<'male' | 'female'>('male')
@@ -183,6 +193,7 @@ export function LoginPage() {
 
   // Forgot Password
   const [forgotEmail, setForgotEmail] = React.useState('')
+  const [forgotFieldError, setForgotFieldError] = React.useState<string>()
   const [forgotLoading, setForgotLoading] = React.useState(false)
   const [forgotSuccess, setForgotSuccess] = React.useState(false)
   const [forgotError, setForgotError] = React.useState('')
@@ -191,6 +202,7 @@ export function LoginPage() {
   const [resetToken, setResetToken] = React.useState('')
   const [newPassword, setNewPassword] = React.useState('')
   const [confirmNewPassword, setConfirmNewPassword] = React.useState('')
+  const [resetFieldErrors, setResetFieldErrors] = React.useState<{ newPassword?: string; confirmNewPassword?: string }>({})
   const [showNewPassword, setShowNewPassword] = React.useState(false)
   const [resetLoading, setResetLoading] = React.useState(false)
   const [resetSuccess, setResetSuccess] = React.useState(false)
@@ -408,8 +420,16 @@ export function LoginPage() {
     const sanitizedEmail = email.trim().slice(0, 254)
     const sanitizedPassword = password.slice(0, 128)
 
-    if (!sanitizedEmail) { setError('Please enter your email'); return }
-    if (!sanitizedPassword) { setError('Please enter your password'); return }
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const fieldErrors: { email?: string; password?: string } = {}
+    if (!sanitizedEmail) fieldErrors.email = 'Please enter your email'
+    else if (!EMAIL_RE.test(sanitizedEmail)) fieldErrors.email = 'Enter a valid email address'
+    if (!sanitizedPassword) fieldErrors.password = 'Please enter your password'
+    setSignInFieldErrors(fieldErrors)
+    if (Object.keys(fieldErrors).length > 0) {
+      jumpToInvalidFields()
+      return
+    }
 
     if (failedAttempts >= 10) {
       const lockUntil = Date.now() + 5 * 60 * 1000
@@ -599,23 +619,22 @@ export function LoginPage() {
     e.preventDefault()
     setError('')
 
-    if (!firstName.trim() || !lastName.trim()) {
-      setError('First name and last name are required')
-      return
-    }
     const cleanSignUpEmail = signUpEmail.trim().slice(0, 254)
     const cleanSignUpPassword = signUpPassword.slice(0, 128)
 
-    if (!cleanSignUpEmail) {
-      setError('Please enter your email')
-      return
-    }
-    if (cleanSignUpPassword.length < 8) {
-      setError('Password must be at least 8 characters')
-      return
-    }
-    if (cleanSignUpPassword !== confirmPassword) {
-      setError('Passwords do not match')
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const fieldErrors: {
+      firstName?: string; lastName?: string; signUpEmail?: string; signUpPassword?: string; confirmPassword?: string
+    } = {}
+    if (!firstName.trim()) fieldErrors.firstName = 'First name is required'
+    if (!lastName.trim()) fieldErrors.lastName = 'Last name is required'
+    if (!cleanSignUpEmail) fieldErrors.signUpEmail = 'Please enter your email'
+    else if (!EMAIL_RE.test(cleanSignUpEmail)) fieldErrors.signUpEmail = 'Enter a valid email address'
+    if (cleanSignUpPassword.length < 8) fieldErrors.signUpPassword = 'Password must be at least 8 characters'
+    if (cleanSignUpPassword && confirmPassword !== cleanSignUpPassword) fieldErrors.confirmPassword = 'Passwords do not match'
+    setSignUpFieldErrors(fieldErrors)
+    if (Object.keys(fieldErrors).length > 0) {
+      jumpToInvalidFields()
       return
     }
 
@@ -651,10 +670,12 @@ export function LoginPage() {
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!forgotEmail.trim()) {
-      setForgotError('Please enter your email address')
+    if (!forgotEmail.trim() || !EMAIL_RE.test(forgotEmail.trim())) {
+      setForgotFieldError(forgotEmail.trim() ? 'Enter a valid email address' : 'Please enter your email address')
+      jumpToInvalidFields()
       return
     }
+    setForgotFieldError(undefined)
 
     setForgotLoading(true)
     setForgotError('')
@@ -691,16 +712,14 @@ export function LoginPage() {
     e.preventDefault()
     setResetError('')
 
-    if (!newPassword) {
-      setResetError('Please enter a new password')
-      return
-    }
-    if (newPassword.length < 8) {
-      setResetError('Password must be at least 8 characters')
-      return
-    }
-    if (newPassword !== confirmNewPassword) {
-      setResetError('Passwords do not match')
+    // per-field validation — errors NEXT TO the field + shake + screen-jump
+    const fieldErrors: { newPassword?: string; confirmNewPassword?: string } = {}
+    if (!newPassword) fieldErrors.newPassword = 'Please enter a new password'
+    else if (newPassword.length < 8) fieldErrors.newPassword = 'Password must be at least 8 characters'
+    if (newPassword && confirmNewPassword !== newPassword) fieldErrors.confirmNewPassword = 'Passwords do not match'
+    setResetFieldErrors(fieldErrors)
+    if (Object.keys(fieldErrors).length > 0) {
+      jumpToInvalidFields()
       return
     }
 
@@ -879,7 +898,7 @@ export function LoginPage() {
               )}
 
               {/* Form */}
-              <form onSubmit={handleSignIn} className="space-y-5">
+              <form onSubmit={handleSignIn} noValidate className="space-y-5">
                 {/* Email */}
                 <div className="space-y-2">
                   <Label htmlFor="email" className="text-sm font-medium text-purple-200/80">Email</Label>
@@ -888,12 +907,14 @@ export function LoginPage() {
                     <Input
                       id="email"
                       type="email"
+                      inputMode="email"
                       placeholder="Johndoe@gmail.com"
                       value={email}
                       onChange={e => {
                         const newEmail = e.target.value
                         setEmail(newEmail)
                         setError('')
+                        if (signInFieldErrors.email) setSignInFieldErrors(prev => ({ ...prev, email: undefined }))
                         const normalizedNew = newEmail.trim().toLowerCase()
                         if (lockoutEmailRef.current && normalizedNew !== lockoutEmailRef.current) {
                           setFailedAttempts(0)
@@ -912,8 +933,13 @@ export function LoginPage() {
                       autoCorrect="off"
                       maxLength={254}
                       disabled={loading || lockdownCountdown > 0}
+                      aria-invalid={signInFieldErrors.email ? true : undefined}
+                      aria-describedby={signInFieldErrors.email ? 'email-field-error' : undefined}
                     />
                   </div>
+                  {signInFieldErrors.email && (
+                    <FieldError id="email-field-error">{signInFieldErrors.email}</FieldError>
+                  )}
                 </div>
 
                 {/* Password */}
@@ -926,11 +952,17 @@ export function LoginPage() {
                       type={showPassword ? 'text' : 'password'}
                       placeholder="Enter your password"
                       value={password}
-                      onChange={e => { setPassword(e.target.value); setError('') }}
+                      onChange={e => {
+                        setPassword(e.target.value)
+                        setError('')
+                        if (signInFieldErrors.password) setSignInFieldErrors(prev => ({ ...prev, password: undefined }))
+                      }}
                       className={darkInput + ' pr-11'}
                       autoComplete="current-password"
                       maxLength={128}
                       disabled={loading || lockdownCountdown > 0}
+                      aria-invalid={signInFieldErrors.password ? true : undefined}
+                      aria-describedby={signInFieldErrors.password ? 'password-field-error' : undefined}
                     />
                     <button
                       type="button"
@@ -940,6 +972,9 @@ export function LoginPage() {
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
                   </div>
+                  {signInFieldErrors.password && (
+                    <FieldError id="password-field-error">{signInFieldErrors.password}</FieldError>
+                  )}
                 </div>
 
                 {/* Remember Me + Forgot Password */}
@@ -1183,7 +1218,7 @@ export function LoginPage() {
               </p>
             </div>
 
-            <form onSubmit={handleVerify2FA} className="space-y-4">
+            <form onSubmit={handleVerify2FA} noValidate className="space-y-4">
               {twoFactorError && (
                 <div className="rounded-xl bg-red-500/20 border border-red-400/30 p-3 text-sm text-red-200">
                   {twoFactorError}
@@ -1321,7 +1356,7 @@ export function LoginPage() {
               <p className="text-sm text-purple-200/70">Fill in your details to get started</p>
             </div>
 
-            <form onSubmit={handleSignUp} className="space-y-4">
+            <form onSubmit={handleSignUp} noValidate className="space-y-4">
               {error && (
                 <div className="rounded-xl bg-red-500/20 border border-red-400/30 p-3 text-sm text-red-200">
                   {error}
@@ -1335,24 +1370,36 @@ export function LoginPage() {
                     <User className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
                     <Input
                       id="firstName"
-                      placeholder="First name"
+                      placeholder="e.g. John"
+                      autoComplete="given-name"
                       value={firstName}
-                      onChange={e => { setFirstName(e.target.value); setError('') }}
+                      onChange={e => { setFirstName(e.target.value); setError(''); if (signUpFieldErrors.firstName) setSignUpFieldErrors(prev => ({ ...prev, firstName: undefined })) }}
                       className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                       disabled={loading}
+                      aria-invalid={signUpFieldErrors.firstName ? true : undefined}
+                      aria-describedby={signUpFieldErrors.firstName ? 'signup-firstname-error' : undefined}
                     />
                   </div>
+                  {signUpFieldErrors.firstName && (
+                    <FieldError id="signup-firstname-error">{signUpFieldErrors.firstName}</FieldError>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="lastName" className="text-sm font-medium text-purple-200/80">Last name</Label>
                   <Input
                     id="lastName"
-                    placeholder="Last name"
+                    placeholder="e.g. Doe"
+                    autoComplete="family-name"
                     value={lastName}
-                    onChange={e => { setLastName(e.target.value); setError('') }}
+                    onChange={e => { setLastName(e.target.value); setError(''); if (signUpFieldErrors.lastName) setSignUpFieldErrors(prev => ({ ...prev, lastName: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0"
                     disabled={loading}
+                    aria-invalid={signUpFieldErrors.lastName ? true : undefined}
+                    aria-describedby={signUpFieldErrors.lastName ? 'signup-lastname-error' : undefined}
                   />
+                  {signUpFieldErrors.lastName && (
+                    <FieldError id="signup-lastname-error">{signUpFieldErrors.lastName}</FieldError>
+                  )}
                 </div>
               </div>
 
@@ -1401,9 +1448,10 @@ export function LoginPage() {
                   <Input
                     id="signupEmail"
                     type="email"
+                    inputMode="email"
                     placeholder="you@example.com"
                     value={signUpEmail}
-                    onChange={e => { setSignUpEmail(e.target.value); setError('') }}
+                    onChange={e => { setSignUpEmail(e.target.value); setError(''); if (signUpFieldErrors.signUpEmail) setSignUpFieldErrors(prev => ({ ...prev, signUpEmail: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="email"
                     spellCheck={false}
@@ -1411,8 +1459,13 @@ export function LoginPage() {
                     autoCorrect="off"
                     maxLength={254}
                     disabled={loading}
+                    aria-invalid={signUpFieldErrors.signUpEmail ? true : undefined}
+                    aria-describedby={signUpFieldErrors.signUpEmail ? 'signup-email-error' : undefined}
                   />
                 </div>
+                {signUpFieldErrors.signUpEmail && (
+                  <FieldError id="signup-email-error">{signUpFieldErrors.signUpEmail}</FieldError>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1424,11 +1477,13 @@ export function LoginPage() {
                     type={showSignUpPassword ? 'text' : 'password'}
                     placeholder="Min. 8 characters"
                     value={signUpPassword}
-                    onChange={e => { setSignUpPassword(e.target.value); setError('') }}
+                    onChange={e => { setSignUpPassword(e.target.value); setError(''); if (signUpFieldErrors.signUpPassword) setSignUpFieldErrors(prev => ({ ...prev, signUpPassword: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
                     autoComplete="new-password"
                     maxLength={128}
                     disabled={loading}
+                    aria-invalid={signUpFieldErrors.signUpPassword ? true : undefined}
+                    aria-describedby={signUpFieldErrors.signUpPassword ? 'signup-password-error' : undefined}
                   />
                   <button
                     type="button"
@@ -1438,6 +1493,9 @@ export function LoginPage() {
                     {showSignUpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
+                {signUpFieldErrors.signUpPassword && (
+                  <FieldError id="signup-password-error">{signUpFieldErrors.signUpPassword}</FieldError>
+                )}
                 {signUpPassword && (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
@@ -1485,12 +1543,17 @@ export function LoginPage() {
                     type={showSignUpPassword ? 'text' : 'password'}
                     placeholder="Re-enter your password"
                     value={confirmPassword}
-                    onChange={e => { setConfirmPassword(e.target.value); setError('') }}
+                    onChange={e => { setConfirmPassword(e.target.value); setError(''); if (signUpFieldErrors.confirmPassword) setSignUpFieldErrors(prev => ({ ...prev, confirmPassword: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="new-password"
                     disabled={loading}
+                    aria-invalid={signUpFieldErrors.confirmPassword ? true : undefined}
+                    aria-describedby={signUpFieldErrors.confirmPassword ? 'signup-confirm-error' : undefined}
                   />
                 </div>
+                {signUpFieldErrors.confirmPassword && (
+                  <FieldError id="signup-confirm-error">{signUpFieldErrors.confirmPassword}</FieldError>
+                )}
               </div>
 
               <Button
@@ -1577,7 +1640,7 @@ export function LoginPage() {
               <p className="text-sm text-purple-200/70">Enter your email and we&apos;ll send you a reset link</p>
             </div>
 
-            <form onSubmit={handleForgotPassword} className="space-y-4">
+            <form onSubmit={handleForgotPassword} noValidate className="space-y-4">
               {forgotError && (
                 <div className="rounded-xl bg-red-500/20 border border-red-400/30 p-3 text-sm text-red-200">
                   {forgotError}
@@ -1591,14 +1654,20 @@ export function LoginPage() {
                   <Input
                     id="forgotEmail"
                     type="email"
+                    inputMode="email"
                     placeholder="you@example.com"
                     value={forgotEmail}
-                    onChange={e => { setForgotEmail(e.target.value); setForgotError('') }}
+                    onChange={e => { setForgotEmail(e.target.value); setForgotError(''); setForgotFieldError(undefined) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="email"
                     disabled={forgotLoading}
+                    aria-invalid={forgotFieldError ? true : undefined}
+                    aria-describedby={forgotFieldError ? 'forgot-email-error' : undefined}
                   />
                 </div>
+                {forgotFieldError && (
+                  <FieldError id="forgot-email-error">{forgotFieldError}</FieldError>
+                )}
               </div>
 
               <Button
@@ -1683,7 +1752,7 @@ export function LoginPage() {
               <p className="text-sm text-purple-200/70">Enter your new password below (min. 8 characters)</p>
             </div>
 
-            <form onSubmit={handleResetPassword} className="space-y-4">
+            <form onSubmit={handleResetPassword} noValidate className="space-y-4">
               {resetError && (
                 <div className="rounded-xl bg-red-500/20 border border-red-400/30 p-3 text-sm text-red-200">
                   {resetError}
@@ -1699,10 +1768,12 @@ export function LoginPage() {
                     type={showNewPassword ? 'text' : 'password'}
                     placeholder="Min. 8 characters"
                     value={newPassword}
-                    onChange={e => { setNewPassword(e.target.value); setResetError('') }}
+                    onChange={e => { setNewPassword(e.target.value); setResetError(''); if (resetFieldErrors.newPassword) setResetFieldErrors(prev => ({ ...prev, newPassword: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11 pr-11"
                     autoComplete="new-password"
                     disabled={resetLoading}
+                    aria-invalid={resetFieldErrors.newPassword ? true : undefined}
+                    aria-describedby={resetFieldErrors.newPassword ? 'reset-newpassword-error' : undefined}
                   />
                   <button
                     type="button"
@@ -1712,6 +1783,9 @@ export function LoginPage() {
                     {showNewPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
+                {resetFieldErrors.newPassword && (
+                  <FieldError id="reset-newpassword-error">{resetFieldErrors.newPassword}</FieldError>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1723,12 +1797,17 @@ export function LoginPage() {
                     type={showNewPassword ? 'text' : 'password'}
                     placeholder="Re-enter new password"
                     value={confirmNewPassword}
-                    onChange={e => { setConfirmNewPassword(e.target.value); setResetError('') }}
+                    onChange={e => { setConfirmNewPassword(e.target.value); setResetError(''); if (resetFieldErrors.confirmNewPassword) setResetFieldErrors(prev => ({ ...prev, confirmNewPassword: undefined })) }}
                     className="h-12 rounded-xl bg-gray-900/80 border-0 text-white placeholder:text-gray-500 focus-visible:ring-2 focus-visible:ring-pink-400/50 focus-visible:ring-offset-0 pl-11"
                     autoComplete="new-password"
                     disabled={resetLoading}
+                    aria-invalid={resetFieldErrors.confirmNewPassword ? true : undefined}
+                    aria-describedby={resetFieldErrors.confirmNewPassword ? 'reset-confirm-error' : undefined}
                   />
                 </div>
+                {resetFieldErrors.confirmNewPassword && (
+                  <FieldError id="reset-confirm-error">{resetFieldErrors.confirmNewPassword}</FieldError>
+                )}
               </div>
 
               <Button

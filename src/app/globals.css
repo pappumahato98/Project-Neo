@@ -255,6 +255,43 @@
   .resv-overdue { animation: none; }
 }
 
+/* ─── Form-field invalid shake (user request) ───
+   Any input / textarea / select marked aria-invalid="true" or
+   data-invalid="true" shakes once the moment the error state appears —
+   the eye is drawn to the exact field that needs correcting. Re-submitting
+   an still-invalid form replays the shake via .animate-shake (see
+   reShakeInvalidFields in form-field.tsx). Reduced-motion safe: falls
+   back to the destructive border/ring only. */
+@keyframes field-shake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-6px); }
+  30% { transform: translateX(5px); }
+  45% { transform: translateX(-4px); }
+  60% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
+  90% { transform: translateX(1px); }
+}
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"],
+input[data-invalid="true"],
+textarea[data-invalid="true"],
+select[data-invalid="true"],
+.animate-shake {
+  animation: field-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  input[aria-invalid="true"],
+  textarea[aria-invalid="true"],
+  select[aria-invalid="true"],
+  input[data-invalid="true"],
+  textarea[data-invalid="true"],
+  select[data-invalid="true"],
+  .animate-shake {
+    animation: none;
+  }
+}
+
 /* ─── Custom Scrollbar ─── */
 /* Scoped to precise pointers only — on touch devices overlay scrollbars
    must stay native (a permanent 6px lane steals space and fights the

@@ -326,7 +326,7 @@ export function TaxPayrollView() {
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="annual-income" className="text-xs">Annual Income (NPR)</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     id="annual-income"
                     type="number"
                     min={0}
@@ -543,7 +543,7 @@ export function TaxPayrollView() {
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="basic-salary" className="text-xs">Basic Salary (NPR / month)</Label>
-                  <Input
+                  <Input inputMode="decimal"
                     id="basic-salary"
                     type="number"
                     min={0}
@@ -582,7 +582,7 @@ export function TaxPayrollView() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="years-service" className="text-xs">Years of Service (optional)</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     id="years-service"
                     type="number"
                     min={0}
@@ -596,7 +596,7 @@ export function TaxPayrollView() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="life-insurance" className="text-xs">Life Insurance (NPR / yr, optional)</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       id="life-insurance"
                       type="number"
                       min={0}
@@ -608,7 +608,7 @@ export function TaxPayrollView() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="health-insurance" className="text-xs">Health Insurance (NPR / yr, optional)</Label>
-                    <Input
+                    <Input inputMode="numeric"
                       id="health-insurance"
                       type="number"
                       min={0}
@@ -621,7 +621,7 @@ export function TaxPayrollView() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="cit-rate" className="text-xs">CIT Rate % (optional)</Label>
-                  <Input
+                  <Input inputMode="decimal"
                     id="cit-rate"
                     type="number"
                     min={0}

@@ -42,6 +42,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { EmptyState } from '@/components/shared/states'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   flattenCategoryTree, marginPct, mmFetch, OutletOption, RecipeBrief,
   SERVICE_TYPE_LIST, toastApiError, tolerantNumber, useMenuInvalidation,
@@ -66,9 +68,14 @@ function AddOverrideDialog({
 }) {
   const invalidate = useMenuInvalidation(pid)
   const [form, setForm] = React.useState({ outletId: 'any', serviceType: 'any', price: '' })
+  // ⑩ Form Validation — inline price error (label above, error under)
+  const [priceError, setPriceError] = React.useState<string | undefined>(undefined)
 
   React.useEffect(() => {
-    if (open) setForm({ outletId: 'any', serviceType: 'any', price: '' })
+    if (open) {
+      setForm({ outletId: 'any', serviceType: 'any', price: '' })
+      setPriceError(undefined)
+    }
   }, [open])
 
   const create = useMutation({
@@ -94,6 +101,17 @@ function AddOverrideDialog({
     },
     onError: (e) => toastApiError(e, 'Could not add the override'),
   })
+
+  function submitOverride() {
+    const p = tolerantNumber(form.price)
+    const next = !Number.isFinite(p) || p < 0 ? 'Enter a valid price — e.g. 620' : undefined
+    setPriceError(next)
+    if (next) {
+      jumpToInvalidFields()
+      return
+    }
+    create.mutate()
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -135,15 +153,21 @@ function AddOverrideDialog({
               id="mm-ov-price"
               inputMode="decimal"
               value={form.price}
-              onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, price: e.target.value }))
+                if (priceError) setPriceError(undefined)
+              }}
               placeholder="620"
               className="h-9 text-xs"
+              aria-invalid={priceError ? true : undefined}
+              aria-describedby={priceError ? 'mm-ov-price-field-error' : undefined}
             />
+            {priceError && <FieldError id="mm-ov-price-field-error">{priceError}</FieldError>}
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={create.isPending}>Cancel</Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending} className="gap-1.5">
+          <Button onClick={submitOverride} disabled={create.isPending} className="gap-1.5">
             {create.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CircleDollarSign className="size-3.5" />}
             Add override
           </Button>
@@ -159,6 +183,8 @@ function OverrideRow({ override, pid }: { override: PriceOverrideDTO; pid: strin
   const invalidate = useMenuInvalidation(pid)
   const [price, setPrice] = React.useState(String(override.price))
   const [dirty, setDirty] = React.useState(false)
+  // ⑩ Form Validation — inline error under the row's price box
+  const [priceErr, setPriceErr] = React.useState<string | undefined>(undefined)
 
   React.useEffect(() => {
     setPrice(String(override.price))
@@ -185,61 +211,68 @@ function OverrideRow({ override, pid }: { override: PriceOverrideDTO; pid: strin
   })
 
   return (
-    <div className={cn('flex items-center gap-2 rounded-lg bg-muted/40 px-2.5 py-2', !override.isActive && 'opacity-50')}>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[12px] font-medium">
-          {override.outletName ?? 'Any outlet'}
-          <span className="text-muted-foreground"> · {override.serviceType ? SERVICE_TYPE_LABEL[override.serviceType] : 'Any service'}</span>
-        </p>
-        <p className="text-[10px] text-muted-foreground">
-          was {formatNPR(override.price, { noSuffix: true })} · {override.isActive ? 'active' : 'paused'}
-        </p>
-      </div>
-      <Input
-        value={price}
-        onChange={(e) => {
-          setPrice(e.target.value)
-          setDirty(e.target.value !== String(override.price))
-        }}
-        inputMode="decimal"
-        aria-label={`Override price for ${override.outletName ?? 'any outlet'}`}
-        className="h-7 w-[86px] border-border bg-background px-1.5 text-right text-[11px] tabular-nums"
-      />
-      {dirty ? (
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-7"
-          aria-label="Save override price"
-          disabled={patch.isPending}
-          onClick={() => {
-            const value = tolerantNumber(price)
-            if (!Number.isFinite(value) || value < 0) {
-              toast.error('Enter a valid price')
-              return
-            }
-            patch.mutate({ price: value })
+    <>
+      <div className={cn('flex items-center gap-2 rounded-lg bg-muted/40 px-2.5 py-2', !override.isActive && 'opacity-50')}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[12px] font-medium">
+            {override.outletName ?? 'Any outlet'}
+            <span className="text-muted-foreground"> · {override.serviceType ? SERVICE_TYPE_LABEL[override.serviceType] : 'Any service'}</span>
+          </p>
+          <p className="text-[10px] text-muted-foreground">
+            was {formatNPR(override.price, { noSuffix: true })} · {override.isActive ? 'active' : 'paused'}
+          </p>
+        </div>
+        <Input
+          value={price}
+          onChange={(e) => {
+            setPrice(e.target.value)
+            setDirty(e.target.value !== String(override.price))
+            if (priceErr) setPriceErr(undefined)
           }}
+          inputMode="decimal"
+          aria-label={`Override price for ${override.outletName ?? 'any outlet'}`}
+          aria-invalid={priceErr ? true : undefined}
+          aria-describedby={priceErr ? `mm-ov-row-${override.id}-price-error` : undefined}
+          className="h-7 w-[86px] border-border bg-background px-1.5 text-right text-[11px] tabular-nums"
+        />
+        {dirty ? (
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-7"
+            aria-label="Save override price"
+            disabled={patch.isPending}
+            onClick={() => {
+              const value = tolerantNumber(price)
+              if (!Number.isFinite(value) || value < 0) {
+                setPriceErr('Enter a valid price')
+                jumpToInvalidFields()
+                return
+              }
+              patch.mutate({ price: value })
+            }}
+          >
+            {patch.isPending ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
+          </Button>
+        ) : null}
+        <Switch
+          checked={override.isActive}
+          onCheckedChange={(v) => patch.mutate({ isActive: v })}
+          disabled={patch.isPending}
+          aria-label="Toggle override active"
+        />
+        <button
+          type="button"
+          aria-label="Delete override"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate()}
+          className="shrink-0 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
         >
-          {patch.isPending ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
-        </Button>
-      ) : null}
-      <Switch
-        checked={override.isActive}
-        onCheckedChange={(v) => patch.mutate({ isActive: v })}
-        disabled={patch.isPending}
-        aria-label="Toggle override active"
-      />
-      <button
-        type="button"
-        aria-label="Delete override"
-        disabled={remove.isPending}
-        onClick={() => remove.mutate()}
-        className="shrink-0 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-      >
-        {remove.isPending ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
-      </button>
-    </div>
+          {remove.isPending ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+        </button>
+      </div>
+      {priceErr && <FieldError id={`mm-ov-row-${override.id}-price-error`}>{priceErr}</FieldError>}
+    </>
   )
 }
 
@@ -334,13 +367,26 @@ function BasicsTab({
     onError: (e) => toastApiError(e, 'Could not save the item'),
   })
 
+  // ⑩ Form Validation — the name check lands INLINE under the field (the
+  // mutationFn throw stays as the server-side safety net)
+  const [nameError, setNameError] = React.useState<string | undefined>(undefined)
+  function submitBasics() {
+    const next = form.name.trim() ? undefined : 'Item name is required'
+    setNameError(next)
+    if (next) {
+      jumpToInvalidFields()
+      return
+    }
+    save.mutate()
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <p className="text-[11px] text-muted-foreground">
           Identity, links and what guests see. Outlet: <span className="font-medium text-foreground">{item.outletName || item.outletId}</span>
         </p>
-        <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={submitBasics} disabled={save.isPending}>
           {save.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save
         </Button>
       </div>
@@ -348,7 +394,18 @@ function BasicsTab({
       <div className="grid grid-cols-[1fr_1fr] gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="mm-b-name" className="text-xs">Name</Label>
-          <Input id="mm-b-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="h-9 text-xs" />
+          <Input
+            id="mm-b-name"
+            value={form.name}
+            onChange={(e) => {
+              setForm((f) => ({ ...f, name: e.target.value }))
+              if (nameError) setNameError(undefined)
+            }}
+            className="h-9 text-xs"
+            aria-invalid={nameError ? true : undefined}
+            aria-describedby={nameError ? 'mm-b-name-field-error' : undefined}
+          />
+          {nameError && <FieldError id="mm-b-name-field-error">{nameError}</FieldError>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="mm-b-np" className="text-xs">Nepali name</Label>
@@ -399,7 +456,7 @@ function BasicsTab({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="mm-b-sort" className="text-xs">Sort order</Label>
-          <Input id="mm-b-sort" type="number" value={form.sortOrder} onChange={(e) => setForm((f) => ({ ...f, sortOrder: e.target.value }))} className="h-9 text-xs" />
+          <Input id="mm-b-sort" type="number" inputMode="numeric" value={form.sortOrder} onChange={(e) => setForm((f) => ({ ...f, sortOrder: e.target.value }))} className="h-9 text-xs" />
         </div>
       </div>
 
@@ -458,6 +515,8 @@ function PricingTab({
   const [price, setPrice] = React.useState(String(item.price))
   const [taxRate, setTaxRate] = React.useState(String(Math.round(item.taxRate * 1000) / 10))
   const [dirty, setDirty] = React.useState(false)
+  // ⑩ Form Validation — inline price / VAT errors (cleared as you type)
+  const [errors, setErrors] = React.useState<{ price?: string; taxRate?: string }>({})
 
   React.useEffect(() => {
     setPrice(String(item.price))
@@ -481,6 +540,20 @@ function PricingTab({
     onError: (e) => toastApiError(e, 'Could not save the price'),
   })
 
+  function submitBase() {
+    const next: typeof errors = {}
+    const p = tolerantNumber(price)
+    if (!Number.isFinite(p) || p < 0) next.price = 'Enter a valid price — e.g. 450'
+    const t = tolerantNumber(taxRate)
+    if (!Number.isFinite(t) || t < 0 || t > 100) next.taxRate = 'VAT % must be a number between 0 and 100'
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
+      return
+    }
+    saveBase.mutate()
+  }
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-[1fr_110px_auto] items-end gap-2">
@@ -490,9 +563,16 @@ function PricingTab({
             id="mm-p-price"
             inputMode="decimal"
             value={price}
-            onChange={(e) => { setPrice(e.target.value); setDirty(true) }}
+            onChange={(e) => {
+              setPrice(e.target.value)
+              setDirty(true)
+              if (errors.price) setErrors((prev) => ({ ...prev, price: undefined }))
+            }}
             className="h-9 text-xs"
+            aria-invalid={errors.price ? true : undefined}
+            aria-describedby={errors.price ? 'mm-p-price-field-error' : undefined}
           />
+          {errors.price && <FieldError id="mm-p-price-field-error">{errors.price}</FieldError>}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="mm-p-vat" className="text-xs">VAT %</Label>
@@ -500,15 +580,22 @@ function PricingTab({
             id="mm-p-vat"
             inputMode="decimal"
             value={taxRate}
-            onChange={(e) => { setTaxRate(e.target.value); setDirty(true) }}
+            onChange={(e) => {
+              setTaxRate(e.target.value)
+              setDirty(true)
+              if (errors.taxRate) setErrors((prev) => ({ ...prev, taxRate: undefined }))
+            }}
             className="h-9 text-xs"
+            aria-invalid={errors.taxRate ? true : undefined}
+            aria-describedby={errors.taxRate ? 'mm-p-vat-field-error' : undefined}
           />
+          {errors.taxRate && <FieldError id="mm-p-vat-field-error">{errors.taxRate}</FieldError>}
         </div>
         <Button
           size="sm"
           className="h-9 gap-1.5 text-xs"
           disabled={saveBase.isPending || !dirty}
-          onClick={() => saveBase.mutate()}
+          onClick={submitBase}
         >
           {saveBase.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />} Save
         </Button>

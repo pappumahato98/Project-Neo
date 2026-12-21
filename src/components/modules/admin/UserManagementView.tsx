@@ -28,6 +28,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, SuccessDialog, FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ── Types ────────────────────────────────────────────────────
 interface User {
@@ -141,6 +142,8 @@ export function UserManagementView() {
 
   // Reset password state
   const [newPassword, setNewPassword] = useState('')
+  // Show inline validation for the reset-password dialog only after a failed submit
+  const [showResetErrors, setShowResetErrors] = useState(false)
 
   // Success dialog state (user created)
   const [createdUser, setCreatedUser] = useState<{ name: string; email: string; role: string } | null>(null)
@@ -161,6 +164,15 @@ export function UserManagementView() {
         ? 'Password must be at least 8 characters'
         : '',
   }), [addForm])
+
+  // Inline validation for Reset Password dialog (shown after a failed submit)
+  const resetErrors = useMemo(() => ({
+    password: !newPassword
+      ? 'New password is required'
+      : newPassword.length < 8
+        ? 'Password must be at least 8 characters'
+        : '',
+  }), [newPassword])
 
   // Build query params
   const queryParams = useMemo(() => {
@@ -249,6 +261,7 @@ export function UserManagementView() {
       setShowResetDialog(false)
       setSelectedUser(null)
       setNewPassword('')
+      setShowResetErrors(false)
     },
     onError: (err: Error) => toast.error(err.message),
   })
@@ -271,6 +284,7 @@ export function UserManagementView() {
   const handleResetPassword = (user: User) => {
     setSelectedUser(user)
     setNewPassword('')
+    setShowResetErrors(false)
     setShowResetDialog(true)
   }
 
@@ -618,47 +632,58 @@ export function UserManagementView() {
           <div className="grid gap-6 py-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label className="text-xs">First Name *</Label>
+                <Label htmlFor="add-first-name" className="text-xs">First Name *</Label>
                 <Input
+                  id="add-first-name"
                   value={addForm.firstName}
                   onChange={(e) => setAddForm((f) => ({ ...f, firstName: e.target.value }))}
                   placeholder="John"
                   aria-invalid={(showAddErrors && !!addErrors.firstName) || undefined}
+                  aria-describedby={(showAddErrors && !!addErrors.firstName) ? 'add-first-name-field-error' : undefined}
                 />
-                {showAddErrors && <FieldError>{addErrors.firstName}</FieldError>}
+                {showAddErrors && <FieldError id="add-first-name-field-error">{addErrors.firstName}</FieldError>}
               </div>
               <div className="space-y-2">
-                <Label className="text-xs">Last Name *</Label>
+                <Label htmlFor="add-last-name" className="text-xs">Last Name *</Label>
                 <Input
+                  id="add-last-name"
                   value={addForm.lastName}
                   onChange={(e) => setAddForm((f) => ({ ...f, lastName: e.target.value }))}
                   placeholder="Doe"
                   aria-invalid={(showAddErrors && !!addErrors.lastName) || undefined}
+                  aria-describedby={(showAddErrors && !!addErrors.lastName) ? 'add-last-name-field-error' : undefined}
                 />
-                {showAddErrors && <FieldError>{addErrors.lastName}</FieldError>}
+                {showAddErrors && <FieldError id="add-last-name-field-error">{addErrors.lastName}</FieldError>}
               </div>
             </div>
             <div className="space-y-2">
-              <Label className="text-xs">Email *</Label>
+              <Label htmlFor="add-email" className="text-xs">Email *</Label>
               <Input
+                id="add-email"
                 type="email"
+                inputMode="email"
+                autoComplete="email"
                 value={addForm.email}
                 onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
                 placeholder="john.doe@hotel.com"
                 aria-invalid={(showAddErrors && !!addErrors.email) || undefined}
+                aria-describedby={(showAddErrors && !!addErrors.email) ? 'add-email-field-error' : undefined}
               />
-              {showAddErrors && <FieldError>{addErrors.email}</FieldError>}
+              {showAddErrors && <FieldError id="add-email-field-error">{addErrors.email}</FieldError>}
             </div>
             <div className="space-y-2">
-              <Label className="text-xs">Password *</Label>
+              <Label htmlFor="add-password" className="text-xs">Password *</Label>
               <Input
+                id="add-password"
                 type="password"
+                autoComplete="new-password"
                 value={addForm.password}
                 onChange={(e) => setAddForm((f) => ({ ...f, password: e.target.value }))}
                 placeholder="Min 8 characters"
                 aria-invalid={(showAddErrors && !!addErrors.password) || undefined}
+                aria-describedby={(showAddErrors && !!addErrors.password) ? 'add-password-field-error' : undefined}
               />
-              {showAddErrors && <FieldError>{addErrors.password}</FieldError>}
+              {showAddErrors && <FieldError id="add-password-field-error">{addErrors.password}</FieldError>}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
@@ -694,8 +719,12 @@ export function UserManagementView() {
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs">Phone</Label>
+                <Label htmlFor="add-phone" className="text-xs">Phone</Label>
                 <Input
+                  id="add-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={addForm.phone}
                   onChange={(e) => setAddForm((f) => ({ ...f, phone: e.target.value }))}
                   placeholder="+977-9800000000"
@@ -709,10 +738,12 @@ export function UserManagementView() {
               onClick={() => {
                 if (!addForm.firstName || !addForm.lastName || !addForm.email || !addForm.password) {
                   setShowAddErrors(true)
+                  jumpToInvalidFields()
                   return
                 }
                 if (addForm.password.length < 8) {
                   setShowAddErrors(true)
+                  jumpToInvalidFields()
                   return
                 }
                 const body: Record<string, string> = {
@@ -792,8 +823,12 @@ export function UserManagementView() {
                 />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs">Phone</Label>
+                <Label htmlFor="edit-phone" className="text-xs">Phone</Label>
                 <Input
+                  id="edit-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={editForm.phone}
                   onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
                 />
@@ -835,28 +870,28 @@ export function UserManagementView() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label className="text-xs">New Password</Label>
+              <Label htmlFor="reset-new-password" className="text-xs">New Password</Label>
               <Input
+                id="reset-new-password"
                 type="password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Min 8 characters"
+                aria-invalid={(showResetErrors && !!resetErrors.password) || undefined}
+                aria-describedby={(showResetErrors && !!resetErrors.password) ? 'reset-new-password-field-error' : undefined}
               />
+              {showResetErrors && <FieldError id="reset-new-password-field-error">{resetErrors.password}</FieldError>}
             </div>
-            {newPassword && newPassword.length < 8 && (
-              <FieldError>Password must be at least 8 characters</FieldError>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowResetDialog(false)}>Cancel</Button>
             <Button
               onClick={() => {
-                if (!selectedUser || !newPassword) {
-                  toast.error('Please enter a new password')
-                  return
-                }
-                if (newPassword.length < 8) {
-                  toast.error('Password must be at least 8 characters')
+                if (!selectedUser) return
+                if (!newPassword || newPassword.length < 8) {
+                  setShowResetErrors(true)
+                  jumpToInvalidFields()
                   return
                 }
                 resetPasswordMutation.mutate({ userId: selectedUser.id, newPassword })

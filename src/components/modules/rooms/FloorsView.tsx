@@ -17,6 +17,7 @@ import { toast } from 'sonner'
 import { Building2, Trash2, Plus, BedDouble, Home, Sparkles, Ban, AlertTriangle, CheckCircle2, Users, LayoutGrid } from 'lucide-react'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, FieldError, LoadingState } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface RoomType {
@@ -294,8 +295,14 @@ export function FloorsView() {
   const handleAddFloor = async () => {
     setSubmitted(true)
     const floorNum = parseInt(newFloorNumber)
-    if (isNaN(floorNum) || floorNum < 1) return
-    if (data?.floors.includes(floorNum)) return
+    if (isNaN(floorNum) || floorNum < 1) {
+      jumpToInvalidFields()
+      return
+    }
+    if (data?.floors.includes(floorNum)) {
+      jumpToInvalidFields()
+      return
+    }
     setAdding(true)
     try {
       // Create a placeholder room on the new floor so the floor appears
@@ -449,6 +456,7 @@ export function FloorsView() {
               <Input
                 type="number"
                 min={1}
+                inputMode="numeric"
                 placeholder="e.g., 5"
                 value={newFloorNumber}
                 onChange={(e) => setNewFloorNumber(e.target.value)}

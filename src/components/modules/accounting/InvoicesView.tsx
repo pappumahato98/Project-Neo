@@ -480,9 +480,9 @@ export function InvoicesView() {
                 {formLines.map((line) => (
                   <div key={line.tempId} className="grid grid-cols-[1fr_60px_80px_50px_24px] gap-1 items-end">
                     <div><Label className="text-[10px] text-muted-foreground">Description</Label><Input className="h-7 text-xs" value={line.description} onChange={e => updateLine(line.tempId, 'description', e.target.value)} placeholder="Item" /></div>
-                    <div><Label className="text-[10px] text-muted-foreground">Qty</Label><Input className="h-7 text-xs" type="number" value={line.quantity} onChange={e => updateLine(line.tempId, 'quantity', e.target.value)} /></div>
-                    <div><Label className="text-[10px] text-muted-foreground">Unit Price</Label><Input className="h-7 text-xs" type="number" value={line.unitPrice} onChange={e => updateLine(line.tempId, 'unitPrice', e.target.value)} /></div>
-                    <div><Label className="text-[10px] text-muted-foreground">Tax %</Label><Input className="h-7 text-xs" type="number" value={line.taxRate} onChange={e => updateLine(line.tempId, 'taxRate', e.target.value)} /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Qty</Label><Input inputMode="numeric" className="h-7 text-xs" type="number" value={line.quantity} onChange={e => updateLine(line.tempId, 'quantity', e.target.value)} /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Unit Price</Label><Input inputMode="numeric" className="h-7 text-xs" type="number" value={line.unitPrice} onChange={e => updateLine(line.tempId, 'unitPrice', e.target.value)} /></div>
+                    <div><Label className="text-[10px] text-muted-foreground">Tax %</Label><Input inputMode="numeric" className="h-7 text-xs" type="number" value={line.taxRate} onChange={e => updateLine(line.tempId, 'taxRate', e.target.value)} /></div>
                     <button type="button" onClick={() => removeLine(line.tempId)} className="p-1 hover:bg-muted rounded" disabled={formLines.length <= 1}><Trash2 className="h-3 w-3 text-muted-foreground" /></button>
                   </div>
                 ))}
@@ -567,7 +567,7 @@ export function InvoicesView() {
           <div className="grid gap-3 py-2">
             <div className="grid gap-1.5">
               <Label className="text-xs">Payment Amount (NPR)</Label>
-              <Input className="h-8 text-xs" type="number" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} />
+              <Input inputMode="numeric" className="h-8 text-xs" type="number" value={paymentAmount} onChange={e => setPaymentAmount(e.target.value)} />
             </div>
           </div>
           <DialogFooter>

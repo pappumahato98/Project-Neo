@@ -44,6 +44,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, FieldError } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import { usePropertyStore } from '@/lib/store'
 import { formatNPR } from '@/lib/nepal-standards'
 import {
@@ -134,10 +135,10 @@ export function FloorDesigner({ active }: { active: boolean }) {
   const [addForm, setAddForm] = React.useState({
     number: '', name: '', seats: '4', shape: 'square' as TableShape, zone: '', floor: 'none',
   })
-  const [addErr, setAddErr] = React.useState('')
+  const [addErr, setAddErr] = React.useState<{ number?: string; seats?: string }>({})
 
   function openAddTable() {
-    setAddErr('')
+    setAddErr({})
     setAddForm({
       number: '', name: '', seats: '4', shape: 'square', zone: '',
       floor: floorId || 'none',
@@ -149,10 +150,10 @@ export function FloorDesigner({ active }: { active: boolean }) {
   const [editForm, setEditForm] = React.useState({
     number: '', name: '', seats: '4', shape: 'square' as TableShape, zone: '', features: '', notes: '',
   })
-  const [editErr, setEditErr] = React.useState('')
+  const [editErr, setEditErr] = React.useState<{ number?: string; seats?: string }>({})
 
   function openEditTable(t: PosTableDTO) {
-    setEditErr('')
+    setEditErr({})
     setEditForm({
       number: String(t.number), name: t.name ?? '', seats: String(t.seats),
       shape: t.shape, zone: t.zone ?? '', features: t.features ?? '', notes: t.notes ?? '',
@@ -162,6 +163,7 @@ export function FloorDesigner({ active }: { active: boolean }) {
 
   // ── add / rename floor form ──
   const [floorName, setFloorName] = React.useState('')
+  const [floorNameErr, setFloorNameErr] = React.useState<string | undefined>(undefined)
 
   // ── keyboard: Delete + arrow nudge (this tab visible, no dialog, no input focus) ──
   React.useEffect(() => {
@@ -304,20 +306,25 @@ export function FloorDesigner({ active }: { active: boolean }) {
 
   function submitAddTable() {
     if (!outletId) {
+      // No outlet field lives inside this dialog (outlet is chosen in the
+      // toolbar) — keep the toast for this one client-side precondition.
       toast.error('Select an outlet first')
       return
     }
+    const next: typeof addErr = {}
     const n = addForm.number.trim() === '' ? null : Number(addForm.number)
     if (n != null && (!Number.isInteger(n) || n < 1)) {
-      setAddErr('Table number must be a positive whole number')
-      return
+      next.number = 'Table number must be a positive whole number'
     }
     const seats = Number(addForm.seats) || 0
     if (seats < 1 || seats > 50) {
-      setAddErr('Seats must be between 1 and 50')
+      next.seats = 'Seats must be between 1 and 50'
+    }
+    setAddErr(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
-    setAddErr('')
     const targetFloorId = addForm.floor === 'none' ? null : addForm.floor
     const spot = targetFloorId ? findFreeSpot(tablesOfFloor(tables, targetFloorId), 90, 90) : { x: 40, y: 60 }
     tableAction.mutate(
@@ -348,17 +355,20 @@ export function FloorDesigner({ active }: { active: boolean }) {
 
   function submitEditTable() {
     if (!editTable) return
+    const next: typeof editErr = {}
     const n = Number(editForm.number)
     if (!Number.isInteger(n) || n < 1) {
-      setEditErr('Table number must be a positive whole number')
-      return
+      next.number = 'Table number must be a positive whole number'
     }
     const seats = Number(editForm.seats) || 0
     if (seats < 1 || seats > 50) {
-      setEditErr('Seats must be between 1 and 50')
+      next.seats = 'Seats must be between 1 and 50'
+    }
+    setEditErr(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
-    setEditErr('')
     tableAction.mutate(
       {
         action: 'update',
@@ -415,7 +425,8 @@ export function FloorDesigner({ active }: { active: boolean }) {
   function submitAddFloor() {
     const name = floorName.trim()
     if (!name) {
-      toast.error('Floor name is required')
+      setFloorNameErr('Floor name is required')
+      jumpToInvalidFields()
       return
     }
     if (!outletId) {
@@ -438,7 +449,8 @@ export function FloorDesigner({ active }: { active: boolean }) {
     if (!renameFloor) return
     const name = floorName.trim()
     if (!name) {
-      toast.error('Floor name is required')
+      setFloorNameErr('Floor name is required')
+      jumpToInvalidFields()
       return
     }
     floorAction.mutate(
@@ -550,6 +562,7 @@ export function FloorDesigner({ active }: { active: boolean }) {
                 onClick={() => {
                   if (!currentFloor) return
                   setFloorName(currentFloor.name)
+                  setFloorNameErr(undefined)
                   setRenameFloor(currentFloor)
                 }}
               >
@@ -571,6 +584,7 @@ export function FloorDesigner({ active }: { active: boolean }) {
           className="h-9 gap-1.5 text-xs"
           onClick={() => {
             setFloorName('')
+            setFloorNameErr(undefined)
             setAddFloorOpen(true)
           }}
         >
@@ -623,6 +637,7 @@ export function FloorDesigner({ active }: { active: boolean }) {
                 className="gap-1.5 text-xs"
                 onClick={() => {
                   setFloorName('')
+                  setFloorNameErr(undefined)
                   setAddFloorOpen(true)
                 }}
               >
@@ -794,23 +809,38 @@ export function FloorDesigner({ active }: { active: boolean }) {
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">Number</Label>
+              <Label htmlFor="add-table-number" className="text-xs">Number</Label>
               <Input
+                id="add-table-number"
                 value={addForm.number}
-                onChange={(e) => setAddForm({ ...addForm, number: e.target.value })}
+                onChange={(e) => {
+                  setAddForm({ ...addForm, number: e.target.value })
+                  if (addErr.number) setAddErr(prev => ({ ...prev, number: undefined }))
+                }}
                 placeholder={`Auto (T${nextTableNumber(tables, outletId)})`}
                 className="h-9 text-xs"
                 inputMode="numeric"
+                aria-invalid={addErr.number ? true : undefined}
+                aria-describedby={addErr.number ? 'add-table-number-field-error' : undefined}
               />
+              {addErr.number && <FieldError id="add-table-number-field-error">{addErr.number}</FieldError>}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Seats</Label>
+              <Label htmlFor="add-table-seats" className="text-xs">Seats</Label>
               <Input
+                id="add-table-seats"
                 type="number" min={1} max={50}
                 value={addForm.seats}
-                onChange={(e) => setAddForm({ ...addForm, seats: e.target.value })}
+                onChange={(e) => {
+                  setAddForm({ ...addForm, seats: e.target.value })
+                  if (addErr.seats) setAddErr(prev => ({ ...prev, seats: undefined }))
+                }}
                 className="h-9 text-xs"
+                inputMode="numeric"
+                aria-invalid={addErr.seats ? true : undefined}
+                aria-describedby={addErr.seats ? 'add-table-seats-field-error' : undefined}
               />
+              {addErr.seats && <FieldError id="add-table-seats-field-error">{addErr.seats}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Name</Label>
@@ -854,7 +884,6 @@ export function FloorDesigner({ active }: { active: boolean }) {
               </Select>
             </div>
           </div>
-          {addErr && <FieldError>{addErr}</FieldError>}
           <DialogFooter>
             <Button variant="outline" size="sm" className="text-xs" onClick={() => setAddTableOpen(false)}>Cancel</Button>
             <Button size="sm" className="gap-1.5 text-xs" onClick={submitAddTable} disabled={tableAction.isPending}>
@@ -879,22 +908,37 @@ export function FloorDesigner({ active }: { active: boolean }) {
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">Number</Label>
+              <Label htmlFor="edit-table-number" className="text-xs">Number</Label>
               <Input
+                id="edit-table-number"
                 value={editForm.number}
-                onChange={(e) => setEditForm({ ...editForm, number: e.target.value })}
+                onChange={(e) => {
+                  setEditForm({ ...editForm, number: e.target.value })
+                  if (editErr.number) setEditErr(prev => ({ ...prev, number: undefined }))
+                }}
                 className="h-9 text-xs"
                 inputMode="numeric"
+                aria-invalid={editErr.number ? true : undefined}
+                aria-describedby={editErr.number ? 'edit-table-number-field-error' : undefined}
               />
+              {editErr.number && <FieldError id="edit-table-number-field-error">{editErr.number}</FieldError>}
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs">Seats</Label>
+              <Label htmlFor="edit-table-seats" className="text-xs">Seats</Label>
               <Input
+                id="edit-table-seats"
                 type="number" min={1} max={50}
                 value={editForm.seats}
-                onChange={(e) => setEditForm({ ...editForm, seats: e.target.value })}
+                onChange={(e) => {
+                  setEditForm({ ...editForm, seats: e.target.value })
+                  if (editErr.seats) setEditErr(prev => ({ ...prev, seats: undefined }))
+                }}
                 className="h-9 text-xs"
+                inputMode="numeric"
+                aria-invalid={editErr.seats ? true : undefined}
+                aria-describedby={editErr.seats ? 'edit-table-seats-field-error' : undefined}
               />
+              {editErr.seats && <FieldError id="edit-table-seats-field-error">{editErr.seats}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Name</Label>
@@ -942,7 +986,6 @@ export function FloorDesigner({ active }: { active: boolean }) {
               />
             </div>
           </div>
-          {editErr && <FieldError>{editErr}</FieldError>}
           <DialogFooter>
             <Button variant="outline" size="sm" className="text-xs" onClick={() => setEditTable(null)}>Cancel</Button>
             <Button size="sm" className="gap-1.5 text-xs" onClick={submitEditTable} disabled={tableAction.isPending}>
@@ -963,14 +1006,21 @@ export function FloorDesigner({ active }: { active: boolean }) {
             <DialogDescription className="text-xs">Floors hold the visual floor plan for one outlet.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label className="text-xs">Floor name</Label>
+            <Label htmlFor="add-floor-name" className="text-xs">Floor name</Label>
             <Input
+              id="add-floor-name"
               value={floorName}
-              onChange={(e) => setFloorName(e.target.value)}
+              onChange={(e) => {
+                setFloorName(e.target.value)
+                if (floorNameErr) setFloorNameErr(undefined)
+              }}
               placeholder="Ground floor"
               className="h-9 text-xs"
+              aria-invalid={floorNameErr ? true : undefined}
+              aria-describedby={floorNameErr ? 'add-floor-name-field-error' : undefined}
               onKeyDown={(e) => e.key === 'Enter' && submitAddFloor()}
             />
+            {floorNameErr && <FieldError id="add-floor-name-field-error">{floorNameErr}</FieldError>}
           </div>
           <DialogFooter>
             <Button variant="outline" size="sm" className="text-xs" onClick={() => setAddFloorOpen(false)}>Cancel</Button>
@@ -991,14 +1041,21 @@ export function FloorDesigner({ active }: { active: boolean }) {
             <DialogDescription className="text-xs">{renameFloor ? `${renameFloor.outletName} · ${renameFloor.tableCount} tables` : ''}</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label className="text-xs">Floor name</Label>
+            <Label htmlFor="rename-floor-name" className="text-xs">Floor name</Label>
             <Input
+              id="rename-floor-name"
               value={floorName}
-              onChange={(e) => setFloorName(e.target.value)}
+              onChange={(e) => {
+                setFloorName(e.target.value)
+                if (floorNameErr) setFloorNameErr(undefined)
+              }}
               placeholder={renameFloor?.name ?? 'Floor name'}
               className="h-9 text-xs"
+              aria-invalid={floorNameErr ? true : undefined}
+              aria-describedby={floorNameErr ? 'rename-floor-name-field-error' : undefined}
               onKeyDown={(e) => e.key === 'Enter' && submitRenameFloor()}
             />
+            {floorNameErr && <FieldError id="rename-floor-name-field-error">{floorNameErr}</FieldError>}
           </div>
           <DialogFooter>
             <Button variant="outline" size="sm" className="text-xs" onClick={() => setRenameFloor(null)}>Cancel</Button>

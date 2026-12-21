@@ -580,7 +580,7 @@ function PaymentDialog({
           {method === 'cash' && (
             <div>
               <label className="text-sm font-medium">Amount Received</label>
-              <Input type="number" placeholder="Enter amount" className="mt-1.5" />
+              <Input inputMode="decimal" type="number" placeholder="Enter amount" className="mt-1.5" />
             </div>
           )}
         </div>
@@ -879,7 +879,7 @@ function DiscountDialog({
             <label className="text-sm font-medium">
               Discount Value {discountType === 'percentage' ? '(%)' : '(NPR)'}
             </label>
-            <Input
+            <Input inputMode="numeric"
               type="number"
               min="0"
               max={discountType === 'percentage' ? '100' : String(subtotal)}

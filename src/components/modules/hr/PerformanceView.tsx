@@ -656,7 +656,7 @@ export function PerformanceView() {
               {SCORE_CATEGORIES.map((cat) => (
                 <div key={cat.key} className="space-y-1.5">
                   <Label className="text-xs">{cat.label} (0–100)</Label>
-                  <Input
+                  <Input inputMode="numeric"
                     type="number"
                     min={0}
                     max={100}

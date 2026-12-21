@@ -741,35 +741,35 @@ export function TaxManagementView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Total Sales</Label>
-                <Input className="h-8 text-xs" type="number" value={rTotalSales} onChange={e => setRTotalSales(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rTotalSales} onChange={e => setRTotalSales(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Total Purchases</Label>
-                <Input className="h-8 text-xs" type="number" value={rTotalPurchases} onChange={e => setRTotalPurchases(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rTotalPurchases} onChange={e => setRTotalPurchases(e.target.value)} placeholder="0" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">VAT Output</Label>
-                <Input className="h-8 text-xs" type="number" value={rVatOutput} onChange={e => setRVatOutput(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rVatOutput} onChange={e => setRVatOutput(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">VAT Input</Label>
-                <Input className="h-8 text-xs" type="number" value={rVatInput} onChange={e => setRVatInput(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rVatInput} onChange={e => setRVatInput(e.target.value)} placeholder="0" />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">VAT Payable</Label>
-                <Input className="h-8 text-xs" type="number" value={rVatPayable} onChange={e => setRVatPayable(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rVatPayable} onChange={e => setRVatPayable(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">TDS Withheld</Label>
-                <Input className="h-8 text-xs" type="number" value={rTdsWithheld} onChange={e => setRTdsWithheld(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rTdsWithheld} onChange={e => setRTdsWithheld(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">TDS Deposited</Label>
-                <Input className="h-8 text-xs" type="number" value={rTdsDeposited} onChange={e => setRTdsDeposited(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={rTdsDeposited} onChange={e => setRTdsDeposited(e.target.value)} placeholder="0" />
               </div>
             </div>
             <Button
@@ -820,7 +820,7 @@ export function TaxManagementView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">PAN Number</Label>
-                <Input className="h-8 text-xs" value={tPanNumber} onChange={e => setTPanNumber(e.target.value)} placeholder="Optional" />
+                <Input className="h-8 text-xs" value={tPanNumber} onChange={e => setTPanNumber(e.target.value)} placeholder="Optional" inputMode="numeric" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Section *</Label>
@@ -835,15 +835,15 @@ export function TaxManagementView() {
             <div className="grid grid-cols-3 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Amount *</Label>
-                <Input className="h-8 text-xs" type="number" value={tAmount} onChange={e => setTAmount(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={tAmount} onChange={e => setTAmount(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">TDS Rate %</Label>
-                <Input className="h-8 text-xs" type="number" step="0.01" value={tTdsRate} onChange={e => setTTdsRate(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" step="0.01" value={tTdsRate} onChange={e => setTTdsRate(e.target.value)} placeholder="0" />
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">TDS Amount</Label>
-                <Input className="h-8 text-xs" type="number" value={tTdsAmount} onChange={e => setTTdsAmount(e.target.value)} placeholder="0" />
+                <Input inputMode="numeric" className="h-8 text-xs" type="number" value={tTdsAmount} onChange={e => setTTdsAmount(e.target.value)} placeholder="0" />
               </div>
             </div>
             <Button

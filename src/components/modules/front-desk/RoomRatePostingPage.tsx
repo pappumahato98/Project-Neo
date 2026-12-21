@@ -986,7 +986,7 @@ export function RoomRatePostingPage() {
               </div>
               <div>
                 <Label className="text-xs font-medium text-muted-foreground flex items-center gap-1"><ShieldCheck className="size-3" /> Override Rate (optional)</Label>
-                <Input type="number" value={rateOverride} onChange={(e) => setRateOverride(e.target.value)} placeholder={`Default: ${formatNPR(postTarget.roomRate, { noSuffix: true })}`} className="mt-1.5 h-9 text-sm" min={0} />
+                <Input inputMode="numeric" type="number" value={rateOverride} onChange={(e) => setRateOverride(e.target.value)} placeholder={`Default: ${formatNPR(postTarget.roomRate, { noSuffix: true })}`} className="mt-1.5 h-9 text-sm" min={0} />
                 <p className="text-[10px] text-muted-foreground mt-1">Leave empty to use the default room rate</p>
               </div>
               <div className="text-[10px] text-muted-foreground">Nights to post: <span className="font-mono">{(activeTab === 'force' ? postTarget.futureNights : postTarget.pendingNights).join(', ')}</span></div>

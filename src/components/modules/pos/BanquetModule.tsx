@@ -1199,7 +1199,7 @@ function EventFormDialog({
           <div className="space-y-1.5">
             <Label htmlFor="evt-email" className="text-[11px] text-muted-foreground">Email <span className="text-muted-foreground/70">(optional)</span></Label>
             <div className="relative">
-              <Input
+              <Input inputMode="email"
                 id="evt-email"
                 type="email"
                 value={values.organizerEmail}
@@ -1277,7 +1277,7 @@ function EventFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="evt-pax" className="text-[11px] text-muted-foreground">Expected Pax</Label>
-            <Input
+            <Input inputMode="numeric"
               id="evt-pax"
               type="number"
               min={0}
@@ -1342,7 +1342,7 @@ function EventFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="evt-revenue" className="text-[11px] text-muted-foreground">Expected Revenue (Rs)</Label>
-            <Input
+            <Input inputMode="decimal"
               id="evt-revenue"
               type="number"
               min={0}
@@ -1354,7 +1354,7 @@ function EventFormDialog({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="evt-deposit" className="text-[11px] text-muted-foreground">Deposit Required (Rs)</Label>
-            <Input
+            <Input inputMode="decimal"
               id="evt-deposit"
               type="number"
               min={0}
@@ -1860,7 +1860,7 @@ function DepositDialog({ event, onClose }: { event: EventItem | null; onClose: (
         </DialogHeader>
         <div className="space-y-1.5">
           <Label htmlFor="dep-amount" className="text-[11px] text-muted-foreground">Amount received (Rs)</Label>
-          <Input
+          <Input inputMode="decimal"
             id="dep-amount"
             type="number"
             min={0}
@@ -2489,7 +2489,7 @@ function BeoEditorDialog({
                 />
               </div>
               <div className="col-span-4 sm:col-span-2">
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={1}
                   value={r.quantity}
@@ -2499,7 +2499,7 @@ function BeoEditorDialog({
                 />
               </div>
               <div className="col-span-6 sm:col-span-2">
-                <Input
+                <Input inputMode="numeric"
                   type="number"
                   min={0}
                   value={r.unitPrice}

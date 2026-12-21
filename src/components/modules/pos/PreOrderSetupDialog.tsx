@@ -35,7 +35,6 @@
  */
 
 import * as React from 'react'
-import { toast } from 'sonner'
 import {
   Armchair, BedDouble, Bike, CalendarClock, Check, Clock, ConciergeBell,
   Loader2, MapPin, Minus, Phone, Plus, UserRound, Users, UserX, X,
@@ -52,6 +51,8 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   fmtTime,
   type InHouseGuest, type PosDeliveryPerson, type PosReservation, type PosTable,
@@ -185,6 +186,9 @@ export function PreOrderSetupDialog({
   const [customerName, setCustomerName] = React.useState(initial?.customerName ?? '')
   const [customerPhone, setCustomerPhone] = React.useState(initial?.customerPhone ?? '')
   const [customerAddress, setCustomerAddress] = React.useState(initial?.customerAddress ?? '')
+  // ⑩ Form Validation — inline per-field errors (label above, error under,
+  // jump + shake on a failed submit). Cleared per field as the user types.
+  const [errors, setErrors] = React.useState<Partial<Record<'room' | 'waiter' | 'deliveryPerson' | 'customerName' | 'customerPhone' | 'customerAddress', string>>>({})
   // dine-in's active tab — "Dine-in Tables" (ticket setup) or "Table
   // Reservation" (bookings). A fresh open lands on `initialTab`: the
   // tables tab by default (the reservation tab is a detour, not the
@@ -238,11 +242,6 @@ export function PreOrderSetupDialog({
   const needsWaiter = mode !== 'take_away'
   const needsDelivery = mode === 'take_away'
   const needsRoom = mode === 'room_service'
-  const validWaiter = !needsWaiter || !!waiter
-  const validRoom = !needsRoom || !!reservationId
-  const validDelivery = !needsDelivery
-    || (!!deliveryPersonId && !!customerName.trim() && isValidPhone(customerPhone) && !!customerAddress.trim())
-  const canContinue = validWaiter && validRoom && validDelivery
 
   // the room/guest picked INSIDE this popup — the context strip follows it
   // live (it starts from the guest picked behind the popup, if any)
@@ -271,7 +270,25 @@ export function PreOrderSetupDialog({
     : 'Start Take-Away Order'
 
   function handleContinue() {
-    if (!canContinue) return
+    // ⑩ Form Validation — the mode's mandatory fields land INLINE under the
+    // fields (punch-guard rules mirrored per field); a failed submit shakes
+    // + jumps to the first invalid field instead of a dead disabled button
+    const next: typeof errors = {}
+    if (needsRoom && !reservationId) next.room = 'Pick the room / in-house guest for this order'
+    if (needsWaiter && !waiter) next.waiter = 'Assign a waiter before ordering'
+    if (needsDelivery) {
+      if (!deliveryPersonId) next.deliveryPerson = 'Assign a delivery person'
+      if (!customerName.trim()) next.customerName = 'Customer name is required'
+      if (!isValidPhone(customerPhone)) {
+        next.customerPhone = 'Enter a 9–10 digit number — or start with + for international.'
+      }
+      if (!customerAddress.trim()) next.customerAddress = 'Delivery address is required'
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
+      return
+    }
     onConfirm({
       waiter: needsWaiter ? waiter : '',
       pax: mode === 'dine_in' ? Math.max(1, Math.min(30, pax)) : 1,
@@ -325,10 +342,18 @@ export function PreOrderSetupDialog({
       <Label className="text-[11px] font-medium text-muted-foreground">
         Room / Guest <span className="text-rose-500">*</span>
       </Label>
-      <Select value={reservationId || undefined} onValueChange={setReservationId}>
+      <Select
+        value={reservationId || undefined}
+        onValueChange={(v) => {
+          setReservationId(v)
+          if (errors.room) setErrors((prev) => ({ ...prev, room: undefined }))
+        }}
+      >
         <SelectTrigger
           className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
           aria-label="Room or in-house guest for this room-service order"
+          aria-invalid={errors.room ? true : undefined}
+          aria-describedby={errors.room ? 'pre-setup-room-error' : undefined}
         >
           <SelectValue placeholder="Select Room" />
         </SelectTrigger>
@@ -349,6 +374,7 @@ export function PreOrderSetupDialog({
           )}
         </SelectContent>
       </Select>
+      {errors.room && <FieldError id="pre-setup-room-error">{errors.room}</FieldError>}
     </div>
   ) : null
 
@@ -361,10 +387,18 @@ export function PreOrderSetupDialog({
       </Label>
       <div className="flex items-center gap-1.5">
         <div className="min-w-0 flex-1">
-          <Select value={waiter || undefined} onValueChange={setWaiter}>
+          <Select
+            value={waiter || undefined}
+            onValueChange={(v) => {
+              setWaiter(v)
+              if (errors.waiter) setErrors((prev) => ({ ...prev, waiter: undefined }))
+            }}
+          >
             <SelectTrigger
               className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
               aria-label="Waiter assigned to this order"
+              aria-invalid={errors.waiter ? true : undefined}
+              aria-describedby={errors.waiter ? 'pre-setup-waiter-error' : undefined}
             >
               <SelectValue placeholder="Assign waiter" />
             </SelectTrigger>
@@ -384,6 +418,7 @@ export function PreOrderSetupDialog({
               )}
             </SelectContent>
           </Select>
+          {errors.waiter && <FieldError id="pre-setup-waiter-error">{errors.waiter}</FieldError>}
         </div>
         {/* quick-add a new waiter to the roster (staff account) */}
         <button
@@ -434,10 +469,18 @@ export function PreOrderSetupDialog({
       </Label>
       <div className="flex items-center gap-1.5">
         <div className="min-w-0 flex-1">
-          <Select value={deliveryPersonId || undefined} onValueChange={setDeliveryPersonId}>
+          <Select
+            value={deliveryPersonId || undefined}
+            onValueChange={(v) => {
+              setDeliveryPersonId(v)
+              if (errors.deliveryPerson) setErrors((prev) => ({ ...prev, deliveryPerson: undefined }))
+            }}
+          >
             <SelectTrigger
               className="h-9 w-full rounded-lg bg-muted/40 text-[13px] font-medium"
               aria-label="Delivery person for this take-away"
+              aria-invalid={errors.deliveryPerson ? true : undefined}
+              aria-describedby={errors.deliveryPerson ? 'pre-setup-delivery-error' : undefined}
             >
               <SelectValue placeholder="Assign delivery person" />
             </SelectTrigger>
@@ -458,6 +501,9 @@ export function PreOrderSetupDialog({
               )}
             </SelectContent>
           </Select>
+          {errors.deliveryPerson && (
+            <FieldError id="pre-setup-delivery-error">{errors.deliveryPerson}</FieldError>
+          )}
         </div>
         {/* CRM-linked rider picker — search profiles / create */}
         <button
@@ -488,9 +534,17 @@ export function PreOrderSetupDialog({
             autoComplete="off"
             className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
             value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
+            onChange={(e) => {
+              setCustomerName(e.target.value)
+              if (errors.customerName) setErrors((prev) => ({ ...prev, customerName: undefined }))
+            }}
+            aria-invalid={errors.customerName ? true : undefined}
+            aria-describedby={errors.customerName ? 'pre-setup-customer-name-error' : undefined}
           />
         </div>
+        {errors.customerName && (
+          <FieldError id="pre-setup-customer-name-error">{errors.customerName}</FieldError>
+        )}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="pre-setup-customer-phone" className="text-[11px] font-medium text-muted-foreground">
@@ -506,14 +560,21 @@ export function PreOrderSetupDialog({
             autoComplete="off"
             className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
             value={customerPhone}
-            onChange={(e) => setCustomerPhone(sanitizePhone(e.target.value))}
+            onChange={(e) => {
+              setCustomerPhone(sanitizePhone(e.target.value))
+              if (errors.customerPhone) setErrors((prev) => ({ ...prev, customerPhone: undefined }))
+            }}
+            aria-invalid={errors.customerPhone ? true : undefined}
+            aria-describedby={errors.customerPhone ? 'pre-setup-customer-phone-error' : undefined}
           />
         </div>
-        {customerPhone && !isValidPhone(customerPhone) && (
+        {errors.customerPhone ? (
+          <FieldError id="pre-setup-customer-phone-error">{errors.customerPhone}</FieldError>
+        ) : customerPhone && !isValidPhone(customerPhone) ? (
           <p className="text-[10px] font-medium text-rose-600 dark:text-rose-400">
             Enter a 9–10 digit number — or start with + for international.
           </p>
-        )}
+        ) : null}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="pre-setup-customer-address" className="text-[11px] font-medium text-muted-foreground">
@@ -527,9 +588,17 @@ export function PreOrderSetupDialog({
             autoComplete="off"
             className="h-9 rounded-lg bg-muted/40 pl-8 text-[13px]"
             value={customerAddress}
-            onChange={(e) => setCustomerAddress(e.target.value)}
+            onChange={(e) => {
+              setCustomerAddress(e.target.value)
+              if (errors.customerAddress) setErrors((prev) => ({ ...prev, customerAddress: undefined }))
+            }}
+            aria-invalid={errors.customerAddress ? true : undefined}
+            aria-describedby={errors.customerAddress ? 'pre-setup-customer-address-error' : undefined}
           />
         </div>
+        {errors.customerAddress && (
+          <FieldError id="pre-setup-customer-address-error">{errors.customerAddress}</FieldError>
+        )}
       </div>
     </>
   ) : null
@@ -618,12 +687,7 @@ export function PreOrderSetupDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                onClick={handleContinue}
-                disabled={!canContinue}
-                className={cn(!canContinue && 'cursor-not-allowed')}
-              >
+              <Button type="button" onClick={handleContinue}>
                 Continue to Order
               </Button>
             </>
@@ -679,6 +743,9 @@ function ReservationPanel({
   const [formNotes, setFormNotes] = React.useState('')
   const [seatingId, setSeatingId] = React.useState<string | null>(null)
   const [seatTable, setSeatTable] = React.useState('none')
+  // ⑩ Form Validation — inline per-field errors on the booking form (the
+  // old toast-only checks now shake + jump to the first invalid field)
+  const [errors, setErrors] = React.useState<{ name?: string; phone?: string; party?: string; when?: string; table?: string }>({})
 
   const outletTables = tables.filter((t) => t.outletId === outletId)
   // new bookings only offer tables that are free right now (available / dirty)
@@ -724,15 +791,25 @@ function ReservationPanel({
 
   function submitBooking(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (!formName.trim()) { toast.error('Guest name is required'); return }
+    // ⑩ Form Validation — every check lands INLINE under its field; a
+    // failed submit shakes + jumps to the first invalid field
+    const next: typeof errors = {}
+    if (!formName.trim()) next.name = 'Guest name is required'
+    if (formPhone.trim() && !isValidPhone(formPhone)) {
+      next.phone = 'Enter a 9–10 digit number — or start with + for international.'
+    }
     const party = Math.floor(Number(formParty) || 0)
-    if (party < 1) { toast.error('Party size must be at least 1'); return }
+    if (party < 1) next.party = 'Party size must be at least 1'
     const when = new Date(formWhen)
-    if (Number.isNaN(when.getTime())) { toast.error('Pick a date and time'); return }
+    if (Number.isNaN(when.getTime())) next.when = 'Pick a date and time'
     // the booking must COMMIT a table while free ones exist (user request —
     // "Not assigned" is only the fallback when the floor is full)
     if (effectiveFormTable === 'none' && bookableTables.length > 0) {
-      toast.error('Pick a table for the booking')
+      next.table = 'Pick a table for the booking'
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     onCreate({
@@ -747,6 +824,7 @@ function ReservationPanel({
     // reset for the next booking — the panel stays open for back-to-back entries
     setFormName(''); setFormPhone(''); setFormParty(2)
     setFormWhen(defaultReservationDateTime()); setFormNotes('')
+    setErrors({})
     seedFormTable()
   }
 
@@ -867,20 +945,34 @@ function ReservationPanel({
               <Input
                 id="resv-name"
                 value={formName}
-                onChange={(e) => setFormName(e.target.value)}
+                onChange={(e) => {
+                  setFormName(e.target.value)
+                  if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }))
+                }}
                 placeholder="e.g. Sharma party"
                 className="h-8 text-xs"
+                aria-invalid={errors.name ? true : undefined}
+                aria-describedby={errors.name ? 'resv-name-error' : undefined}
               />
+              {errors.name && <FieldError id="resv-name-error">{errors.name}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-phone">Phone</Label>
               <Input
                 id="resv-phone"
+                type="tel"
+                inputMode="tel"
                 value={formPhone}
-                onChange={(e) => setFormPhone(e.target.value)}
+                onChange={(e) => {
+                  setFormPhone(e.target.value)
+                  if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }))
+                }}
                 placeholder="98…"
                 className="h-8 text-xs"
+                aria-invalid={errors.phone ? true : undefined}
+                aria-describedby={errors.phone ? 'resv-phone-error' : undefined}
               />
+              {errors.phone && <FieldError id="resv-phone-error">{errors.phone}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-party">
@@ -890,10 +982,17 @@ function ReservationPanel({
                 id="resv-party"
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={formParty}
-                onChange={(e) => setFormParty(Number(e.target.value) || 0)}
+                onChange={(e) => {
+                  setFormParty(Number(e.target.value) || 0)
+                  if (errors.party) setErrors((prev) => ({ ...prev, party: undefined }))
+                }}
                 className="h-8 text-xs"
+                aria-invalid={errors.party ? true : undefined}
+                aria-describedby={errors.party ? 'resv-party-error' : undefined}
               />
+              {errors.party && <FieldError id="resv-party-error">{errors.party}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-when">
@@ -903,16 +1002,34 @@ function ReservationPanel({
                 id="resv-when"
                 type="datetime-local"
                 value={formWhen}
-                onChange={(e) => setFormWhen(e.target.value)}
+                onChange={(e) => {
+                  setFormWhen(e.target.value)
+                  if (errors.when) setErrors((prev) => ({ ...prev, when: undefined }))
+                }}
                 className="h-8 text-xs"
+                aria-invalid={errors.when ? true : undefined}
+                aria-describedby={errors.when ? 'resv-when-error' : undefined}
               />
+              {errors.when && <FieldError id="resv-when-error">{errors.when}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">
                 Table {bookableTables.length > 0 && <span className="text-rose-500">*</span>}
               </Label>
-              <Select value={effectiveFormTable} onValueChange={setFormTable} disabled={busy}>
-                <SelectTrigger className="h-8 text-xs" aria-label="Table for booking">
+              <Select
+                value={effectiveFormTable}
+                onValueChange={(v) => {
+                  setFormTable(v)
+                  if (errors.table) setErrors((prev) => ({ ...prev, table: undefined }))
+                }}
+                disabled={busy}
+              >
+                <SelectTrigger
+                  className="h-8 text-xs"
+                  aria-label="Table for booking"
+                  aria-invalid={errors.table ? true : undefined}
+                  aria-describedby={errors.table ? 'resv-table-error' : undefined}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -926,6 +1043,7 @@ function ReservationPanel({
                   ))}
                 </SelectContent>
               </Select>
+              {errors.table && <FieldError id="resv-table-error">{errors.table}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="resv-notes">Notes</Label>

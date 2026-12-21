@@ -257,7 +257,7 @@ function AddRestrictionDialog({
           {(restrictionType === 'min_los' || restrictionType === 'max_los') && (
             <div className="space-y-2">
               <Label>Value (nights)</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="1"
                 placeholder="e.g., 2"
@@ -339,7 +339,7 @@ function EditRestrictionForm({
       {(restrictionType === 'min_los' || restrictionType === 'max_los') && (
         <div className="space-y-2">
           <Label>Value (nights)</Label>
-          <Input
+          <Input inputMode="numeric"
             type="number"
             min="1"
             placeholder="e.g., 2"

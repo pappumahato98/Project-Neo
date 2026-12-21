@@ -640,7 +640,7 @@ export function GroupCheckInView() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="ng-email">Email</Label>
-                    <Input
+                    <Input inputMode="email"
                       id="ng-email"
                       type="email"
                       value={newGuest.email}
@@ -855,7 +855,7 @@ export function GroupCheckInView() {
                     </div>
                     <div className="sm:col-span-2 space-y-1">
                       <Label htmlFor={`rate-${r.roomId}`} className="text-xs">Rate / night</Label>
-                      <Input
+                      <Input inputMode="numeric"
                         id={`rate-${r.roomId}`}
                         type="number"
                         min={0}
@@ -865,7 +865,7 @@ export function GroupCheckInView() {
                     </div>
                     <div className="sm:col-span-2 space-y-1">
                       <Label htmlFor={`adults-${r.roomId}`} className="text-xs">Adults</Label>
-                      <Input
+                      <Input inputMode="numeric"
                         id={`adults-${r.roomId}`}
                         type="number"
                         min={1}
@@ -875,7 +875,7 @@ export function GroupCheckInView() {
                     </div>
                     <div className="sm:col-span-2 space-y-1">
                       <Label htmlFor={`children-${r.roomId}`} className="text-xs">Children</Label>
-                      <Input
+                      <Input inputMode="numeric"
                         id={`children-${r.roomId}`}
                         type="number"
                         min={0}
@@ -946,7 +946,7 @@ export function GroupCheckInView() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="advance-amount">Advance amount</Label>
-                <Input
+                <Input inputMode="decimal"
                   id="advance-amount"
                   type="number"
                   min={0}

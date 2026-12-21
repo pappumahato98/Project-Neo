@@ -578,23 +578,23 @@ export function StockView() {
               </div>
               <div className="space-y-2">
                 <Label>Current Stock</Label>
-                <Input type="number" value={form.currentStock} onChange={(e) => setForm((f) => ({ ...f, currentStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.currentStock} onChange={(e) => setForm((f) => ({ ...f, currentStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Reorder Point</Label>
-                <Input type="number" value={form.reorderPoint} onChange={(e) => setForm((f) => ({ ...f, reorderPoint: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.reorderPoint} onChange={(e) => setForm((f) => ({ ...f, reorderPoint: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Min Stock</Label>
-                <Input type="number" value={form.minStock} onChange={(e) => setForm((f) => ({ ...f, minStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.minStock} onChange={(e) => setForm((f) => ({ ...f, minStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Max Stock</Label>
-                <Input type="number" value={form.maxStock} onChange={(e) => setForm((f) => ({ ...f, maxStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.maxStock} onChange={(e) => setForm((f) => ({ ...f, maxStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Unit Cost</Label>
-                <Input type="number" step="0.01" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" step="0.01" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Supplier</Label>
@@ -665,23 +665,23 @@ export function StockView() {
               </div>
               <div className="space-y-2">
                 <Label>Current Stock</Label>
-                <Input type="number" value={form.currentStock} onChange={(e) => setForm((f) => ({ ...f, currentStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.currentStock} onChange={(e) => setForm((f) => ({ ...f, currentStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Reorder Point</Label>
-                <Input type="number" value={form.reorderPoint} onChange={(e) => setForm((f) => ({ ...f, reorderPoint: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.reorderPoint} onChange={(e) => setForm((f) => ({ ...f, reorderPoint: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Min Stock</Label>
-                <Input type="number" value={form.minStock} onChange={(e) => setForm((f) => ({ ...f, minStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.minStock} onChange={(e) => setForm((f) => ({ ...f, minStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Max Stock</Label>
-                <Input type="number" value={form.maxStock} onChange={(e) => setForm((f) => ({ ...f, maxStock: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" value={form.maxStock} onChange={(e) => setForm((f) => ({ ...f, maxStock: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Unit Cost</Label>
-                <Input type="number" step="0.01" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: Number(e.target.value) }))} />
+                <Input inputMode="numeric" type="number" step="0.01" value={form.unitCost} onChange={(e) => setForm((f) => ({ ...f, unitCost: Number(e.target.value) }))} />
               </div>
               <div className="space-y-2">
                 <Label>Supplier</Label>

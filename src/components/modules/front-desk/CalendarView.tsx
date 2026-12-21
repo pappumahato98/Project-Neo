@@ -2222,18 +2222,18 @@ export function CalendarView() {
                       <div className="flex items-center gap-2">
                         <div className="flex-1 flex items-center gap-2 rounded-md border bg-background px-3 h-9">
                           <Users className="size-3.5 text-muted-foreground shrink-0" />
-                          <Input type="number" min={1} className="h-auto p-0 border-0 text-sm" value={newForm.adults} onChange={(e) => setNewForm((p) => ({ ...p, adults: parseInt(e.target.value) || 1 }))} />
+                          <Input inputMode="numeric" type="number" min={1} className="h-auto p-0 border-0 text-sm" value={newForm.adults} onChange={(e) => setNewForm((p) => ({ ...p, adults: parseInt(e.target.value) || 1 }))} />
                           <span className="text-[11px] text-muted-foreground shrink-0">Adults</span>
                         </div>
                         <div className="flex-1 flex items-center gap-2 rounded-md border bg-background px-3 h-9">
                           <span className="text-[11px] text-muted-foreground shrink-0">Ch:</span>
-                          <Input type="number" min={0} className="h-auto p-0 border-0 text-sm" value={newForm.children} onChange={(e) => setNewForm((p) => ({ ...p, children: parseInt(e.target.value) || 0 }))} />
+                          <Input inputMode="numeric" type="number" min={0} className="h-auto p-0 border-0 text-sm" value={newForm.children} onChange={(e) => setNewForm((p) => ({ ...p, children: parseInt(e.target.value) || 0 }))} />
                         </div>
                       </div>
                     </div>
                     <div className="col-span-2 space-y-1">
                       <Label className="text-[11px]">Rate (NPR/night)</Label>
-                      <Input type="number" min={0} className="h-9 text-sm" value={newForm.roomRate || ''} placeholder="e.g. 12000" onChange={(e) => setNewForm((p) => ({ ...p, roomRate: parseFloat(e.target.value) || 0 }))} />
+                      <Input inputMode="numeric" type="number" min={0} className="h-9 text-sm" value={newForm.roomRate || ''} placeholder="e.g. 12000" onChange={(e) => setNewForm((p) => ({ ...p, roomRate: parseFloat(e.target.value) || 0 }))} />
                     </div>
                   </div>
                   {newFormNights > 0 && newForm.roomRate > 0 && (

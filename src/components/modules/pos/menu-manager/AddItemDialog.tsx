@@ -24,6 +24,8 @@ import { Switch } from '@/components/ui/switch'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
+import { FieldError } from '@/components/shared/states/form-validation'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
@@ -57,6 +59,10 @@ export function AddItemDialog({
   onCreated?: (item: MenuItemDTO) => void
 }) {
   const invalidate = useMenuInvalidation(pid)
+
+  // ⑩ Form Validation — inline per-field errors (label above, error under,
+  // jump + shake on a failed submit). Cleared per field as the user types.
+  const [errors, setErrors] = React.useState<{ name?: string; category?: string; price?: string; taxRate?: string }>({})
 
   const [form, setForm] = React.useState({
     outletIds: [] as string[],
@@ -152,12 +158,26 @@ export function AddItemDialog({
   })
 
   function submit() {
-    if (!form.name.trim()) {
-      toast.error('Give the item a name')
-      return
-    }
+    // multi-outlet pick is NOT a text field — it keeps its toast guard
     if (form.outletIds.length === 0) {
       toast.error('Pick at least one outlet (branch)')
+      return
+    }
+    // client-side checks land INLINE under the fields (form-UX overhaul);
+    // the jump scrolls to + shakes the first invalid field
+    const next: typeof errors = {}
+    if (!form.name.trim()) next.name = 'Item name is required'
+    if (!form.category.trim()) next.category = 'Category is required'
+    const price = tolerantNumber(form.price)
+    if (!form.price.trim()) next.price = 'Base price is required'
+    else if (!Number.isFinite(price) || price <= 0) next.price = 'Enter a valid price greater than 0 — e.g. 450'
+    const vat = tolerantNumber(form.taxRate)
+    if (form.taxRate.trim() !== '' && (!Number.isFinite(vat) || vat < 0 || vat > 100)) {
+      next.taxRate = 'VAT % must be a number between 0 and 100'
+    }
+    setErrors(next)
+    if (Object.keys(next).length > 0) {
+      jumpToInvalidFields()
       return
     }
     create.mutate()
@@ -237,10 +257,16 @@ export function AddItemDialog({
             <Input
               id="mm-add-name"
               value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, name: e.target.value }))
+                if (errors.name) setErrors((prev) => ({ ...prev, name: undefined }))
+              }}
               placeholder="e.g. Chicken Momo"
               className="h-9 text-xs"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? 'mm-add-name-field-error' : undefined}
             />
+            {errors.name && <FieldError id="mm-add-name-field-error">{errors.name}</FieldError>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="mm-add-np" className="text-xs">Nepali name</Label>
@@ -259,10 +285,16 @@ export function AddItemDialog({
                 id="mm-add-price"
                 inputMode="decimal"
                 value={form.price}
-                onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, price: e.target.value }))
+                  if (errors.price) setErrors((prev) => ({ ...prev, price: undefined }))
+                }}
                 placeholder="450"
                 className="h-9 text-xs"
+                aria-invalid={errors.price ? true : undefined}
+                aria-describedby={errors.price ? 'mm-add-price-field-error' : undefined}
               />
+              {errors.price && <FieldError id="mm-add-price-field-error">{errors.price}</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mm-add-vat" className="text-xs">VAT %</Label>
@@ -270,10 +302,16 @@ export function AddItemDialog({
                 id="mm-add-vat"
                 inputMode="decimal"
                 value={form.taxRate}
-                onChange={(e) => setForm((f) => ({ ...f, taxRate: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, taxRate: e.target.value }))
+                  if (errors.taxRate) setErrors((prev) => ({ ...prev, taxRate: undefined }))
+                }}
                 placeholder="13"
                 className="h-9 text-xs"
+                aria-invalid={errors.taxRate ? true : undefined}
+                aria-describedby={errors.taxRate ? 'mm-add-vat-field-error' : undefined}
               />
+              {errors.taxRate && <FieldError id="mm-add-vat-field-error">{errors.taxRate}</FieldError>}
             </div>
           </div>
           <div className="space-y-1.5">
@@ -282,10 +320,16 @@ export function AddItemDialog({
               id="mm-add-cat"
               list="mm-add-cat-options"
               value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, category: e.target.value }))
+                if (errors.category) setErrors((prev) => ({ ...prev, category: undefined }))
+              }}
               placeholder="Starters"
               className="h-9 text-xs"
+              aria-invalid={errors.category ? true : undefined}
+              aria-describedby={errors.category ? 'mm-add-cat-field-error' : undefined}
             />
+            {errors.category && <FieldError id="mm-add-cat-field-error">{errors.category}</FieldError>}
             <datalist id="mm-add-cat-options">
               {categoryStrings.map((c) => (
                 <option key={c} value={c} />
@@ -409,6 +453,7 @@ export function AddItemDialog({
               id="mm-add-prep"
               type="number"
               min={0}
+              inputMode="numeric"
               value={form.prepMinutes}
               onChange={(e) => setForm((f) => ({ ...f, prepMinutes: e.target.value }))}
               placeholder="12"

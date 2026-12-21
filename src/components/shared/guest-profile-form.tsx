@@ -21,6 +21,7 @@ import {
 import {
   User, Building2, Plus, Loader2, ShieldCheck, X,
 } from 'lucide-react'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── types ────────────────────────────────────────────────────────────
 
@@ -256,7 +257,11 @@ export function GuestProfileFormDialog({
           <div className="space-y-1.5">
             <Label className="text-[11px] text-muted-foreground">Title <span className="text-rose-500">*</span></Label>
             <Select value={values.title} onValueChange={(v) => set('title', v)}>
-              <SelectTrigger className={cn('h-9 rounded-lg text-[13px]', err('title') && !values.title && 'border-rose-400')} aria-label="Title">
+              <SelectTrigger
+                className={cn('h-9 rounded-lg text-[13px]', err('title') && !values.title && 'border-rose-400')}
+                aria-label="Title"
+                aria-invalid={err('title') && !values.title ? true : undefined}
+              >
                 <SelectValue placeholder="Mr / Mrs / Miss" />
               </SelectTrigger>
               <SelectContent>
@@ -275,7 +280,11 @@ export function GuestProfileFormDialog({
             <Label className="text-[11px] text-muted-foreground">Category <span className="text-rose-500">*</span></Label>
             <div className="flex gap-1.5">
               <Select value={values.category} onValueChange={(v) => set('category', v)}>
-                <SelectTrigger className={cn('h-9 flex-1 rounded-lg text-[13px]', err('category') && !values.category && 'border-rose-400')} aria-label="Category">
+                <SelectTrigger
+                  className={cn('h-9 flex-1 rounded-lg text-[13px]', err('category') && !values.category && 'border-rose-400')}
+                  aria-label="Category"
+                  aria-invalid={err('category') && !values.category ? true : undefined}
+                >
                   <SelectValue placeholder="Individual / Company…" />
                 </SelectTrigger>
                 <SelectContent>
@@ -333,6 +342,7 @@ export function GuestProfileFormDialog({
               onBlur={() => touch('firstName')}
               placeholder="Full name (e.g. Rajesh Adhikari)"
               className={mark(!!values.firstName.trim() || !err('firstName'))}
+              aria-invalid={err('firstName') && !values.firstName.trim() ? true : undefined}
             />
             {err('firstName') && !values.firstName.trim() && (
               <p className="text-[11px] font-medium text-rose-600">Profile name is required</p>
@@ -352,6 +362,7 @@ export function GuestProfileFormDialog({
                 onBlur={() => touch('companyName')}
                 placeholder={isCompanyLike ? 'Company / organisation' : 'Company / organisation (optional)'}
                 className={cn('pr-7', mark(!!values.companyName.trim() || !err('companyName') || !isCompanyLike))}
+                aria-invalid={isCompanyLike && err('companyName') && !values.companyName.trim() ? true : undefined}
               />
               {values.companyName.trim() && (
                 <ShieldCheck className="absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-emerald-600" aria-label="Provided" />
@@ -367,11 +378,13 @@ export function GuestProfileFormDialog({
             <Label htmlFor="gp-vatpan" className="text-[11px] text-muted-foreground">VAT / PAN Number <span className="text-rose-500">*</span></Label>
             <Input
               id="gp-vatpan"
+              inputMode="numeric"
               value={values.vatPanNumber}
               onChange={(e) => set('vatPanNumber', e.target.value)}
               onBlur={() => touch('vatPanNumber')}
               placeholder="e.g. 601234567"
               className={mark(!!values.vatPanNumber.trim() || !err('vatPanNumber'))}
+              aria-invalid={err('vatPanNumber') && !values.vatPanNumber.trim() ? true : undefined}
             />
             {err('vatPanNumber') && !values.vatPanNumber.trim() && (
               <p className="text-[11px] font-medium text-rose-600">VAT/PAN number is required</p>
@@ -388,6 +401,7 @@ export function GuestProfileFormDialog({
               onBlur={() => touch('address')}
               placeholder="Street, city"
               className={mark(!!values.address.trim() || !err('address'))}
+              aria-invalid={err('address') && !values.address.trim() ? true : undefined}
             />
             {err('address') && !values.address.trim() && (
               <p className="text-[11px] font-medium text-rose-600">Address is required</p>
@@ -406,7 +420,7 @@ export function GuestProfileFormDialog({
                 onChange={(e) => set('phone', e.target.value)}
                 onBlur={() => touch('phone')}
                 placeholder="+977 98XXXXXXXX"
-                aria-invalid={err('phone') && !phoneValid ? true : undefined}
+                aria-invalid={err('phone') && (!values.phone.trim() || !phoneValid) ? true : undefined}
                 className={cn('pr-7', mark(phoneValid && (!!values.phone.trim() || !err('phone'))))}
               />
               {values.phone && phoneValid && (
@@ -450,6 +464,7 @@ export function GuestProfileFormDialog({
               <Input
                 id="gp-email"
                 type="email"
+                inputMode="email"
                 value={values.email}
                 onChange={(e) => set('email', e.target.value)}
                 onBlur={() => touch('email')}
@@ -487,8 +502,27 @@ export function GuestProfileFormDialog({
           </Button>
           <Button
             className="rounded-lg"
-            disabled={!formValid || save.isPending}
-            onClick={() => save.mutate()}
+            disabled={save.isPending}
+            onClick={() => {
+              // validate on save — mark everything touched so the inline
+              // errors appear NEXT TO each field, then shake + screen-jump
+              setTouched({
+                title: true,
+                category: true,
+                firstName: true,
+                companyName: true,
+                vatPanNumber: true,
+                address: true,
+                phone: true,
+                telephone: true,
+                email: true,
+              })
+              if (!formValid) {
+                requestAnimationFrame(() => jumpToInvalidFields())
+                return
+              }
+              save.mutate()
+            }}
           >
             {save.isPending
               ? <Loader2 className="mr-1.5 size-3.5 animate-spin" />

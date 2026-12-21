@@ -304,7 +304,7 @@ export function GuestDetailsDialog({
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs" htmlFor="gd-pax">Guests (pax)</Label>
-              <Input
+              <Input inputMode="numeric"
                 id="gd-pax"
                 type="number"
                 min={1}

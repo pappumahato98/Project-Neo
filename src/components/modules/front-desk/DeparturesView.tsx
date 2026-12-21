@@ -969,7 +969,7 @@ export function DeparturesView() {
             {/* Amount */}
             <div className="space-y-2">
               <Label htmlFor="payment-amount">Amount ({preferences.currency})</Label>
-              <Input
+              <Input inputMode="decimal"
                 id="payment-amount"
                 type="number"
                 placeholder="Enter amount"

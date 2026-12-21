@@ -739,7 +739,7 @@ export function SecurityView() {
                   <Label htmlFor="session-timeout-input" className="text-xs text-muted-foreground">
                     Timeout (minutes · 0 = never)
                   </Label>
-                  <Input
+                  <Input inputMode="numeric"
                     id="session-timeout-input"
                     type="number"
                     min={0}

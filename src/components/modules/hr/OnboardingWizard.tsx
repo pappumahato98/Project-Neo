@@ -298,7 +298,7 @@ function PersonalInfoStep({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Email <span className="text-red-500">*</span></Label>
-            <Input
+            <Input inputMode="email"
               type="email"
               value={data.email}
               onChange={(e) => onChange('email', e.target.value)}
@@ -308,7 +308,7 @@ function PersonalInfoStep({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Phone <span className="text-red-500">*</span></Label>
-            <Input
+            <Input inputMode="tel"
               type="tel"
               value={data.phone}
               onChange={(e) => onChange('phone', e.target.value)}
@@ -455,7 +455,7 @@ function JobDetailsStep({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Probation Period (months)</Label>
-            <Input
+            <Input inputMode="numeric"
               type="number"
               min="0"
               max="24"
@@ -518,7 +518,7 @@ function CompensationStep({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label className="text-xs">Base Salary (NPR) <span className="text-red-500">*</span></Label>
-            <Input
+            <Input inputMode="numeric"
               type="number"
               min="0"
               value={data.baseSalary}
@@ -580,7 +580,7 @@ function CompensationStep({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label className="text-xs">HRA (House Rent Allowance)</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="0"
                 value={data.hra}
@@ -591,7 +591,7 @@ function CompensationStep({
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">DA (Dearness Allowance)</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="0"
                 value={data.da}
@@ -602,7 +602,7 @@ function CompensationStep({
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Transport Allowance</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="0"
                 value={data.transport}
@@ -613,7 +613,7 @@ function CompensationStep({
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Medical Allowance</Label>
-              <Input
+              <Input inputMode="numeric"
                 type="number"
                 min="0"
                 value={data.medical}

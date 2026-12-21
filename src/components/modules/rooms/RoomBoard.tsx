@@ -46,6 +46,7 @@ import {
   Download,
 } from 'lucide-react'
 import { EmptyState, ErrorState, FieldError, NoResultsState, SuccessDialog } from '@/components/shared/states'
+import { jumpToInvalidFields } from '@/components/shared/form-field'
 
 // ─── Types ─────────────────────────────────────────────────────
 interface RoomGuest {
@@ -779,7 +780,10 @@ export function RoomBoard() {
 
   const handleCreateRoom = useCallback(async () => {
     setCreateSubmitted(true)
-    if (!newRoom.number.trim() || !newRoom.typeId) return
+    if (!newRoom.number.trim() || !newRoom.typeId) {
+      jumpToInvalidFields()
+      return
+    }
     setCreating(true)
     try {
       await apiFetch('/api/rooms', {
@@ -1157,14 +1161,17 @@ export function RoomBoard() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Room Number *</Label>
+              <Label htmlFor="new-room-number">Room Number *</Label>
               <Input
+                id="new-room-number"
                 placeholder="e.g., 101"
+                inputMode="numeric"
                 value={newRoom.number}
                 onChange={(e) => setNewRoom(prev => ({ ...prev, number: e.target.value }))}
                 aria-invalid={!!newNumberError || undefined}
+                aria-describedby={newNumberError ? 'new-room-number-error' : undefined}
               />
-              <FieldError>{newNumberError}</FieldError>
+              <FieldError id="new-room-number-error">{newNumberError}</FieldError>
             </div>
             <div className="space-y-2">
               <Label>Room Type *</Label>
@@ -1224,6 +1231,7 @@ export function RoomBoard() {
                     <Input
                       type="number"
                       min={1}
+                      inputMode="numeric"
                       placeholder="New floor #"
                       value={newFloorValue}
                       onChange={(e) => {
@@ -1295,6 +1303,7 @@ export function RoomBoard() {
                   type="number"
                   min={1}
                   max={10}
+                  inputMode="numeric"
                   value={newRoom.maxOccupancy}
                   onChange={(e) => setNewRoom(prev => ({ ...prev, maxOccupancy: parseInt(e.target.value) || 1 }))}
                 />
@@ -1328,7 +1337,7 @@ export function RoomBoard() {
             </Button>
             <Button
               onClick={handleCreateRoom}
-              disabled={creating || !newRoom.number || !newRoom.typeId}
+              disabled={creating}
               className="bg-teal-600 hover:bg-teal-700 text-white"
             >
               {creating ? (

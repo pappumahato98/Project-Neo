@@ -137,7 +137,7 @@ export function ApiKeysView() {
               </div>
               <div className="space-y-2">
                 <Label className="text-xs">Rate Limit (req/min)</Label>
-                <Input type="number" value={newKeyRate} onChange={e => setNewKeyRate(parseInt(e.target.value) || 100)} />
+                <Input inputMode="numeric" type="number" value={newKeyRate} onChange={e => setNewKeyRate(parseInt(e.target.value) || 100)} />
               </div>
             </div>
             <DialogFooter>
