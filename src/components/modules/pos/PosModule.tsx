@@ -6,8 +6,6 @@ import { useNavigationStore, useAuthStore } from '@/lib/store'
 import { usePosRealtime } from '@/hooks/use-pos-realtime'
 import { cn } from '@/lib/utils'
 import { TerminalView } from './TerminalView'
-import { FloorPlanView } from './floor-manager/FloorPlanView'
-import { MenuManagerView } from './menu-manager/MenuManagerView'
 import { BanquetModule } from './BanquetModule'
 import RoomServiceView from './RoomServiceView'
 import { KitchenView } from './KitchenView'
@@ -53,16 +51,9 @@ export function PosModule() {
       <div className={cn('min-h-0 flex-1', activeTab !== 'terminal' && 'hidden')}>
         <TerminalView serverName={serverName} />
       </div>
-      {/* Floor Plan — admin console: drag-and-drop designer + live floor
-          + occupancy/turnover/revenue/utilization reports */}
-      <div className={cn('min-h-0 flex-1', activeTab !== 'tables' && 'hidden')}>
-        <FloorPlanView />
-      </div>
-      {/* Menu Manager — admin console: menus, categories, items, modifiers,
-          pricing, scheduling, QR digital menus, menu performance reports */}
-      <div className={cn('min-h-0 flex-1', activeTab !== 'menus' && 'hidden')}>
-        <MenuManagerView />
-      </div>
+      {/* Floor Plan + Menu Manager relocated INTO the POS terminal's
+          Settings page (user request) — dedicated tabs there, no longer
+          top-level pages here. */}
       {/* Events & Banquet — relocated INTO the POS module (user request):
           a solo page with its own tabs (Events · BEO / Orders · Calendar)
           opened from the Banquet header tab or the sidebar */}

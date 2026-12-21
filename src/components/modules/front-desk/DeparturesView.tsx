@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
+import { printHtml } from '@/lib/print'
 import {
   LogOut, BedDouble, Receipt, CreditCard, AlertTriangle, CheckCircle2, Printer,
   Zap, Eye, Clock, Banknote, Mail, X, ArrowRight, BedSingle, FileText, BookOpen,
@@ -482,13 +483,11 @@ export function DeparturesView() {
 
   const handlePrintReceipt = () => {
     if (!receiptData) return
-    const printWindow = window.open('', '_blank', 'width=400,height=600')
-    if (!printWindow) { toast.error('Please allow popups to print receipts'); return }
     const guestName = `${receiptData.guest?.firstName ?? ''} ${receiptData.guest?.lastName ?? ''}`
     const roomNum = receiptData.room?.number ?? 'N/A'
     const roomType = receiptData.room?.type?.name ?? ''
     const balance = getBalance(receiptData)
-    printWindow.document.write(`
+    const html = `
       <html><head><title>Checkout Receipt</title>
       <style>body{font-family:monospace;max-width:350px;margin:0 auto;padding:20px;font-size:12px}
       .center{text-align:center}.bold{font-weight:bold}.line{border-top:1px dashed #000;margin:8px 0}
@@ -509,11 +508,10 @@ export function DeparturesView() {
       <div class="row"><span class="bold">Balance Due:</span><span class="bold ${balance > 0 ? 'red' : 'green'}">${formatCurrency(balance)}</span></div>
       <div class="line"></div>
       <div class="center" style="margin-top:16px;font-size:10px;color:#999">Thank you for staying with us!</div>
-      <script>window.print();window.close();</script>
       </body></html>
-    `)
-    printWindow.document.close()
-    toast.success('Receipt sent to printer')
+    `
+    if (printHtml(html)) toast.success('Receipt sent to printer')
+    else toast.error('Could not open the print dialog — try again')
   }
 
   const handleEmailReceipt = async () => {

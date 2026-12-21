@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { Toaster } from "sonner";
 import { Providers } from "@/components/providers";
+import { SmartToaster } from "@/components/smart-toaster";
 import { VirtualKeyboardDetector } from "@/components/virtual-keyboard-detector";
 import "./globals.css";
 
@@ -77,14 +77,12 @@ export default function RootLayout({
           <VirtualKeyboardDetector />
           {children}
         </Providers>
-        {/* POS-first toast placement — top-right keeps action feedback
-            (order sent, ticket opened, guest filled, …) clear of the header
-            order-type pills and the Order Details toolbar, and never covers
-            the payment sheet footer or the mobile order bar.
-            4s default — POS toasts were vanishing too fast to read (user
-            report: "only 1 second"); the key punch confirmations in the
-            terminal carry their own longer 5s duration. */}
-        <Toaster position="top-right" duration={4000} />
+        {/* Smart toast placement — admin-configurable in Admin Panel →
+            Display → Toast Notifications. Defaults (user request):
+            mobile/tablet = top-right (clear of the header order pills and
+            the mobile order bar), desktop = top-center. The timer and the
+            on-screen stack limit are configured there too. */}
+        <SmartToaster />
         {/* Stale-bundle auto-recovery (pre-hydration layer).
             Catches chunk/dynamic-import failures that happen before React mounts.
             Shares the 'meridian-stale-reload' session guard with the

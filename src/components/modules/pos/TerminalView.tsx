@@ -144,6 +144,7 @@ import {
   type ReservationCreatePayload, type ReservationUpdatePayload, type ReservationStatus,
 } from './PreOrderSetupDialog'
 import { usePropertyStore, useNavigationStore, useAuthStore, usePosTerminalStore, useSettingsStore } from '@/lib/store'
+import { printHtml } from '@/lib/print'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle, type PosTableView } from '@/lib/pos-prefs'
 import { GuestProfileFormDialog, type GuestProfileInput } from '@/components/shared/guest-profile-form'
 
@@ -6287,18 +6288,14 @@ function TableOrdersDialog({
 /** Booking report (user request: "Report" lives in the double-click
  *  booking popup's More menu) — a printable slip of the reservation:
  *  guest, timing, status, cross-module links and the table's billing rows
- *  with the combined total. Opens in a small print window. */
+ *  with the combined total. Prints through the shared hidden-iframe
+ *  engine (pop-up blocker-proof). */
 function printReservationReport(
   reservation: PosReservation,
   orders: PosOrder[],
   combined: number,
   outletName: string,
 ) {
-  const w = window.open('', '_blank', 'width=720,height=840')
-  if (!w) {
-    toast.error('Popup blocked — allow popups to print the booking report')
-    return
-  }
   const row = (label: string, value: string) =>
     `<tr><th>${label}</th><td>${value}</td></tr>`
   const rows = orders.length === 0
@@ -6310,7 +6307,7 @@ function printReservationReport(
           <td class="r">${o.items.length} items</td>
           <td class="r">${fmt(o.totalAmount)}</td>
         </tr>`).join('')
-  w.document.write(`<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html><head><title>Booking report — ${reservation.guestName}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
@@ -6344,10 +6341,8 @@ function printReservationReport(
 </table>
 <div class="total"><span>Bill total</span><span>${fmt(combined)}</span></div>
 <footer>Reservation report · ${reservation.id.slice(-6).toUpperCase()}</footer>
-<script>window.onload = () => setTimeout(() => window.print(), 250)</script>
-</body></html>`)
-  w.document.close()
-  w.focus()
+</body></html>`
+  if (!printHtml(html)) toast.error('Popup blocked — could not open the print dialog')
 }
 
 // ─── Reservation detail dialog (double-click a RESERVED table card) ──

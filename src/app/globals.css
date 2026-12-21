@@ -737,3 +737,19 @@ html[data-kb-open] [data-slot="alert-dialog-content"][data-framed]
     animation: none;
   }
 }
+
+/* ─── Admin-controlled motion kill switch ───
+   Admin Panel → Display → Motion & Effects → "UI animations" OFF adds
+   `.ui-no-anim` to <html>. Durations shrink to 0.01ms (instead of none)
+   so components that listen for transitionend/animationend — dialog
+   exits, collapsible unmounts — still complete their lifecycle; the
+   effect is visually instant but never breaks interactive state. */
+html.ui-no-anim *,
+html.ui-no-anim *::before,
+html.ui-no-anim *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+

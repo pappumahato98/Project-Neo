@@ -3,15 +3,22 @@
 /**
  * DisplaySettingsView — Admin Panel → Display.
  *
- * Property-wide visual feature toggles the admin can enable/disable. Every
- * switch persists through the system settings API (SystemSetting rows,
- * category 'display') and gates a REAL rendered feature:
+ * Property-wide visual feature settings. Everything persists through the
+ * system settings API (SystemSetting rows, category 'display') and wires a
+ * REAL rendered/behavioral feature — no decorative switches:
  *
+ *   • Toast Notifications — where toasts anchor per device class and how
+ *     long they stay: desktop position (default top-center), mobile/
+ *     tablet position (default top-right), the timer (duration) and the
+ *     on-screen stack limit. A preview button fires a live sample toast.
+ *     Applied app-wide by the SmartToaster in the root layout.
  *   • POS Terminal floor map view  → the Table tab's map/cards toggle
  *   • POS item icons                → menu item icons on the terminal grid
  *   • Dashboard charts              → the revenue / room-type chart cards
  *   • Dashboard activity feed       → the live activity card
  *   • Bilingual AD|BS dates         → the dual calendar chip in the header
+ *   • UI animations (Motion)        → global transitions/animations kill
+ *     switch (`.ui-no-anim` on <html>)
  *
  * Defaults are on — a fresh property looks exactly like before. The store
  * (useSettingsStore) ships the same defaults, so the very first paint never
@@ -21,16 +28,22 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  Armchair, BarChart3, CalendarClock, LayoutGrid, Loader2, Map, Monitor,
-  Newspaper, Palette, RotateCcw, UtensilsCrossed,
+  Armchair, BarChart3, BellRing, CalendarClock, LayoutGrid, Loader2, Map, Monitor,
+  MousePointerClick, Newspaper, Palette, RotateCcw, Sparkles, Timer, UtensilsCrossed,
+  Zap, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
+import { Slider } from '@/components/ui/slider'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSettingsStore, useAuthStore } from '@/lib/store'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import { useSettingsStore, useAuthStore, type ToastPosition } from '@/lib/store'
 
 type DisplayKey =
   | 'displayPosFloorMapView'
@@ -38,15 +51,26 @@ type DisplayKey =
   | 'displayDashboardCharts'
   | 'displayDashboardActivity'
   | 'displayBsDates'
+  | 'displayUiAnimations'
 
 interface DisplayToggle {
   id: DisplayKey
   label: string
   description: string
-  icon: React.ComponentType<{ className?: string }>
+  icon: LucideIcon
 }
 
-const GROUPS: { id: string; title: string; blurb: string; icon: React.ComponentType<{ className?: string }>; toggles: DisplayToggle[] }[] = [
+/** Toast anchor choices — sonner positions. */
+const TOAST_POSITIONS: { value: ToastPosition; label: string; hint: string }[] = [
+  { value: 'top-left', label: 'Top left', hint: '' },
+  { value: 'top-center', label: 'Top center', hint: 'Desktop default' },
+  { value: 'top-right', label: 'Top right', hint: 'Mobile/tablet default' },
+  { value: 'bottom-left', label: 'Bottom left', hint: '' },
+  { value: 'bottom-center', label: 'Bottom center', hint: '' },
+  { value: 'bottom-right', label: 'Bottom right', hint: '' },
+]
+
+const GROUPS: { id: string; title: string; blurb: string; icon: LucideIcon; toggles: DisplayToggle[] }[] = [
   {
     id: 'pos',
     title: 'Point of Sale',
@@ -101,6 +125,20 @@ const GROUPS: { id: string; title: string; blurb: string; icon: React.ComponentT
       },
     ],
   },
+  {
+    id: 'motion',
+    title: 'Motion & Effects',
+    blurb: 'Transitions, animations and decorative motion',
+    icon: Sparkles,
+    toggles: [
+      {
+        id: 'displayUiAnimations',
+        label: 'UI animations',
+        description: 'Hover glides, dialog fades, card pulses — turn off for an instant, battery-friendlier UI',
+        icon: Zap,
+      },
+    ],
+  },
 ]
 
 export function DisplaySettingsView() {
@@ -112,7 +150,7 @@ export function DisplaySettingsView() {
     void syncFromBackend()
   }, [syncFromBackend])
 
-  const [saving, setSaving] = React.useState<DisplayKey | null>(null)
+  const [saving, setSaving] = React.useState<string | null>(null)
   const isPrivileged = user?.role === 'admin' || user?.role === 'gm'
 
   async function toggle(key: DisplayKey, next: boolean) {
@@ -131,8 +169,25 @@ export function DisplaySettingsView() {
     }
   }
 
+  /** Toast console saves — any of the four controls. */
+  async function saveToastSetting(updates: Partial<Parameters<typeof saveToBackend>[0]>, note: string) {
+    if (!isPrivileged) {
+      toast.error('Only admins and GMs can change display settings')
+      return
+    }
+    setSaving('toasts')
+    try {
+      await saveToBackend(updates)
+      toast.success(note)
+    } catch {
+      toast.error('Could not save — try again')
+    } finally {
+      setSaving(null)
+    }
+  }
+
   async function resetAll() {
-    setSaving('displayBsDates' as DisplayKey) // reuse pending flag for the button spinner
+    setSaving('reset') // pending flag for the button spinner
     try {
       await saveToBackend({
         displayPosFloorMapView: true,
@@ -140,6 +195,11 @@ export function DisplaySettingsView() {
         displayDashboardCharts: true,
         displayDashboardActivity: true,
         displayBsDates: true,
+        displayUiAnimations: true,
+        displayToastDesktopPosition: 'top-center',
+        displayToastMobilePosition: 'top-right',
+        displayToastDuration: 4000,
+        displayToastMaxVisible: 3,
       })
       toast.success('Display settings restored to defaults')
     } catch {
@@ -156,12 +216,15 @@ export function DisplaySettingsView() {
     return (
       <div className="space-y-6 p-4 md:p-6">
         <Skeleton className="h-10 w-64" />
+        <Skeleton className="h-64 rounded-2xl" />
         {GROUPS.map((g) => (
           <Skeleton key={g.id} className="h-40 rounded-2xl" />
         ))}
       </div>
     )
   }
+
+  const durationSeconds = Math.round(settings.displayToastDuration / 100) / 10
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -183,7 +246,7 @@ export function DisplaySettingsView() {
             <Palette className="size-3" aria-hidden /> {enabledCount} of {totalCount} enabled
           </Badge>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={resetAll} disabled={saving !== null}>
-            {saving !== null ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+            {saving === 'reset' ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
             Restore defaults
           </Button>
         </div>
@@ -194,6 +257,152 @@ export function DisplaySettingsView() {
           You can review the display settings, but only admins and general managers can change them.
         </p>
       )}
+
+      {/* ── Toast Notifications console ── */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BellRing className="size-4 text-orange-600" /> Toast Notifications
+          </CardTitle>
+          <CardDescription>
+            Where action feedback (order sent, ticket opened, saved settings…) appears on screen and
+            how long it stays. Applies instantly on every screen, per device class.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* desktop position */}
+            <div className="space-y-2">
+              <Label htmlFor="toast-desktop-pos" className="text-xs font-medium">
+                Desktop position <span className="text-muted-foreground">· screens 1024px and wider</span>
+              </Label>
+              <Select
+                value={settings.displayToastDesktopPosition}
+                onValueChange={(v) =>
+                  void saveToastSetting(
+                    { displayToastDesktopPosition: v as ToastPosition },
+                    `Desktop toasts now show at the ${TOAST_POSITIONS.find((p) => p.value === v)?.label.toLowerCase()}`,
+                  )
+                }
+                disabled={!isPrivileged || saving !== null}
+              >
+                <SelectTrigger id="toast-desktop-pos" className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TOAST_POSITIONS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                      {p.hint && <span className="ml-1 text-[10px] text-muted-foreground">· {p.hint}</span>}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {/* mobile / tablet position */}
+            <div className="space-y-2">
+              <Label htmlFor="toast-mobile-pos" className="text-xs font-medium">
+                Mobile / tablet position <span className="text-muted-foreground">· below 1024px</span>
+              </Label>
+              <Select
+                value={settings.displayToastMobilePosition}
+                onValueChange={(v) =>
+                  void saveToastSetting(
+                    { displayToastMobilePosition: v as ToastPosition },
+                    `Mobile / tablet toasts now show at the ${TOAST_POSITIONS.find((p) => p.value === v)?.label.toLowerCase()}`,
+                  )
+                }
+                disabled={!isPrivileged || saving !== null}
+              >
+                <SelectTrigger id="toast-mobile-pos" className="h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TOAST_POSITIONS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                      {p.hint && <span className="ml-1 text-[10px] text-muted-foreground">· {p.hint}</span>}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* duration (timer) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="toast-duration" className="flex items-center gap-1.5 text-xs font-medium">
+                <Timer className="size-3.5 text-muted-foreground" aria-hidden /> Timer — how long each toast stays
+              </Label>
+              <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-semibold tabular-nums">
+                {durationSeconds}s
+              </span>
+            </div>
+            <Slider
+              id="toast-duration"
+              min={1000}
+              max={10000}
+              step={500}
+              value={[settings.displayToastDuration]}
+              onValueChange={([ms]) => {
+                // live local update for the label; persisted on release
+                useSettingsStore.getState().updateSettings({ displayToastDuration: ms })
+              }}
+              onValueCommit={([ms]) =>
+                void saveToastSetting({ displayToastDuration: ms }, `Toasts now stay for ${Math.round(ms / 100) / 10} seconds`)
+              }
+              disabled={!isPrivileged || saving !== null}
+              aria-label="Toast duration in milliseconds"
+            />
+            <div className="flex justify-between text-[10px] text-muted-foreground">
+              <span>1s</span>
+              <span>5s</span>
+              <span>10s</span>
+            </div>
+          </div>
+
+          {/* stack limit + preview */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="toast-max-visible" className="text-xs font-medium">
+                Max toasts on screen
+              </Label>
+              <Select
+                value={String(settings.displayToastMaxVisible)}
+                onValueChange={(v) =>
+                  void saveToastSetting({ displayToastMaxVisible: Number(v) }, `At most ${v} toast${v === '1' ? '' : 's'} stack on screen`)
+                }
+                disabled={!isPrivileged || saving !== null}
+              >
+                <SelectTrigger id="toast-max-visible" className="h-9 w-36 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <SelectItem key={n} value={String(n)}>{n}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() =>
+                toast.success('Preview — this is how toasts look now', {
+                  description: `${durationSeconds}s · ${isDesktopViewport() ? 'desktop' : 'mobile / tablet'} position`,
+                })
+              }
+            >
+              {saving === 'toasts' ? <Loader2 className="size-3.5 animate-spin" /> : <MousePointerClick className="size-3.5" />}
+              Send preview toast
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* toggle groups */}
       {GROUPS.map((group) => (
@@ -239,8 +448,14 @@ export function DisplaySettingsView() {
 
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Armchair className="size-3.5 shrink-0" aria-hidden />
-        Changes apply immediately on every screen — the terminal, dashboard and header all read these switches live.
+        Changes apply immediately on every screen — the terminal, dashboard, header and toast stack all read these settings live.
       </p>
     </div>
   )
+}
+
+/** Tiny helper for the preview-toast caption (no re-render churn). */
+function isDesktopViewport(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.matchMedia('(min-width: 1024px)').matches
 }

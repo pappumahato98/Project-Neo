@@ -7,6 +7,7 @@
  */
 
 import { escapeHtml as esc } from '@/lib/escape-html'
+import { printHtml } from '@/lib/print'
 
 // ── Common HTML Helpers ────────────────────────────────────────────────
 
@@ -617,37 +618,8 @@ function openPrintWindow(bodyContent: string, title: string): void {
 </body>
 </html>`
 
-  const printWindow = window.open('', '_blank', 'width=1000,height=700')
-  if (!printWindow) {
-    // Fallback: use an iframe
-    const iframe = document.createElement('iframe')
-    iframe.style.position = 'fixed'
-    iframe.style.right = '0'
-    iframe.style.bottom = '0'
-    iframe.style.width = '0'
-    iframe.style.height = '0'
-    iframe.style.border = '0'
-    document.body.appendChild(iframe)
-    const doc = iframe.contentWindow?.document
-    if (doc) {
-      doc.open()
-      doc.write(html)
-      doc.close()
-      iframe.contentWindow?.focus()
-      iframe.contentWindow?.print()
-    }
-    setTimeout(() => document.body.removeChild(iframe), 5000)
-    return
-  }
-
-  printWindow.document.open()
-  printWindow.document.write(html)
-  printWindow.document.close()
-
-  // Wait for content to render, then trigger print
-  printWindow.onload = () => {
-    setTimeout(() => {
-      printWindow.print()
-    }, 300)
-  }
+  // Shared hidden-iframe print engine — pop-up blocker-proof (the old
+  // window.open primary path died under pop-up blockers; the iframe
+  // fallback is now the ONLY path, identical to every other print site).
+  printHtml(html)
 }

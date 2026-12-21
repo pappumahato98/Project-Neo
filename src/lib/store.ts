@@ -440,7 +440,24 @@ export interface SystemSettings {
   displayDashboardCharts: boolean
   displayDashboardActivity: boolean
   displayBsDates: boolean
+  // Display — toast notification console (Admin Panel → Display)
+  displayToastDesktopPosition: ToastPosition
+  displayToastMobilePosition: ToastPosition
+  displayToastDuration: number
+  displayToastMaxVisible: number
+  // Display — motion & effects
+  displayUiAnimations: boolean
 }
+
+/** Where sonner toasts can anchor on screen (desktop + mobile/tablet are
+ *  configured separately in Admin Panel → Display → Toast Notifications). */
+export type ToastPosition =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
 
 interface SettingsState {
   settings: SystemSettings
@@ -541,6 +558,14 @@ const DEFAULT_SETTINGS: SystemSettings = {
   displayDashboardCharts: true,
   displayDashboardActivity: true,
   displayBsDates: true,
+
+  // Toast notifications — mobile/tablet defaults top-right, desktop defaults
+  // top-center (user request); both + the timer are admin-configurable.
+  displayToastDesktopPosition: 'top-center',
+  displayToastMobilePosition: 'top-right',
+  displayToastDuration: 4000,
+  displayToastMaxVisible: 3,
+  displayUiAnimations: true,
 }
 
 export const useSettingsStore = create<SettingsState>()(

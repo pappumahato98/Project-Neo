@@ -1,6 +1,7 @@
 'use client'
 
 import { apiFetch } from '@/lib/api'
+import { printHtml } from '@/lib/print'
 import { invalidate } from '@/lib/queryKeys'
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -647,9 +648,7 @@ export function FolioView() {
       .map(p => `<tr><td>${esc(formatDateTime(p.createdAt))}</td><td>${esc(PAYMENT_METHOD_LABELS[p.paymentMethod] || p.paymentMethod)}</td><td style="text-align:right">-${esc(formatCurrency(p.amount))}</td></tr>`)
       .join('')
 
-    const printWindow = window.open('', '_blank', 'width=450,height=700')
-    if (!printWindow) { toast.error('Please allow popups to print'); return }
-    printWindow.document.write(`
+    const html = `
     <html><head><title>Folio Statement</title>
     <style>body{font-family:monospace;max-width:400px;margin:0 auto;padding:16px;font-size:11px}
     .center{text-align:center}.bold{font-weight:bold}.line{border-top:1px dashed #000;margin:8px 0}
@@ -675,11 +674,10 @@ export function FolioView() {
     <div class="row"><span class="bold">Balance:</span><span class="bold ${balance > 0 ? 'red' : 'green'}">${formatCurrency(balance)}</span></div>
     <div class="line"></div>
     <div class="center" style="margin-top:12px;font-size:9px;color:#999">Generated: ${formatDateTime(new Date())}</div>
-    <script>window.print();window.close();</script>
     </body></html>
-  `)
-    printWindow.document.close()
-    toast.success('Folio sent to printer')
+  `
+    if (printHtml(html)) toast.success('Folio sent to printer')
+    else toast.error('Could not open the print dialog — try again')
   }
 
   const handleEmailFolio = () => {

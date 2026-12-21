@@ -73,7 +73,10 @@ type SectionMeta = {
   node: React.ReactNode
 }
 
-const SECTION_ORDER: SectionId[] = ['billing', 'terminal', 'outlets', 'menu', 'menu-manager', 'tables', 'floor-plan', 'tax']
+/** Section order — the two relocated full consoles (Floor Plan, Menu
+ *  Manager) lead as dedicated tabs (user request) so they're the first
+ *  thing cashiers/admins see when they open POS Settings. */
+const SECTION_ORDER: SectionId[] = ['floor-plan', 'menu-manager', 'billing', 'terminal', 'outlets', 'menu', 'tables', 'tax']
 
 /** Sections that embed a full-height console (Floor Plan / Menu Manager) —
  *  their detail pane drops the page padding + scroll so the embedded view
@@ -159,8 +162,9 @@ export function SettingsView() {
     )
   }
 
-  // ── two-column layout: which settings section is active ──
-  const [section, setSection] = React.useState<SectionId>('billing')
+  // ── two-column layout: which settings section is active — the relocated
+  // consoles lead the rail, so Floor Plan opens first ──
+  const [section, setSection] = React.useState<SectionId>('floor-plan')
 
   // ── bill counter reset ──
   const [resetOpen, setResetOpen] = React.useState(false)
@@ -570,7 +574,7 @@ export function SettingsView() {
     'menu-manager': {
       label: 'Menu Manager',
       icon: BookOpen,
-      desc: 'Full menu console — menus, categories, items, modifiers, pricing, QR menus',
+      desc: 'Full menu console — menus, categories, items, modifiers, pricing, QR menus (relocated from the POS pages)',
       node: (
         <div className="h-[68dvh] lg:h-full">
           <MenuManagerView />
@@ -706,7 +710,7 @@ export function SettingsView() {
     'floor-plan': {
       label: 'Floor Plan',
       icon: Map,
-      desc: 'Drag-and-drop floor designer, live floor status and table reports',
+      desc: 'Drag-and-drop floor designer, live floor status and table reports (relocated from the POS pages)',
       node: (
         <div className="h-[68dvh] lg:h-full">
           <FloorPlanView />

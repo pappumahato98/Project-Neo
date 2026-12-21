@@ -145,6 +145,13 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   displayDashboardCharts: true,
   displayDashboardActivity: true,
   displayBsDates: true,
+
+  // Display — toast notification console (position per device + timer)
+  displayToastDesktopPosition: 'top-center',
+  displayToastMobilePosition: 'top-right',
+  displayToastDuration: 4000,
+  displayToastMaxVisible: 3,
+  displayUiAnimations: true,
 }
 
 // ─── Category Mapping ───────────────────────────────────────────
@@ -252,6 +259,11 @@ const KEY_CATEGORY_MAP: Record<string, string> = {
   displayDashboardCharts: 'display',
   displayDashboardActivity: 'display',
   displayBsDates: 'display',
+  displayToastDesktopPosition: 'display',
+  displayToastMobilePosition: 'display',
+  displayToastDuration: 'display',
+  displayToastMaxVisible: 'display',
+  displayUiAnimations: 'display',
 }
 
 // ─── Type Detection ─────────────────────────────────────────────

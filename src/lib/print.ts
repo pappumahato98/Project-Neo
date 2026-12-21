@@ -2,6 +2,78 @@
 
 import { escapeHtml as esc } from '@/lib/escape-html'
 
+/**
+ * Hidden-iframe printing — the shared print engine for EVERY print button
+ * in the app (bills, folios, reports, handovers, ledgers…).
+ *
+ * Why not window.open? The old per-view `window.open('', '_blank')` +
+ * `document.write` approach died under pop-up blockers and sandboxed
+ * preview iframes — the click did nothing, or surfaced "Please allow
+ * pop-ups to print". A same-origin hidden iframe needs no pop-up
+ * permission at all: we write the document, let it settle, then call
+ * `iframe.contentWindow.print()` which reliably opens the OS print
+ * dialog with ONLY that document in it (no app chrome, no dark-mode
+ * leakage). Same technique the thermal bill/KOT preview uses.
+ *
+ * The HTML passed in must NOT carry its own auto-print script — this
+ * engine owns the print timing (a nested window.print() from a script
+ * could double-open the dialog in some browsers).
+ *
+ * @returns true when the frame was armed (the dialog opens ~150ms later);
+ *          false when even the frame could not be created.
+ */
+export function printHtml(html: string, opts: { delayMs?: number } = {}): boolean {
+  if (typeof document === 'undefined') return false
+  try {
+    // one print frame at a time — a rapid double-click never stacks frames
+    document.getElementById('print-frame')?.remove()
+
+    const iframe = document.createElement('iframe')
+    iframe.id = 'print-frame'
+    iframe.setAttribute('title', 'Print document')
+    iframe.setAttribute('aria-hidden', 'true')
+    iframe.style.cssText =
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
+    document.body.appendChild(iframe)
+
+    const doc = iframe.contentDocument
+    if (!doc) {
+      iframe.remove()
+      return false
+    }
+    doc.open()
+    doc.write(html)
+    doc.close()
+
+    let armed = false
+    const fire = () => {
+      if (armed) return
+      armed = true
+      try {
+        iframe.contentWindow?.focus()
+        iframe.contentWindow?.print()
+      } catch {
+        // Some sandboxed frames block print() entirely — nothing further
+        // can be done from JS; the frame still cleans itself up below.
+      }
+      // Remove the frame once the print job finishes (afterprint fires
+      // after the dialog closes). Safety net for browsers that never
+      // fire it — a 5-minute lingering hidden frame harms nothing.
+      const cleanup = () => iframe.remove()
+      try {
+        iframe.contentWindow?.addEventListener('afterprint', cleanup, { once: true })
+      } catch {}
+      window.setTimeout(cleanup, 5 * 60 * 1000)
+    }
+
+    // let styles/fonts/images settle before opening the dialog
+    window.setTimeout(fire, opts.delayMs ?? 150)
+    return true
+  } catch {
+    return false
+  }
+}
+
 interface PrintReceiptData {
   hotelName: string
   title: string
@@ -20,15 +92,9 @@ interface PrintReceiptData {
 }
 
 export function openPrintDialog(data: PrintReceiptData) {
-  const printWindow = window.open('', '_blank', 'width=400,height=600')
-  if (!printWindow) {
-    alert('Please allow pop-ups to print receipts')
-    return
-  }
-
   const { hotelName, title, guestName, roomNumber, roomType, checkIn, checkOut, confirmationNo, currency, charges, totalCharges, totalPayments, balance, date } = data
 
-  printWindow.document.write(`<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>${title} - ${hotelName}</title>
@@ -104,21 +170,10 @@ export function openPrintDialog(data: PrintReceiptData) {
   </div>
 
   <div class="divider">- - - - - - - - - - - - - -</div>
-
-  <div class="no-print" style="text-align:center; margin-top:12px;">
-    <button onclick="window.print()" style="padding:8px 24px; font-size:14px; cursor:pointer; border:2px solid #000; background:#f5f5f5; border-radius:4px;">
-      🖨️ Print Receipt
-    </button>
-  </div>
-
-  <script>
-    // Auto-trigger print dialog
-    setTimeout(() => { window.print(); }, 500);
-  </script>
 </body>
-</html>`)
+</html>`
 
-  printWindow.document.close()
+  printHtml(html)
 }
 
 export function buildReceiptCharges(

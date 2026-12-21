@@ -1,6 +1,7 @@
 'use client'
 
 import { apiFetch } from '@/lib/api'
+import { printHtml } from '@/lib/print'
 import { optimisticOptions } from '@/lib/optimistic'
 import { invalidate } from '@/lib/queryKeys'
 import { useState, useMemo, useEffect, useCallback } from 'react'
@@ -696,14 +697,9 @@ export function ReservationsView() {
     const guestName = r.guest ? `${r.guest.firstName} ${r.guest.lastName}` : '—'
     const roomNum = r.room ? r.room.number : 'N/A'
     const roomType = r.room ? r.room.type.name : 'N/A'
-    const printWindow = window.open('', '_blank', 'width=600,height=700')
-    if (!printWindow) {
-      toast.error('Please allow pop-ups to print')
-      return
-    }
     const dateStr = formatDateShort(new Date())
     const nights = nightsBetween(r.checkIn, r.checkOut)
-    printWindow.document.write(`<!DOCTYPE html>
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>Reservation Details - Meridian Hotel</title>
@@ -760,13 +756,9 @@ export function ReservationsView() {
     ${r.notes ? `<div class="info-row"><span class="info-label">Notes:</span><span class="info-value">${esc(r.notes)}</span></div>` : ''}
   </div>
   <div class="footer">Generated: ${formatDateTime(new Date())}</div>
-  <div class="no-print" style="text-align:center;margin-top:12px;">
-    <button onclick="window.print()" style="padding:8px 24px;font-size:14px;cursor:pointer;border:2px solid #000;background:#f5f5f5;border-radius:4px;">Print Reservation</button>
-  </div>
-  <script>setTimeout(() => { window.print(); }, 500);</script>
 </body>
-</html>`)
-    printWindow.document.close()
+</html>`
+    if (!printHtml(html)) toast.error('Could not open the print dialog — try again')
   }
 
   return (

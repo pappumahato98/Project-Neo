@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { exportToExcel } from '@/lib/export-excel'
+import { printHtml } from '@/lib/print'
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -160,12 +161,7 @@ export function ShiftHandoverView() {
 
   const handlePrintShiftHandover = () => {
     const s = sections
-    const printWindow = window.open('', '_blank', 'width=500,height=700')
-    if (!printWindow) {
-      toast.error('Please allow pop-ups to print')
-      return
-    }
-    printWindow.document.write(`<!DOCTYPE html>
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>Shift Handover Report</title>
@@ -219,13 +215,9 @@ export function ShiftHandoverView() {
   <div class="footer">
     <p>Shift Handover — Confidential</p>
   </div>
-  <div class="no-print" style="text-align:center; margin-top:12px;">
-    <button onclick="window.print()" style="padding:8px 24px; font-size:14px; cursor:pointer; border:2px solid #000; background:#f5f5f5; border-radius:4px;">Print Report</button>
-  </div>
-  <script>setTimeout(() => { window.print(); }, 500);</script>
 </body>
-</html>`)
-    printWindow.document.close()
+</html>`
+    if (!printHtml(html)) toast.error('Could not open the print dialog — try again')
   }
 
   return (

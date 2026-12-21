@@ -25,6 +25,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatNPR } from '@/lib/nepal-standards'
+import { printHtml } from '@/lib/print'
 import { usePropertyStore } from '@/lib/store'
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -594,8 +595,6 @@ function buildPrintHtml(report: DailyReportData, date: string): string {
 
 <h2>Hourly Sales</h2>
 <table><thead><tr><th>Hour</th><th style="text-align:right">Revenue</th><th style="text-align:right">Orders</th></tr></thead><tbody>${hourlyRows}</tbody></table>
-
-<script>window.onload=function(){window.print()}</script>
 </body></html>`
 }
 
@@ -621,14 +620,10 @@ export default function DailySalesReportView() {
       toast.info('No data to print for this date')
       return
     }
+    // hidden-iframe printing — pop-up blocker-proof (printHtml owns the
+    // print timing, so no auto-print script rides along in the HTML)
     const html = buildPrintHtml(reportData, reportDate)
-    const printWindow = window.open('', '_blank', 'width=750,height=900')
-    if (!printWindow) {
-      toast.error('Please allow popups to print')
-      return
-    }
-    printWindow.document.write(html)
-    printWindow.document.close()
+    if (!printHtml(html)) toast.error('Could not open the print dialog — try again')
   }
 
   const handleExport = async () => {

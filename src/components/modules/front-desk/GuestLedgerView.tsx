@@ -7,6 +7,7 @@ import { invalidate } from '@/lib/queryKeys'
 import { formatDate, formatDateShort, formatDateTime, formatCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
+import { printHtml } from '@/lib/print'
 import { toast } from 'sonner'
 import { useNavigationStore, useFolioContextStore, useGuestLedgerContextStore, useReservationContextStore, usePropertyStore } from '@/lib/store'
 
@@ -875,11 +876,6 @@ export function GuestLedgerView() {
 
   const handlePrint = useCallback(() => {
     if (!ledger) return
-    const printWindow = window.open('', '_blank', 'width=800,height=600')
-    if (!printWindow) {
-      toast.error('Please allow pop-ups to print')
-      return
-    }
     const guestName = `${ledger.guest?.firstName ?? ''} ${ledger.guest?.lastName ?? ''}`
     const dateStr = formatDateShort(new Date())
     // Compute running balance
@@ -900,7 +896,7 @@ export function GuestLedgerView() {
       </tr>`
     }).join('')
     const summary = ledger.summary ?? { totalCharges: 0, totalPayments: 0, balance: 0, aging: {} }
-    printWindow.document.write(`<!DOCTYPE html>
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>Guest Ledger - Meridian Hotel</title>
@@ -946,13 +942,9 @@ export function GuestLedgerView() {
     <span>Outstanding: ${formatCurrency(summary.outstandingBalance)}</span>
   </div>
   <div class="footer">Generated: ${formatDateTime(new Date())}</div>
-  <div class="no-print" style="text-align:center;margin-top:12px;">
-    <button onclick="window.print()" style="padding:8px 24px;font-size:14px;cursor:pointer;border:2px solid #000;background:#f5f5f5;border-radius:4px;">Print Report</button>
-  </div>
-  <script>setTimeout(() => { window.print(); }, 500);</script>
 </body>
-</html>`)
-    printWindow.document.close()
+</html>`
+    if (!printHtml(html)) toast.error('Could not open the print dialog — try again')
   }, [ledger])
 
   const handleExport = useCallback(async () => {

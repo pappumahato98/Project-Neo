@@ -1,6 +1,6 @@
 import {
   UtensilsCrossed, ChefHat, ReceiptText, Wallet, CreditCard, BarChart3, Settings2,
-  PartyPopper, BedDouble, Map, BookOpen,
+  PartyPopper, BedDouble,
 } from 'lucide-react'
 
 /**
@@ -9,12 +9,12 @@ import {
  * Ids match NAV_ITEMS' `pos` children in src/lib/navigation.ts.
  *
  * Operational pages (terminal / kitchen / settlement) and admin-console
- * pages (floor plan, menu manager, reports, settings) live side by side —
- * the admin pages configure what the operational pages run on.
+ * pages (reports, settings) live side by side — the admin pages configure
+ * what the operational pages run on.
  *
- * `tables` is the visual floor-plan designer + live floor + table reports.
- * `menus` is the enterprise Menu Manager (menus, categories, items,
- * modifiers, pricing, scheduling, QR digital menus, menu reports).
+ * Floor Plan (`tables`) and Menu Manager (`menus`) RELOCATED into the POS
+ * terminal's Settings page as dedicated tabs (user request) — they are no
+ * longer top-level pages; open POS → Settings to reach them.
  *
  * `banquet` is the Events & Banquet page — it relocated INTO the POS module
  * (user request) and also has a dedicated tab in the POS header, right
@@ -25,8 +25,6 @@ import {
  */
 export const POS_PAGES = [
   { id: 'terminal', label: 'POS Terminal', icon: UtensilsCrossed },
-  { id: 'tables', label: 'Floor Plan', icon: Map },
-  { id: 'menus', label: 'Menu Manager', icon: BookOpen },
   { id: 'banquet', label: 'Events & Banquet', icon: PartyPopper },
   { id: 'room-service', label: 'Room Service', icon: BedDouble },
   { id: 'kitchen', label: 'Kitchen Display', icon: ChefHat },

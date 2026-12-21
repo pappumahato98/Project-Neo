@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api'
+import { printHtml } from '@/lib/print'
 import {
   Wallet, CreditCard, Banknote, CheckCircle, Search, Filter, ArrowRight,
   Smartphone, Building2, Loader2, MoreVertical, RefreshCw, Download, Printer, Rows3,
@@ -240,11 +241,6 @@ export function SettlementView() {
   // ─── Print ───────────────────────────────────────────────────────
 
   const handlePrint = () => {
-    const printWindow = window.open('', '_blank', 'width=800,height=600')
-    if (!printWindow) {
-      toast.error('Please allow pop-ups to print')
-      return
-    }
     const dateStr = formatDateShort(new Date())
     const tableRows = filteredReservations.map((r) => {
       const guestName = r.guest ? `${r.guest.firstName} ${r.guest.lastName}` : '—'
@@ -259,7 +255,7 @@ export function SettlementView() {
         <td>${esc(lastPay)}</td>
       </tr>`
     }).join('')
-    printWindow.document.write(`<!DOCTYPE html>
+    const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>Settlement List - Meridian Hotel</title>
@@ -304,13 +300,9 @@ export function SettlementView() {
     <span>Total Outstanding: ${formatCurrency(totalOutstanding)}</span>
   </div>
   <div class="footer">Generated: ${formatDateTime(new Date())}</div>
-  <div class="no-print" style="text-align:center;margin-top:12px;">
-    <button onclick="window.print()" style="padding:8px 24px;font-size:14px;cursor:pointer;border:2px solid #000;background:#f5f5f5;border-radius:4px;">Print Report</button>
-  </div>
-  <script>setTimeout(() => { window.print(); }, 500);</script>
 </body>
-</html>`)
-    printWindow.document.close()
+</html>`
+    if (!printHtml(html)) toast.error('Could not open the print dialog — try again')
   }
 
   // ─── Mutations ─────────────────────────────────────────────────────
