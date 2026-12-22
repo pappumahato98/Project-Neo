@@ -714,17 +714,13 @@ html[data-kb-open] [data-slot="alert-dialog-content"][data-framed]
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-/* ─── Toasts move to the bottom on phones ─── */
-/* top-right toasts cover the bell/avatar in the h-14 header on ≤sm. */
-@media (max-width: 639px) {
-  [data-sonner-toaster] {
-    top: auto !important;
-    bottom: calc(max(0px, env(safe-area-inset-bottom)) + 1rem) !important;
-    left: 50% !important;
-    right: auto !important;
-    transform: translateX(-50%) !important;
-    width: calc(100vw - 2rem) !important;
-  }
+/* ─── 3D floor plan — occupied-table soft pulse (subtle, 3s) ─── */
+@keyframes pulse-slow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+.animate-pulse-slow {
+  animation: pulse-slow 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
 /* ─── Reduced motion: stop infinite animations ─── */
@@ -733,6 +729,7 @@ html[data-kb-open] [data-slot="alert-dialog-content"][data-framed]
 @media (prefers-reduced-motion: reduce) {
   .state-ping-soft,
   .animate-pulse,
+  .animate-pulse-slow,
   .animate-spin {
     animation: none;
   }

@@ -27,13 +27,18 @@ import {
   type PosOrder, type PosSettings,
 } from './pos-data'
 
-/** Payload returned by cancel_item / cancel_order — drives the
- *  cancellation ticket (cancelled lines + reason + round number). */
+/** Payload returned by cancel_item / cancel_items / cancel_order /
+ *  cancel_table — drives the cancellation ticket (cancelled lines +
+ *  reason + round number). */
 export interface CancelKotInfo {
   kotSeq: number
   reason: string
-  scope: 'item' | 'order'
+  /** item = one line · items = picked lines (Items Wise) · order = whole
+   *  ticket · table = every ticket on the table (Cancel Table) */
+  scope: 'item' | 'items' | 'order' | 'table'
   items: { name: string; quantity: number }[]
+  /** table scope — how many running tickets were cancelled at once */
+  billsCount?: number
 }
 
 function bsDateOf(iso: string | null | undefined): string {
@@ -176,6 +181,9 @@ export function BillPrintDialog({
       L.push(row('Waiter:', order.serverName ?? '—'))
       if (order.orderType === 'take_away' && order.deliveryPersonName) {
         L.push(row('Delivery:', order.deliveryPersonName))
+      }
+      if (isCancel && cancelInfo?.scope === 'table' && (cancelInfo.billsCount ?? 0) > 1) {
+        L.push(row('Bills cancelled:', String(cancelInfo.billsCount)))
       }
       L.push(row('Round:', `#${kotRoundNo}`))
       L.push(`<div class="c b">** STOP PREPARATION **</div>`)
@@ -352,6 +360,9 @@ export function BillPrintDialog({
                   <span className="col-span-2">Waiter: {order.serverName ?? '—'}</span>
                   {order.orderType === 'take_away' && order.deliveryPersonName ? (
                     <span className="col-span-2">Delivery: {order.deliveryPersonName}</span>
+                  ) : null}
+                  {isCancel && cancelInfo?.scope === 'table' && (cancelInfo.billsCount ?? 0) > 1 ? (
+                    <span className="col-span-2">Bills cancelled: {cancelInfo.billsCount}</span>
                   ) : null}
                   <span className="col-span-2 font-bold">{(isCancel ? 'CANCEL' : 'KOT')} Round #{kotRoundNo}</span>
                   {isCancel && <span className="col-span-2 font-bold text-rose-700">** STOP PREPARATION **</span>}

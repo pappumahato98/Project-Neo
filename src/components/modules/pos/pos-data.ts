@@ -1437,14 +1437,21 @@ export function usePosAction(pid: string | undefined) {
         }
         /** rider created by add_delivery_person — auto-selects in the box */
         deliveryPerson?: { id: string; name: string; phone: string | null }
-        /** cancellation ticket issued by cancel_item / cancel_order —
-         *  drives the Cancellation KOT/BOT print (user request) */
+        /** cancellation ticket issued by cancel_item / cancel_items /
+         *  cancel_order / cancel_table — drives the Cancellation KOT/BOT
+         *  print (user request) */
         cancelKot?: {
           kotSeq: number
           reason: string
-          scope: 'item' | 'order'
+          scope: 'item' | 'items' | 'order' | 'table'
           items: { name: string; quantity: number }[]
+          /** table scope — how many running tickets died at once */
+          billsCount?: number
         }
+        /** cancel_table — every ticket that was cancelled, serialized
+         *  fresh (the print preview renders from the first one) */
+        cancelled?: PosOrder[]
+        cancelledCount?: number
       }>('/api/pos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1459,6 +1466,8 @@ export function usePosAction(pid: string | undefined) {
         data?.target,
         data?.source,
         ...(Array.isArray(data?.orders) ? data.orders : []),
+        // cancel_table — every cancelled ticket leaves the open list too
+        ...(Array.isArray(data?.cancelled) ? data.cancelled : []),
       ].filter((o): o is PosOrder => !!o)
       if (patches.length > 0 && pid) {
         queryClient.setQueryData<TerminalData>(['pos', pid, 'terminal'], (old) => {

@@ -1976,73 +1976,269 @@ export function RenameItemsDialog({
   )
 }
 
-// ─── 6 · Cancel order ─────────────────────────────────────────────
+// ─── 6 · Cancel order — TWO tabs (user request) ───────────────────
+//   • "Items Wise"  — pick the surplus / minus / changed LINES (with a
+//     cancel quantity per line) → cancel_items → one CANCEL KOT/BOT
+//     round regenerates the kitchen / bar tickets of the outlet.
+//   • "Cancel Table" — cancel EVERY running ticket on the table at once
+//     → cancel_table → each ticket gets its own CANCEL KOT/BOT round.
+
+/** A picked line on the Items Wise tab. */
+export interface CancelItemPick {
+  itemId: string
+  qty: number
+}
 
 export function CancelOrderDialog({
-  open, onOpenChange, order, busy, onCancel,
+  open, onOpenChange, order, tableOrders, busy, onCancelItems, onCancelTable,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   order: PosOrder | null
+  /** every RUNNING ticket on the same table (Cancel Table tab) */
+  tableOrders?: PosOrder[]
   busy: boolean
-  onCancel: (reason: string) => void
+  /** Items Wise submit — the picked lines + reason */
+  onCancelItems: (items: CancelItemPick[], reason: string) => void
+  /** Cancel Table submit — the reason */
+  onCancelTable: (reason: string) => void
 }) {
+  const [tab, setTab] = React.useState<'items' | 'table'>('items')
   const [reason, setReason] = React.useState('')
+  // picked lines: itemId → cancel qty (defaults to the full line qty)
+  const [picks, setPicks] = React.useState<Record<string, number>>({})
+
+  const liveItems = React.useMemo(
+    () => (order?.items ?? []).filter((i) => i.status !== 'voided'),
+    [order],
+  )
+  const sameTableTickets = React.useMemo(() => {
+    if (!order?.tableNumber || order.tableNumber <= 0) return []
+    return (tableOrders ?? []).filter((o) => o.tableNumber === order.tableNumber && o.id !== order.id)
+  }, [order, tableOrders])
+  const tableTicketCount = 1 + sameTableTickets.length
+  // take-away / room-service tickets carry no table — the Cancel Table tab
+  // exists only for a real dine-in table
+  const hasTable = order != null && order.tableNumber != null && order.tableNumber > 0
 
   React.useEffect(() => {
-    if (open) setReason('')
+    if (open) {
+      setReason('')
+      setPicks({})
+      setTab('items')
+    }
   }, [open])
 
   if (!order) return null
 
-  function submit(e: React.FormEvent<HTMLFormElement>) {
+  const pickedList = Object.entries(picks)
+    .map(([itemId, qty]) => ({ itemId, qty }))
+    .filter((p) => p.qty > 0 && liveItems.some((i) => i.id === p.itemId))
+
+  function toggleItem(itemId: string, lineQty: number) {
+    setPicks((p) => {
+      const next = { ...p }
+      if (next[itemId] != null && next[itemId] > 0) delete next[itemId]
+      else next[itemId] = lineQty
+      return next
+    })
+  }
+
+  function setQty(itemId: string, qty: number, lineQty: number) {
+    const q = Math.max(0, Math.min(lineQty, Math.floor(qty) || 0))
+    setPicks((p) => {
+      const next = { ...p }
+      if (q <= 0) delete next[itemId]
+      else next[itemId] = q
+      return next
+    })
+  }
+
+  function submitItems(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (pickedList.length === 0) { toast.error('Pick at least one item to cancel'); return }
+    if (!reason.trim()) { toast.error('A cancel reason is required'); return }
+    onCancelItems(pickedList, reason.trim())
+  }
+
+  function submitTable(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!reason.trim()) { toast.error('A cancel reason is required'); return }
-    onCancel(reason.trim())
+    onCancelTable(reason.trim())
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <XCircle className="size-4 text-rose-500" /> Cancel order
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Cancels the whole punched ticket for {ticketLabel(order)} — {fmt(order.totalAmount)} · {order.items.filter((i) => i.status !== 'voided').length} item(s) already sent.
+            {ticketLabel(order)} · {fmt(order.totalAmount)} · {liveItems.length} item{liveItems.length === 1 ? '' : 's'} on the ticket
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
-          <p className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] leading-relaxed text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            Only punched orders can be cancelled — every sent item is voided with the reason below. Settled bills must be refunded instead.
-          </p>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'items' | 'table')}>
+          <TabsList className={cn('grid h-9 w-full', hasTable ? 'grid-cols-2' : 'grid-cols-1')}>
+            <TabsTrigger value="items" className="gap-1.5 text-xs">
+              <ListPlus className="size-3.5" /> Items Wise
+            </TabsTrigger>
+            {hasTable && (
+              <TabsTrigger value="table" className="gap-1.5 text-xs">
+                <Armchair className="size-3.5" /> Cancel Table
+              </TabsTrigger>
+            )}
+          </TabsList>
 
-          <div className="space-y-1.5">
-            <Label className="text-xs">
-              Reason <span className="text-rose-500">*</span>
-            </Label>
-            <ReasonChips reasons={CANCEL_ORDER_REASONS} onPick={setReason} active={reason} />
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Guest walked out before ordering"
-              rows={2}
-              className="text-xs"
-            />
-          </div>
+          {/* ── TAB 1 · Items Wise — pick the surplus / minus / changed lines ── */}
+          <TabsContent value="items" className="mt-3">
+            <form onSubmit={submitItems} className="space-y-3">
+              <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-border p-1.5">
+                {liveItems.length === 0 ? (
+                  <p className="p-3 text-center text-xs text-muted-foreground">Nothing left on this ticket.</p>
+                ) : (
+                  liveItems.map((i) => {
+                    const picked = picks[i.id] != null && picks[i.id] > 0
+                    const val = picks[i.id] ?? i.quantity
+                    return (
+                      <div
+                        key={i.id}
+                        className={cn(
+                          'flex items-center gap-2 rounded-lg border px-2 py-1.5 transition-colors',
+                          picked ? 'border-rose-300 bg-rose-50/60 dark:border-rose-800 dark:bg-rose-950/30' : 'border-transparent hover:bg-muted/50',
+                        )}
+                      >
+                        <Checkbox
+                          checked={picked}
+                          onCheckedChange={() => toggleItem(i.id, i.quantity)}
+                          aria-label={`Pick ${i.name}`}
+                          className="shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-semibold text-foreground">{i.name ?? 'Item'}</p>
+                          {picked && val < i.quantity && (
+                            <p className="text-[10px] text-muted-foreground">
+                              {i.quantity - val} of {i.quantity} stays on the ticket
+                            </p>
+                          )}
+                        </div>
+                        {/* cancel-qty stepper — full qty voids the line, a
+                            smaller number keeps the rest running */}
+                        <div
+                          className="flex shrink-0 items-center overflow-hidden rounded-lg border border-border"
+                          role="group"
+                          aria-label={`Cancel quantity for ${i.name}`}
+                        >
+                          <button
+                            type="button"
+                            className="flex size-6 items-center justify-center text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                            onClick={() => setQty(i.id, val - 1, i.quantity)}
+                            disabled={!picked || val <= 1}
+                            aria-label="One less"
+                          >
+                            <Minus className="size-3" />
+                          </button>
+                          <input
+                            className="h-6 w-8 border-x border-border bg-card text-center text-[11px] font-bold tabular-nums outline-none"
+                            value={picked ? val : i.quantity}
+                            readOnly
+                            aria-label={`Cancel quantity of ${i.name}`}
+                          />
+                          <button
+                            type="button"
+                            className="flex size-6 items-center justify-center text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                            onClick={() => setQty(i.id, val + 1, i.quantity)}
+                            disabled={!picked || val >= i.quantity}
+                            aria-label="One more"
+                          >
+                            <Plus className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
 
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-              Keep ticket
-            </Button>
-            <Button type="submit" size="sm" variant="destructive" className="gap-1.5" disabled={busy || !reason.trim()}>
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <XCircle className="size-3.5" />}
-              Cancel order
-            </Button>
-          </DialogFooter>
-        </form>
+              <div className="space-y-1.5">
+                <Label className="text-xs">
+                  Reason <span className="text-rose-500">*</span>
+                </Label>
+                <ReasonChips reasons={CANCEL_ORDER_REASONS} onPick={setReason} active={reason} />
+                <Textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g. Wrong order fired to kitchen"
+                  rows={2}
+                  className="text-xs"
+                />
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Keep ticket
+                </Button>
+                <Button type="submit" size="sm" variant="destructive" className="gap-1.5" disabled={busy || pickedList.length === 0 || !reason.trim()}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <XCircle className="size-3.5" />}
+                  Cancel {pickedList.length > 0 ? `${pickedList.length} line${pickedList.length === 1 ? '' : 's'}` : 'items'}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+
+          {/* ── TAB 2 · Cancel Table — every running ticket on the table ── */}
+          {hasTable && (
+          <TabsContent value="table" className="mt-3">
+            <form onSubmit={submitTable} className="space-y-3">
+              <p className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] leading-relaxed text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                Cancels ALL {tableTicketCount} running ticket{tableTicketCount === 1 ? '' : 's'} on table T{order.tableNumber} — every item is voided and a CANCEL KOT/BOT goes to the kitchen / bar.
+              </p>
+
+              {/* the tickets that die with this action */}
+              <div className="space-y-1 rounded-xl border border-border p-1.5">
+                <div className="flex items-center gap-2 rounded-lg bg-muted/40 px-2 py-1.5">
+                  <span className="rounded bg-rose-100 px-1.5 py-px text-[9px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">THIS TICKET</span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{order.billNo ?? ticketLabel(order)}</span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{fmt(order.totalAmount)}</span>
+                </div>
+                {sameTableTickets.map((o) => (
+                  <div key={o.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/40">
+                    <span className="rounded bg-muted px-1.5 py-px text-[9px] font-bold text-muted-foreground">TICKET</span>
+                    <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{o.billNo ?? `Order ${o.id.slice(-6)}`}</span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{fmt(o.totalAmount)}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs">
+                  Reason <span className="text-rose-500">*</span>
+                </Label>
+                <ReasonChips reasons={CANCEL_ORDER_REASONS} onPick={setReason} active={reason} />
+                <Textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="e.g. Party left over the dispute"
+                  rows={2}
+                  className="text-xs"
+                />
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                  Keep tickets
+                </Button>
+                <Button type="submit" size="sm" variant="destructive" className="gap-1.5" disabled={busy || !reason.trim()}>
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Armchair className="size-3.5" />}
+                  Cancel Table T{order.tableNumber}
+                </Button>
+              </DialogFooter>
+            </form>
+          </TabsContent>
+          )}
+        </Tabs>
       </DialogContent>
     </Dialog>
   )

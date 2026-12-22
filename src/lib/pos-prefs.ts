@@ -11,6 +11,8 @@
  *    off, compact mouse layout) or 'auto' (follow the device's touchscreen)
  *  · tableView — how the Table tab shows the dine-in floor: 'cards' (the
  *    classic occupancy card grid) or 'map' (the visual floor-plan canvas)
+ *  · menuCategoriesHidden — collapse the Menu List category rail (the
+ *    hamburger in front of the search box toggles it)
  *
  * These are device-local by design: they describe how THIS user likes the
  * terminal to behave on THIS machine (a shared front-desk PC vs a tablet).
@@ -30,6 +32,8 @@ export interface PosUserPrefs {
   iconStyle: PosIconStyle
   /** Table tab floor presentation — occupancy cards vs the visual map */
   tableView: PosTableView
+  /** Menu List — hide the category rail/chips (hamburger toggle) */
+  menuCategoriesHidden: boolean
 }
 
 const DEFAULTS: PosUserPrefs = {
@@ -37,6 +41,7 @@ const DEFAULTS: PosUserPrefs = {
   collapseSidebar: true,
   iconStyle: 'auto',
   tableView: 'cards',
+  menuCategoriesHidden: false,
 }
 
 const key = (userId: string) => `meridian-pos-prefs:${userId}`
@@ -54,6 +59,8 @@ export function getPosPrefs(userId?: string | null): PosUserPrefs {
       iconStyle:
         parsed.iconStyle === 'touch' || parsed.iconStyle === 'standard' ? parsed.iconStyle : 'auto',
       tableView: parsed.tableView === 'map' ? 'map' : 'cards',
+      menuCategoriesHidden:
+        typeof parsed.menuCategoriesHidden === 'boolean' ? parsed.menuCategoriesHidden : false,
     }
   } catch {
     return { ...DEFAULTS }

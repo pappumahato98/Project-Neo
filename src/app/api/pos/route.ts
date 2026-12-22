@@ -30,7 +30,11 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *   update_order_status · apply_discount · close_order (settle/resettle) ·
  *   void_order · refund_order · charge_to_room (manual folio post)
  *   update_guest · transfer_table · merge_orders · split_order · cancel_item
- *   cancel_order · unsettle_order · comp_order · comp_item · print_bill
+ *   cancel_items (Cancel Order popup → Items Wise: pick surplus / changed
+ *     lines with quantities; one CANCEL KOT/BOT round regenerates the
+ *     kitchen / bar tickets) · cancel_order · cancel_table (Cancel Order
+ *     popup → Cancel Table: every running ticket on the table, each with
+ *     its own CANCEL KOT/BOT round) · unsettle_order · comp_order · comp_item · print_bill
  *   print_kot · create_reservation · update_reservation_status · update_reservation · seat_reservation · force_take_table · expand_to_banquet · link_stay · unlink_stay
  *   add_waiter (supervisor+) · banquet_to_pos (Events & Banquet bridge) ·
  *   link_banquet_ticket (attach an unlinked banquet ticket to an event)
@@ -3217,6 +3221,177 @@ async function handlePosPost(request: NextRequest) {
             reason,
             scope: 'order' as const,
             items: cancelledItems,
+          },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── cancel_items (Cancel Order popup → "Items Wise" tab) ──
+    // Cancel the picked surplus / minus / changed lines of ONE ticket: a
+    // full-qty pick voids the line (same as cancel_item); a partial pick
+    // (qty < line qty) only decrements the line and reports the cancelled
+    // amount. One CANCEL KOT/BOT round announces every picked line to the
+    // kitchen / bar of that outlet, so the station tickets regenerate.
+    if (action === 'cancel_items') {
+      const orderId = String(body.orderId ?? '')
+      const reason = String(body.reason ?? '').trim()
+      const picks = Array.isArray(body.items) ? body.items : []
+      if (!orderId) return bad('orderId is required')
+      if (!reason) return bad('A cancel reason is required')
+      const order = await db.posOrder.findFirst({
+        where: { id: orderId, propertyId },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } } },
+      })
+      if (!order) return bad('Order not found', 404)
+      if (isTerminal(order.status)) return bad('Order is already settled')
+
+      // validate + normalize the picks (qty 1..line qty, live lines only)
+      const picked = picks
+        .map((raw: { itemId?: unknown; qty?: unknown }) => ({
+          itemId: String(raw?.itemId ?? ''),
+          qty: Math.floor(Number(raw?.qty ?? 0)),
+        }))
+        .filter((p: { itemId: string; qty: number }) => p.itemId !== '' && p.qty > 0)
+      if (picked.length === 0) return bad('Pick at least one item to cancel')
+
+      const lines = new Map(order.items.map((i) => [i.id, i]))
+      const valid = picked.filter((p: { itemId: string; qty: number }) => lines.has(p.itemId))
+      if (valid.length === 0) return bad('None of the picked items belong to this ticket')
+
+      // ONE cancellation round for the whole pick-set
+      const kotRound = await db.posOrder.update({
+        where: { id: orderId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true },
+      })
+      const cancelLines: { name: string; quantity: number }[] = []
+      for (const p of valid as { itemId: string; qty: number }[]) {
+        const line = lines.get(p.itemId)!
+        if (line.status === 'voided') continue
+        const qty = Math.min(p.qty, line.quantity)
+        if (qty <= 0) continue
+        if (qty >= line.quantity) {
+          // whole line gone — void it (cancel reports value qty × unitPrice)
+          await db.orderItem.update({
+            where: { id: line.id },
+            data: { status: 'voided', voidReason: reason, cancelKotNo: kotRound.kotSeq },
+          })
+        } else {
+          // partial — the line keeps running with the remaining qty; the
+          // cancelled amount is announced on the round ticket + activity
+          await db.orderItem.update({
+            where: { id: line.id },
+            data: { quantity: line.quantity - qty },
+          })
+        }
+        cancelLines.push({ name: line.menuItem?.name ?? line.displayName ?? 'Item', quantity: qty })
+        await logActivity(
+          propertyId,
+          orderId,
+          'item_cancelled',
+          `${line.menuItem?.name ?? 'Item'} × ${qty} — ${reason}`,
+          postedBy,
+        )
+      }
+      if (cancelLines.length === 0) return bad('Nothing left to cancel on those items')
+      const updated = await recomputeOrder(orderId)
+      await logActivity(
+        propertyId,
+        orderId,
+        'kot_cancelled',
+        `CANCEL KOT #${kotRound.kotSeq} — items wise (${cancelLines.length} line${cancelLines.length === 1 ? '' : 's'}) — ${reason}`,
+        postedBy,
+      )
+      return NextResponse.json(
+        {
+          order: updated ? serializeOrder(updated) : null,
+          cancelKot: { kotSeq: kotRound.kotSeq, reason, scope: 'items' as const, items: cancelLines },
+        },
+        { headers: NO_STORE },
+      )
+    }
+
+    // ── cancel_table (Cancel Order popup → "Cancel Table" tab) ──
+    // Cancels EVERY running ticket on one table of one outlet in a single
+    // action — each ticket gets its own CANCEL KOT/BOT round for the
+    // kitchen / bar, the table is released and the seated booking ends.
+    if (action === 'cancel_table') {
+      const outletId = String(body.outletId ?? '')
+      const tableNumber = Number(body.tableNumber)
+      const reason = String(body.reason ?? '').trim()
+      if (!outletId) return bad('outletId is required')
+      if (!Number.isFinite(tableNumber) || tableNumber < 0) return bad('tableNumber is required')
+      if (!reason) return bad('A cancel reason is required')
+
+      const openOrders = await db.posOrder.findMany({
+        where: {
+          propertyId,
+          outletId,
+          tableNumber,
+          status: { notIn: TERMINAL_STATUSES },
+        },
+        include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } } },
+        orderBy: { createdAt: 'asc' },
+      })
+      if (openOrders.length === 0) return bad('No running tickets on that table')
+
+      const cancelledOrders = []
+      const cancelLines: { name: string; quantity: number }[] = []
+      let maxKot = 0
+      for (const order of openOrders) {
+        const kotRound = await db.posOrder.update({
+          where: { id: order.id },
+          data: { kotSeq: { increment: 1 } },
+          select: { kotSeq: true },
+        })
+        maxKot = Math.max(maxKot, kotRound.kotSeq)
+        const items = order.items
+          .filter((i) => i.status !== 'voided')
+          .map((i) => ({ name: i.menuItem?.name ?? 'Item', quantity: i.quantity }))
+        cancelLines.push(...items)
+        await db.posOrder.update({
+          where: { id: order.id },
+          data: { status: 'cancelled', cancelledAt: new Date(), cancelReason: reason, cancelKotNo: kotRound.kotSeq },
+        })
+        await db.orderItem.updateMany({
+          where: { orderId: order.id, status: { not: 'voided' } },
+          data: { status: 'voided', cancelKotNo: kotRound.kotSeq },
+        })
+        await resolveSeatedReservation(order.id, 'cancelled', `table cancelled (${reason})`)
+        await logActivity(
+          propertyId,
+          order.id,
+          'order_cancelled',
+          `Table T${tableNumber} — whole table (${items.length} item${items.length === 1 ? '' : 's'}) — ${reason}`,
+          postedBy,
+        )
+        await logActivity(
+          propertyId,
+          order.id,
+          'kot_cancelled',
+          `CANCEL KOT #${kotRound.kotSeq} — whole table T${tableNumber} — ${reason}`,
+          postedBy,
+        )
+        const fresh = await db.posOrder.findFirst({
+          where: { id: order.id },
+          include: { items: { include: { menuItem: { select: { name: true, taxRate: true, category: true, station: true } } } } },
+        })
+        if (fresh) cancelledOrders.push(serializeOrder(fresh))
+      }
+      await releaseTable(propertyId, outletId, tableNumber)
+      afterMutation('operations') // open-order counts changed
+      return NextResponse.json(
+        {
+          ok: true,
+          cancelledCount: cancelledOrders.length,
+          cancelled: cancelledOrders,
+          cancelKot: {
+            kotSeq: maxKot,
+            reason,
+            scope: 'table' as const,
+            billsCount: cancelledOrders.length,
+            items: cancelLines,
           },
         },
         { headers: NO_STORE },

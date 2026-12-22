@@ -88,9 +88,9 @@ import {
   EllipsisVertical, Coffee, Croissant, Salad, Soup, Sandwich,
   CakeSlice, Beef, Fish, Pizza, Martini, BedDouble, ShoppingBag, Armchair,
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
-  Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid,
+  Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid, PanelLeftOpen, PanelLeftClose,
   Check, MonitorSmartphone, MousePointer2, Zap, TriangleAlert, UserX,
-  Hand, CalendarCheck, CalendarRange, Hourglass, Flame, Map as MapIcon,
+  Hand, CalendarCheck, CalendarRange, Hourglass, Flame, Map as MapIcon, Boxes,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -132,7 +132,8 @@ import { effectivePrice, isItemOrderable, type TableStatus } from '@/lib/pos-adm
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import { ModifierDialog, type ModifierSelection } from './ModifierDialog'
-import { FloorMap, StatusLegend, ZoomControls } from './floor-manager/FloorMap'
+import { StatusLegend, ZoomControls } from './floor-manager/FloorMap'
+import { ThreeDFloorPlan } from './floor-manager/ThreeDFloorPlan'
 import { useFloorPlan } from './floor-manager/floor-manager-data'
 import {
   AddWaiterDialog, CancelItemDialog, CancelOrderDialog, CompDialog, CrmProfileCard, GuestDetailsDialog,
@@ -1063,6 +1064,23 @@ export function TerminalView({
   function pickTableView(v: PosTableView) {
     setPosPrefs(user?.id, { tableView: v })
     setTableView(v)
+  }
+
+  // ── Menu List category rail — the hamburger in front of the search box
+  //    collapses/expands the categories (rail on ≥sm, chip row on phones).
+  //    Per-user device preference, same live-apply pattern; the ⋯ menu
+  //    carries the same switch so it works from there too. ──
+  const [menuCatHidden, setMenuCatHidden] = React.useState(false)
+  React.useEffect(() => {
+    const apply = () => setMenuCatHidden(getPosPrefs(user?.id).menuCategoriesHidden)
+    apply()
+    window.addEventListener('pos-prefs-changed', apply)
+    return () => window.removeEventListener('pos-prefs-changed', apply)
+  }, [user?.id])
+  function toggleMenuCategories(force?: boolean) {
+    const next = force ?? !menuCatHidden
+    setPosPrefs(user?.id, { menuCategoriesHidden: next })
+    setMenuCatHidden(next)
   }
 
   // ── header order-type pills ↔ terminal (usePosTerminalStore) ──
@@ -2139,26 +2157,62 @@ export function TerminalView({
     )
   }
 
-  function handleCancelOrder(reason: string) {
+  /** Items Wise cancel (user request): the popup's picked surplus / minus /
+   *  changed lines go out as ONE cancellation — the returned CANCEL KOT/BOT
+   *  round regenerates the kitchen / bar tickets of the outlet. The ticket
+   *  itself stays open for the remaining lines. */
+  function handleCancelItems(items: { itemId: string; qty: number }[], reason: string) {
     if (!activeOrder) return
-    // snapshot BEFORE the cancel — the cancellation ticket prints the
-    // pre-cancel context (table, steward) even though the order turns
-    // cancelled and leaves the open-orders list (user request: cancel →
-    // KOT/BOT with reason).
     const snapshot = activeOrder
     action.mutate(
-      { action: 'cancel_order', orderId: activeOrder.id, reason },
+      { action: 'cancel_items', orderId: activeOrder.id, items, reason },
+      {
+        onSuccess: (res) => {
+          setCancelOrderDlg(false)
+          if (res.cancelKot) {
+            setBillPrint({ open: true, mode: 'cancel_kot', orderId: snapshot.id, snapshot, cancelInfo: res.cancelKot })
+          } else {
+            toast.success('Items cancelled')
+          }
+        },
+        onError: (e: Error) => toast.error(e.message || 'Could not cancel the items'),
+      },
+    )
+  }
+
+  /** Cancel Table (user request): every running ticket on the table dies at
+   *  once — each gets its own CANCEL KOT/BOT round for the kitchen / bar,
+   *  the table is released and the terminal resets. */
+  function handleCancelTable(reason: string) {
+    if (!activeOrder) return
+    const snapshot = activeOrder
+    action.mutate(
+      {
+        action: 'cancel_table',
+        outletId: activeOrder.outletId,
+        tableNumber: activeOrder.tableNumber,
+        reason,
+      },
       {
         onSuccess: (res) => {
           setCancelOrderDlg(false)
           resetTicket()
           if (res.cancelKot) {
-            setBillPrint({ open: true, mode: 'cancel_kot', orderId: snapshot.id, snapshot, cancelInfo: res.cancelKot })
+            // the ticket preview prints from the FIRST cancelled order's
+            // header (table / waiter / outlet) with every cancelled line
+            const previewOrder = res.cancelled?.[0] ?? snapshot
+            setBillPrint({
+              open: true,
+              mode: 'cancel_kot',
+              orderId: previewOrder.id,
+              snapshot: previewOrder,
+              cancelInfo: res.cancelKot,
+            })
           } else {
-            toast.success('Ticket cancelled')
+            toast.success('Table cancelled')
           }
         },
-        onError: (e: Error) => toast.error(e.message || 'Could not cancel ticket'),
+        onError: (e: Error) => toast.error(e.message || 'Could not cancel the table'),
       },
     )
   }
@@ -3008,61 +3062,133 @@ export function TerminalView({
               onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
               className="flex min-h-0 flex-1 flex-col gap-0"
             >
-              <TabsList className="h-auto w-full shrink-0 justify-start gap-1 rounded-none border-b border-border bg-muted/40 p-1.5">
-                <TabsTrigger
-                  value="table"
-                  className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
-                  title="Double-click to switch Dine-in / Room Service / Take-away"
-                  onDoubleClick={() => setTableTypeMenu(true)}
-                >
-                  <Armchair className="size-4" />
-                  Table
-                  {/* badge — scoped to the active order type (user request):
-                      dine-in → occupied tables (amber); room service → that
-                      type's running tickets (violet); take-away → running
-                      tickets (amber). Never shows the dine-in table count
-                      while the tab is serving another order type. */}
-                  {tableTabBadgeCount > 0 && (
-                    <span
-                      className={cn(
-                        'inline-flex min-w-4 items-center justify-center rounded-full px-1 py-px text-[9px] font-bold leading-none text-white',
-                        orderType === 'room_service' ? 'bg-violet-500' : 'bg-amber-500',
+              {/* the tabs row — Table · Customer Info · table-actions ⋯. The
+                  three-dots menu sits AFTER the Customer Info tab (user
+                  request: it moved out of the Table tab's search row) so
+                  layout / grouping / splitting / transfer / booking stay one
+                  click away from BOTH tabs. */}
+              <div className="flex shrink-0 items-start gap-1 border-b border-border bg-muted/40 p-1.5">
+                <TabsList className="h-auto min-w-0 flex-1 justify-start gap-1 rounded-none bg-transparent p-0">
+                  <TabsTrigger
+                    value="table"
+                    className="flex-none gap-1.5 rounded-lg px-3 text-[13px] font-semibold"
+                    title="Double-click to switch Dine-in / Room Service / Take-away"
+                    onDoubleClick={() => setTableTypeMenu(true)}
+                  >
+                    <Armchair className="size-4" />
+                    Table
+                    {/* badge — scoped to the active order type (user request):
+                        dine-in → occupied tables (amber); room service → that
+                        type's running tickets (violet); take-away → running
+                        tickets (amber). Never shows the dine-in table count
+                        while the tab is serving another order type. */}
+                    {tableTabBadgeCount > 0 && (
+                      <span
+                        className={cn(
+                          'inline-flex min-w-4 items-center justify-center rounded-full px-1 py-px text-[9px] font-bold leading-none text-white',
+                          orderType === 'room_service' ? 'bg-violet-500' : 'bg-amber-500',
+                        )}
+                      >
+                        {tableTabBadgeCount}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="customer"
+                    className="min-w-0 flex-none gap-1.5 rounded-lg px-3 text-left text-[13px] font-semibold"
+                    title="Double-click to switch Room Service / Take-away"
+                    onDoubleClick={() => setCustTypeMenu(true)}
+                  >
+                    <UserRound className="size-4 shrink-0" />
+                    <span className="flex min-w-0 flex-col items-start gap-0.5 leading-none">
+                      <span className="truncate">Customer Info</span>
+                      {/* the ticket type the tab is currently serving — every
+                          type names itself now (user request: dine-in used to
+                          be the only one without a suffix) */}
+                      {orderType === 'dine_in' && (
+                        <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
+                          <UtensilsCrossed className="size-2.5" /> Dine-in
+                        </span>
                       )}
-                    >
-                      {tableTabBadgeCount}
+                      {orderType === 'room_service' && (
+                        <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-violet-600 dark:text-violet-400">
+                          <BedDouble className="size-2.5" /> Room Service
+                        </span>
+                      )}
+                      {orderType === 'take_away' && (
+                        <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                          <ShoppingBag className="size-2.5" /> Take-away
+                        </span>
+                      )}
                     </span>
-                  )}
-                </TabsTrigger>
-                <TabsTrigger
-                  value="customer"
-                  className="min-w-0 flex-none gap-1.5 rounded-lg px-3 text-left text-[13px] font-semibold"
-                  title="Double-click to switch Room Service / Take-away"
-                  onDoubleClick={() => setCustTypeMenu(true)}
-                >
-                  <UserRound className="size-4 shrink-0" />
-                  <span className="flex min-w-0 flex-col items-start gap-0.5 leading-none">
-                    <span className="truncate">Customer Info</span>
-                    {/* the ticket type the tab is currently serving — every
-                        type names itself now (user request: dine-in used to
-                        be the only one without a suffix) */}
+                  </TabsTrigger>
+                </TabsList>
+
+                {/* table actions — three-dots AFTER the Customer Info tab
+                    (user request): Table Layout, grouping, splitting,
+                    transfer, plus a DIRECT "Book Reservation" entry
+                    (dine-in ONLY) that opens the Start Dine-In Order popup
+                    straight on its "Table Reservation" tab */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+                      aria-label="Table actions"
+                      title="Table actions — layout, grouping, splitting, transfer, booking"
+                    >
+                      <EllipsisVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuItem onClick={() => setTableLayoutOpen(true)}>
+                      <LayoutPanelLeft className="size-4" />
+                      <span className="flex-1">Table Layout</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setMergeTablesDlg(true)}
+                      disabled={liveTables.length < 2}
+                    >
+                      <Link2 className="size-4" />
+                      <span className="flex-1">Table Grouping</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setSplitDlg(true)}
+                      disabled={!activeOrder}
+                    >
+                      <Scissors className="size-4" />
+                      <span className="flex-1">Table Splitting</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => setTransferDlg(true)}
+                      disabled={!activeOrder}
+                    >
+                      <ArrowRightLeft className="size-4" />
+                      <span className="flex-1">Transfer</span>
+                    </DropdownMenuItem>
                     {orderType === 'dine_in' && (
-                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-                        <UtensilsCrossed className="size-2.5" /> Dine-in
-                      </span>
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => {
+                            // direct door to the reserve function (user
+                            // request) — opens the Start Dine-In Order
+                            // popup STRAIGHT on the "Table Reservation"
+                            // tab; the current cart/ticket is untouched
+                            setPreSetupTab('resv')
+                            setPreSetup('dine_in')
+                          }}
+                        >
+                          <CalendarClock className="size-4 text-violet-600" />
+                          <span className="flex-1">Book Reservation</span>
+                        </DropdownMenuItem>
+                      </>
                     )}
-                    {orderType === 'room_service' && (
-                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-violet-600 dark:text-violet-400">
-                        <BedDouble className="size-2.5" /> Room Service
-                      </span>
-                    )}
-                    {orderType === 'take_away' && (
-                      <span className="flex items-center gap-0.5 truncate text-[9px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                        <ShoppingBag className="size-2.5" /> Take-away
-                      </span>
-                    )}
-                  </span>
-                </TabsTrigger>
-              </TabsList>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
             <TabsContent value="table" className="mt-0 flex min-h-0 flex-col overflow-hidden">
@@ -3094,7 +3220,7 @@ export function TerminalView({
                   </div>
 
                   {/* floor view toggle (dine-in only, user pref): occupancy
-                      CARDS vs the visual MAP — saved per user per device.
+                      CARDS vs the 3D FLOOR PLAN — saved per user per device.
                       Hidden when the admin disabled the floor map (Admin
                       Panel → Display) — cards stay the only view. */}
                   {orderType === 'dine_in' && displayFloorMapView && (
@@ -3122,7 +3248,7 @@ export function TerminalView({
                         type="button"
                         onClick={() => pickTableView('map')}
                         aria-pressed={tableView === 'map'}
-                        title="Floor view — visual map"
+                        title="Floor view — 3D floor plan"
                         className={cn(
                           'flex size-8 items-center justify-center border-l border-border transition-colors',
                           tableView === 'map'
@@ -3130,8 +3256,8 @@ export function TerminalView({
                             : 'text-muted-foreground hover:bg-muted',
                         )}
                       >
-                        <MapIcon className="size-4" aria-hidden />
-                        <span className="sr-only">Floor map view</span>
+                        <Boxes className="size-4" aria-hidden />
+                        <span className="sr-only">3D floor plan view</span>
                       </button>
                     </div>
                   )}
@@ -3141,78 +3267,9 @@ export function TerminalView({
                       Dine-In Order popup — its "Table Reservation" tab
                       creates / seats / cancels / no-shows bookings
                       (dine-in only; room service & take-away get no such
-                      tab). The today-count badge rides that tab instead. */}
-
-                  {/* table actions — three-dots: Table Layout, grouping,
-                      splitting, transfer — plus a DIRECT "Book Reservation"
-                      entry (dine-in ONLY, user request: reservation stays a
-                      dine-in function; room service / take-away never see
-                      it) that opens the Start Dine-In Order popup straight
-                      on its "Table Reservation" tab */}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 shrink-0 gap-1 rounded-lg px-2 text-[11px]"
-                      aria-label="Table actions"
-                      title="Table actions — layout, grouping, splitting, transfer, booking"
-                    >
-                      <EllipsisVertical className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-60">
-                      <DropdownMenuItem onClick={() => setTableLayoutOpen(true)}>
-                        <LayoutPanelLeft className="size-4" />
-                        <span className="flex-1">Table Layout</span>
-                        <span className="text-[10px] text-muted-foreground">floor plan</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => setMergeTablesDlg(true)}
-                        disabled={liveTables.length < 2}
-                      >
-                        <Link2 className="size-4" />
-                        <span className="flex-1">Table Grouping</span>
-                        <span className="text-[10px] text-muted-foreground">merge</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => setSplitDlg(true)}
-                        disabled={!activeOrder}
-                      >
-                        <Scissors className="size-4" />
-                        <span className="flex-1">Table Splitting</span>
-                        <span className="text-[10px] text-muted-foreground">bill / party</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => setTransferDlg(true)}
-                        disabled={!activeOrder}
-                      >
-                        <ArrowRightLeft className="size-4" />
-                        <span className="flex-1">Transfer</span>
-                        <span className="text-[10px] text-muted-foreground">table / room</span>
-                      </DropdownMenuItem>
-                      {orderType === 'dine_in' && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={() => {
-                              // direct door to the reserve function (user
-                              // request) — opens the Start Dine-In Order
-                              // popup STRAIGHT on the "Table Reservation"
-                              // tab; the current cart/ticket is untouched
-                              setPreSetupTab('resv')
-                              setPreSetup('dine_in')
-                            }}
-                          >
-                            <CalendarClock className="size-4 text-violet-600" />
-                            <span className="flex-1">Book Reservation</span>
-                            <span className="text-[10px] text-muted-foreground">table booking</span>
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                      tab). The today-count badge rides that tab instead.
+                      The table-actions ⋯ menu moved up into the tabs row,
+                      right after the Customer Info tab. */}
                 </div>
 
                 {/* context strip — table + Pax stepper + the assigned
@@ -3452,14 +3509,17 @@ export function TerminalView({
                   )}
 
                   {effTableView === 'map' ? (
-                  /* ── visual floor map — the outlet's live floor plan from the
-                      floor-plan API: status colors, guest + timer on occupied
-                      tables, pannable canvas. Clicks mirror the card grid
-                      exactly (shared number-driven cores: 1st click selects /
-                      opens the newest bill, 2nd click on the ACTIVE table or
-                      a double-click opens all its orders, a reserved table's
-                      double-click opens the booking popup). The quick-find
-                      search dims non-matching tables. ── */
+                  /* ── 3D FLOOR PLAN (user request: replaces the flat map) —
+                      the outlet's live floor rendered as a 3D room: raised
+                      table tops, chair rings, status colors, guest + timer
+                      billboards on occupied tables. Clicks mirror the card
+                      grid exactly (shared number-driven cores: 1st click
+                      selects / opens the newest bill, 2nd click on the
+                      ACTIVE table or a double-click opens all its orders, a
+                      reserved table's double-click opens the booking popup).
+                      The quick-find search dims non-matching tables. Edit
+                      Floor adds / modifies / blocks / removes / DRAGS
+                      tables right here. ── */
                   <div className="rounded-xl border bg-muted/20 p-2">
                     {/* floor chips + zoom */}
                     <div className="mb-2 flex items-center gap-1.5">
@@ -3507,15 +3567,14 @@ export function TerminalView({
 
                     {floorPlan.isLoading ? (
                       <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">
-                        Loading floor plan…
+                        Loading the 3D floor plan…
                       </div>
                     ) : floorPlan.isError ? (
                       <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
-                        Floor plan unavailable right now — switch to Cards to keep working the tables.
+                        3D floor plan unavailable right now — switch to Cards to keep working the tables.
                       </div>
                     ) : (
-                      <FloorMap
-                        mode="live"
+                      <ThreeDFloorPlan
                         tables={outletFloorTables}
                         floors={outletFloors}
                         floorId={effMapFloorId}
@@ -4363,6 +4422,10 @@ export function TerminalView({
                     <DropdownMenuItem onClick={() => setMenuMgrOpen(true)}>
                       <BookOpen className="size-4" /> Menu manager
                     </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => toggleMenuCategories()}>
+                      {menuCatHidden ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+                      <span className="flex-1">{menuCatHidden ? 'Show categories' : 'Hide categories'}</span>
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <p className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                       Menu icons
@@ -4387,9 +4450,23 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* mock's pill search */}
-            <div className="px-4 pb-3">
-              <div className="relative">
+            {/* hamburger + pill search — the hamburger (user request) sits IN
+                FRONT of the search box and collapses/expands the category
+                rail below (also switchable from the ⋯ menu) */}
+            <div className="flex items-center gap-2 px-4 pb-3">
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-10 shrink-0 rounded-full text-muted-foreground"
+                aria-label={menuCatHidden ? 'Expand menu categories' : 'Collapse menu categories'}
+                aria-expanded={!menuCatHidden}
+                aria-controls="menu-categories"
+                title={menuCatHidden ? 'Show the menu categories' : 'Hide the menu categories'}
+                onClick={() => toggleMenuCategories()}
+              >
+                {menuCatHidden ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+              </Button>
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input
                   value={search}
@@ -4404,11 +4481,13 @@ export function TerminalView({
             {/* two-column menu body — LEFT rail holds ONLY the categories
                 (width hugs the category text names, user request); RIGHT
                 holds the order items. Mobile (<sm) collapses the rail into
-                a horizontal chip row above the items. */}
-            <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+                a horizontal chip row above the items. The hamburger hides
+                BOTH — the items grid then takes the full width. */}
+            <div className="flex min-h-0 flex-1 flex-col sm:flex-row" id="menu-categories">
               {/* mobile — horizontal category chips (right-edge fade hints
                   that the row scrolls; without it the last chip looked cut
                   off / "not showing" — user report) */}
+              {!menuCatHidden && (
               <div className="relative shrink-0 sm:hidden">
                 <div
                   className="flex items-center gap-1.5 overflow-x-auto border-b border-border px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -4448,10 +4527,12 @@ export function TerminalView({
                 {/* fade hint — more categories to the right */}
                 <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card to-transparent" aria-hidden />
               </div>
+              )}
 
               {/* desktop — vertical categories rail, only as wide as the
                   longest category name (w-fit) so the item grid keeps the
                   space (user request: left column = Categories text sized) */}
+              {!menuCatHidden && (
               <nav
                 className="hidden w-fit max-w-[230px] shrink-0 flex-col border-r border-border bg-muted/25 sm:flex"
                 aria-label="Menu categories"
@@ -4502,6 +4583,7 @@ export function TerminalView({
                   })}
                 </div>
               </nav>
+              )}
 
               {/* RIGHT — the order items grid (scrolls independently).
                   auto-fill + minmax keeps every card at least ~9.5rem wide so
@@ -5471,12 +5553,18 @@ export function TerminalView({
         onAdd={addManualRowsToCart}
       />
 
+      {/* Cancel Order — TWO tabs (user request): "Items Wise" picks the
+          surplus / changed lines (qty per line, one CANCEL KOT/BOT round);
+          "Cancel Table" kills every running ticket on the table at once,
+          each with its own CANCEL KOT/BOT round for the kitchen / bar. */}
       <CancelOrderDialog
         open={cancelOrderDlg}
         onOpenChange={setCancelOrderDlg}
         order={activeOrder}
+        tableOrders={outletOrders}
         busy={busy}
-        onCancel={handleCancelOrder}
+        onCancelItems={handleCancelItems}
+        onCancelTable={handleCancelTable}
       />
 
       <CancelItemDialog

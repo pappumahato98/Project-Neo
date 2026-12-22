@@ -88,6 +88,10 @@ export function SmartToaster() {
   return (
     <Toaster
       position={position}
+      // top toasts clear the sticky app header (3.5rem + safe-area) on every
+      // device class instead of covering the bell / search controls
+      offset={{ top: 'calc(4.25rem + max(0px, env(safe-area-inset-top)))' }}
+      mobileOffset={{ top: 'calc(4.25rem + max(0px, env(safe-area-inset-top)))' }}
       duration={settings.displayToastDuration}
       visibleToasts={settings.displayToastMaxVisible}
     />
