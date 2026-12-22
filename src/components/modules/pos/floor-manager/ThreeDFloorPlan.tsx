@@ -106,6 +106,9 @@ export interface ThreeDFloorPlanProps {
   onTableDoubleClick?: (t: PosTableDTO) => void
   /** live mode — tables NOT in the set render dimmed (quick-find search). */
   matchIds?: Set<string> | null
+  /** Admin Display → Guest names on tables — when false, the occupied
+   *  billboard shows just the seated timer (privacy on shared screens). */
+  showGuestNames?: boolean
   zoom?: number
   className?: string
 }
@@ -134,6 +137,7 @@ export function ThreeDFloorPlan({
   onTableClick,
   onTableDoubleClick,
   matchIds = null,
+  showGuestNames = true,
   zoom = 0.8,
   className,
 }: ThreeDFloorPlanProps) {
@@ -604,7 +608,9 @@ export function ThreeDFloorPlan({
                             'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold shadow-sm',
                             'border-amber-300 bg-amber-50/95 text-amber-800 dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-300',
                           )}>
-                            {order.guestName ?? 'Guest'} · {minsLabel(elapsedMins(order.openedAt))}
+                            {/* Admin Display → Guest names on tables — masked
+                                on shared screens when the toggle is off */}
+                            {showGuestNames ? (order.guestName ?? 'Guest') : 'Seated'} · {minsLabel(elapsedMins(order.openedAt))}
                           </span>
                         ) : t.status === 'blocked' ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-50/95 px-2 py-0.5 text-[9px] font-bold text-rose-700 shadow-sm dark:border-rose-700 dark:bg-rose-950/80 dark:text-rose-300">

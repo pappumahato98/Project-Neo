@@ -439,7 +439,10 @@ export interface SystemSettings {
   displayPosItemIcons: boolean
   displayDashboardCharts: boolean
   displayDashboardActivity: boolean
+  displayDashboardQuickActions: boolean
   displayBsDates: boolean
+  displayFloorLegend: boolean
+  displayTableGuestNames: boolean
   // Display — toast notification console (Admin Panel → Display)
   displayToastDesktopPosition: ToastPosition
   displayToastMobilePosition: ToastPosition
@@ -557,7 +560,10 @@ const DEFAULT_SETTINGS: SystemSettings = {
   displayPosItemIcons: true,
   displayDashboardCharts: true,
   displayDashboardActivity: true,
+  displayDashboardQuickActions: true,
   displayBsDates: true,
+  displayFloorLegend: true,
+  displayTableGuestNames: true,
 
   // Toast notifications — mobile/tablet defaults top-right, desktop defaults
   // top-center (user request); both + the timer are admin-configurable.

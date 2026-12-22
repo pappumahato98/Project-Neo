@@ -50,7 +50,10 @@ type DisplayKey =
   | 'displayPosItemIcons'
   | 'displayDashboardCharts'
   | 'displayDashboardActivity'
+  | 'displayDashboardQuickActions'
   | 'displayBsDates'
+  | 'displayFloorLegend'
+  | 'displayTableGuestNames'
   | 'displayUiAnimations'
 
 interface DisplayToggle {
@@ -89,6 +92,18 @@ const GROUPS: { id: string; title: string; blurb: string; icon: LucideIcon; togg
         description: 'Category and menu-item icons on the terminal grid (text-only when off)',
         icon: LayoutGrid,
       },
+      {
+        id: 'displayFloorLegend',
+        label: 'Floor plan legend',
+        description: 'The colour-key strip under the terminal’s table map — turn off for more vertical space',
+        icon: Map,
+      },
+      {
+        id: 'displayTableGuestNames',
+        label: 'Guest names on tables',
+        description: 'Show the guest name on occupied tables in the floor map — off shows just the seated timer (privacy on shared screens)',
+        icon: Armchair,
+      },
     ],
   },
   {
@@ -108,6 +123,12 @@ const GROUPS: { id: string; title: string; blurb: string; icon: LucideIcon; togg
         label: 'Live activity feed',
         description: 'The realtime activity stream card under the dashboard KPIs',
         icon: Newspaper,
+      },
+      {
+        id: 'displayDashboardQuickActions',
+        label: 'Quick action cards',
+        description: 'The New Booking / Check-In / Room Status / Alerts shortcut row',
+        icon: MousePointerClick,
       },
     ],
   },
@@ -194,7 +215,10 @@ export function DisplaySettingsView() {
         displayPosItemIcons: true,
         displayDashboardCharts: true,
         displayDashboardActivity: true,
+        displayDashboardQuickActions: true,
         displayBsDates: true,
+        displayFloorLegend: true,
+        displayTableGuestNames: true,
         displayUiAnimations: true,
         displayToastDesktopPosition: 'top-center',
         displayToastMobilePosition: 'top-right',

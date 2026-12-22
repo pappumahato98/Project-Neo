@@ -1559,6 +1559,8 @@ export function DashboardModule() {
   // Defaults ON (undefined = enabled for stores saved before the switch).
   const displayCharts = useSettingsStore(s => s.settings.displayDashboardCharts) !== false
   const displayActivity = useSettingsStore(s => s.settings.displayDashboardActivity) !== false
+  // Admin Panel → Display → Dashboard → Quick action cards
+  const displayQuickActions = useSettingsStore(s => s.settings.displayDashboardQuickActions) !== false
   // Dashboard view mode: 'overview' for KPI dashboard, 'integration' for Integration Flow
   // Sync with sidebar sub-module navigation (dashboard > overview / integration-flow)
   const { activeSubModule } = useNavigationStore()
@@ -1733,8 +1735,8 @@ export function DashboardModule() {
             {/* Date Filter + Refresh row (title is in the header above) */}
             <DashboardDateFilter activeFilter={dateFilter} onFilterChange={handleFilterChange} onRefresh={handleRefresh} />
 
-            {/* Section 3: 5 Action Cards */}
-            <ActionCardsRow data={safeData} />
+            {/* Section 3: 5 Action Cards (Admin Panel → Display → Dashboard) */}
+            {displayQuickActions && <ActionCardsRow data={safeData} />}
 
         {/* ═══ BENTO GRID ═══ */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4" style={{ gridAutoFlow: 'dense' }}>

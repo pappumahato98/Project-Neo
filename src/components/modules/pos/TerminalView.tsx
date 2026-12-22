@@ -1032,6 +1032,9 @@ export function TerminalView({
   //    Defaults are ON (undefined = enabled for pre-toggle stores). ──
   const displayFloorMapView = useSettingsStore((s) => s.settings.displayPosFloorMapView) !== false
   const displayItemIcons = useSettingsStore((s) => s.settings.displayPosItemIcons) !== false
+  // Admin Panel → Display → POS → Floor plan legend / Guest names on tables
+  const displayFloorLegend = useSettingsStore((s) => s.settings.displayFloorLegend) !== false
+  const displayGuestNames = useSettingsStore((s) => s.settings.displayTableGuestNames) !== false
 
   const [iconStyle, setIconStyle] = React.useState<PosIconStyle>('auto')
   React.useEffect(() => {
@@ -3583,10 +3586,11 @@ export function TerminalView({
                         onTableDoubleClick={(t) => handleTableNumberDoubleClick(t.number)}
                         matchIds={mapMatchIds}
                         zoom={mapZoom}
+                        showGuestNames={displayGuestNames}
                         className="h-[340px] sm:h-[380px]"
                       />
                     )}
-                    <StatusLegend counts={mapStatusCounts} className="mt-2 px-1" />
+                    {displayFloorLegend && <StatusLegend counts={mapStatusCounts} className="mt-2 px-1" />}
                   </div>
                   ) : (
                   <div className="grid grid-cols-2 gap-2">
@@ -3722,7 +3726,9 @@ export function TerminalView({
                                 <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
                                   <CalendarCheck className="size-3 shrink-0" />
                                   <span className="truncate">
-                                    Re: {seatedResv.guestName}
+                                    {/* Admin Display → Guest names on tables —
+                                        masked on shared screens when off */}
+                                    Re: {displayGuestNames ? seatedResv.guestName : 'Booking guest'}
                                   </span>
                                 </span>
                               )}
@@ -3744,15 +3750,16 @@ export function TerminalView({
                                 <span className="flex items-center gap-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
                                   <CalendarClock className="size-3 shrink-0" />
                                   <span className="truncate">
-                                    Next: {resv.guestName} · {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    Next: {displayGuestNames ? resv.guestName : 'booking'} · {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                   </span>
                                 </span>
                               )}
                             </span>
                           ) : isReserved && resv ? (
                             <span className="mt-1 block space-y-0.5">
-                              <span className="block truncate text-[11px] font-semibold text-violet-700 dark:text-violet-300" title={resv.guestName}>
-                                {resv.guestName}
+                              <span className="block truncate text-[11px] font-semibold text-violet-700 dark:text-violet-300" title={displayGuestNames ? resv.guestName : undefined}>
+                                {/* Admin Display → Guest names on tables */}
+                                {displayGuestNames ? resv.guestName : `Reserved · ${resv.partySize} pax`}
                               </span>
                               <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
                                 <CalendarClock className="size-3 shrink-0" />

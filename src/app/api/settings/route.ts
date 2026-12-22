@@ -144,7 +144,10 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   displayPosItemIcons: true,
   displayDashboardCharts: true,
   displayDashboardActivity: true,
+  displayDashboardQuickActions: true,
   displayBsDates: true,
+  displayFloorLegend: true,
+  displayTableGuestNames: true,
 
   // Display — toast notification console (position per device + timer)
   displayToastDesktopPosition: 'top-center',
@@ -258,7 +261,10 @@ const KEY_CATEGORY_MAP: Record<string, string> = {
   displayPosItemIcons: 'display',
   displayDashboardCharts: 'display',
   displayDashboardActivity: 'display',
+  displayDashboardQuickActions: 'display',
   displayBsDates: 'display',
+  displayFloorLegend: 'display',
+  displayTableGuestNames: 'display',
   displayToastDesktopPosition: 'display',
   displayToastMobilePosition: 'display',
   displayToastDuration: 'display',
