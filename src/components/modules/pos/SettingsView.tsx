@@ -1314,9 +1314,11 @@ function MenuCard({
     [menuItems, outletId],
   )
   const categories = React.useMemo(() => {
-    const map = new Map<string, number>()
-    for (const m of items) map.set(m.category, (map.get(m.category) ?? 0) + 1)
-    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+    // NOTE: do NOT name this `new Map(...)` — the lucide-react `Map` icon
+    // import above shadows the global constructor inside this file.
+    const byCategory = new globalThis.Map<string, number>()
+    for (const m of items) byCategory.set(m.category, (byCategory.get(m.category) ?? 0) + 1)
+    return Array.from(byCategory.entries()).sort((a, b) => a[0].localeCompare(b[0]))
   }, [items])
 
   // Recipes for the picker (shared with the Inventory module's recipe list)

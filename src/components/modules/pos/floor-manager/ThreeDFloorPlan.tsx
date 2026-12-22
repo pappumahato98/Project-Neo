@@ -292,13 +292,18 @@ export function ThreeDFloorPlan({
 
   return (
     <div
-      className={cn('relative overflow-hidden rounded-2xl border bg-card shadow-sm', className)}
+      className={cn('relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', className)}
       role="group"
       aria-label={floor ? `${floor.name} — 3D floor plan` : 'Unassigned tables — 3D floor plan'}
     >
-      {/* ── toolbar (overlaid, above the 3D scene) — wraps inside the
-          narrow terminal column so no action ever falls off-screen ── */}
-      <div className="absolute right-2 top-2 z-30 flex max-w-[calc(100%-1rem)] flex-wrap items-center justify-end gap-1.5">
+      {/* ── toolbar — its OWN row above the scene (never overlays tables:
+          the old absolute top-right strip wrapped onto two lines in edit
+          mode and physically covered the tables underneath it, making
+          them unclickable). The floor label sits at the left of the strip. ── */}
+      <div className="relative z-30 flex max-w-full flex-wrap items-center justify-end gap-1.5 border-b bg-card/95 px-2 py-1.5 backdrop-blur-sm">
+        <span className="mr-auto max-w-[65%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm">
+          {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
+        </span>
         {editing && (
           <>
             <Button
@@ -388,7 +393,7 @@ export function ThreeDFloorPlan({
           w×h×zoom box would clip the front of the room. */}
       <div
         ref={scrollerRef}
-        className="h-full w-full overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
+        className="min-h-0 w-full flex-1 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
       >
         <div
           className="relative"
@@ -623,10 +628,6 @@ export function ThreeDFloorPlan({
         </div>
       </div>
 
-      {/* pinned floor label (floats above the scene) */}
-      <span className="pointer-events-none absolute left-2 top-2 z-20 max-w-[65%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
-        {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
-      </span>
       {/* edit-mode hint */}
       {editing && (
         <span className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-full border border-violet-300 bg-violet-50/90 px-2.5 py-1 text-[10px] font-semibold text-violet-700 shadow-sm backdrop-blur-sm dark:border-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
