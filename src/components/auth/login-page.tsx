@@ -140,8 +140,12 @@ function Starburst() {
       </defs>
       {Array.from({ length: 12 }).map((_, i) => {
         const angle = (i * 30 * Math.PI) / 180
-        const x2 = 100 + 80 * Math.cos(angle)
-        const y2 = 100 + 80 * Math.sin(angle)
+        // Round to 2 decimals — Node (SSR) and Chrome (client) compute
+        // sin/cos differently at the ~15th significant digit, and that
+        // engine-specific noise caused a hydration attribute mismatch
+        // on every login-page load.
+        const x2 = Math.round((100 + 80 * Math.cos(angle)) * 100) / 100
+        const y2 = Math.round((100 + 80 * Math.sin(angle)) * 100) / 100
         return (
           <line
             key={i}
@@ -233,6 +237,10 @@ export function LoginPage() {
   const rateLimitUntilRef = React.useRef(0)
   // Track which email the lockout belongs to (clear state if user switches email)
   const lockoutEmailRef = React.useRef('')
+  // Client-side penalty countdown in progress — blocks re-entry so a
+  // second submit during the "wait N seconds…" loop can't stack parallel
+  // countdown loops fighting over the same error message.
+  const penaltyCountdownRef = React.useRef(false)
 
   // Honeypot field (bot detection)
   const [honeypot, setHoneypot] = React.useState('')
@@ -437,19 +445,18 @@ export function LoginPage() {
       setError('Too many failed attempts. Account locked for 5 minutes.')
       return
     }
-    if (failedAttempts >= 5) {
-      const delaySec = 10
+    // Progressive client-side penalty — ONE countdown loop at a time.
+    // penaltyCountdownRef stops repeat submits during the wait from
+    // stacking parallel loops that fight over the error message.
+    if (penaltyCountdownRef.current) return
+    if (failedAttempts >= 5 || failedAttempts >= 3) {
+      const delaySec = failedAttempts >= 5 ? 10 : 3
+      penaltyCountdownRef.current = true
       for (let i = delaySec; i > 0; i--) {
         setError(`Too many attempts. Please wait ${i} second${i > 1 ? 's' : ''}...`)
         await new Promise(r => setTimeout(r, 1000))
       }
-      setError('')
-    } else if (failedAttempts >= 3) {
-      const delaySec = 3
-      for (let i = delaySec; i > 0; i--) {
-        setError(`Too many attempts. Please wait ${i} second${i > 1 ? 's' : ''}...`)
-        await new Promise(r => setTimeout(r, 1000))
-      }
+      penaltyCountdownRef.current = false
       setError('')
     }
 
@@ -617,6 +624,11 @@ export function LoginPage() {
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    // Honeypot — bots that fill the hidden "website" field are dropped
+    // silently (same trap as the sign-in form).
+    if (honeypot) return
+
     setError('')
 
     const cleanSignUpEmail = signUpEmail.trim().slice(0, 254)
@@ -967,9 +979,10 @@ export function LoginPage() {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                       className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
                     >
-                      {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                     </button>
                   </div>
                   {signInFieldErrors.password && (
@@ -1169,12 +1182,12 @@ export function LoginPage() {
 
         {/* ─── Floating CTA Card (Desktop Only) ─── */}
         <div className="hidden xl:block absolute bottom-6 right-6 z-20 max-w-xs rounded-2xl rounded-br-none bg-gradient-to-br from-white to-purple-50 p-6 shadow-2xl -rotate-1">
-          <Sparkles className="size-5 text-purple-500 mb-2" />
+          <Sparkles className="size-5 text-purple-500 mb-2" aria-hidden="true" />
           <h4 className="text-gray-900 font-bold text-base leading-snug">
-            Get your right job and right place apply now
+            Run your entire property from one place
           </h4>
           <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            Be among the first to experience next-gen property management.
+            Front desk, housekeeping, POS and live reports — all in a single, connected system.
           </p>
           <div className="flex items-center mt-4">
             <div className="flex -space-x-2">
@@ -1488,9 +1501,10 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowSignUpPassword(!showSignUpPassword)}
+                    aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    {showSignUpPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    {showSignUpPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                   </button>
                 </div>
                 {signUpFieldErrors.signUpPassword && (
@@ -1567,6 +1581,17 @@ export function LoginPage() {
                   'Create account'
                 )}
               </Button>
+
+              {/* Honeypot field (hidden) — same bot trap as sign-in */}
+              <input
+                type="text"
+                name="website"
+                style={{ position: 'absolute', left: '-9999px', opacity: 0 }}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                onChange={(e) => setHoneypot(e.target.value)}
+              />
             </form>
 
             <div className="text-center">
@@ -1778,9 +1803,10 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
+                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200 transition-colors"
                   >
-                    {showNewPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    {showNewPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                   </button>
                 </div>
                 {resetFieldErrors.newPassword && (

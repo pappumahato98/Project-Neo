@@ -399,6 +399,30 @@ export async function apiFetch<T = unknown>(
       // Session expired — let the global dialog claim a secure re-sign-in.
       // If no dialog is mounted (login page, error boundary…), fall back
       // to the legacy silent logout so the app never stays stuck.
+      //
+      // GUARD — unauthenticated visitors (login page, post-logout): there
+      // was never a session to expire. A 401 here is just "this endpoint
+      // requires auth" (e.g. the boot settings sync), NOT an expiry.
+      // Announcing would pop the non-dismissible Session Expired modal
+      // over the login form — locking the user out of sign-in entirely.
+      // Skip the announcement and fail the request silently; callers on
+      // public screens (settings/property stores) already swallow 401s.
+      let hasSession = false
+      try {
+        const { useAuthStore } = await import('@/lib/store')
+        hasSession = useAuthStore.getState().isAuthenticated
+      } catch { /* store unavailable — fall through to legacy handling */ }
+
+      if (!hasSession) {
+        // Best-effort cleanup of any stale tokens, then a plain 401 error.
+        try {
+          const { setAccessToken, setCsrfToken } = await import('@/lib/supabase/client')
+          setAccessToken(null)
+          setCsrfToken(null)
+        } catch { /* ignore */ }
+        throw new Error('Authentication required. Please sign in.')
+      }
+
       const claimed = announceSessionExpired(
         expiryReason ?? 'Your session expired or was signed out on another device.',
       )

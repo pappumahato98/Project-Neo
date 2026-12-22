@@ -62,6 +62,15 @@ export function SessionExpiredDialog() {
   // Listen for the expiry event
   React.useEffect(() => {
     const onExpired = (event: Event) => {
+      // GUARD — a session can only expire if one existed. Unauthenticated
+      // visitors (login page, post-logout) never had a session: a stray
+      // 401-driven event here must NOT lock the login form behind this
+      // non-dismissible modal. (lib/api.ts already skips announcing, this
+      // is the defensive backstop for any other dispatch path.)
+      if (!useAuthStore.getState().isAuthenticated) {
+        event.preventDefault()
+        return
+      }
       // Prefer the explicit event detail; fall back to the reason api.ts
       // stashed on window before dispatching (dedup path).
       const detail = (event as CustomEvent<{ reason?: string }>).detail

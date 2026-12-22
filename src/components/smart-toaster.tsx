@@ -29,7 +29,7 @@
 
 import * as React from 'react'
 import { Toaster } from 'sonner'
-import { useSettingsStore } from '@/lib/store'
+import { useAuthStore, useSettingsStore } from '@/lib/store'
 
 /** Desktop = the app's lg breakpoint; below it phones/tablets share a class. */
 const DESKTOP_QUERY = '(min-width: 1024px)'
@@ -63,7 +63,12 @@ export function SmartToaster() {
 
   // Boot sync — zustand-persist may carry _loaded=true from a previous
   // session, so force a refresh of the DB truth on every app load.
+  // UNAUTHENTICATED (login page, post-logout): skip — /api/settings requires
+  // a session, so the call is a guaranteed 401 → dead refresh roundtrip.
+  // The login page renders from the persisted localStorage settings, and
+  // Providers re-syncs right after a successful sign-in.
   React.useEffect(() => {
+    if (!useAuthStore.getState().isAuthenticated) return
     void syncFromBackend(true)
   }, [syncFromBackend])
 
