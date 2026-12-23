@@ -4500,5 +4500,50 @@ async function addItemsToOrder(
     }
   })
 
-  if (rows.length > 0) await db.orderItem.createMany({ data: rows })
+  // ── merge into EXISTING identical lines (user request: one row per
+  //    item — "why separate all orders there, why not merge?") — the same
+  //    menu item with the same notes + modifier set + unit price bumps
+  //    the EXISTING line's quantity instead of appending a duplicate row,
+  //    so a second punch of the same item keeps one merged line on the
+  //    ticket. Complimentary lines never absorb paid additions; genuinely
+  //    new identities create their line as before. ──
+  const existingLines = await db.orderItem.findMany({
+    where: { orderId, status: { not: 'voided' }, isComplimentary: false },
+    select: { id: true, menuItemId: true, notes: true, modifiers: true, unitPrice: true, quantity: true },
+  })
+  const normMods = (s: string | null): string => {
+    if (!s) return ''
+    try {
+      const arr = JSON.parse(s) as { name?: unknown; priceDelta?: unknown }[]
+      if (!Array.isArray(arr) || arr.length === 0) return ''
+      return JSON.stringify(
+        arr
+          .map((m) => ({ name: String(m.name ?? ''), priceDelta: Number(m.priceDelta ?? 0) }))
+          .sort((a, b) => a.name.localeCompare(b.name) || a.priceDelta - b.priceDelta),
+      )
+    } catch {
+      return s
+    }
+  }
+  const fresh: typeof rows = []
+  for (const row of rows) {
+    const hit = existingLines.find(
+      (e) =>
+        e.menuItemId === row.menuItemId
+        && (e.notes ?? '') === (row.notes ?? '')
+        && normMods(e.modifiers) === normMods(row.modifiers)
+        && Math.abs(e.unitPrice - row.unitPrice) < 0.005,
+    )
+    if (hit) {
+      const quantity = hit.quantity + row.quantity
+      await db.orderItem.update({
+        where: { id: hit.id },
+        data: { quantity, totalPrice: round2(hit.unitPrice * quantity) },
+      })
+    } else {
+      fresh.push(row)
+    }
+  }
+
+  if (fresh.length > 0) await db.orderItem.createMany({ data: fresh })
 }

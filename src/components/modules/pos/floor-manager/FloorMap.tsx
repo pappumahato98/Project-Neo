@@ -320,6 +320,7 @@ export function FloorMap({
           'absolute inset-0 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]',
           '[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border',
         )}
+        style={{ display: 'grid', placeContent: 'safe center' }}
         onPointerDown={onCanvasPointerDown}
       >
         <div className="relative" style={{ width: w * zoom, height: h * zoom }}>

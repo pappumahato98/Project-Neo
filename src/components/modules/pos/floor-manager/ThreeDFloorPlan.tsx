@@ -170,29 +170,14 @@ export function ThreeDFloorPlan({
 
   // ── projected scene bounds (the perspective magnifies the near edge —
   //    the wrapper must contain the FULL projected floor or the scroller
-  //    clips it) ──
+  //    clips it). Computed BELOW with the auto-fit display zoom (dz). ──
   const nf = nearFactor(h)
-  const sceneW = Math.ceil(w * zoom * nf) + 48
-  const sceneH = Math.ceil(h * zoom * Math.cos(TILT_RAD) * nf) + WORLD_TOP + 56
-
-  // ── the 3D scroller — center the floor horizontally on mount + floor/zoom
-  //    changes so the view opens on the middle of the room, not a corner ──
-  const scrollerRef = React.useRef<HTMLDivElement>(null)
-  React.useEffect(() => {
-    const el = scrollerRef.current
-    if (!el) return
-    el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2)
-  }, [floorId, zoom, w, h])
-
-  // ── edit mode + selection ──
-  const [editing, setEditing] = React.useState(false)
-  const [editSelId, setEditSelId] = React.useState<string | null>(null)
-  const editSel = editSelId ? visible.find((t) => t.id === editSelId) ?? null : null
 
   // ── 2D / 3D dimension (user request) — the reverse toggle. '3d' is the
   //    default; the pick persists in localStorage so the terminal reopens
   //    on the cashier's last floor view. In 2D the same toolbar drives the
-  //    flat FloorMap canvas (design gestures: move / resize / rotate). ──
+  //    flat FloorMap canvas (design gestures: move / resize / rotate).
+  //    Declared BEFORE the auto-fit math (denom reads it). ──
   const [dim2, setDim2] = React.useState(false)
   React.useEffect(() => {
     try {
@@ -206,6 +191,77 @@ export function ThreeDFloorPlan({
     } catch { /* ignore */ }
   }
 
+  // ── AUTO-FIT (user request: "mouse moving are not working" — the floor
+  //    used to render at raw scale inside the narrow column, so tables
+  //    sat off-screen and drags landed nowhere). The host width is watched
+  //    with a ResizeObserver; the floor scales so that at user zoom 1 the
+  //    TABLE CONTENT fits the width. The fit measures the tables' bounding
+  //    box, NOT the canvas minimum (1200×800) — fitting that mostly-empty
+  //    minimum would shrink every table to unreadable dots. `zoom` stays
+  //    the user's relative zoom (⋯ menu steps) and multiplies the fit
+  //    scale underneath. ──
+  const hostRef = React.useRef<HTMLDivElement | null>(null)
+  const [hostW, setHostW] = React.useState(0)
+  React.useEffect(() => {
+    const el = hostRef.current
+    if (!el) return
+    const measure = (width: number) => setHostW((prev) => (Math.abs(prev - width) < 1 ? prev : width))
+    measure(el.clientWidth)
+    const ro = new ResizeObserver((entries) => {
+      for (const en of entries) measure(en.contentRect.width)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // content bounds — the tables' bbox (x/y ≥ 0 always) + a breathing margin
+  const contentRight = visible.length > 0 ? Math.max(...visible.map((t) => t.x + t.width)) : w
+  const contentLeft = visible.length > 0 ? Math.min(0, ...visible.map((t) => t.x)) : 0
+  const contentTop = visible.length > 0 ? Math.min(...visible.map((t) => t.y)) : 0
+  const contentBottom = visible.length > 0 ? Math.max(...visible.map((t) => t.y + t.height)) : h
+  const contentW = Math.max(contentRight - contentLeft, 240) + 48
+  const contentCX = (contentLeft + contentRight) / 2
+  const contentCY = (contentTop + contentBottom) / 2
+  // the 3D perspective magnifies the plane's near edge by ~nf — budget it
+  const denom = dim2 ? contentW : contentW * nf
+  const fit = hostW > 60 && denom > 0 ? Math.min(1.6, Math.max(0.12, (hostW - 8) / denom)) : 1
+  const dz = Math.max(0.04, zoom * fit)
+  const sceneW = Math.ceil(w * dz * nf) + 48
+  const sceneH = Math.ceil(h * dz * Math.cos(TILT_RAD) * nf) + WORLD_TOP + 56
+  // vertical content shift (3D) — the canvas minimum is 800 tall and mostly
+  // empty below the tables; nudge the world down so the CONTENT band sits
+  // at the scene's vertical middle (clamped: never below the far edge)
+  const worldTopShift = Math.max(
+    0,
+    (WORLD_TOP + sceneH - 56) / 2 - WORLD_TOP - contentCY * dz * Math.cos(TILT_RAD),
+  )
+
+  // ── the 3D scroller — center the floor horizontally on mount + floor/zoom
+  //    changes so the view opens on the middle of the room, not a corner ──
+  const scrollerRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2)
+  }, [floorId, dz, w, h])
+
+  // ── edit mode + selection ──
+  const [editing, setEditing] = React.useState(false)
+  const [editSelId, setEditSelId] = React.useState<string | null>(null)
+  const editSel = editSelId ? visible.find((t) => t.id === editSelId) ?? null : null
+
+  /** Enter/leave design mode. ENTERING always lands on the 2D flat
+   *  canvas (user request: "mouse moving are not working" — the 3D
+   *  perspective leaves hit-test gaps between the raised table tops and
+   *  the floor footprints, so grabs miss; the 2D canvas gives every
+   *  table a SOLID, full-coverage drag surface + resize/rotate handles).
+   *  The cashier can still switch back to 3D from the ⋯ menu while
+   *  editing. */
+  function toggleEditing() {
+    if (!editing && !dim2) pickDim(true)
+    setEditing(!editing)
+    if (editing) setEditSelId(null)
+  }
+
   /** 2D design-mode commits (drag / resize / rotate) — saved instantly,
    *  same as the 3D drag: one POST /api/pos/tables { action: 'layout' }. */
   const commit2DLayout = React.useCallback((changed: PosTableDTO[]) => {
@@ -216,6 +272,7 @@ export function ThreeDFloorPlan({
         updates: changed.map((t) => ({ id: t.id, x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation, floorId: t.floorId })),
       },
       {
+        onSuccess: () => toast.success(`Table ${changed.map((t) => t.number).join(', ')} position saved`),
         onError: (e: Error) => toast.error(e.message || 'Could not save the layout'),
       },
     )
@@ -428,7 +485,7 @@ export function ThreeDFloorPlan({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onClick={() => { setEditing(!editing); if (editing) setEditSelId(null) }}
+          onClick={toggleEditing}
         >
           {editing
             ? <CheckCircle2 className="size-4 text-emerald-600" />
@@ -441,6 +498,7 @@ export function ThreeDFloorPlan({
 
   return (
     <div
+      ref={hostRef}
       className={cn('relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', className)}
       role="group"
       aria-label={floor ? `${floor.name} — ${dim2 ? '2D' : '3D'} floor plan` : `Unassigned tables — ${dim2 ? '2D' : '3D'} floor plan`}
@@ -524,9 +582,9 @@ export function ThreeDFloorPlan({
               'h-7 gap-1 rounded-lg px-2 text-[11px] font-semibold shadow-sm',
               editing && 'bg-violet-600 text-white hover:bg-violet-700',
             )}
-            onClick={() => { setEditing(!editing); if (editing) setEditSelId(null) }}
+            onClick={toggleEditing}
             aria-pressed={editing}
-            title={editing ? 'Finish editing the floor' : 'Edit the floor — add, move, block or remove tables'}
+            title={editing ? 'Finish editing the floor' : 'Edit the floor — add, move, block or remove tables (switches to the 2D canvas)'}
           >
             {editing ? <><CheckCircle2 className="size-3.5" /> Done</> : <><Pencil className="size-3.5" /> Edit Floor</>}
           </Button>
@@ -555,7 +613,7 @@ export function ThreeDFloorPlan({
           onTableDoubleClick={editing ? undefined : onTableDoubleClick}
           onSelectionChange={setEditSelId}
           onLayoutChange={editing ? commit2DLayout : undefined}
-          zoom={zoom}
+          zoom={dz}
           matchIds={matchIds}
           showFloorLabel={false}
         />
@@ -572,28 +630,33 @@ export function ThreeDFloorPlan({
       <div
         ref={scrollerRef}
         className="min-h-0 w-full flex-1 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
+        style={{ display: 'grid', placeContent: 'safe center' }}
       >
         <div
           className="relative"
           style={{
             width: sceneW,
             height: sceneH,
-            perspective: `${Math.round(P_BASE * zoom)}px`,
+            perspective: `${Math.round(P_BASE * dz)}px`,
             perspectiveOrigin: '50% 26%',
           }}
         >
           {/* world — the tilted floor plane: grid + walls + probes + tables.
               Pivots around its FAR edge (top) so the floor falls toward the
-              camera; horizontally centered on the wrapper. */}
+              camera; horizontally centered on the TABLE CONTENT (the canvas
+              minimum is 1200 wide and mostly empty — centering the canvas
+              would park the tables off to one side). The margin math is
+              scale-aware: the scale(dz) pivot is the DIV's own center, so
+              the content-center offset is converted to unscaled units. */}
           <div
             className="absolute"
             style={{
               width: w,
               height: h,
               left: '50%',
-              top: WORLD_TOP,
-              marginLeft: -w / 2,
-              transform: `scale(${zoom}) rotateX(${TILT_DEG}deg)`,
+              top: WORLD_TOP + worldTopShift,
+              marginLeft: -w / 2 - (contentCX - w / 2) * dz,
+              transform: `scale(${dz}) rotateX(${TILT_DEG}deg)`,
               transformStyle: 'preserve-3d',
               transformOrigin: '50% 0%',
               backgroundImage:
@@ -814,8 +877,8 @@ export function ThreeDFloorPlan({
       {editing && (
         <span className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-full border border-violet-300 bg-violet-50/90 px-2.5 py-1 text-[10px] font-semibold text-violet-700 shadow-sm backdrop-blur-sm dark:border-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
           {dim2
-            ? 'Drag to move · handles resize / rotate · double-click modifies'
-            : 'Drag a table to move it · double-tap to modify'}
+            ? 'Drag a table to move it · corner handle resizes · top handle rotates · double-click modifies'
+            : 'Grab a table card and drag it · double-tap to modify (2D view gives precise handles)'}
         </span>
       )}
 

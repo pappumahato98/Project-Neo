@@ -261,6 +261,35 @@ function lineId(l: CartLine): string {
   return l.key ?? cartLineKey(l.menuItemId, l.modifiers)
 }
 
+/** Canonical modifier-set JSON (sorted by name, then delta) — the same
+ *  options picked in a different group order still compare equal. Used by
+ *  the MERGED order-row grouping (user request: one row per item). */
+function normModKey(mods?: { name: string; priceDelta: number }[] | null): string {
+  if (!mods || mods.length === 0) return ''
+  return JSON.stringify(
+    [...mods]
+      .map((m) => ({ name: m.name, priceDelta: m.priceDelta }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.priceDelta - b.priceDelta),
+  )
+}
+
+/** MERGED order-row shape (user request: merge the separated order lines)
+ *  — every saved OrderItem + unsent cart line that shares the identity
+ *  (item + notes + modifier set + unit price) collapses into ONE row:
+ *  `serverLines` sum their quantity, `cartLines` ride along as a pending
+ *  "+N new" on the same row instead of a separate dashed card. */
+interface MergedRow {
+  key: string
+  serverLines: PosOrderItem[]
+  cartLines: CartLine[]
+  name: string
+  unitPrice: number
+  notes?: string | null
+  modifiers?: { name: string; priceDelta: number }[] | null
+  displayName?: string | null
+  isOpenOrder?: boolean
+}
+
 /** Sold-out / stock gate reason → badge + toast language. */
 function blockedItemLabel(reason: 'unavailable' | 'sold_out' | 'out_of_stock'): string {
   if (reason === 'sold_out') return 'Sold out'
@@ -857,10 +886,13 @@ export function TerminalView({
   )
   // ── floor-map view state — '__auto__' = the outlet's first floor (re-picked
   //    whenever the outlet changes, via the render-time adjustment below),
-  //    '__none__' = the unassigned pool; zoom is canvas-local (the narrow
-  //    left column pans best below 100%)
+  //    '__none__' = the unassigned pool; the plan auto-fits the table
+  //    content to the (widened) column width at zoom 1
   const [mapFloorSel, setMapFloorSel] = React.useState<string>('__auto__')
-  const [mapZoom, setMapZoom] = React.useState(0.7)
+  // default 1 = "fit" — the plan auto-scales the table content to the
+  // column width (see ThreeDFloorPlan's AUTO-FIT), so the floor opens
+  // fully visible; the ⋯ menu steps above/below it
+  const [mapZoom, setMapZoom] = React.useState(1)
   // reset the floor pick when the outlet changes (state adjustment during
   // render — no effect, no extra paint); the cards-mode floor filter
   // followed the same reset (its floor ids were outlet-scoped)
@@ -1259,6 +1291,52 @@ export function TerminalView({
   }, [openOrders, activeOrderId])
 
   const serverItems = activeOrder?.items.filter((i) => i.status !== 'voided') ?? []
+  // ── MERGED order rows (user request: "why separate all orders there,
+  //    why not merge?") — identical lines (same item + notes + modifier
+  //    set + unit price) collapse into ONE row: several saved lines (the
+  //    legacy per-punch duplicates) sum their quantity, and matching
+  //    UNSENT cart lines fold into the same row as a pending "+N new"
+  //    instead of a separate dashed card below. Totals / punch payloads
+  //    keep consuming the raw serverItems + cart — only the row LIST
+  //    merges. The server merges new punches into existing lines too
+  //    (addItemsToOrder), so rows converge to one line per item. ──
+  const mergedOrderRows: MergedRow[] = React.useMemo(() => {
+    const rows: MergedRow[] = []
+    const byKey = new Map<string, MergedRow>()
+    const keyOf = (menuItemId: string, notes: string | null | undefined, mods: { name: string; priceDelta: number }[] | null | undefined, price: number) =>
+      `${menuItemId}|${(notes ?? '').trim()}|${normModKey(mods)}|${round2(price)}`
+    for (const i of serverItems) {
+      const k = keyOf(i.menuItemId, i.notes, i.modifiers, i.unitPrice)
+      const ex = byKey.get(k)
+      if (ex) ex.serverLines.push(i)
+      else {
+        const row: MergedRow = {
+          key: k, serverLines: [i], cartLines: [],
+          name: i.name ?? i.menuItemId, unitPrice: i.unitPrice,
+          notes: i.notes, modifiers: i.modifiers, displayName: i.displayName, isOpenOrder: i.isOpenOrder,
+        }
+        byKey.set(k, row)
+        rows.push(row)
+      }
+    }
+    for (const l of cart) {
+      // matches the saved line only when identity AND price agree (a price
+      // override changed between punches → its own row, mirroring the server)
+      const k = keyOf(l.menuItemId, l.notes, l.modifiers, l.price)
+      const ex = byKey.get(k)
+      if (ex) ex.cartLines.push(l)
+      else {
+        const row: MergedRow = {
+          key: k, serverLines: [], cartLines: [l],
+          name: l.name, unitPrice: l.price,
+          notes: l.notes, modifiers: l.modifiers ?? null, displayName: null, isOpenOrder: l.isOpenOrder,
+        }
+        byKey.set(k, row)
+        rows.push(row)
+      }
+    }
+    return rows
+  }, [activeOrder, cart])
   // buffered qty edits (Update Order flow) preview live in the subtotal
   const serverSubtotal = serverItems.reduce((s, i) => {
     const q = pendingQtyEdits[i.id]
@@ -1401,6 +1479,43 @@ export function TerminalView({
         .map((l) => (lineId(l) === lineKeyValue ? { ...l, quantity: n } : l))
         .filter((l) => l.quantity > 0),
     )
+  }
+
+  /** MERGED-row qty commit (user request: merged rows) — sets the row's
+   *  TOTAL. At or above the saved quantity the surplus rides the cart
+   *  (unsent); below it the matching cart lines drop and buffered qty
+   *  edits shrink the saved lines (the extras void on Update Order, so
+   *  legacy duplicate rows converge into one line). */
+  function commitMergedRowQty(row: MergedRow, n: number) {
+    const serverQty = row.serverLines.reduce(
+      (s, l) => s + (pendingQtyEdits[l.id] !== undefined ? pendingQtyEdits[l.id]! : l.quantity),
+      0,
+    )
+    const rowKeys = new Set(row.cartLines.map((l) => lineId(l)))
+    if (n >= serverQty) {
+      const wantCart = n - serverQty
+      setCart((c) => {
+        const rest = c.filter((l) => !rowKeys.has(lineId(l)))
+        if (wantCart > 0 && row.cartLines.length > 0) {
+          return [...rest, { ...row.cartLines[0], quantity: wantCart }]
+        }
+        return rest
+      })
+      return
+    }
+    // below the saved quantity — cart lines go, buffered edits shrink the lines
+    if (row.cartLines.length > 0) setCart((c) => c.filter((l) => !rowKeys.has(lineId(l))))
+    if (row.serverLines.length > 0) {
+      setPendingQtyEdits((m) => {
+        const next = { ...m }
+        let remaining = n
+        for (const l of row.serverLines) {
+          next[l.id] = remaining
+          remaining = 0
+        }
+        return next
+      })
+    }
   }
 
   /** ModifierDialog confirm — drops the configured line into the cart. The
@@ -3468,7 +3583,12 @@ export function TerminalView({
           'grid gap-3 lg:min-h-0 lg:flex-1',
           tableColHidden
             ? 'lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:gap-4'
-            : 'lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4',
+            : effTableView === 'map'
+              // floor-plan view (user request: mouse-moving fixes) — the
+              // left column WIDENS so every table is visible and draggable;
+              // the card grid keeps the narrow 220/276px rail
+              ? 'lg:grid-cols-[minmax(340px,0.95fr)_minmax(0,1.05fr)_minmax(0,1fr)] xl:grid-cols-[minmax(420px,1fr)_minmax(0,1.1fr)_minmax(0,1fr)] xl:gap-4'
+              : 'lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4',
         )}
       >
 
@@ -3494,32 +3614,17 @@ export function TerminalView({
               onValueChange={(v) => setLeftTab(v as 'table' | 'customer')}
               className="flex min-h-0 flex-1 flex-col gap-0"
             >
-              {/* the tabs row — ☰ · Table · Customer Info · table-actions ⋯.
-                  The HAMBURGER sits IN FRONT of the Table tab (user
-                  request) and stays visible whenever the column shows —
-                  it folds the whole left column away for ordering space.
-                  While the column is COLLAPSED the hamburger rides in
-                  front of the menu search box instead (the tabs row is
-                  unmounted there), so it is always reachable. The
-                  three-dots menu sits AFTER the Customer Info tab (user
-                  request: it moved out of the Table tab's search row) so
-                  layout / grouping / splitting / transfer / booking / the
-                  floor-plan switch stay one click away from BOTH tabs. */}
+              {/* the tabs row — Table · Customer Info · table-actions ⋯.
+                  The HAMBURGER (show/hide the table / customer column)
+                  lives at ONE FIXED spot now (user request): in the Menu
+                  List, in front of the menu categories + search — always
+                  reachable, never repositioned whether the column is
+                  expanded or collapsed. The three-dots menu sits AFTER the
+                  Customer Info tab (user request: it moved out of the
+                  Table tab's search row) so layout / grouping / splitting /
+                  transfer / booking / the floor-plan switch stay one click
+                  away from BOTH tabs. */}
               <div className="flex shrink-0 items-start gap-1 border-b border-border bg-muted/40 p-1.5">
-                {/* table-column hamburger — collapse the left column
-                    (user request): relocated in front of the Table tab,
-                    always visible; the ⋯ menus carry the same switch */}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() => toggleTableColumn()}
-                  aria-label="Collapse table column"
-                  aria-expanded
-                  title="Hide the table / customer column — more space for ordering"
-                >
-                  <HamburgerIcon className="size-4" />
-                </Button>
                 <TabsList className="h-auto min-w-0 flex-1 justify-start gap-1 rounded-none bg-transparent p-0">
                   <TabsTrigger
                     value="table"
@@ -4866,26 +4971,30 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* hamburger + pill search — the TABLE-COLUMN hamburger now
-                lives IN FRONT of the Table tab (user request, always
-                visible there) and only RIDES HERE while the column is
-                COLLAPSED — the one state where the tabs row is unmounted —
-                so the expand control never disappears. The second
-                hamburger collapses the category rail (also in the ⋯ menu) */}
+            {/* table-column hamburger + categories toggle + pill search —
+                the show/hide TABLE / CUSTOMER COLUMN toggle sits at its
+                ONE FIXED position here (user request): in the Menu List,
+                in FRONT of the menu categories + search — always in the
+                same spot whether the left column is expanded or hidden.
+                The second button collapses the category rail (also in
+                the ⋯ menu). */}
             <div className="flex items-center gap-2 px-4 pb-3">
-              {tableColHidden && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-10 shrink-0 rounded-full border-orange-300 bg-orange-50 text-orange-600 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300"
-                  aria-label="Expand table column"
-                  aria-expanded={false}
-                  title="Show the table / customer column"
-                  onClick={() => toggleTableColumn()}
-                >
-                  <PanelLeftOpen className="size-4" />
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                size="icon"
+                className={cn(
+                  'size-10 shrink-0 rounded-full',
+                  tableColHidden
+                    ? 'border-orange-300 bg-orange-50 text-orange-600 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300'
+                    : 'text-muted-foreground',
+                )}
+                aria-label={tableColHidden ? 'Show the table / customer column' : 'Hide the table / customer column'}
+                aria-expanded={!tableColHidden}
+                title={tableColHidden ? 'Show the table / customer column' : 'Hide the table / customer column — more space for ordering'}
+                onClick={() => toggleTableColumn()}
+              >
+                {tableColHidden ? <PanelLeftOpen className="size-4" /> : <HamburgerIcon className="size-4" />}
+              </Button>
               <Button
                 variant="outline"
                 size="icon"
@@ -5356,27 +5465,49 @@ export function TerminalView({
             {/* ── Order Items ── */}
             <div>
               <div className="space-y-1.5">
-                {/* saved (sent) items — server-authoritative qty/cancel.
-                    Each line shows its unit price × qty, and an Open Order
-                    chip when the line was typed through the Open Order popup
-                    (user request: ad-hoc rows carry the Open Order label
-                    here and on the KOT/BOT — never a "Non-VAT" label). */}
-                {serverItems.map((i) => {
-                  const meta = categoryMeta(menuItems.find((m) => m.id === i.menuItemId)?.category ?? '')
+                {/* MERGED order rows (user request: "why separate all
+                    orders there, why not merge?") — ONE row per item
+                    identity (item + notes + modifier set + unit price):
+                    duplicate saved lines sum their quantity, and matching
+                    unsent cart lines fold into the SAME row as a pending
+                    "+N new" chip instead of a separate dashed card below.
+                    Genuinely new items (nothing sent yet) keep the dashed
+                    unsent style. Stepping the qty edits the row's TOTAL:
+                    the surplus rides the cart, a deficit stages buffered
+                    qty edits on the saved lines (committed with Update
+                    Order). Cancellation stays per-row: the unsent portion
+                    drops outright, the saved lines open the cancel dialog. */}
+                {mergedOrderRows.map((row) => {
+                  const firstServer = row.serverLines[0]
+                  const firstCart = row.cartLines[0]
+                  const meta = categoryMeta(menuItems.find((m) => m.id === (firstServer?.menuItemId ?? firstCart?.menuItemId))?.category ?? '')
                   const ItemIcon = meta.icon
                   // buffered qty edit (Update Order flow) — previews live and
-                  // highlights the line until it's synced (user request)
-                  const stagedQty = pendingQtyEdits[i.id]
-                  const qtyPending = stagedQty !== undefined && stagedQty !== i.quantity
-                  const shownQty = stagedQty ?? i.quantity
+                  // highlights the row until it's synced (user request)
+                  const qtyPending = row.serverLines.some((l) => {
+                    const staged = pendingQtyEdits[l.id]
+                    return staged !== undefined && staged !== l.quantity
+                  })
+                  const shownServerQty = row.serverLines.reduce(
+                    (s, l) => s + (pendingQtyEdits[l.id] !== undefined ? pendingQtyEdits[l.id]! : l.quantity),
+                    0,
+                  )
+                  const cartQty = row.cartLines.reduce((s, l) => s + l.quantity, 0)
+                  const hasCart = cartQty > 0
+                  const isPureNew = row.serverLines.length === 0
+                  const shownQty = shownServerQty + cartQty
                   return (
                     <div
-                      key={i.id}
+                      key={row.key}
                       className={cn(
                         'flex items-center gap-2 rounded-xl border p-1.5',
-                        qtyPending
-                          ? 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30'
-                          : 'border-border bg-card',
+                        isPureNew
+                          ? 'border-dashed border-blue-300 bg-blue-50/40 dark:border-blue-800 dark:bg-blue-950/20'
+                          : qtyPending
+                            ? 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/30'
+                            : hasCart
+                              ? 'border-blue-300 bg-blue-50/30 dark:border-blue-800 dark:bg-blue-950/15'
+                              : 'border-border bg-card',
                       )}
                     >
                       {showIcons && (
@@ -5385,14 +5516,22 @@ export function TerminalView({
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={i.name}>
-                          <span className="truncate">{i.name}</span>
-                          {i.isOpenOrder && (
+                        <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={row.name}>
+                          <span className="truncate">{row.name}</span>
+                          {row.isOpenOrder && (
                             <span
                               className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-950 dark:text-violet-300"
                               title="Typed through the Open Order popup"
                             >
                               Open Order
+                            </span>
+                          )}
+                          {hasCart && (
+                            <span
+                              className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                              title={`${cartQty} unsent — lands on the ticket with the next Update Order`}
+                            >
+                              {isPureNew ? 'new' : `+${cartQty} new`}
                             </span>
                           )}
                           {qtyPending && (
@@ -5406,114 +5545,65 @@ export function TerminalView({
                         </p>
                         {/* renamed bill label — the invoice prints this name;
                             KOT/BOT keep the original */}
-                        {i.displayName && i.displayName !== i.name && (
-                          <p className="truncate text-[10px] italic text-blue-600 dark:text-blue-400" title={`Invoice bill prints “${i.displayName}” · KOT/BOT keeps “${i.name}”`}>
-                            bill: {i.displayName}
+                        {firstServer?.displayName && firstServer.displayName !== row.name && (
+                          <p className="truncate text-[10px] italic text-blue-600 dark:text-blue-400" title={`Invoice bill prints “${firstServer.displayName}” · KOT/BOT keeps “${row.name}”`}>
+                            bill: {firstServer.displayName}
+                          </p>
+                        )}
+                        {/* chosen modifiers — the deltas are already folded
+                            into the unit price; shown for the kitchen's
+                            "no onion"-style instructions */}
+                        {row.modifiers && row.modifiers.length > 0 && (
+                          <p
+                            className="truncate text-[10px] text-muted-foreground"
+                            title={row.modifiers.map((m) => m.name).join(' · ')}
+                          >
+                            {row.modifiers.map((m) => m.name + (m.priceDelta ? ` (+${fmt(m.priceDelta)})` : '')).join(' · ')}
+                          </p>
+                        )}
+                        {row.notes && (
+                          <p className="truncate text-[10px] italic text-muted-foreground" title={row.notes}>
+                            ↳ {row.notes}
                           </p>
                         )}
                         <p className="text-[11px] tabular-nums text-muted-foreground">
-                          {fmt(i.unitPrice)}{shownQty > 1 ? ` × ${shownQty} = ${fmt(round2(i.unitPrice * shownQty))}` : ''}{i.notes ? ` · ${i.notes}` : ''}
+                          {fmt(row.unitPrice)}{shownQty > 1 ? ` × ${shownQty} = ${fmt(round2(row.unitPrice * shownQty))}` : ''}
                         </p>
                       </div>
                       <QtyBox
                         value={shownQty}
                         disabled={busy}
-                        label={i.name}
-                        onCommit={(n) => { if (n !== i.quantity) setPendingQtyEdits((m) => ({ ...m, [i.id]: n })) }}
+                        allowZero={isPureNew}
+                        label={row.name}
+                        onCommit={(n) => { if (n !== shownQty) commitMergedRowQty(row, n) }}
                       />
-                      {/* bill-name rename on punched lines (user request:
-                          the missing edit-item-name function) — the pencil
-                          opens the Rename dialog focused on this row; the
-                          invoice prints the new label, KOT/BOT keep the
-                          kitchen name. Cancellation stays one click. */}
+                      {/* bill-name rename (user request: the missing
+                          edit-item-name function) — the pencil opens the
+                          Rename dialog focused on this row: saved rows edit
+                          the invoice label (KOT/BOT keep the kitchen name),
+                          unsent rows rename the line outright. Cancellation
+                          stays one click. */}
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        aria-label={`Edit bill name of ${i.name}`}
-                        title={`Edit bill name — the invoice prints it (KOT/BOT keep “${i.name}”)`}
+                        aria-label={`Edit bill name of ${row.name}`}
+                        title={firstServer ? `Edit bill name — the invoice prints it (KOT/BOT keep “${row.name}”)` : "Rename this line before it's sent"}
                         disabled={busy}
-                        onClick={() => { setRenameFocus(i.id); setRenameDlg(true) }}
+                        onClick={() => {
+                          if (firstServer) { setRenameFocus(firstServer.id); setRenameDlg(true) }
+                          else if (firstCart) { setRenameCartLine(firstCart); setRenameCartValue(firstCart.name) }
+                        }}
                       >
                         <Pencil className="size-3.5" />
                       </button>
                       <button
                         className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
-                        aria-label={`Cancel ${i.name}`}
+                        aria-label={firstServer ? `Cancel ${row.name}` : `Remove ${row.name}`}
                         disabled={busy}
-                        onClick={() => setCancelItem(i)}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-                  )
-                })}
-
-                {/* unsent cart lines — local QtyBox steppers, 0 removes.
-                    Identity = item + modifier set, so the same item ordered
-                    with different options sits as separate lines. */}
-                {cart.map((l) => {
-                  const item = outletMenu.find((m) => m.id === l.menuItemId)
-                  const meta = categoryMeta(item?.category ?? '')
-                  const ItemIcon = meta.icon
-                  return (
-                    <div key={lineId(l)} className="flex items-center gap-2 rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-1.5 dark:border-blue-800 dark:bg-blue-950/20">
-                      {showIcons && (
-                        <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white', meta.tile)}>
-                          <ItemIcon className="size-4" />
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 truncate text-[13px] font-semibold text-foreground" title={l.name}>
-                          <span className="truncate">{l.name}</span>
-                          {l.isOpenOrder && (
-                            <span
-                              className="shrink-0 rounded-full bg-violet-100 px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wide text-violet-700 dark:bg-violet-950 dark:text-violet-300"
-                              title="Typed through the Open Order popup"
-                            >
-                              Open Order
-                            </span>
-                          )}
-                          <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase text-amber-700 dark:bg-amber-950 dark:text-amber-300">new</span>
-                        </p>
-                        {/* chosen modifiers — the deltas are already inside
-                            l.price; show them only when they change something */}
-                        {l.modifiers && l.modifiers.length > 0 && (
-                          <p
-                            className="truncate text-[10px] text-muted-foreground"
-                            title={l.modifiers.map((m) => m.name).join(' · ')}
-                          >
-                            {l.modifiers.map((m) => m.name + (m.priceDelta ? ` (+${fmt(m.priceDelta)})` : '')).join(' · ')}
-                          </p>
-                        )}
-                        {l.notes && (
-                          <p className="truncate text-[10px] italic text-muted-foreground" title={l.notes}>
-                            ↳ {l.notes}
-                          </p>
-                        )}
-                        <p className="text-[11px] tabular-nums text-muted-foreground">
-                          {fmt(l.price)}{l.quantity > 1 ? ` × ${l.quantity} = ${fmt(round2(l.price * l.quantity))}` : ''}
-                        </p>
-                      </div>
-                      <QtyBox
-                        value={l.quantity}
-                        allowZero
-                        label={l.name}
-                        onCommit={(n) => setCartQty(lineId(l), n)}
-                      />
-                      {/* rename an unsent line — the only place item names
-                          can be edited now (user request: punched items are
-                          locked); the name travels with the punch */}
-                      <button
-                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        aria-label={`Rename ${l.name}`}
-                        title="Rename this line before it's sent"
-                        onClick={() => { setRenameCartLine(l); setRenameCartValue(l.name) }}
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
-                      <button
-                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950"
-                        aria-label={`Remove ${l.name}`}
-                        onClick={() => bumpCart(lineId(l), -l.quantity)}
+                        onClick={() => {
+                          // the unsent portion always drops outright
+                          for (const l of row.cartLines) bumpCart(lineId(l), -l.quantity)
+                          if (firstServer) setCancelItem(firstServer)
+                        }}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -5571,65 +5661,67 @@ export function TerminalView({
                       </span>
                     </div>
                   )}
-                  {/* Discount — Amount (Rs) & % boxes in ONE row (user
-                      request, device-responsive: the row wraps gracefully
-                      on narrow screens). The red-circle ✕ before the label
-                      clears a staged or saved discount; there is NO Apply
-                      button — the amount lands on the ticket with Punch
-                      Order / Update Order. Editing either box derives the
-                      other from the live subtotal. */}
-                  <div className="flex items-center justify-between gap-2 py-px">
-                    <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                      <button
-                        type="button"
-                        onClick={clearDiscount}
-                        disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
-                        aria-label="Clear discount"
-                        title="Clear discount"
-                        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 transition-colors hover:bg-red-200 disabled:opacity-40 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-900/50"
-                      >
-                        <X className="size-3" strokeWidth={2.5} />
-                      </button>
-                      <span className="truncate">Discount</span>
+                  {/* Discount — ONE row (user request): the "discount by Rs"
+                      and "discount by percent" boxes sit IN FRONT of the
+                      ✕-Discount label on the SAME line, with the value on
+                      the right (the row wraps gracefully on narrow
+                      screens). The red-circle ✕ before the label clears a
+                      staged or saved discount; there is NO Apply button —
+                      the amount lands on the ticket with Punch Order /
+                      Update Order. Editing either box derives the other
+                      from the live subtotal. */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-0.5">
+                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="flex min-w-0 items-center gap-1" title="Discount by amount (Rs)">
+                        <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
+                        <input
+                          type="number"
+                          min={0}
+                          inputMode="decimal"
+                          value={discountAmt || ''}
+                          onChange={(e) => changeDiscountAmt(Number(e.target.value) || 0)}
+                          placeholder="0"
+                          aria-label="Discount amount"
+                          aria-invalid={discountAmtError ? true : undefined}
+                          aria-describedby={discountAmtError ? 'pos-discount-amt-error' : undefined}
+                          className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
+                        />
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1" title="Discount by percent">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          inputMode="decimal"
+                          value={discountPct || ''}
+                          onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
+                          placeholder="0"
+                          aria-label="Discount percent"
+                          aria-invalid={discountPctError ? true : undefined}
+                          aria-describedby={discountPctError ? 'pos-discount-pct-error' : undefined}
+                          className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                        />
+                        <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                        <button
+                          type="button"
+                          onClick={clearDiscount}
+                          disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
+                          aria-label="Clear discount"
+                          title="Clear discount"
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 transition-colors hover:bg-red-200 disabled:opacity-40 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-900/50"
+                        >
+                          <X className="size-3" strokeWidth={2.5} />
+                        </button>
+                        <span className="truncate">Discount</span>
+                      </span>
                     </span>
                     <span className={cn('shrink-0 font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
                       {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
                     </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 pb-0.5 pl-6">
-                    <span className="flex min-w-0 items-center gap-1" title="Discount by amount (Rs)">
-                      <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
-                      <input
-                        type="number"
-                        min={0}
-                        inputMode="decimal"
-                        value={discountAmt || ''}
-                        onChange={(e) => changeDiscountAmt(Number(e.target.value) || 0)}
-                        placeholder="0"
-                        aria-label="Discount amount"
-                        aria-invalid={discountAmtError ? true : undefined}
-                        aria-describedby={discountAmtError ? 'pos-discount-amt-error' : undefined}
-                        className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
-                      />
-                    </span>
-                    <span className="flex min-w-0 items-center gap-1" title="Discount by percent">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        inputMode="decimal"
-                        value={discountPct || ''}
-                        onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
-                        placeholder="0"
-                        aria-label="Discount percent"
-                        aria-invalid={discountPctError ? true : undefined}
-                        aria-describedby={discountPctError ? 'pos-discount-pct-error' : undefined}
-                        className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
-                      />
-                      <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
-                    </span>
                     {pendingDiscount && (
-                      <span className="ml-auto shrink-0 text-[9.5px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400" title="The discount lands on the ticket with the next send">
+                      <span className="w-full shrink-0 text-[9.5px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400" title="The discount lands on the ticket with the next send">
                         on {alreadyPunched ? 'Update Order' : 'Punch Order'}
                       </span>
                     )}
