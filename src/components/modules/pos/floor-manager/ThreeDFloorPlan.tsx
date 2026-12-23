@@ -39,7 +39,8 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  Boxes, Pencil, Plus, Trash2, Copy, Ban, CheckCircle2, Loader2, AlertTriangle, Grid2x2, Box,
+  Boxes, Pencil, Plus, Trash2, Copy, Ban, CheckCircle2, Loader2, AlertTriangle, Grid2x2,
+  EllipsisVertical, ZoomIn, ZoomOut, Check, Maximize,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -53,6 +54,10 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { FieldError } from '@/components/shared/states'
@@ -61,7 +66,7 @@ import { usePropertyStore } from '@/lib/store'
 import {
   TABLE_STATUS_META, type PosFloorDTO, type PosTableDTO, type TableShape,
 } from '@/lib/pos-admin-types'
-import { TABLE_STATUS_STYLES, FloorMap } from './FloorMap'
+import { TABLE_STATUS_STYLES, FloorMap, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './FloorMap'
 import {
   SHAPE_OPTIONS, canvasSize, clampNum, elapsedMins, findFreeSpot, minsLabel,
   nextTableNumber, snapTo, tablesOfFloor, useTableAction,
@@ -117,6 +122,12 @@ export interface ThreeDFloorPlanProps {
    *  billboard shows just the seated timer (privacy on shared screens). */
   showGuestNames?: boolean
   zoom?: number
+  /** live mode — floor switching moved INTO the ⋯ overflow menu (user
+   *  request): the parent passes its floor select handler so the menu can
+   *  list the outlet's floors + the unassigned pool. null = unassigned. */
+  onFloorChange?: (floorId: string | null) => void
+  /** live mode — zoom steps from the ⋯ menu (the old strip is gone). */
+  onZoomChange?: (zoom: number) => void
   className?: string
 }
 
@@ -146,6 +157,8 @@ export function ThreeDFloorPlan({
   matchIds = null,
   showGuestNames = true,
   zoom = 0.8,
+  onFloorChange,
+  onZoomChange,
   className,
 }: ThreeDFloorPlanProps) {
   const pid = usePropertyStore((s) => s.activeProperty?.id)
@@ -333,114 +346,197 @@ export function ThreeDFloorPlan({
 
   const selBlocked = editSel?.status === 'blocked' || editSel?.status === 'out_of_order'
 
+  // ── the plan's ⋯ overflow menu (user request) — the always-on toolbar
+  //    strip (floor breadcrumb pill · Edit Floor · 2D/3D buttons) is
+  //    REMOVED; every feature lives in this ONE three-dot menu: floor
+  //    switching (parent scope, when onFloorChange is passed), zoom steps
+  //    (onZoomChange), the 2D/3D reverse toggle and the edit switch. In
+  //    live mode it floats top-right (single 28px button — the 3D back
+  //    wall keeps that corner table-free); while EDITING it rides at the
+  //    end of the hands-on toolbar so the 2D resize handles stay clear. ──
+  const stepZoom = (z: number) => clampNum(Math.round(z * 100) / 100, ZOOM_MIN, ZOOM_MAX)
+  const unassignedCount = tables.filter((t) => t.floorId == null).length
+  const planOverflowMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          className="size-7 shrink-0 rounded-lg bg-card/95 shadow-sm backdrop-blur-sm"
+          aria-label="Floor plan options"
+          title="Floor plan options — floors, zoom, 2D/3D, edit"
+        >
+          <EllipsisVertical className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground">
+          {floor ? `${floor.outletName} · ${floor.name}` : 'Unassigned'} · {visible.length} tables
+        </DropdownMenuLabel>
+        {onFloorChange && floors.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            {floors.map((f) => (
+              <DropdownMenuItem key={f.id} onClick={() => onFloorChange(f.id)}>
+                <span className="flex-1 truncate">{f.name}</span>
+                {floorId === f.id && <Check className="size-3.5 text-emerald-600" />}
+              </DropdownMenuItem>
+            ))}
+            {unassignedCount > 0 && (
+              <DropdownMenuItem onClick={() => onFloorChange(null)}>
+                <span className="flex-1 truncate">Unassigned ({unassignedCount})</span>
+                {floorId === null && <Check className="size-3.5 text-emerald-600" />}
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
+        {onZoomChange && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => onZoomChange(stepZoom(zoom + ZOOM_STEP))}
+              disabled={zoom >= ZOOM_MAX}
+            >
+              <ZoomIn className="size-4" />
+              <span className="flex-1">Zoom in</span>
+              <span className="text-[10px] tabular-nums text-muted-foreground">{Math.round(zoom * 100)}%</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onZoomChange(stepZoom(zoom - ZOOM_STEP))}
+              disabled={zoom <= ZOOM_MIN}
+            >
+              <ZoomOut className="size-4" />
+              <span className="flex-1">Zoom out</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onZoomChange(1)} disabled={zoom === 1}>
+              <Maximize className="size-4" />
+              <span className="flex-1">Reset zoom</span>
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => pickDim(false)}>
+          <Boxes className="size-4" />
+          <span className="flex-1">3D floor view</span>
+          {!dim2 && <Check className="size-3.5 text-emerald-600" />}
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => pickDim(true)}>
+          <Grid2x2 className="size-4" />
+          <span className="flex-1">2D flat view</span>
+          {dim2 && <Check className="size-3.5 text-emerald-600" />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => { setEditing(!editing); if (editing) setEditSelId(null) }}
+        >
+          {editing
+            ? <CheckCircle2 className="size-4 text-emerald-600" />
+            : <Pencil className="size-4" />}
+          <span className="flex-1">{editing ? 'Finish editing' : 'Edit floor'}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   return (
     <div
       className={cn('relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', className)}
       role="group"
       aria-label={floor ? `${floor.name} — ${dim2 ? '2D' : '3D'} floor plan` : `Unassigned tables — ${dim2 ? '2D' : '3D'} floor plan`}
     >
-      {/* ── toolbar — its OWN row above the scene (never overlays tables:
-          the old absolute top-right strip wrapped onto two lines in edit
-          mode and physically covered the tables underneath it, making
-          them unclickable). The floor label sits at the left of the strip. ── */}
-      <div className="relative z-30 flex max-w-full flex-wrap items-center justify-end gap-1.5 border-b bg-card/95 px-2 py-1.5 backdrop-blur-sm">
-        <span className="mr-auto max-w-[65%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm">
-          {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
-        </span>
-        {editing && (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm"
-              onClick={() => setAddOpen(true)}
-              disabled={busy}
-              title="Add a table to this floor"
-            >
-              {busy ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3.5" />} Add Table
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
-              disabled={!editSel || busy}
-              onClick={() => editSel && setModifyOf(editSel)}
-              title="Modify the selected table"
-            >
-              <Pencil className="size-3.5" /> Modify
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
-              disabled={!editSel || busy}
-              onClick={() => editSel && setBlocked(editSel, !selBlocked)}
-              title={selBlocked ? 'Open the selected table again' : 'Block the selected table'}
-            >
-              {selBlocked ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Ban className="size-3.5 text-rose-600" />}
-              {selBlocked ? 'Unblock' : 'Block'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
-              disabled={!editSel || busy}
-              onClick={() =>
-                editSel && tableAction.mutate(
-                  { action: 'duplicate', id: editSel.id },
-                  {
-                    onSuccess: () => toast.success(`Table ${editSel.number} duplicated`),
-                    onError: (err: Error) => toast.error(err.message || 'Could not duplicate'),
-                  },
-                )
-              }
-              title="Duplicate the selected table"
-            >
-              <Copy className="size-3.5" /> Duplicate
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold text-rose-600 shadow-sm disabled:opacity-40"
-              disabled={!editSel || busy}
-              onClick={() => editSel && setRemoveOf(editSel)}
-              title="Remove the selected table"
-            >
-              <Trash2 className="size-3.5" /> Remove
-            </Button>
-          </>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant={editing ? 'default' : 'outline'}
-          className={cn(
-            'h-7 gap-1 rounded-lg px-2 text-[11px] font-semibold shadow-sm',
-            editing && 'bg-violet-600 text-white hover:bg-violet-700',
-          )}
-          onClick={() => { setEditing(!editing); if (editing) setEditSelId(null) }}
-          aria-pressed={editing}
-          title={editing ? 'Finish editing the floor' : 'Edit the floor — add, move, block or remove tables'}
-        >
-          {editing ? <><CheckCircle2 className="size-3.5" /> Done</> : <><Pencil className="size-3.5" /> Edit Floor</>}
-        </Button>
-        {/* ── 2D / 3D reverse toggle (user request) — flips the SAME floor
-                between the tilted 3D view and the flat 2D canvas. The edit
-                toolbar above keeps working in BOTH dimensions; 2D adds
-                resize + rotate handles on the selected table. ── */}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 gap-1 rounded-lg px-2 text-[11px] font-semibold shadow-sm"
-          onClick={() => pickDim(!dim2)}
-          aria-pressed={dim2}
-          aria-label={dim2 ? 'Switch to the 3D floor view' : 'Switch to the 2D floor view'}
-          title={dim2 ? 'Switch to the 3D floor view' : 'Switch to the 2D floor view — flat canvas with resize / rotate handles'}
-        >
-          {dim2 ? <><Box className="size-3.5" /> 3D</> : <><Grid2x2 className="size-3.5" /> 2D</>}
-        </Button>
-      </div>
+      {/* ── overflow ⋯ + edit toolbar (user request) — the old always-on
+          strip (floor breadcrumb pill · Edit Floor · 2D/3D buttons, plus
+          the parent's floor chips + zoom row) is GONE: floor switching,
+          zoom, 2D/3D and Edit Floor all live in ONE compact three-dot
+          menu so the canvas takes the full height. EDIT mode still gets a
+          slim hands-on toolbar (Add / Modify / Block / Duplicate /
+          Remove / Done) with the ⋯ at its end. ── */}
+      {editing ? (
+        <div className="relative z-30 flex max-w-full flex-wrap items-center gap-1.5 border-b bg-card/95 px-2 py-1.5 backdrop-blur-sm">
+          <span className="mr-auto max-w-[55%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm">
+            {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm"
+            onClick={() => setAddOpen(true)}
+            disabled={busy}
+            title="Add a table to this floor"
+          >
+            {busy ? <Loader2 className="size-3 animate-spin" /> : <Plus className="size-3.5" />} Add Table
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
+            disabled={!editSel || busy}
+            onClick={() => editSel && setModifyOf(editSel)}
+            title="Modify the selected table"
+          >
+            <Pencil className="size-3.5" /> Modify
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
+            disabled={!editSel || busy}
+            onClick={() => editSel && setBlocked(editSel, !selBlocked)}
+            title={selBlocked ? 'Open the selected table again' : 'Block the selected table'}
+          >
+            {selBlocked ? <CheckCircle2 className="size-3.5 text-emerald-600" /> : <Ban className="size-3.5 text-rose-600" />}
+            {selBlocked ? 'Unblock' : 'Block'}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold shadow-sm disabled:opacity-40"
+            disabled={!editSel || busy}
+            onClick={() =>
+              editSel && tableAction.mutate(
+                { action: 'duplicate', id: editSel.id },
+                {
+                  onSuccess: () => toast.success(`Table ${editSel.number} duplicated`),
+                  onError: (err: Error) => toast.error(err.message || 'Could not duplicate'),
+                },
+              )
+            }
+            title="Duplicate the selected table"
+          >
+            <Copy className="size-3.5" /> Duplicate
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 gap-1 rounded-lg bg-card px-2 text-[11px] font-semibold text-rose-600 shadow-sm disabled:opacity-40"
+            disabled={!editSel || busy}
+            onClick={() => editSel && setRemoveOf(editSel)}
+            title="Remove the selected table"
+          >
+            <Trash2 className="size-3.5" /> Remove
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={editing ? 'default' : 'outline'}
+            className={cn(
+              'h-7 gap-1 rounded-lg px-2 text-[11px] font-semibold shadow-sm',
+              editing && 'bg-violet-600 text-white hover:bg-violet-700',
+            )}
+            onClick={() => { setEditing(!editing); if (editing) setEditSelId(null) }}
+            aria-pressed={editing}
+            title={editing ? 'Finish editing the floor' : 'Edit the floor — add, move, block or remove tables'}
+          >
+            {editing ? <><CheckCircle2 className="size-3.5" /> Done</> : <><Pencil className="size-3.5" /> Edit Floor</>}
+          </Button>
+          {planOverflowMenu}
+        </div>
+      ) : (
+        <div className="absolute right-2 top-2 z-30">
+          {planOverflowMenu}
+        </div>
+      )}
 
       {/* ── the floor canvas — 2D (FloorMap) or 3D (tilted scene) ──
           The 2D branch (user request: the reverse toggle) renders the flat
@@ -461,6 +557,7 @@ export function ThreeDFloorPlan({
           onLayoutChange={editing ? commit2DLayout : undefined}
           zoom={zoom}
           matchIds={matchIds}
+          showFloorLabel={false}
         />
       ) : (
       <>
@@ -544,7 +641,7 @@ export function ThreeDFloorPlan({
                   <p className="rounded-xl border border-dashed bg-background/70 px-6 py-4 text-center text-xs text-muted-foreground">
                     {floorId === null
                       ? 'No unassigned tables — every table has a floor'
-                      : 'No tables on this floor yet. Edit Floor → Add Table.'}
+                      : 'No tables on this floor yet. ⋯ menu → Edit floor → Add Table.'}
                   </p>
                 </div>
               )}

@@ -90,7 +90,7 @@ import {
   Users, RefreshCw, Timer, Pencil, Link2, X, Bike, PartyPopper,
   Building2, MapPin, Phone, FileText, ChevronDown, LayoutPanelLeft, LayoutGrid, PanelLeftOpen, PanelLeftClose,
   Check, MonitorSmartphone, MousePointer2, Zap, TriangleAlert, UserX,
-  Hand, CalendarCheck, CalendarRange, Hourglass, Flame, Map as MapIcon, Boxes, Menu as HamburgerIcon,
+  Hand, CalendarCheck, CalendarRange, Hourglass, Flame, Map as MapIcon, Boxes, Menu as HamburgerIcon, Eye,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
@@ -132,7 +132,7 @@ import { effectivePrice, isItemOrderable, type TableStatus } from '@/lib/pos-adm
 import { PaymentSheet } from './PaymentSheet'
 import { BillPrintDialog, type CancelKotInfo } from './BillPrint'
 import { ModifierDialog, type ModifierSelection } from './ModifierDialog'
-import { StatusLegend, ZoomControls } from './floor-manager/FloorMap'
+import { StatusLegend } from './floor-manager/FloorMap'
 import { ThreeDFloorPlan } from './floor-manager/ThreeDFloorPlan'
 import { useFloorPlan } from './floor-manager/floor-manager-data'
 import { MenuManagerView } from './menu-manager/MenuManagerView'
@@ -648,11 +648,6 @@ export function TerminalView({
   const [waiterName, setWaiterName] = React.useState<string>('')
   // left column — find table / take-away / room-service by number or name
   const [tableSearch, setTableSearch] = React.useState('')
-  // cards-mode floor filter (user request): the floor selector used to
-  // exist ONLY inside the visual floor plan — with the plan OFF (cards
-  // view / admin-disabled) there was no way to scope the card grid by
-  // floor. '__all__' = every floor, '__none__' = unassigned pool.
-  const [cardFloorFilter, setCardFloorFilter] = React.useState('__all__')
   // Order Details — collapsible VAT / discount / subtotal breakdown
   const [totalsOpen, setTotalsOpen] = React.useState(false)
   // all-orders dialog for one table (double-click / second click opens it)
@@ -868,12 +863,11 @@ export function TerminalView({
   const [mapZoom, setMapZoom] = React.useState(0.7)
   // reset the floor pick when the outlet changes (state adjustment during
   // render — no effect, no extra paint); the cards-mode floor filter
-  // follows the same reset (its floor ids are outlet-scoped)
+  // followed the same reset (its floor ids were outlet-scoped)
   const [mapFloorOutlet, setMapFloorOutlet] = React.useState<string | undefined>(undefined)
   if (mapFloorOutlet !== outlet?.id) {
     setMapFloorOutlet(outlet?.id)
     setMapFloorSel('__auto__')
-    setCardFloorFilter('__all__')
   }
   // curated categories — manual (Open Order) items live in the 'Custom'
   // bucket which stays OUT of the menu rail/grid (search-only) so the
@@ -2936,21 +2930,16 @@ export function TerminalView({
   //    or the room-service ticket (matches table no., bill no., room no.,
   //    guest name and zone). ──
   const tableQuery = tableSearch.trim().toLowerCase()
-  const searchedTablesBase = tableQuery
+  // quick-find search scope — the cards grid lists EVERY floor (the old
+  // "All floors" dropdown is removed, user request); floor scoping lives
+  // in the floor plan's ⋯ menu only
+  const searchedTables = tableQuery
     ? liveTables.filter(
         (t) =>
           String(t.number).includes(tableQuery) ||
           (t.zone ?? '').toLowerCase().includes(tableQuery),
       )
     : liveTables
-  // cards-mode floor scope (user request) — the floor dropdown that sits
-  // in the Table tab's search row filters this grid; the map view carries
-  // its own floor chips
-  const searchedTables =
-    cardFloorFilter === '__all__'
-      ? searchedTablesBase
-      : searchedTablesBase.filter((t) =>
-          cardFloorFilter === '__none__' ? t.floorId == null : t.floorId === cardFloorFilter)
   const searchedTickets = React.useMemo(() => tableQuery
     ? outletOrders.filter((o) => {
         if (o.orderType === 'dine_in' && o.tableNumber != null) return false // tables cover dine-in
@@ -3002,10 +2991,6 @@ export function TerminalView({
   const outletFloors = React.useMemo(
     () => floorPlan.data?.floors.filter((f) => f.outletId === outlet?.id) ?? [],
     [floorPlan.data, outlet],
-  )
-  const mapUnassignedTables = React.useMemo(
-    () => outletFloorTables.filter((t) => t.floorId === null),
-    [outletFloorTables],
   )
   // '__auto__' → the outlet's first floor (falling back to the unassigned
   // pool when the outlet has none), '__none__' → the unassigned pool
@@ -3591,85 +3576,10 @@ export function TerminalView({
                   </TabsTrigger>
                 </TabsList>
 
-                {/* table actions — three-dots AFTER the Customer Info tab
-                    (user request): Table Layout, grouping, splitting,
-                    transfer, plus a DIRECT "Book Reservation" entry
-                    (dine-in ONLY) that opens the Start Dine-In Order popup
-                    straight on its "Table Reservation" tab */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
-                      aria-label="Table actions"
-                      title="Table actions — layout, grouping, splitting, transfer, booking"
-                    >
-                      <EllipsisVertical className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    <DropdownMenuItem onClick={() => setTableLayoutOpen(true)}>
-                      <LayoutPanelLeft className="size-4" />
-                      <span className="flex-1">Table Layout</span>
-                    </DropdownMenuItem>
-                    {/* Floor plan switch (user request) — enable/disable the
-                        visual floor plan straight from this ⋯ menu (same
-                        per-user preference as the search-row toggle). The
-                        CARDS view keeps its own floor dropdown, so switching
-                        the plan off never hides the floor scoping. Hidden
-                        when the admin disabled the floor map property-wide. */}
-                    {orderType === 'dine_in' && displayFloorMapView && (
-                      <DropdownMenuItem
-                        onClick={() => pickTableView(effTableView === 'map' ? 'cards' : 'map')}
-                      >
-                        <Boxes className="size-4" />
-                        <span className="flex-1">Floor plan</span>
-                        {effTableView === 'map' && <Check className="size-3.5 text-emerald-600" />}
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => setMergeTablesDlg(true)}
-                      disabled={liveTables.length < 2}
-                    >
-                      <Link2 className="size-4" />
-                      <span className="flex-1">Table Grouping</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setSplitDlg(true)}
-                      disabled={!activeOrder}
-                    >
-                      <Scissors className="size-4" />
-                      <span className="flex-1">Table Splitting</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => setTransferDlg(true)}
-                      disabled={!activeOrder}
-                    >
-                      <ArrowRightLeft className="size-4" />
-                      <span className="flex-1">Transfer</span>
-                    </DropdownMenuItem>
-                    {orderType === 'dine_in' && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => {
-                            // direct door to the reserve function (user
-                            // request) — opens the Start Dine-In Order
-                            // popup STRAIGHT on the "Table Reservation"
-                            // tab; the current cart/ticket is untouched
-                            setPreSetupTab('resv')
-                            setPreSetup('dine_in')
-                          }}
-                        >
-                          <CalendarClock className="size-4 text-violet-600" />
-                          <span className="flex-1">Book Reservation</span>
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {/* table actions ⋯ — RELOCATED (user request): out of this
+                    tabs row, down into the Table tab where it sits right
+                    AFTER the quick-find search box. The tabs row is just
+                    ☰ · Table · Customer Info now. */}
               </div>
 
             {/* ── TABLE TAB — floor plan with live occupancy ── */}
@@ -3701,78 +3611,98 @@ export function TerminalView({
                     )}
                   </div>
 
-                  {/* floor scope dropdown (user request) — CARDS mode used
-                      to have NO floor selector: the floor chips lived only
-                      inside the visual floor plan, so with the plan OFF
-                      (user pref / admin-disabled) the floor dropdown went
-                      missing entirely. This compact Select keeps the floor
-                      scope one click away on the card grid too. */}
-                  {orderType === 'dine_in' && effTableView === 'cards' && outletFloors.length > 0 && (
-                    <Select value={cardFloorFilter} onValueChange={setCardFloorFilter}>
-                      <SelectTrigger
-                        className="h-8 w-[112px] shrink-0 rounded-lg bg-muted/40 text-[11px] font-semibold"
-                        aria-label="Floor"
+                  {/* table actions ⋯ — relocated HERE (user request), right
+                      after the search box. The CARDS-mode "All floors"
+                      dropdown is REMOVED (user request): the cards grid
+                      always lists every floor. The cards / 3D-plan view
+                      toggle buttons are GONE too — the switch became the
+                      "View Table" submenu (the renamed floor-plan switch):
+                      hover → Table Layout (cards) / Floor Plan Layout (3D
+                      plan), saved per user per device as before. */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+                        aria-label="Table actions"
+                        title="Table actions — view, layout, grouping, splitting, transfer, booking"
                       >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__all__" className="text-xs">All floors</SelectItem>
-                        {outletFloors.map((f) => (
-                          <SelectItem key={f.id} value={f.id} className="text-xs">
-                            {f.name}
-                          </SelectItem>
-                        ))}
-                        {mapUnassignedTables.length > 0 && (
-                          <SelectItem value="__none__" className="text-xs">
-                            Unassigned ({mapUnassignedTables.length})
-                          </SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  )}
-
-                  {/* floor view toggle (dine-in only, user pref): occupancy
-                      CARDS vs the 3D FLOOR PLAN — saved per user per device.
-                      Hidden when the admin disabled the floor map (Admin
-                      Panel → Display) — cards stay the only view. */}
-                  {orderType === 'dine_in' && displayFloorMapView && (
-                    <div
-                      className="flex shrink-0 items-center overflow-hidden rounded-lg border"
-                      role="group"
-                      aria-label="Floor view"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => pickTableView('cards')}
-                        aria-pressed={tableView === 'cards'}
-                        title="Floor view — table cards"
-                        className={cn(
-                          'flex size-8 items-center justify-center transition-colors',
-                          tableView === 'cards'
-                            ? 'bg-blue-600 text-white'
-                            : 'text-muted-foreground hover:bg-muted',
-                        )}
+                        <EllipsisVertical className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-60">
+                      {/* View Table (user request — the floor-plan switch,
+                          renamed): hovering opens the two layouts. Dine-in
+                          only and only while the admin allows the floor map
+                          (Admin Panel → Display); cards stay the only view
+                          otherwise. */}
+                      {orderType === 'dine_in' && displayFloorMapView && (
+                        <DropdownMenuSub>
+                          <DropdownMenuSubTrigger className="gap-2">
+                            <Eye className="size-4" />
+                            <span className="flex-1">View Table</span>
+                          </DropdownMenuSubTrigger>
+                          <DropdownMenuSubContent className="w-52">
+                            <DropdownMenuItem onClick={() => pickTableView('cards')}>
+                              <LayoutGrid className="size-4" />
+                              <span className="flex-1">Table Layout</span>
+                              {effTableView === 'cards' && <Check className="size-3.5 text-emerald-600" />}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => pickTableView('map')}>
+                              <Boxes className="size-4" />
+                              <span className="flex-1">Floor Plan Layout</span>
+                              {effTableView === 'map' && <Check className="size-3.5 text-emerald-600" />}
+                            </DropdownMenuItem>
+                          </DropdownMenuSubContent>
+                        </DropdownMenuSub>
+                      )}
+                      <DropdownMenuItem onClick={() => setTableLayoutOpen(true)}>
+                        <LayoutPanelLeft className="size-4" />
+                        <span className="flex-1">Manage Tables</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setMergeTablesDlg(true)}
+                        disabled={liveTables.length < 2}
                       >
-                        <LayoutGrid className="size-4" aria-hidden />
-                        <span className="sr-only">Table cards view</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => pickTableView('map')}
-                        aria-pressed={tableView === 'map'}
-                        title="Floor view — 3D floor plan"
-                        className={cn(
-                          'flex size-8 items-center justify-center border-l border-border transition-colors',
-                          tableView === 'map'
-                            ? 'bg-blue-600 text-white'
-                            : 'text-muted-foreground hover:bg-muted',
-                        )}
+                        <Link2 className="size-4" />
+                        <span className="flex-1">Table Grouping</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setSplitDlg(true)}
+                        disabled={!activeOrder}
                       >
-                        <Boxes className="size-4" aria-hidden />
-                        <span className="sr-only">3D floor plan view</span>
-                      </button>
-                    </div>
-                  )}
+                        <Scissors className="size-4" />
+                        <span className="flex-1">Table Splitting</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => setTransferDlg(true)}
+                        disabled={!activeOrder}
+                      >
+                        <ArrowRightLeft className="size-4" />
+                        <span className="flex-1">Transfer</span>
+                      </DropdownMenuItem>
+                      {orderType === 'dine_in' && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onClick={() => {
+                              // direct door to the reserve function (user
+                              // request) — opens the Start Dine-In Order
+                              // popup STRAIGHT on the "Table Reservation"
+                              // tab; the current cart/ticket is untouched
+                              setPreSetupTab('resv')
+                              setPreSetup('dine_in')
+                            }}
+                          >
+                            <CalendarClock className="size-4 text-violet-600" />
+                            <span className="flex-1">Book Reservation</span>
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
 
                   {/* The standalone Reserve button is GONE (user request):
                       the reservation function now lives INSIDE the Start
@@ -3780,8 +3710,8 @@ export function TerminalView({
                       creates / seats / cancels / no-shows bookings
                       (dine-in only; room service & take-away get no such
                       tab). The today-count badge rides that tab instead.
-                      The table-actions ⋯ menu moved up into the tabs row,
-                      right after the Customer Info tab. */}
+                      The table-actions ⋯ menu now sits right after the
+                      search box (user request) — see above. */}
                 </div>
 
                 {/* context strip — table + Pax stepper + the assigned
@@ -4035,58 +3965,18 @@ export function TerminalView({
                       reserved table's double-click opens the booking popup).
                       The quick-find search dims non-matching tables. Edit
                       Floor adds / modifies / blocks / removes / DRAGS
-                      tables right here. ── */
+                      tables right here. The floor chips + zoom strip ABOVE
+                      the plan is REMOVED (user request) — floor switching,
+                      zoom, 2D/3D and Edit Floor all live in the plan's own
+                      ⋯ menu (top-right), so the canvas takes the saved
+                      height. ── */
                   <div className="rounded-xl border bg-muted/20 p-2">
-                    {/* floor chips + zoom */}
-                    <div className="mb-2 flex items-center gap-1.5">
-                      <div
-                        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin] [&::-webkit-scrollbar]:h-1"
-                        role="group"
-                        aria-label="Floors"
-                      >
-                        {outletFloors.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => setMapFloorSel(f.id)}
-                            aria-pressed={effMapFloorId === f.id}
-                            title={`${f.name} — ${f.tableCount} tables`}
-                            className={cn(
-                              'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                              effMapFloorId === f.id
-                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                                : 'border-border bg-card text-muted-foreground hover:bg-muted',
-                            )}
-                          >
-                            {f.name}
-                          </button>
-                        ))}
-                        {mapUnassignedTables.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setMapFloorSel('__none__')}
-                            aria-pressed={effMapFloorId === null}
-                            title={`${mapUnassignedTables.length} tables not placed on a floor yet`}
-                            className={cn(
-                              'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                              effMapFloorId === null
-                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                                : 'border-border bg-card text-muted-foreground hover:bg-muted',
-                            )}
-                          >
-                            Unassigned ({mapUnassignedTables.length})
-                          </button>
-                        )}
-                      </div>
-                      <ZoomControls zoom={mapZoom} onChange={setMapZoom} className="shrink-0" />
-                    </div>
-
                     {floorPlan.isLoading ? (
-                      <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">
+                      <div className="flex h-[380px] items-center justify-center rounded-xl border border-dashed text-xs text-muted-foreground">
                         Loading the 3D floor plan…
                       </div>
                     ) : floorPlan.isError ? (
-                      <div className="flex h-[340px] items-center justify-center rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
+                      <div className="flex h-[380px] items-center justify-center rounded-xl border border-dashed p-4 text-center text-xs text-muted-foreground">
                         3D floor plan unavailable right now — switch to Cards to keep working the tables.
                       </div>
                     ) : (
@@ -4099,8 +3989,10 @@ export function TerminalView({
                         onTableDoubleClick={(t) => handleTableNumberDoubleClick(t.number)}
                         matchIds={mapMatchIds}
                         zoom={mapZoom}
+                        onFloorChange={(id) => setMapFloorSel(id === null ? '__none__' : id)}
+                        onZoomChange={setMapZoom}
                         showGuestNames={displayGuestNames}
-                        className="h-[340px] sm:h-[380px]"
+                        className="h-[380px] sm:h-[420px]"
                       />
                     )}
                     {displayFloorLegend && <StatusLegend counts={mapStatusCounts} className="mt-2 px-1" />}

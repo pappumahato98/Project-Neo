@@ -128,6 +128,10 @@ export interface FloorMapProps {
   zoom?: number
   /** live mode — when set, tables NOT in the set render dimmed (search). */
   matchIds?: Set<string> | null
+  /** pinned floor-label pill (top-left). The POS terminal's 2D branch hides
+   *  it (user request: the strip is gone — the floor name lives in the
+   *  plan's ⋯ menu); the designer / live views keep it. */
+  showFloorLabel?: boolean
   className?: string
 }
 
@@ -149,6 +153,7 @@ export function FloorMap({
   onLayoutChange,
   zoom = 1,
   matchIds = null,
+  showFloorLabel = true,
   className,
 }: FloorMapProps) {
   const [gesture, setGesture] = React.useState<Gesture | null>(null)
@@ -451,10 +456,13 @@ export function FloorMap({
         </div>
       </div>
 
-      {/* pinned floor label (floats above the scrolled canvas) */}
-      <span className="pointer-events-none absolute left-2 top-2 z-20 max-w-[70%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
-        {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
-      </span>
+      {/* pinned floor label (floats above the scrolled canvas) — optional:
+          hidden where the parent carries the floor name in its own ⋯ menu */}
+      {showFloorLabel && (
+        <span className="pointer-events-none absolute left-2 top-2 z-20 max-w-[70%] truncate rounded-full border bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground shadow-sm backdrop-blur-sm">
+          {floor ? `${floor.outletName} · ${floor.name} · ${visible.length} tables` : `Unassigned · ${visible.length} tables`}
+        </span>
+      )}
     </div>
   )
 }
