@@ -20,7 +20,7 @@ import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Loader2, Percent, Plus, Pencil, Trash2, Save, RotateCcw, ReceiptText,
-  Armchair, Hash, Store, BookOpen, LayoutGrid, ChefHat, Map, type LucideIcon,
+  Armchair, Hash, Store, BookOpen, LayoutGrid, ChefHat, Map, ChevronLeft, ChevronRight, type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -205,6 +205,31 @@ export function SettingsView() {
   // ── two-column layout: which settings section is active — the relocated
   // consoles lead the rail, so Floor Plan opens first ──
   const [section, setSection] = React.useState<SectionId>('floor-plan')
+
+  // ── rail scroll affordance (user report: below lg the horizontal chip
+  //    row looked cut off with no way to know more sections hide there).
+  //    A white gradient fade is invisible on the white page background —
+  //    explicit chevron pills at the cut edges instead, only while the
+  //    rail can scroll that way. ──
+  const railRef = React.useRef<HTMLElement | null>(null)
+  const [railEdge, setRailEdge] = React.useState<'start' | 'middle' | 'end'>('start')
+  const syncRailEdge = React.useCallback(() => {
+    const el = railRef.current
+    if (!el) return
+    const canScroll = el.scrollWidth - el.clientWidth > 2
+    if (!canScroll) { setRailEdge('start'); return }
+    const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 2
+    setRailEdge(atEnd ? 'end' : el.scrollLeft > 2 ? 'middle' : 'start')
+  }, [])
+  React.useEffect(() => {
+    const el = railRef.current
+    if (!el) return
+    syncRailEdge()
+    el.addEventListener('scroll', syncRailEdge, { passive: true })
+    const ro = new ResizeObserver(syncRailEdge)
+    ro.observe(el)
+    return () => { el.removeEventListener('scroll', syncRailEdge); ro.disconnect() }
+  }, [syncRailEdge])
 
   // ── bill counter reset ──
   const [resetOpen, setResetOpen] = React.useState(false)
@@ -616,7 +641,10 @@ export function SettingsView() {
       icon: BookOpen,
       desc: 'Full menu console — menus, categories, items, modifiers, pricing, QR menus (relocated from the POS pages)',
       node: (
-        <div className="h-[68dvh] lg:h-full">
+        // fills the visible screen instead of a fixed 68dvh box (user
+        // report: content stopped short with dead space below) — lg keeps
+        // the locked-frame full height
+        <div className="h-[calc(100dvh-215px)] min-h-[420px] lg:h-full">
           <MenuManagerView />
         </div>
       ),
@@ -752,7 +780,7 @@ export function SettingsView() {
       icon: Map,
       desc: 'Drag-and-drop floor designer, live floor status and table reports (relocated from the POS pages)',
       node: (
-        <div className="h-[68dvh] lg:h-full">
+        <div className="h-[calc(100dvh-215px)] min-h-[420px] lg:h-full">
           <FloorPlanView />
         </div>
       ),
@@ -771,11 +799,15 @@ export function SettingsView() {
   return (
     <>
       <div className="flex min-h-0 flex-col gap-3 lg:h-full lg:flex-row">
-        {/* LEFT — heading rail: width hugs the headings, scrolls on its own */}
+        {/* LEFT — heading rail: width hugs the headings, scrolls on its own.
+            Below lg it becomes a horizontal chip row with chevron pills at
+            the cut edges so the hidden sections are discoverable. */}
+        <div className="relative min-w-0 shrink-0 lg:w-auto">
         <nav
+          ref={railRef}
           role="tablist"
           aria-label="POS settings sections"
-          className="flex shrink-0 gap-1 overflow-x-auto pb-1 lg:w-fit lg:min-w-[200px] lg:max-w-[260px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1"
+          className="flex shrink-0 gap-1 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-fit lg:min-w-[200px] lg:max-w-[260px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1"
         >
           {SECTION_ORDER.map((id) => {
             const s = sections[id]
@@ -804,6 +836,29 @@ export function SettingsView() {
             )
           })}
         </nav>
+          {/* scroll affordance — chevron pills at the cut edges while the
+              chip row can scroll that way (below lg only) */}
+          {railEdge !== 'start' && (
+            <button
+              type="button"
+              aria-label="Scroll sections left"
+              onClick={() => railRef.current?.scrollBy({ left: -260, behavior: 'smooth' })}
+              className="absolute left-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground lg:hidden"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+          )}
+          {railEdge !== 'end' && (
+            <button
+              type="button"
+              aria-label="Scroll sections right"
+              onClick={() => railRef.current?.scrollBy({ left: 260, behavior: 'smooth' })}
+              className="absolute right-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground lg:hidden"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          )}
+        </div>
 
         {/* RIGHT — active section detail, scrolls under the pinned header */}
         <div
@@ -812,15 +867,22 @@ export function SettingsView() {
           aria-labelledby={`pos-settings-tab-${section}`}
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card"
         >
-          <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400">
-              <ActiveIcon className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold leading-tight">{activeSection.label}</h2>
-              <p className="truncate text-xs text-muted-foreground">{activeSection.desc}</p>
+          {/* The full-height consoles (Floor Plan / Menu Manager) SKIP this
+              outer header — their embedded views carry their own title +
+              action buttons, so a second header here only duplicated the
+              same words and ate vertical space (user report: “not screen
+              wise visual show”). */}
+          {!FULL_HEIGHT_SECTIONS.includes(section) && (
+            <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-orange-100 text-orange-600 dark:bg-orange-950/60 dark:text-orange-400">
+                <ActiveIcon className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-semibold leading-tight">{activeSection.label}</h2>
+                <p className="truncate text-xs text-muted-foreground">{activeSection.desc}</p>
+              </div>
             </div>
-          </div>
+          )}
           {/* full-height consoles (Floor Plan / Menu Manager) drop the page
               padding + scroll — the embedded view manages its own overflow */}
           <div

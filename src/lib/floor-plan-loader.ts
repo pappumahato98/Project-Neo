@@ -189,18 +189,46 @@ export async function loadFloorPlan(
     if (!openOrderByKey.has(key)) openOrderByKey.set(key, order)
   }
 
-  const floorDTOs: PosFloorDTO[] = floors.map((floor) => ({
+  // ── Legacy double-seed guard (user report: every floor chip showed up
+  //    twice) — older seeds inserted each floor TWICE per outlet (same
+  //    name, different ids), which doubled the floor chips/dropdown and
+  //    split the tables between the twins. Collapse each outlet's floors
+  //    by name — first (lowest sortOrder / oldest) wins — and re-point
+  //    the twin's tables at the kept row so counts and grouping stay
+  //    correct everywhere the payload feeds (designer, live map, terminal
+  //    floor chips + cards-mode floor dropdown). ──
+  const floorByKey = new Map<string, (typeof floors)[number]>()
+  const floorIdRemap = new Map<string, string>()
+  const dedupedFloors: typeof floors = []
+  for (const floor of floors) {
+    const key = `${floor.outletId}::${floor.name.trim().toLowerCase()}`
+    const kept = floorByKey.get(key)
+    if (!kept) {
+      floorByKey.set(key, floor)
+      dedupedFloors.push(floor)
+    } else {
+      floorIdRemap.set(floor.id, kept.id)
+    }
+  }
+  const effTables = floorIdRemap.size
+    ? tables.map((table) => {
+        const remapped = table.floorId != null ? floorIdRemap.get(table.floorId) : undefined
+        return remapped ? { ...table, floorId: remapped } : table
+      })
+    : tables
+
+  const floorDTOs: PosFloorDTO[] = dedupedFloors.map((floor) => ({
     id: floor.id,
     outletId: floor.outletId,
     outletName: floor.outlet.name,
     name: floor.name,
     sortOrder: floor.sortOrder,
     notes: floor.notes,
-    tableCount: tables.filter((table) => table.floorId === floor.id).length,
+    tableCount: effTables.filter((table) => table.floorId === floor.id).length,
     createdAt: floor.createdAt.toISOString(),
   }))
 
-  const tableDTOs: PosTableDTO[] = tables.map((table) =>
+  const tableDTOs: PosTableDTO[] = effTables.map((table) =>
     serializeTable(
       table,
       openOrderByKey.get(`${table.outletId}:${table.number}`) ?? null,
