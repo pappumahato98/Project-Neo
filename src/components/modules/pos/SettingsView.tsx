@@ -50,6 +50,46 @@ import { FloorPlanView } from './floor-manager/FloorPlanView'
 import { MenuManagerView } from './menu-manager/MenuManagerView'
 import { usePropertyStore, useAuthStore } from '@/lib/store'
 import { getPosPrefs, setPosPrefs, resolveShowIcons, type PosIconStyle } from '@/lib/pos-prefs'
+import { TriangleAlert } from 'lucide-react'
+
+// ─────────────────────────────────────────────────────────────────
+// Section boundary — a render crash in ONE settings section (e.g. a
+// bad record shape in Menu & Categories) used to take the whole POS
+// module down with a white screen. The boundary contains the blast
+// radius to the section pane: the rail and the other sections keep
+// working, and a Retry re-mounts just this section.
+// ─────────────────────────────────────────────────────────────────
+class SectionBoundary extends React.Component<
+  { label: string; children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  componentDidCatch(error: Error) {
+    // surfaced in dev; harmless in prod
+    console.error('[pos-settings] section crashed:', error)
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-6">
+          <ErrorState
+            title="This section hit a snag"
+            message={`${this.props.label} could not render — ${this.state.error.message || 'an unexpected error'}. Retrying re-mounts the section; the rest of the POS keeps working.`}
+            retryLabel="Retry"
+            onRetry={() => this.setState({ error: null })}
+          />
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 const TABLE_STATUSES: { id: string; label: string; dot: string }[] = [
   { id: 'available', label: 'Available', dot: 'bg-emerald-500' },
@@ -789,7 +829,12 @@ export function SettingsView() {
               FULL_HEIGHT_SECTIONS.includes(section) ? 'overflow-hidden p-0' : 'overflow-y-auto p-4',
             )}
           >
-            {activeSection.node}
+            {/* crash containment — one bad section can never white-screen
+                the whole POS module again (user report: Menu & Categories
+                crashing took the settings page down with it) */}
+            <SectionBoundary key={section} label={activeSection.label}>
+              {activeSection.node}
+            </SectionBoundary>
           </div>
         </div>
       </div>
@@ -1317,7 +1362,10 @@ function MenuCard({
     // NOTE: do NOT name this `new Map(...)` — the lucide-react `Map` icon
     // import above shadows the global constructor inside this file.
     const byCategory = new globalThis.Map<string, number>()
-    for (const m of items) byCategory.set(m.category, (byCategory.get(m.category) ?? 0) + 1)
+    for (const m of items) {
+      const cat = (m.category ?? 'General').trim() || 'General'
+      byCategory.set(cat, (byCategory.get(cat) ?? 0) + 1)
+    }
     return Array.from(byCategory.entries()).sort((a, b) => a[0].localeCompare(b[0]))
   }, [items])
 
@@ -1457,38 +1505,42 @@ function MenuCard({
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm">
-          <BookOpen className="size-4 text-rose-600" /> Menu &amp; Categories
-        </CardTitle>
+    <Card className="flex flex-col">
+      {/* compact toolbar — NO duplicate heading (the section pane above
+          already carries "Menu & Categories" + its description; the old
+          inner CardHeader repeated both and pushed the list halfway
+          down the pane). Outlet pick + the Food Items / Categories
+          switch share one row so the list starts near the top. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'items' | 'categories')}>
           <TabsList className="h-8">
             <TabsTrigger value="items" className="px-3 text-xs">Food Items</TabsTrigger>
             <TabsTrigger value="categories" className="px-3 text-xs">Categories</TabsTrigger>
           </TabsList>
         </Tabs>
-      </CardHeader>
-      <CardContent className="space-y-3">
+        <div className="ml-auto w-full sm:w-56">
+          <Select value={outletId} onValueChange={setOutletId}>
+            <SelectTrigger className="h-8 text-xs" aria-label="Outlet"><SelectValue placeholder="Outlet" /></SelectTrigger>
+            <SelectContent>
+              {outlets.map((o) => (
+                <SelectItem key={o.id} value={o.id} disabled={o.active === false}>
+                  {o.name}{o.active === false ? ' (inactive)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-3">
         <p className="text-[11px] text-muted-foreground">
           Items with order history are hidden (marked unavailable) instead of hard-deleted — flip the
-          toggle to bring them back anytime. Categories are per-outlet.
+          toggle to bring them back anytime. Categories are per-outlet; the full console (menus,
+          modifiers, QR) lives in Menu Manager.
         </p>
-
-        <Select value={outletId} onValueChange={setOutletId}>
-          <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="Outlet" /></SelectTrigger>
-          <SelectContent>
-            {outlets.map((o) => (
-              <SelectItem key={o.id} value={o.id} disabled={o.active === false}>
-                {o.name}{o.active === false ? ' (inactive)' : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
 
         {tab === 'items' ? (
           <>
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-[52dvh] space-y-2 overflow-y-auto overflow-x-hidden pr-1">
               {items.map((m) => (
                 <div key={m.id} className={cn('flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2', !m.available && 'opacity-60')}>
                   <div className="min-w-0 flex-1">
@@ -1497,7 +1549,7 @@ function MenuCard({
                       {!m.available && <Badge variant="secondary" className="ml-1.5 text-[9px]">hidden</Badge>}
                     </p>
                     <p className="truncate text-[10px] text-muted-foreground">
-                      {m.category} · Rs {m.price.toLocaleString('en-IN')} · VAT {(m.taxRate * 100).toFixed(0)}%
+                      {(m.category ?? 'General').trim() || 'General'} · Rs {(m.price ?? 0).toLocaleString('en-IN')} · VAT {Math.round(((m.taxRate ?? 0.13) * 100))}%
                     </p>
                     {m.recipeName ? (
                       <p className="mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted-foreground">
@@ -1578,7 +1630,7 @@ function MenuCard({
             </div>
           </>
         ) : (
-          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+          <div className="max-h-[52dvh] space-y-2 overflow-y-auto overflow-x-hidden pr-1">
             {categories.map(([cat, count]) => (
               <div key={cat} className="flex items-center gap-2 rounded-xl bg-muted/40 px-3 py-2">
                 <div className="min-w-0 flex-1">

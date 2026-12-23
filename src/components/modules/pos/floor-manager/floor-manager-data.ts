@@ -61,7 +61,9 @@ export function useFloorPlan(pid: string | undefined) {
     queryFn: () => apiFetch<FloorPlanPayload>('/api/pos/floors?outletId=all'),
     enabled: !!pid,
     refetchInterval: realtimeAvailable ? 30000 : 8000,
-    refetchOnWindowFocus: true,
+    // PERF: no window-focus refetch — realtime pushes + the 30s poll keep
+    // the plan fresh; the focus refetch stacked a fetch on every POS↔POS
+    // window switch (cashiers hop windows constantly)
   })
 }
 
@@ -86,7 +88,9 @@ export function useTableReports(
       return apiFetch<TableReportsResponse>(`/api/pos/tables/reports?${params.toString()}`)
     },
     enabled: !!pid && enabled,
-    refetchOnWindowFocus: true,
+    // PERF: reports refetch on mount/arg change — no focus refetch (the
+    // global default off stays off; the old override refetched the heavy
+    // report on every window switch)
   })
 }
 

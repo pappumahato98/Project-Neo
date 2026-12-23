@@ -6,6 +6,13 @@
  * also add / modify / remove / block tables and DRAG them to arrange the
  * seating, plus any-feature editing right inside the terminal).
  *
+ * ── 2D REVERSE TOGGLE (user request) ────────────────────────────────
+ * A 2D/3D switch in the toolbar flips the SAME component to a flat
+ * top-down canvas (FloorMap): the full edit toolbar (Add / Modify /
+ * Block / Duplicate / Remove + drag) keeps working in 2D, with resize
+ * and rotate handles on top of the 3D drag. The pick lives in
+ * localStorage so the terminal reopens on the cashier's last view.
+ *
  * ── RENDERING ──────────────────────────────────────────────────────
  * Pure CSS 3D — no WebGL/three.js: a tilted ground plane (rotateX) seen
  * through a CSS `perspective`, with extruded table tops (translateZ +
@@ -32,7 +39,7 @@
 import * as React from 'react'
 import { toast } from 'sonner'
 import {
-  Boxes, Pencil, Plus, Trash2, Copy, Ban, CheckCircle2, Loader2, AlertTriangle,
+  Boxes, Pencil, Plus, Trash2, Copy, Ban, CheckCircle2, Loader2, AlertTriangle, Grid2x2, Box,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -54,7 +61,7 @@ import { usePropertyStore } from '@/lib/store'
 import {
   TABLE_STATUS_META, type PosFloorDTO, type PosTableDTO, type TableShape,
 } from '@/lib/pos-admin-types'
-import { TABLE_STATUS_STYLES } from './FloorMap'
+import { TABLE_STATUS_STYLES, FloorMap } from './FloorMap'
 import {
   SHAPE_OPTIONS, canvasSize, clampNum, elapsedMins, findFreeSpot, minsLabel,
   nextTableNumber, snapTo, tablesOfFloor, useTableAction,
@@ -168,6 +175,38 @@ export function ThreeDFloorPlan({
   const [editing, setEditing] = React.useState(false)
   const [editSelId, setEditSelId] = React.useState<string | null>(null)
   const editSel = editSelId ? visible.find((t) => t.id === editSelId) ?? null : null
+
+  // ── 2D / 3D dimension (user request) — the reverse toggle. '3d' is the
+  //    default; the pick persists in localStorage so the terminal reopens
+  //    on the cashier's last floor view. In 2D the same toolbar drives the
+  //    flat FloorMap canvas (design gestures: move / resize / rotate). ──
+  const [dim2, setDim2] = React.useState(false)
+  React.useEffect(() => {
+    try {
+      setDim2(window.localStorage.getItem('pos-floor-dim') === '2d')
+    } catch { /* private mode — stay 3D */ }
+  }, [])
+  function pickDim(next: boolean) {
+    setDim2(next)
+    try {
+      window.localStorage.setItem('pos-floor-dim', next ? '2d' : '3d')
+    } catch { /* ignore */ }
+  }
+
+  /** 2D design-mode commits (drag / resize / rotate) — saved instantly,
+   *  same as the 3D drag: one POST /api/pos/tables { action: 'layout' }. */
+  const commit2DLayout = React.useCallback((changed: PosTableDTO[]) => {
+    if (changed.length === 0) return
+    tableAction.mutate(
+      {
+        action: 'layout',
+        updates: changed.map((t) => ({ id: t.id, x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation, floorId: t.floorId })),
+      },
+      {
+        onError: (e: Error) => toast.error(e.message || 'Could not save the layout'),
+      },
+    )
+  }, [tableAction])
 
   // ── drag gesture state + probe refs ──
   const [gesture, setGesture] = React.useState<Gesture | null>(null)
@@ -298,7 +337,7 @@ export function ThreeDFloorPlan({
     <div
       className={cn('relative flex flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', className)}
       role="group"
-      aria-label={floor ? `${floor.name} — 3D floor plan` : 'Unassigned tables — 3D floor plan'}
+      aria-label={floor ? `${floor.name} — ${dim2 ? '2D' : '3D'} floor plan` : `Unassigned tables — ${dim2 ? '2D' : '3D'} floor plan`}
     >
       {/* ── toolbar — its OWN row above the scene (never overlays tables:
           the old absolute top-right strip wrapped onto two lines in edit
@@ -385,8 +424,46 @@ export function ThreeDFloorPlan({
         >
           {editing ? <><CheckCircle2 className="size-3.5" /> Done</> : <><Pencil className="size-3.5" /> Edit Floor</>}
         </Button>
+        {/* ── 2D / 3D reverse toggle (user request) — flips the SAME floor
+                between the tilted 3D view and the flat 2D canvas. The edit
+                toolbar above keeps working in BOTH dimensions; 2D adds
+                resize + rotate handles on the selected table. ── */}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1 rounded-lg px-2 text-[11px] font-semibold shadow-sm"
+          onClick={() => pickDim(!dim2)}
+          aria-pressed={dim2}
+          aria-label={dim2 ? 'Switch to the 3D floor view' : 'Switch to the 2D floor view'}
+          title={dim2 ? 'Switch to the 3D floor view' : 'Switch to the 2D floor view — flat canvas with resize / rotate handles'}
+        >
+          {dim2 ? <><Box className="size-3.5" /> 3D</> : <><Grid2x2 className="size-3.5" /> 2D</>}
+        </Button>
       </div>
 
+      {/* ── the floor canvas — 2D (FloorMap) or 3D (tilted scene) ──
+          The 2D branch (user request: the reverse toggle) renders the flat
+          top-down FloorMap: live mode keeps the terminal's click flow, and
+          the SAME edit toolbar above drives design mode (drag / resize /
+          rotate handles), committing instantly through action 'layout'. */}
+      {dim2 ? (
+        <FloorMap
+          className="min-h-0 flex-1"
+          tables={tables}
+          floors={floors}
+          floorId={floorId}
+          mode={editing ? 'design' : 'live'}
+          selectedId={editing ? editSelId : selectedId}
+          onTableClick={onTableClick}
+          onTableDoubleClick={editing ? undefined : onTableDoubleClick}
+          onSelectionChange={setEditSelId}
+          onLayoutChange={editing ? commit2DLayout : undefined}
+          zoom={zoom}
+          matchIds={matchIds}
+        />
+      ) : (
+      <>
       {/* ── the 3D scene ──
           Scroll container (NO perspective here) → scene wrapper carries the
           perspective and IS the parent of the transformed world (perspective
@@ -633,11 +710,15 @@ export function ThreeDFloorPlan({
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* edit-mode hint */}
       {editing && (
         <span className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-full border border-violet-300 bg-violet-50/90 px-2.5 py-1 text-[10px] font-semibold text-violet-700 shadow-sm backdrop-blur-sm dark:border-violet-700 dark:bg-violet-950/80 dark:text-violet-300">
-          Drag a table to move it · double-tap to modify
+          {dim2
+            ? 'Drag to move · handles resize / rotate · double-click modifies'
+            : 'Drag a table to move it · double-tap to modify'}
         </span>
       )}
 
@@ -645,14 +726,17 @@ export function ThreeDFloorPlan({
       <AddTableDialog
         open={addOpen}
         onOpenChange={setAddOpen}
-        defaultNumber={nextTableNumber(tables, tables[0]?.outletId ?? '')}
+        defaultNumber={nextTableNumber(tables, tables[0]?.outletId ?? floor?.outletId ?? '')}
         floorTables={visible}
         busy={busy}
         onSubmit={(payload) =>
           tableAction.mutate(
             {
               action: 'create',
-              outletId: tables[0]?.outletId,
+              // outlet-wise (user request): new tables attach to the outlet
+              // being viewed — taken from a sibling table, else the floor's
+              // own outlet, so an EMPTY floor still lands in the right outlet
+              outletId: tables[0]?.outletId ?? floor?.outletId,
               floorId: floorId ?? undefined,
               number: payload.number,
               seats: payload.seats,

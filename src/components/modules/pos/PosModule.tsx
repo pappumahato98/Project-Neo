@@ -47,7 +47,11 @@ export function PosModule() {
     <div className="flex flex-col gap-3 p-3 md:p-4 lg:min-h-0 lg:flex-1">
       <h1 className="sr-only">Point of Sale</h1>
 
-      {/* page bodies — all mounted, hidden while inactive (state survives) */}
+      {/* page bodies — all mounted, hidden while inactive (state survives).
+          PERF: every hidden page's POLLS stop (each view receives its
+          `active` flag and gates its react-query intervals — ~12 pollers
+          used to run simultaneously behind the visible page); the active
+          flip refetches so the first look after a tab hop is fresh. */}
       <div className={cn('min-h-0 flex-1', activeTab !== 'terminal' && 'hidden')}>
         <TerminalView serverName={serverName} />
       </div>
@@ -64,22 +68,22 @@ export function PosModule() {
           Service and the New Room Service Order dialog; server-driven so
           transferred tickets appear live and survive refresh */}
       <div className={cn('min-h-0 flex-1', activeTab !== 'room-service' && 'hidden')}>
-        <RoomServiceView serverName={serverName} />
+        <RoomServiceView serverName={serverName} active={activeTab === 'room-service'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'kitchen' && 'hidden')}>
-        <KitchenView />
+        <KitchenView active={activeTab === 'kitchen'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'orders' && 'hidden')}>
-        <OrdersView serverName={serverName} />
+        <OrdersView serverName={serverName} active={activeTab === 'orders'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'settlement' && 'hidden')}>
-        <SettlementView serverName={serverName} />
+        <SettlementView serverName={serverName} active={activeTab === 'settlement'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'payments' && 'hidden')}>
-        <PaymentsView />
+        <PaymentsView active={activeTab === 'payments'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'reports' && 'hidden')}>
-        <ReportsView />
+        <ReportsView active={activeTab === 'reports'} />
       </div>
       <div className={cn('min-h-0 flex-1', activeTab !== 'settings' && 'hidden')}>
         <SettingsView />

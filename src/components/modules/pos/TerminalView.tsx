@@ -487,6 +487,39 @@ function resvCountdownLabel(ms: number): string {
   return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`
 }
 
+/** ── PERF: ticking clock, scoped ──────────────────────────────────────
+ *  The terminal used to hold ONE 1-second `nowMs` state in its main
+ *  component — every tick re-rendered the ENTIRE ~9,000-line tree (menu
+ *  grid, floor, every dialog) at 1Hz: the single biggest lag source on
+ *  busy POS devices. Now:
+ *   · the main tree only carries a COARSE 30s tick (card blink states —
+ *     arriving/overdue — flip at minute boundaries, 30s precision is
+ *     plenty);
+ *   · second-precision countdowns live in leaf components below that
+ *     own their 1s tick privately, and dialogs tick only while OPEN. */
+function useNowMs(active: boolean, intervalMs = 1_000): number {
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    if (!active) return
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs)
+    return () => window.clearInterval(id)
+  }, [active, intervalMs])
+  return now
+}
+
+/** Second-precision reservation countdown text — leaf with its OWN 1s
+ *  tick; renders nothing outside the arriving window. */
+function ResvCountdown({ reservedAt }: { reservedAt: string | Date }) {
+  const now = useNowMs(true)
+  const ms = new Date(reservedAt).getTime() - now
+  if (ms > RESV_ARRIVING_MS) return null
+  return (
+    <span className="font-bold">
+      {ms > 0 ? ` · in ${resvCountdownLabel(ms)}` : ` · due ${resvCountdownLabel(-ms)} ago`}
+    </span>
+  )
+}
+
 /** Date → "YYYY-MM-DDTHH:mm" in LOCAL time (the datetime-local input
  *  format — used by the reservation edit form's seed). */
 function toLocalInputValue(d: Date): string {
@@ -677,15 +710,15 @@ export function TerminalView({
   // "Book Reservation" entry opens the popup STRAIGHT on the Table
   // Reservation tab, no table pick needed first.
   const [preSetupTab, setPreSetupTab] = React.useState<'tables' | 'resv'>('tables')
-  // second ticker for the booking countdown (user request: "arriving-in
-  // time in minutes with second"): table cards holding a TODAY booking
-  // count down LIVE ("in 12m 05s") and BLINK as the committed slot
-  // approaches — a 1s tick keeps the seconds honest. The card render is
-  // memo-cheap (a floor of ~40 small cards), and the terminal already
-  // refetches on an 8s poll, so a 1s local tick is fine.
+  // ── PERF: COARSE 30s clock for the main tree ──
+  // The card blink states (arriving / due-now) flip at minute-scale
+  // boundaries; the second-precision "in 12m 05s" countdowns moved into
+  // leaf components (ResvCountdown / dialog-internal ticks) so this
+  // 30s tick — not the old 1s one — is all the full tree needs. That's
+  // a 30× cut in full-tree re-renders on busy POS devices.
   const [nowMs, setNowMs] = React.useState(() => Date.now())
   React.useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1_000)
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000)
     return () => window.clearInterval(id)
   }, [])
 
@@ -846,15 +879,20 @@ export function TerminalView({
   // "Search anything" searches the whole outlet menu; category filter only
   // applies while not searching (mock's search implies global). Manual
   // ('Custom') items are reachable through search only.
-  const visibleMenu = outletMenu.filter((m) => {
+  // PERF: memoized — this filter (with toLowerCase per item) used to run
+  // on EVERY render of the 9k-line tree (every keystroke AND every poll /
+  // tick); with a stable search/category it now only recomputes when the
+  // outlet menu, the search box or the category pick actually changes.
+  const searchLower = React.useMemo(() => search.trim().toLowerCase(), [search])
+  const visibleMenu = React.useMemo(() => outletMenu.filter((m) => {
     if (m.category === 'Custom') {
-      return search.trim().length > 0 && m.name.toLowerCase().includes(search.toLowerCase())
+      return searchLower.length > 0 && m.name.toLowerCase().includes(searchLower)
     }
     return (
       (!search ? m.category === activeCategory || !activeCategory : true) &&
-      m.name.toLowerCase().includes(search.toLowerCase())
+      m.name.toLowerCase().includes(searchLower)
     )
-  })
+  }), [outletMenu, search, searchLower, activeCategory])
   const curatedMenuCount = React.useMemo(
     () => outletMenu.filter((m) => m.category !== 'Custom').length,
     [outletMenu],
@@ -1086,6 +1124,45 @@ export function TerminalView({
     setMenuCatHidden(next)
   }
 
+  // ── Terminal LEFT column (Table / Customer Info) — the hamburger in
+  //    front of the menu search box collapses the whole column so the
+  //    Menu List + Order Details get the full width (user request: more
+  //    space while taking orders). While collapsed: the "New ticket"
+  //    header button opens a WIDE pick-a-table popup (dine-in), table
+  //    changes run through the same popup, and the right column carries
+  //    the guest-details section so customer info stays reachable. ──
+  const [tableColHidden, setTableColHidden] = React.useState(false)
+  React.useEffect(() => {
+    const apply = () => setTableColHidden(getPosPrefs(user?.id).tableColumnHidden)
+    apply()
+    window.addEventListener('pos-prefs-changed', apply)
+    return () => window.removeEventListener('pos-prefs-changed', apply)
+  }, [user?.id])
+  /** toggle helper — shared by the hamburger and the ⋯ menu entry. */
+  function toggleTableColumn(force?: boolean) {
+    const next = force ?? !tableColHidden
+    setPosPrefs(user?.id, { tableColumnHidden: next })
+    setTableColHidden(next)
+    // expanding again brings the Table tab straight back (nothing is lost —
+    // the draft/loaded ticket state lives outside the column)
+    if (!next) setLeftTab('table')
+  }
+
+  // ── wide "pick a table" popup — the collapsed column's table picker.
+  //    Dine-in only; opened by the header "New ticket" (auto, when the
+  //    column is collapsed), by the right column's table chip, or from the
+  //    ⋯ ticket menu. Occupied tables load their ticket; a free table moves
+  //    the LOADED ticket (transfer) or starts a new one (pre-order setup). ──
+  const [tablePickerOpen, setTablePickerOpen] = React.useState(false)
+  const [tablePickerQuery, setTablePickerQuery] = React.useState('')
+
+  // ── right-column "Guest details & notes" panel (user request) — the
+  //    Customer Info tab's mirror in the Order Details column, so every
+  //    customer option stays reachable while the left column is collapsed
+  //    for ordering space. Collapsed by default; opens with a pending
+  //    buffer only when the user starts typing there. ──
+  const [guestPanelOpen, setGuestPanelOpen] = React.useState(false)
+
   // ── header order-type pills ↔ terminal (usePosTerminalStore) ──
   // The store is the single source of truth for orderType. USER picks from
   // the header pills bump typeChangeSignal — the effect below resets the
@@ -1150,8 +1227,14 @@ export function TerminalView({
     const t = usePosTerminalStore.getState().orderType
     if (t === 'take_away' || t === 'room_service') {
       setPreSetup(t)
+    } else if (t === 'dine_in' && tableColHidden) {
+      // collapsed left column (user request): the header New Ticket opens
+      // the WIDE pick-a-table popup so ordering space stays maximised
+      setTablePickerQuery('')
+      setTablePickerOpen(true)
     }
-  }, [newTicketSignal])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newTicketSignal, tableColHidden])
 
   // reset when data reloads and the active order closed
   React.useEffect(() => {
@@ -1443,6 +1526,53 @@ export function TerminalView({
     toast.info(`Table ${n} — enter guest details`)
   }
 
+  /** Wide "pick a table" popup — pick handler (user request: with the left
+   *  column collapsed the header New Ticket opens this popup; it also serves
+   *  table CHANGES on a loaded ticket). Occupied tables load their newest
+   *  ticket; a FREE table moves the loaded ticket there (transfer) or starts
+   *  a fresh one (the pre-order setup popup follows). Blocked tables
+   *  (booked / out of order) stay blocked with the same toasts as the cards. */
+  function pickTableFromPicker(t: PosTable) {
+    const occ = occupiedByTable.get(t.number)
+    if (occ && occ.length > 0) {
+      // newest bill at that table — same semantics as selectTable
+      const newest = occ.reduce((a, b) =>
+        new Date(a.createdAt).getTime() >= new Date(b.createdAt).getTime() ? a : b)
+      loadTicket(newest)
+      setTablePickerOpen(false)
+      toast.info(occ.length > 1 ? `Table ${t.number} — ${occ.length} open bills, opened the newest` : `Table ${t.number} — opened existing ticket`)
+      return
+    }
+    // reserved / out-of-order keep their commitments — the toasts explain
+    if (todayBookedByTable.has(t.number)) {
+      toast.error(`T${t.number} is booked — seat the party from ⋯ → Book Reservation, or pick another table.`)
+      return
+    }
+    if (t.status === 'out_of_order') {
+      toast.error(`T${t.number} is out of order — re-open it from ⋯ → Table Layout`)
+      return
+    }
+    // free table + LOADED dine-in ticket → move the ticket (transfer)
+    if (activeOrder && activeOrder.tableNumber != null && activeOrder.tableNumber !== t.number) {
+      action.mutate(
+        { action: 'transfer_table', orderId: activeOrder.id, toTableNumber: t.number },
+        {
+          onSuccess: () => {
+            toast.success(`Ticket moved to Table ${t.number}`)
+            setTableNumber(t.number)
+            setTablePickerOpen(false)
+          },
+          onError: (e: Error) => toast.error(e.message || 'Could not transfer table'),
+        },
+      )
+      return
+    }
+    // free table, fresh ticket — the standard selectTable flow (opens the
+    // pre-order setup popup) runs and the picker closes behind it
+    setTablePickerOpen(false)
+    selectTable(t.number)
+  }
+
   /** Room/guest pick core — shared by the Customer Info tab's Room/Guest
    *  select AND the pre-order setup popup's own picker (user request: room
    *  service starts its tickets from ONE popup, same as take-away). A room
@@ -1621,6 +1751,7 @@ export function TerminalView({
     || (custBuffer.phone !== undefined && custBuffer.phone !== (activeOrder.guestPhone ?? ''))
     || (custBuffer.address !== undefined && custBuffer.address !== (activeOrder.customerAddress ?? ''))
     || (custBuffer.panVat !== undefined && custBuffer.panVat !== (activeOrder.customerPanVat ?? ''))
+    || (custBuffer.notes !== undefined && custBuffer.notes !== (activeOrder.notes ?? ''))
     || (companyId || '') !== (activeOrder.companyId ?? '')
     || (deliveryPersonId || activeOrder.deliveryPersonId || '') !== (activeOrder.deliveryPersonId ?? '')
   )
@@ -2520,6 +2651,8 @@ export function TerminalView({
     if (addrV !== undefined && addrV !== (activeOrder.customerAddress ?? '')) patch.customerAddress = addrV.trim() || null
     const panV = custBuffer.panVat
     if (panV !== undefined && panV !== (activeOrder.customerPanVat ?? '')) patch.customerPanVat = panV.trim() || null
+    const notesV = custBuffer.notes
+    if (notesV !== undefined && notesV !== (activeOrder.notes ?? '')) patch.notes = notesV.trim() || null
     if ((companyId || '') !== (activeOrder.companyId ?? '')) patch.companyId = companyId || null
     if ((deliveryPersonId || activeOrder.deliveryPersonId || '') !== (activeOrder.deliveryPersonId ?? '')) {
       patch.deliveryPersonId = deliveryPersonId || null
@@ -2916,7 +3049,7 @@ export function TerminalView({
           (t.zone ?? '').toLowerCase().includes(tableQuery),
       )
     : liveTables
-  const searchedTickets = tableQuery
+  const searchedTickets = React.useMemo(() => tableQuery
     ? outletOrders.filter((o) => {
         if (o.orderType === 'dine_in' && o.tableNumber != null) return false // tables cover dine-in
         const room = o.reservationId
@@ -2928,14 +3061,14 @@ export function TerminalView({
           (room ?? '').toLowerCase().includes(tableQuery)
         )
       })
-    : []
+    : [], [tableQuery, outletOrders, inHouseGuests])
 
   // Room-service / take-away modes — the Table tab's running row is the
   // whole panel, so the quick-find search filters THOSE tickets directly
   // (room no., guest name, bill no., rider — user request). Dine-in keeps
   // the floor plan + cross-type ticket box above it.
-  const searchedTypeOrders =
-    orderType === 'dine_in'
+  const searchedTypeOrders = React.useMemo(
+    () => orderType === 'dine_in'
       ? []
       : tableQuery
         ? runningTypeOrders.filter((o) => {
@@ -2949,23 +3082,36 @@ export function TerminalView({
               (o.deliveryPersonName ?? '').toLowerCase().includes(tableQuery)
             )
           })
-        : runningTypeOrders
+        : runningTypeOrders,
+    [orderType, tableQuery, runningTypeOrders, inHouseGuests],
+  )
 
   // ── visual floor map (Table tab "map" view) — the outlet's slice of the
   //    floor-plan feed: floors, tables (with live open tickets attached) and
-  //    a search dim-set. Plain derivations, same reason as above. Derived
-  //    table numbers (occupied bookings with no PosTable row) stay on the
-  //    CARDS view — the map renders geometric rows only.
-  const outletFloorTables = floorPlan.data?.tables.filter((t) => t.outletId === outlet?.id) ?? []
-  const outletFloors = floorPlan.data?.floors.filter((f) => f.outletId === outlet?.id) ?? []
-  const mapUnassignedTables = outletFloorTables.filter((t) => t.floorId === null)
+  //    a search dim-set. PERF: memoized — these rebuilt array/Set identities
+  //    on every render fully re-rendered the CSS-3D floor (perspective +
+  //    extruded tops + chair rings) on every keystroke and poll tick.
+  //    Derived table numbers (occupied bookings with no PosTable row) stay
+  //    on the CARDS view — the map renders geometric rows only.
+  const outletFloorTables = React.useMemo(
+    () => floorPlan.data?.tables.filter((t) => t.outletId === outlet?.id) ?? [],
+    [floorPlan.data, outlet],
+  )
+  const outletFloors = React.useMemo(
+    () => floorPlan.data?.floors.filter((f) => f.outletId === outlet?.id) ?? [],
+    [floorPlan.data, outlet],
+  )
+  const mapUnassignedTables = React.useMemo(
+    () => outletFloorTables.filter((t) => t.floorId === null),
+    [outletFloorTables],
+  )
   // '__auto__' → the outlet's first floor (falling back to the unassigned
   // pool when the outlet has none), '__none__' → the unassigned pool
   const effMapFloorId =
     mapFloorSel === '__auto__' ? outletFloors[0]?.id ?? null
     : mapFloorSel === '__none__' ? null
     : mapFloorSel
-  const mapMatchIds = tableQuery
+  const mapMatchIds = React.useMemo(() => tableQuery
     ? new Set(
         outletFloorTables
           .filter(
@@ -2975,16 +3121,19 @@ export function TerminalView({
           )
           .map((t) => t.id),
       )
-    : null
+    : null, [tableQuery, outletFloorTables])
   // selection ring on the map = the ACTIVE table's row (when it has one)
   const mapSelectedId = activeTable != null
     ? outletFloorTables.find((t) => t.number === activeTable)?.id ?? null
     : null
   // status legend counts over the whole outlet floor plan
-  const mapStatusCounts = outletFloorTables.reduce<Partial<Record<TableStatus, number>>>((acc, t) => {
-    acc[t.status] = (acc[t.status] ?? 0) + 1
-    return acc
-  }, {})
+  const mapStatusCounts = React.useMemo(
+    () => outletFloorTables.reduce<Partial<Record<TableStatus, number>>>((acc, t) => {
+      acc[t.status] = (acc[t.status] ?? 0) + 1
+      return acc
+    }, {}),
+    [outletFloorTables],
+  )
 
   /** Status chip language for the table cards — Open · Occupied ·
    *  Reserved · Out of Order · Cleaning (user request: the card shows the
@@ -3020,15 +3169,17 @@ export function TerminalView({
   // CURATED (non-Custom) menu items. It used to lean on outletMenu[0],
   // which breaks the moment a non-VAT manual ('Custom') item sorts first
   // ("VAT 0%" on the toggle and the totals row). Falls back to Nepal's 13%.
-  const rateCounts = new Map<number, number>()
-  for (const m of outletMenu) {
-    if (m.category === 'Custom') continue
-    const r = Math.round((m.taxRate ?? 0) * 100)
-    if (r > 0) rateCounts.set(r, (rateCounts.get(r) ?? 0) + 1)
-  }
-  const vatRate = rateCounts.size > 0
-    ? Array.from(rateCounts.entries()).sort((a, b) => b[1] - a[1])[0][0]
-    : 13
+  const vatRate = React.useMemo(() => {
+    const rateCounts = new Map<number, number>()
+    for (const m of outletMenu) {
+      if (m.category === 'Custom') continue
+      const r = Math.round((m.taxRate ?? 0) * 100)
+      if (r > 0) rateCounts.set(r, (rateCounts.get(r) ?? 0) + 1)
+    }
+    return rateCounts.size > 0
+      ? Array.from(rateCounts.entries()).sort((a, b) => b[1] - a[1])[0][0]
+      : 13
+  }, [outletMenu])
 
   return (
     <div className="flex flex-col gap-3 lg:h-full lg:min-h-0">
@@ -3043,10 +3194,23 @@ export function TerminalView({
           padding either. */}
       {/* ══ THE WORKSPACE — three columns:
             left (Table / Customer Info tabs, fixed) · center (Order Line + Menu List)
-            · right (Order Details, ≈35%). Mobile stacks Table-first. ══ */}
-      <div className="grid gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4">
+            · right (Order Details, ≈35%). Mobile stacks Table-first.
+            When the LEFT column is collapsed (hamburger before the menu
+            search, user request) the grid drops its first track entirely —
+            Menu List + Order Details share the full width for order-taking. ══ */}
+      <div
+        className={cn(
+          'grid gap-3 lg:min-h-0 lg:flex-1',
+          tableColHidden
+            ? 'lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:gap-4'
+            : 'lg:grid-cols-[220px_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-cols-[276px_minmax(0,1.15fr)_minmax(0,1fr)] xl:gap-4',
+        )}
+      >
 
-        {/* ── LEFT COLUMN · TABLE / CUSTOMER INFO TABS ── */}
+        {/* ── LEFT COLUMN · TABLE / CUSTOMER INFO TABS — unmounted while
+                collapsed; the wide table picker + right-column guest
+                details cover everything it offered ── */}
+        {!tableColHidden && (
         <section
           aria-label="Table and customer info"
           className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:h-full"
@@ -3321,12 +3485,16 @@ export function TerminalView({
                             const resv = todayBookedByTable.get(activeTable)
                             if (resv) {
                               // booking time + live countdown with seconds
-                              // (user request) — matches the table card
-                              const ms = new Date(resv.reservedAt).getTime() - nowMs
-                              const tag = ms > 0 && ms <= RESV_ARRIVING_MS
-                                ? ` · in ${resvCountdownLabel(ms)}`
-                                : ms <= 0 ? ` · due ${resvCountdownLabel(-ms)} ago` : ''
-                              return `Reserved · ${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${tag}`
+                              // (user request) — matches the table card.
+                              // PERF: the second-precision countdown is a
+                              // LEAF component with its own tick — the main
+                              // tree no longer re-renders at 1Hz for it
+                              return (
+                                <>
+                                  {`Reserved · ${resv.guestName} · ${resv.partySize} pax · ${new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                                  <ResvCountdown reservedAt={resv.reservedAt} />
+                                </>
+                              )
                             }
                             return 'Available'
                           })()}
@@ -3823,25 +3991,21 @@ export function TerminalView({
                         Today’s bookings ({todayUpcoming.length})
                       </p>
                       <ul className="space-y-0.5">
-                        {todayUpcoming.slice(0, 4).map((r) => {
+                        {todayUpcoming.slice(0, 4).map((r) => (
                           // live countdown on near-term commitments (user
                           // request) — matches the blinking table card,
-                          // minutes WITH seconds
-                          const ms = new Date(r.reservedAt).getTime() - nowMs
-                          const tag = ms > 0 && ms <= RESV_ARRIVING_MS
-                            ? ` · in ${resvCountdownLabel(ms)}`
-                            : ms <= 0 ? ` · due ${resvCountdownLabel(-ms)} ago` : ''
-                          return (
-                            <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
-                              <CalendarClock className="size-3 shrink-0" />
-                              <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
-                              <span className="truncate">
-                                {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
-                                {tag && <span className="font-bold">{tag}</span>}
-                              </span>
-                            </li>
-                          )
-                        })}
+                          // minutes WITH seconds. PERF: leaf component owns
+                          // its 1s tick (the main tree stays on the coarse
+                          // 30s clock)
+                          <li key={r.id} className="flex items-center gap-1.5 text-violet-600 dark:text-violet-400">
+                            <CalendarClock className="size-3 shrink-0" />
+                            <span className="font-semibold">T{r.tableNumber ?? '—'}</span>
+                            <span className="truncate">
+                              {new Date(r.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.guestName} · {r.partySize} pax
+                              <ResvCountdown reservedAt={r.reservedAt} />
+                            </span>
+                          </li>
+                        ))}
                       </ul>
                     </div>
                   )}
@@ -4376,6 +4540,7 @@ export function TerminalView({
             </Tabs>
           </div>
         </section>
+        )}
 
         {/* ── CENTER COLUMN · MENU LIST (the order-line tabs live in the
             toolbar row below the app header now) ── */}
@@ -4433,6 +4598,13 @@ export function TerminalView({
                       {menuCatHidden ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
                       <span className="flex-1">{menuCatHidden ? 'Show categories' : 'Hide categories'}</span>
                     </DropdownMenuItem>
+                    {/* left-column collapse (user request) — same switch as the
+                        hamburger in front of the search box, kept here too so
+                        the layout controls live in one place */}
+                    <DropdownMenuItem onClick={() => toggleTableColumn()}>
+                      <LayoutPanelLeft className="size-4" />
+                      <span className="flex-1">{tableColHidden ? 'Show table column' : 'Hide table column (more ordering space)'}</span>
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <p className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                       Menu icons
@@ -4457,10 +4629,27 @@ export function TerminalView({
               </div>
             </div>
 
-            {/* hamburger + pill search — the hamburger (user request) sits IN
-                FRONT of the search box and collapses/expands the category
-                rail below (also switchable from the ⋯ menu) */}
+            {/* hamburger + pill search — TWO hamburgers (user request):
+                ① the TABLE-COLUMN hamburger collapses the terminal's whole
+                  left column (Table / Customer Info) so the Menu List +
+                  Order Details own the full width — table picks then run
+                  through the wide popup and guest details move to the
+                  right column;
+                ② the categories hamburger collapses the category rail.
+                Both sit IN FRONT of the search box (also switchable from
+                the ⋯ menu) */}
             <div className="flex items-center gap-2 px-4 pb-3">
+              <Button
+                variant="outline"
+                size="icon"
+                className={cn('size-10 shrink-0 rounded-full', tableColHidden ? 'border-orange-300 bg-orange-50 text-orange-600 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300' : 'text-muted-foreground')}
+                aria-label={tableColHidden ? 'Expand table column' : 'Collapse table column'}
+                aria-expanded={!tableColHidden}
+                title={tableColHidden ? 'Show the table / customer column' : 'Hide the table column — more space for ordering'}
+                onClick={() => toggleTableColumn()}
+              >
+                {tableColHidden ? <LayoutPanelLeft className="size-4" /> : <LayoutPanelLeft className="size-4" />}
+              </Button>
               <Button
                 variant="outline"
                 size="icon"
@@ -4784,6 +4973,13 @@ export function TerminalView({
                 <DropdownMenuItem onClick={() => { setAllOrdersTab('all'); setAllOrdersOpen(true) }}>
                   <LayoutPanelLeft className="size-4" /> All Orders
                 </DropdownMenuItem>
+                {/* Pick a table — the wide picker (dine-in): reachable even
+                    with the left column collapsed for ordering space */}
+                {orderType === 'dine_in' && (
+                  <DropdownMenuItem onClick={() => { setTablePickerQuery(''); setTablePickerOpen(true) }}>
+                    <Armchair className="size-4" /> Pick a table
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setGuestDlg(true)}>
                   <UserRound className="size-4" /> Guest details &amp; notes
@@ -4883,6 +5079,301 @@ export function TerminalView({
                 )}
               </div>
             )}
+
+            {/* ── Guest details & notes (user request) — the LEFT column's
+                Customer Info tab, mirrored into the payment column so the
+                full customer context stays reachable while the table column
+                is collapsed for ordering space. Same state as the tab:
+                drafts write the pre-order details directly, saved tickets
+                buffer edits → "Update Details" commits in one go. ── */}
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <button
+                type="button"
+                onClick={() => setGuestPanelOpen((v) => !v)}
+                aria-expanded={guestPanelOpen}
+                aria-controls="pos-guest-panel"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+              >
+                <UserRound className="size-3.5 shrink-0 text-orange-600" />
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Guest details &amp; notes</span>
+                <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                  {activeGuestName || activeCompany?.name || (orderType === 'room_service' && guest ? `Room ${guest.roomNumber}` : '') || 'Add guest, phone, pax, notes…'}
+                </span>
+                {pendingCustomerChanges && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-px text-[9px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" /> unsaved
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn('size-4 shrink-0 text-muted-foreground transition-transform', guestPanelOpen && 'rotate-180')}
+                  aria-hidden
+                />
+              </button>
+              {guestPanelOpen && (
+                <div id="pos-guest-panel" className="grid grid-cols-2 gap-2 border-t border-border p-2.5">
+                  {/* Table — dine-in: opens the wide pick-a-table popup
+                      (occupied → loads its ticket, free → new ticket /
+                      transfer of the loaded one) */}
+                  {orderType === 'dine_in' && (
+                    <div className="col-span-2 space-y-1">
+                      <Label className="text-[10px] font-medium text-muted-foreground">Table</Label>
+                      <button
+                        type="button"
+                        onClick={() => { setTablePickerQuery(''); setTablePickerOpen(true) }}
+                        className={cn(
+                          'flex h-8 w-full items-center gap-1.5 rounded-lg border border-dashed px-2.5 text-[12px] font-semibold transition-colors',
+                          activeTable != null
+                            ? 'border-transparent bg-muted/60 text-foreground hover:bg-muted'
+                            : 'border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-300',
+                        )}
+                      >
+                        <Armchair className="size-3.5 shrink-0 text-blue-600" />
+                        {activeTable != null ? `Table ${activeTable}` : 'Pick a table'}
+                        <ChevronDown className="ml-auto size-3 text-muted-foreground" aria-hidden />
+                      </button>
+                    </div>
+                  )}
+                  {/* Waiter — every order type */}
+                  <div className="col-span-2 space-y-1 sm:col-span-1">
+                    <Label className="text-[10px] font-medium text-muted-foreground">
+                      {orderType === 'room_service' ? 'Assigned waiter *' : 'Waiter'}
+                    </Label>
+                    <div className="flex items-center gap-1">
+                      <Select value={assignedWaiter || undefined} onValueChange={pickWaiter}>
+                        <SelectTrigger className="h-8 min-w-0 flex-1 rounded-lg bg-muted/40 text-[12px]" aria-label="Waiter for this ticket">
+                          <SelectValue placeholder="Assign waiter" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {waiters.map((w) => (
+                            <SelectItem key={w} value={w} className="text-[12px]">{w}</SelectItem>
+                          ))}
+                          {assignedWaiter && !waiters.includes(assignedWaiter) && (
+                            <SelectItem key={assignedWaiter} value={assignedWaiter} className="text-[12px]">{assignedWaiter}</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                      <button
+                        type="button"
+                        onClick={() => setAddWaiterDlg(true)}
+                        aria-label="Add a new waiter"
+                        title="Add a new waiter"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <Plus className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {/* Pax — dine-in / room-service guest count */}
+                  <div className="col-span-2 space-y-1 sm:col-span-1">
+                    <Label className="text-[10px] font-medium text-muted-foreground">Guests (pax)</Label>
+                    <Input
+                      inputMode="numeric"
+                      type="number"
+                      min={1}
+                      value={activeOrder ? activeOrder.guestCount ?? 1 : guestCount}
+                      onChange={(e) => {
+                        const n = Math.max(1, Math.floor(Number(e.target.value) || 1))
+                        if (activeOrder) {
+                          action.mutate(
+                            { action: 'update_guest', orderId: activeOrder.id, guestCount: n },
+                            { onError: (err: Error) => toast.error(err.message || 'Could not update pax') },
+                          )
+                        } else {
+                          updatePreGuest({ guestCount: n })
+                        }
+                      }}
+                      className="h-8 rounded-lg bg-muted/40 text-[12px]"
+                      aria-label="Guests (pax)"
+                    />
+                  </div>
+                  {/* Delivery person — take-away */}
+                  {orderType === 'take_away' && (
+                    <div className="col-span-2 space-y-1">
+                      <Label className="text-[10px] font-medium text-muted-foreground">Delivery person *</Label>
+                      <div className="flex items-center gap-1">
+                        <Select value={assignedDeliveryId || undefined} onValueChange={pickDeliveryPerson}>
+                          <SelectTrigger className="h-8 min-w-0 flex-1 rounded-lg bg-muted/40 text-[12px]" aria-label="Delivery person for this take-away">
+                            <SelectValue placeholder="Assign delivery person" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {deliveryPersons.map((d) => (
+                              <SelectItem key={d.id} value={d.id} className="text-[12px]">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Bike className="size-3.5 shrink-0 text-amber-600" />
+                                  <span className="font-semibold">{d.name}</span>
+                                  {d.phone ? <span className="text-[10px] text-muted-foreground">{d.phone}</span> : null}
+                                </span>
+                              </SelectItem>
+                            ))}
+                            {deliveryPersons.length === 0 && (
+                              <p className="px-2 py-3 text-center text-xs text-muted-foreground">No delivery persons yet — use + to add one</p>
+                            )}
+                          </SelectContent>
+                        </Select>
+                        <button
+                          type="button"
+                          onClick={() => setAddDeliveryDlg(true)}
+                          aria-label="Add a new delivery person"
+                          title="Add a delivery person"
+                          className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-700 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {/* Room / Guest — room service */}
+                  {orderType === 'room_service' && (
+                    <div className="col-span-2 space-y-1">
+                      <Label className="text-[10px] font-medium text-muted-foreground">Room / Guest *</Label>
+                      <Select
+                        value={guest?.reservationId ?? (activeOrder?.reservationId ?? '')}
+                        onValueChange={(v) => {
+                          const g = inHouseGuests.find((x) => x.reservationId === v)
+                          if (g) selectGuestForRoomService(g)
+                        }}
+                      >
+                        <SelectTrigger className="h-8 w-full rounded-lg bg-muted/40 text-[12px]" aria-label="Room or in-house guest">
+                          <SelectValue placeholder="Select Room" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {inHouseGuests.map((g) => (
+                            <SelectItem key={g.reservationId} value={g.reservationId} className="text-[12px]">
+                              <span className="inline-flex items-center gap-2">
+                                <BedDouble className="size-3.5 text-violet-600" />
+                                <span className="font-semibold">Room {g.roomNumber}</span>
+                                <span className="text-[10px] text-muted-foreground">{g.guestName}</span>
+                              </span>
+                            </SelectItem>
+                          ))}
+                          {inHouseGuests.length === 0 && (
+                            <p className="px-2 py-3 text-center text-xs text-muted-foreground">No in-house guests</p>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  {/* Customer name — CRM profile search, same wiring as the tab */}
+                  <div className="col-span-2 space-y-1">
+                    <Label className="text-[10px] font-medium text-muted-foreground">
+                      Customer name{orderType === 'take_away' && ' *'}
+                    </Label>
+                    {(() => {
+                      const nameField = custFieldProps('name',
+                        activeOrder ? activeOrder.guestName ?? '' : preGuestDetails?.guestName ?? '',
+                        (v) => updatePreGuest({ guestName: v }))
+                      return (
+                        <CrmNameAutocomplete
+                          inputId="pos-guest-panel-name"
+                          value={nameField.value}
+                          onChange={nameField.onChange}
+                          onPick={applyCrmProfile}
+                          invalid={!!custErrors.name}
+                          ariaDescribedBy={custErrors.name ? CUST_FIELD_ERROR_IDS.name : undefined}
+                        />
+                      )
+                    })()}
+                  </div>
+                  {/* Phone */}
+                  <div className="col-span-2 space-y-1 sm:col-span-1">
+                    <Label htmlFor="pos-guest-panel-phone" className="text-[10px] font-medium text-muted-foreground">
+                      Phone{orderType === 'take_away' && ' *'}
+                    </Label>
+                    <Input
+                      id="pos-guest-panel-phone"
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="98XXXXXXXX"
+                      autoComplete="off"
+                      className="h-8 rounded-lg bg-muted/40 text-[12px]"
+                      {...custFieldProps('phone',
+                        activeOrder ? activeOrder.guestPhone ?? '' : preGuestDetails?.guestPhone ?? '',
+                        (v) => updatePreGuest({ guestPhone: v }),
+                        sanitizePhone)}
+                    />
+                  </div>
+                  {/* Vat/Pan */}
+                  <div className="col-span-2 space-y-1 sm:col-span-1">
+                    <Label htmlFor="pos-guest-panel-panvat" className="text-[10px] font-medium text-muted-foreground">Vat/Pan No.</Label>
+                    <Input
+                      id="pos-guest-panel-panvat"
+                      inputMode="numeric"
+                      placeholder="6–12 digits"
+                      autoComplete="off"
+                      className="h-8 rounded-lg bg-muted/40 text-[12px]"
+                      {...custFieldProps('panVat',
+                        activeOrder ? activeOrder.customerPanVat ?? '' : customerPanVat,
+                        (v) => setCustomerPanVat(v),
+                        sanitizePanVat)}
+                    />
+                  </div>
+                  {/* Address */}
+                  <div className="col-span-2 space-y-1">
+                    <Label htmlFor="pos-guest-panel-address" className="text-[10px] font-medium text-muted-foreground">
+                      Address{orderType === 'take_away' && ' *'}
+                    </Label>
+                    <Input
+                      id="pos-guest-panel-address"
+                      placeholder="Durbar Marg, Kathmandu"
+                      autoComplete="off"
+                      className="h-8 rounded-lg bg-muted/40 text-[12px]"
+                      {...custFieldProps('address',
+                        activeOrder ? activeOrder.customerAddress ?? '' : customerAddress,
+                        (v) => setCustomerAddress(v))}
+                    />
+                  </div>
+                  {/* Company */}
+                  <div className="col-span-2 space-y-1">
+                    <Label className="text-[10px] font-medium text-muted-foreground">Company (bill-to)</Label>
+                    <CompanySearchCombo
+                      companies={companies}
+                      selectedId={activeCompanyId}
+                      onPick={(c) => pickCompany(c?.id ?? '')}
+                      onClear={() => pickCompany('')}
+                      onOpenCreate={(prefill) => {
+                        setCreateCompanyPrefill(prefill)
+                        setCreateCompanyDlg(true)
+                      }}
+                    />
+                  </div>
+                  {/* Notes */}
+                  <div className="col-span-2 space-y-1">
+                    <Label htmlFor="pos-guest-panel-notes" className="text-[10px] font-medium text-muted-foreground">
+                      Ticket notes
+                    </Label>
+                    <textarea
+                      id="pos-guest-panel-notes"
+                      value={
+                        activeOrder
+                          ? custBuffer.notes ?? activeOrder.notes ?? ''
+                          : preGuestDetails?.notes ?? ''
+                      }
+                      onChange={(e) => {
+                        if (activeOrder) {
+                          setCustBuffer((b) => ({ ...b, notes: e.target.value }))
+                        } else {
+                          updatePreGuest({ notes: e.target.value })
+                        }
+                      }}
+                      placeholder="Allergies, occasion, seating preference…"
+                      rows={2}
+                      className="w-full resize-none rounded-lg bg-muted/40 px-2.5 py-1.5 text-[12px] outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-orange-500/30"
+                    />
+                  </div>
+                  {/* Update Details — buffered edits on a saved ticket */}
+                  {activeOrder && pendingCustomerChanges && (
+                    <Button
+                      className="col-span-2 h-8 gap-1.5 rounded-lg bg-emerald-600 text-[12px] font-bold text-white hover:bg-emerald-700"
+                      onClick={updateCustomerDetails}
+                      disabled={busy}
+                    >
+                      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                      Update Details
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* ── Order Items ── */}
             <div>
@@ -5402,6 +5893,117 @@ export function TerminalView({
         onSaved={handleGuestSaved}
       />
 
+      {/* ── WIDE pick-a-table popup (user request) — the collapsed left
+          column's table picker. Opens from the header "New ticket" (dine-in,
+          column collapsed), the right column's table chip and this ⋯ menu's
+          "Pick a table". Occupied tables load their ticket, a free table
+          transfers the loaded ticket or starts a new one. ── */}
+      <Dialog open={tablePickerOpen} onOpenChange={(v) => { setTablePickerOpen(v); if (!v) setTablePickerQuery('') }}>
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Armchair className="size-4 text-orange-500" /> Pick a table — {outlet?.name ?? 'Outlet'}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {activeOrder
+                ? `Tap an occupied table to open its ticket, or a free one to move the loaded ticket (${ticketTitle(activeOrder)}) there.`
+                : 'Tap a free table to start the new ticket, or an occupied one to open its running bill.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              value={tablePickerQuery}
+              onChange={(e) => setTablePickerQuery(e.target.value)}
+              placeholder="Find a table… (e.g. 12)"
+              aria-label="Find a table"
+              className="h-9 rounded-full border-transparent bg-muted/70 pl-9 text-[13px]"
+            />
+          </div>
+          {(() => {
+            const q = tablePickerQuery.trim()
+            const list = q
+              ? liveTables.filter((t) => String(t.number).includes(q))
+              : liveTables
+            if (list.length === 0) {
+              return (
+                <p className="py-10 text-center text-sm text-muted-foreground">
+                  {liveTables.length === 0 ? 'No tables at this outlet yet.' : 'No tables match that search.'}
+                </p>
+              )
+            }
+            return (
+              <div className="grid max-h-[56dvh] grid-cols-2 gap-2 overflow-y-auto p-1 sm:grid-cols-3 md:grid-cols-4">
+                {list.map((t) => {
+                  const occ = occupiedByTable.get(t.number)
+                  const isOccupied = !!occ && occ.length > 0
+                  const resv = todayBookedByTable.get(t.number)
+                  const isOoo = t.status === 'out_of_order'
+                  const status = tableStatusMeta(t)
+                  const newest = isOccupied && occ
+                    ? occ.reduce((a, b) => new Date(a.createdAt).getTime() >= new Date(b.createdAt).getTime() ? a : b)
+                    : null
+                  const isCurrent = activeOrder?.tableNumber === t.number || (!activeOrder && tableNumber === t.number)
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => pickTableFromPicker(t)}
+                      aria-label={`Table ${t.number}, ${status.label}${isOccupied ? `, ${fmt(occ!.reduce((s, o) => s + o.totalAmount, 0))}` : ''}`}
+                      className={cn(
+                        'flex min-h-[86px] flex-col rounded-xl border p-2.5 text-left transition-all hover:-translate-y-px hover:shadow-md',
+                        isCurrent && 'ring-2 ring-blue-500/60',
+                        isOccupied
+                          ? 'border-amber-300 bg-amber-50/60 hover:border-amber-400 dark:border-amber-800 dark:bg-amber-950/30'
+                          : isOoo
+                            ? 'border-rose-300 bg-rose-50/60 dark:border-rose-800 dark:bg-rose-950/30'
+                            : resv
+                              ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
+                              : t.status === 'dirty'
+                                ? 'border-border bg-muted/30 opacity-70'
+                                : 'border-border bg-card hover:border-blue-300 hover:bg-muted/40',
+                      )}
+                    >
+                      <span className="flex items-center justify-between gap-1">
+                        <span className="text-[13px] font-bold text-foreground">T{t.number}</span>
+                        <span className={cn('whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-tight', status.cls)}>
+                          {status.label}
+                        </span>
+                      </span>
+                      {isOccupied && occ ? (
+                        <span className="mt-1 block space-y-0.5">
+                          <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            <Users className="size-3 shrink-0" /> {occ[0]?.guestCount ?? '—'} pax{occ.length > 1 && <span className="opacity-70">· {occ.length} bills</span>}
+                          </span>
+                          <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <Timer className="size-3 shrink-0" />
+                            {newest ? elapsedMinutes(newest.createdAt) : 0}m · {fmt(occ.reduce((s, o) => s + o.totalAmount, 0))}
+                          </span>
+                        </span>
+                      ) : resv ? (
+                        <span className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                          <CalendarClock className="size-3 shrink-0" />
+                          <span className="truncate">
+                            {displayGuestNames ? resv.guestName : 'Booking'} · {resv.partySize}p ·{' '}
+                            {new Date(resv.reservedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+                          <Armchair className="size-3 shrink-0" /> {t.seats} seats
+                          {t.zone ? <span className="truncate">· {t.zone}</span> : null}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })()}
+          {displayFloorLegend && <StatusLegend className="pt-1" />}
+        </DialogContent>
+      </Dialog>
+
       {/* pre-order setup — the FIRST step of a new ticket (user request):
           DINE-IN opens with TWO tabs — "Dine-in Tables" (waiter + pax,
           opens on table pick — or STRAIGHT on the bookings tab via the
@@ -5692,7 +6294,6 @@ export function TerminalView({
         todayBookedByTable={todayBookedByTable}
         inHouseGuests={inHouseGuests}
         outletName={outlet?.name ?? 'Outlet'}
-        nowMs={nowMs}
         busy={busy}
         onUpdate={handleUpdateReservation}
         onUpdateStatus={handleUpdateReservationStatus}
@@ -5725,7 +6326,6 @@ export function TerminalView({
         tables={liveTables}
         reservations={todayAllReservations}
         inHouseGuests={inHouseGuests}
-        nowMs={nowMs}
         tab={allOrdersTab}
         onTabChange={setAllOrdersTab}
         onOpen={(o) => { loadTicket(o); setAllOrdersOpen(false) }}
@@ -6456,7 +7056,7 @@ function printReservationReport(
  *  presentational — mutations run in the terminal through usePosAction. */
 function ReservationDetailDialog({
   open, onOpenChange, reservation, tables, occupiedByTable, todayBookedByTable,
-  inHouseGuests, outletName, nowMs, busy,
+  inHouseGuests, outletName, busy,
   onUpdate, onUpdateStatus, onSeat, onViewBookings, onForceTake,
   onExpandToBanquet, onLinkStay, onUnlinkStay,
   onViewAllReservations, onOpenOrder, onPrintOrder, onPayOrder,
@@ -6469,7 +7069,6 @@ function ReservationDetailDialog({
   todayBookedByTable: Map<number, PosReservation>
   inHouseGuests: InHouseGuest[]
   outletName: string
-  nowMs: number
   busy: boolean
   onUpdate: (payload: ReservationUpdatePayload) => void
   onUpdateStatus: (reservationId: string, status: ReservationStatus) => void
@@ -6503,6 +7102,9 @@ function ReservationDetailDialog({
   const [banquetName, setBanquetName] = React.useState('')
   const [banquetVenue, setBanquetVenue] = React.useState('')
   const seededId = React.useRef<string | null>(null)
+  // PERF: dialog-internal clock — ticks only while OPEN (the countdown /
+  // force-take gate math below), so the main tree never re-renders for it
+  const nowMs = useNowMs(open)
 
   React.useEffect(() => {
     if (!open || !reservation) return
@@ -7062,7 +7664,7 @@ const ALL_RESV_CHIP: Record<string, string> = {
  * Out of Service (tables pulled from the floor — cleaning / maintenance).
  */
 function AllOrdersDialog({
-  open, onOpenChange, orders, tables, reservations, inHouseGuests, nowMs,
+  open, onOpenChange, orders, tables, reservations, inHouseGuests,
   tab, onTabChange, onOpen, onPrint, onPay, onPickTable, onPickReservation,
 }: {
   open: boolean
@@ -7071,7 +7673,6 @@ function AllOrdersDialog({
   tables: PosTable[]
   reservations: PosReservation[]
   inHouseGuests: InHouseGuest[]
-  nowMs: number
   /** the ACTIVE page (user request: "All Reservations" opens the dialog on
    *  the Reservation page) — fully controlled by the caller, which sets
    *  the landing tab on every open trigger, so no internal reset state */
@@ -7083,6 +7684,9 @@ function AllOrdersDialog({
   onPickTable: (tableNumber: number) => void
   onPickReservation?: (reservationId: string) => void
 }) {
+  // PERF: dialog-internal clock — ticks only while OPEN, so the main
+  // terminal tree never re-renders for the dialog's live countdowns
+  const nowMs = useNowMs(open)
   const sorted = [...orders].sort((a, b) =>
     new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   const combined = sorted.reduce((s, o) => s + o.totalAmount, 0)

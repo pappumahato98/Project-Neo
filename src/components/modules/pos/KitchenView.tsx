@@ -41,20 +41,25 @@ const STATION_BADGE_FALLBACK = 'bg-muted text-muted-foreground'
  *  tickets), then the cold line, grill, bar and bakery; unknowns after. */
 const STATION_FILTER_ORDER = ['hot_kitchen', 'cold_kitchen', 'grill', 'bar', 'bakery']
 
-export function KitchenView() {
+export function KitchenView({ active = true }: { active?: boolean }) {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
-  const { data, isLoading, isError, error, refetch } = useKitchenData(pid)
+  // PERF: the 45s/8s poll stops while the Kitchen page is hidden
+  // (PosModule keeps every page mounted); refetch on activation keeps
+  // the first look fresh
+  const { data, isLoading, isError, error, refetch } = useKitchenData(pid, active)
   const action = usePosAction(pid)
 
   const orders = React.useMemo(() => data?.orders ?? [], [data])
 
-  // tick every 30s so elapsed timers stay fresh without new data
+  // tick every 30s so elapsed timers stay fresh without new data —
+  // PERF: only while the page is visible
   const [, setTick] = React.useState(0)
   React.useEffect(() => {
+    if (!active) return
     const t = setInterval(() => setTick((x) => x + 1), 30000)
     return () => clearInterval(t)
-  }, [])
+  }, [active])
 
   // ── station filter (kitchen routing) — chips "All" + every station on
   //    today's tickets. Filtering hides NON-MATCHING ITEMS; the order cards

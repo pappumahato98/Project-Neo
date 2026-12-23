@@ -60,7 +60,7 @@ const PAYMENT_BADGE: Record<string, string> = {
 
 type ReasonKind = 'void' | 'refund' | 'cancel' | 'resettle'
 
-export function OrdersView({ serverName }: { serverName?: string }) {
+export function OrdersView({ serverName, active = true }: { serverName?: string; active?: boolean }) {
   const { activeProperty } = usePropertyStore()
   const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
@@ -77,8 +77,10 @@ export function OrdersView({ serverName }: { serverName?: string }) {
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)
   const [payOpen, setPayOpen] = React.useState(false)
 
-  const { data, isLoading, isError, error, refetch } = useOrdersData(pid, { range, outletId, status, payment })
-  const terminal = useTerminalData(pid)
+  // PERF: both polls stop while the Orders page is hidden; the active
+  // flip refetches so the first look after a tab hop is fresh
+  const { data, isLoading, isError, error, refetch } = useOrdersData(pid, { range, outletId, status, payment }, active)
+  const terminal = useTerminalData(pid, active)
   const action = usePosAction(pid)
   const orders = data?.orders ?? []
   const outlets = terminal.data?.outlets ?? []

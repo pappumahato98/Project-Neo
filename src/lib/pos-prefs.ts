@@ -13,6 +13,10 @@
  *    classic occupancy card grid) or 'map' (the visual floor-plan canvas)
  *  · menuCategoriesHidden — collapse the Menu List category rail (the
  *    hamburger in front of the search box toggles it)
+ *  · tableColumnHidden — collapse the POS terminal's LEFT column (Table /
+ *    Customer Info) so the Menu List + Order Details get the full width —
+ *    the hamburger in front of the menu search box toggles it; a wide
+ *    "pick a table" popup covers table selection while collapsed
  *
  * These are device-local by design: they describe how THIS user likes the
  * terminal to behave on THIS machine (a shared front-desk PC vs a tablet).
@@ -34,6 +38,9 @@ export interface PosUserPrefs {
   tableView: PosTableView
   /** Menu List — hide the category rail/chips (hamburger toggle) */
   menuCategoriesHidden: boolean
+  /** Terminal — hide the left Table/Customer column (full-width ordering;
+   * the wide table picker popup + right-column guest details cover it) */
+  tableColumnHidden: boolean
 }
 
 const DEFAULTS: PosUserPrefs = {
@@ -42,6 +49,7 @@ const DEFAULTS: PosUserPrefs = {
   iconStyle: 'auto',
   tableView: 'cards',
   menuCategoriesHidden: false,
+  tableColumnHidden: false,
 }
 
 const key = (userId: string) => `meridian-pos-prefs:${userId}`
@@ -61,6 +69,8 @@ export function getPosPrefs(userId?: string | null): PosUserPrefs {
       tableView: parsed.tableView === 'map' ? 'map' : 'cards',
       menuCategoriesHidden:
         typeof parsed.menuCategoriesHidden === 'boolean' ? parsed.menuCategoriesHidden : false,
+      tableColumnHidden:
+        typeof parsed.tableColumnHidden === 'boolean' ? parsed.tableColumnHidden : false,
     }
   } catch {
     return { ...DEFAULTS }

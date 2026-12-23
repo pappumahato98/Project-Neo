@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { toast } from 'sonner'
@@ -501,7 +501,7 @@ function NewOrderDialog({
 }
 
 // ─── Main RoomServiceView ────────────────────────────────────────────
-export default function RoomServiceView({ serverName }: { serverName?: string }) {
+export default function RoomServiceView({ serverName, active = true }: { serverName?: string; active?: boolean }) {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
@@ -509,7 +509,7 @@ export default function RoomServiceView({ serverName }: { serverName?: string })
     queryKey: ['pos-guests', pid],
     queryFn: () => apiFetch<{ guests: Array<{ id: string; firstName: string; lastName: string; phone: string | null; reservations: Array<{ id: string; room: { number: string } | null; status: string }> }> }>('/api/guests'),
     refetchInterval: 120000,
-    enabled: !!pid,
+    enabled: !!pid && active,
   })
 
   const inHouseGuests: InHouseGuest[] = useMemo(() => {
@@ -538,9 +538,15 @@ export default function RoomServiceView({ serverName }: { serverName?: string })
   const rsQuery = useQuery({
     queryKey: ['pos', pid, 'room-service'],
     queryFn: () => apiFetch<{ orders: RsApiOrder[] }>('/api/pos?view=room-service'),
-    enabled: !!pid,
+    // PERF: the 30s poll stops while the Room Service page is hidden;
+    // refetch on activation keeps the first look fresh
+    enabled: !!pid && active,
     refetchInterval: 30000,
   })
+  useEffect(() => {
+    if (active) void rsQuery.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   // outlets for the New Order dialog — same cache key / endpoint the
   // terminal view uses, so it shares the entry already in the query cache

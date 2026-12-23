@@ -1168,14 +1168,48 @@ function readSnapshot<T>(key: string): Snapshot<T> | null {
 
 function writeSnapshot<T>(key: string, data: T): void {
   if (typeof window === 'undefined') return
+  // PERF: throttle per-key — the terminal payload is hundreds of KB and
+  // stringifying it on EVERY data change (each punch, each realtime push,
+  // each 45s poll) stalled the main thread during service. One trailing
+  // write per key per 20s is plenty for a crash-recovery snapshot.
+  const scoped = scopedSnapshotKey(key)
+  const last = snapshotWriteAt.get(scoped) ?? 0
+  const now = Date.now()
+  if (now - last < 20_000) {
+    if (!snapshotWriteTimers.has(scoped)) {
+      const delay = 20_000 - (now - last)
+      const t = window.setTimeout(() => {
+        snapshotWriteTimers.delete(scoped)
+        // re-run with the LATEST data captured at call time
+        const pending = snapshotPending.get(scoped)
+        if (pending) {
+          snapshotWriteAt.set(scoped, Date.now())
+          snapshotPending.delete(scoped)
+          try {
+            window.localStorage.setItem(scoped, JSON.stringify({ at: Date.now(), data: pending }))
+          } catch {
+            // quota exceeded / private mode — snapshot is best-effort only
+          }
+        }
+      }, delay)
+      snapshotWriteTimers.set(scoped, t)
+    }
+    snapshotPending.set(scoped, data)
+    return
+  }
+  snapshotWriteAt.set(scoped, now)
   try {
-    window.localStorage.setItem(scopedSnapshotKey(key), JSON.stringify({ at: Date.now(), data } satisfies Snapshot<T>))
+    window.localStorage.setItem(scoped, JSON.stringify({ at: now, data } satisfies Snapshot<T>))
   } catch {
     // quota exceeded / private mode — snapshot is best-effort only
   }
 }
 
-export function useTerminalData(pid: string | undefined) {
+const snapshotWriteAt = new Map<string, number>()
+const snapshotWriteTimers = new Map<string, number>()
+const snapshotPending = new Map<string, unknown>()
+
+export function useTerminalData(pid: string | undefined, active = true) {
   const snapshot = React.useMemo(
     () => (pid ? readSnapshot<TerminalData>(`neopos:snap:${pid}:terminal`) : null),
     [pid],
@@ -1184,7 +1218,7 @@ export function useTerminalData(pid: string | undefined) {
   const query = useQuery({
     queryKey: ['pos', pid, 'terminal'],
     queryFn: () => apiFetch<TerminalData>('/api/pos?view=terminal'),
-    enabled: !!pid,
+    enabled: !!pid && active,
     // PERF: with the realtime service up, `pos:changed` pushes keep the
     // terminal fresh — the fixed 15s poll fought those pushes and stacked
     // refetches. Falls back to a fast 8s poll when realtime is down.
@@ -1197,32 +1231,55 @@ export function useTerminalData(pid: string | undefined) {
   })
 
   React.useEffect(() => {
+    // PERF: refetch when this (secondary) observer's view becomes active —
+    // hidden views stop polling; the first look after a tab hop is fresh
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+
+  React.useEffect(() => {
     if (query.data && pid) writeSnapshot(`neopos:snap:${pid}:terminal`, query.data)
   }, [query.data, pid])
 
   return query
 }
 
-export function useKitchenData(pid: string | undefined) {
-  return useQuery({
+export function useKitchenData(pid: string | undefined, active = true) {
+  const query = useQuery({
     queryKey: ['pos', pid, 'kitchen'],
     queryFn: () => apiFetch<{ orders: PosOrder[] }>('/api/pos?view=kitchen'),
-    enabled: !!pid,
-    refetchInterval: 8000,
+    enabled: !!pid && active,
+    // PERF: adaptive like the terminal hook — with realtime up the
+    // `pos:changed` pushes keep the kitchen fresh (45s safety net);
+    // the old fixed 8s poll ran forever even with the socket connected.
+    // `active` gates the whole poll while the Kitchen tab is hidden.
+    refetchInterval: () => (useRealtimeStore.getState().available ? 45000 : 8000),
   })
+  React.useEffect(() => {
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+  return query
 }
 
 export function useOrdersData(
   pid: string | undefined,
   filters: { range: string; outletId: string; status: string; payment: string },
+  active = true,
 ) {
   const params = new URLSearchParams({ view: 'orders', ...filters })
-  return useQuery({
+  const query = useQuery({
     queryKey: ['pos', pid, 'orders', filters],
     queryFn: () => apiFetch<{ orders: PosOrder[] }>(`/api/pos?${params.toString()}`),
-    enabled: !!pid,
+    enabled: !!pid && active,
+    // PERF: the poll runs only while the Orders tab is visible
     refetchInterval: 30000,
   })
+  React.useEffect(() => {
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+  return query
 }
 
 export interface PaymentFilters {
@@ -1233,7 +1290,7 @@ export interface PaymentFilters {
   q: string
 }
 
-export function usePaymentsData(pid: string | undefined, filters: PaymentFilters) {
+export function usePaymentsData(pid: string | undefined, filters: PaymentFilters, active = true) {
   const params = new URLSearchParams({
     view: 'payments',
     range: filters.range,
@@ -1242,40 +1299,57 @@ export function usePaymentsData(pid: string | undefined, filters: PaymentFilters
     status: filters.status,
     q: filters.q,
   })
-  return useQuery({
+  const query = useQuery({
     queryKey: ['pos', pid, 'payments', filters],
     queryFn: () => apiFetch<PaymentsLedgerData>(`/api/pos?${params.toString()}`),
-    enabled: !!pid,
+    enabled: !!pid && active,
+    // PERF: the poll runs only while a Payments/Settlement tab is visible
     refetchInterval: 30000,
   })
+  React.useEffect(() => {
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+  return query
 }
 
 /** Settled bills for the Settlement tab (reprint / unsettle / resettle). */
-export function useBillsData(pid: string | undefined, range: 'today' | '7d' | '30d' | 'all', q: string) {
+export function useBillsData(pid: string | undefined, range: 'today' | '7d' | '30d' | 'all', q: string, active = true) {
   const params = new URLSearchParams({ view: 'bills', range, q })
-  return useQuery({
+  const query = useQuery({
     queryKey: ['pos', pid, 'bills', range, q],
     queryFn: () => apiFetch<{ bills: PosOrder[] }>(`/api/pos?${params.toString()}`),
-    enabled: !!pid,
+    enabled: !!pid && active,
+    // PERF: the poll runs only while the Settlement tab is visible
     refetchInterval: 30000,
   })
+  React.useEffect(() => {
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+  return query
 }
 
 /** Ticket Analyzer — timing and server performance for live + recent tickets. */
-export function useAnalyzerData(pid: string | undefined, range: 'today' | '7d' = 'today') {
-  return useQuery({
+export function useAnalyzerData(pid: string | undefined, range: 'today' | '7d' = 'today', active = true) {
+  const query = useQuery({
     queryKey: ['pos', pid, 'analyzer', range],
     queryFn: () => apiFetch<AnalyzerData>(`/api/pos?view=analyzer&range=${range}`),
-    enabled: !!pid,
+    enabled: !!pid && active,
     refetchInterval: 30000,
   })
+  React.useEffect(() => {
+    if (active) query.refetch()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
+  return query
 }
 
-export function useDailySales(pid: string | undefined, date: string) {
+export function useDailySales(pid: string | undefined, date: string, active = true) {
   return useQuery({
     queryKey: ['pos', pid, 'daily-sales', date],
     queryFn: () => apiFetch<DailySalesData>(`/api/pos/daily-sales?date=${date}`),
-    enabled: !!pid,
+    enabled: !!pid && active,
   })
 }
 

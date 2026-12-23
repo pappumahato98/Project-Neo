@@ -232,27 +232,56 @@
    (inside the arriving window) and stays lit once the time is due — the
    cashier cannot miss the upcoming commitment. Soft violet glow pulsing
    on the card border; respects reduced-motion. */
+/* PERF (user report: terminal lag on busy nights): these blinks used to
+   animate box-shadow on the WHOLE table card — box-shadow forces a
+   repaint every frame and, with many booked cards blinking during
+   service, that was constant paint load on weak POS tablets. The glow
+   now lives on an absolutely-positioned ::after overlay whose OPACITY
+   animates (GPU-composited, zero repaint). Same look, ~zero paint cost. */
 @keyframes resv-arriving {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
-  50% { box-shadow: 0 0 14px 3px rgba(139, 92, 246, 0.65); }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 .resv-arriving {
+  position: relative;
+  isolation: isolate;
+}
+.resv-arriving::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 0 14px 3px rgba(139, 92, 246, 0.65);
   animation: resv-arriving 1.6s ease-in-out infinite;
+  pointer-events: none;
 }
 /* OVERDUE commitment (user request): the booked slot's fixed time has
    arrived and the guest is NOT seated — the card escalates to a
    stronger RED alert blink so staff chase the booking. Reduced-motion
    safe. */
 @keyframes resv-overdue {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0); border-color: rgba(244, 63, 94, 0.45); }
-  50% { box-shadow: 0 0 16px 4px rgba(244, 63, 94, 0.75); border-color: rgba(244, 63, 94, 0.95); }
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 .resv-overdue {
+  position: relative;
+  isolation: isolate;
+}
+.resv-overdue::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 0 16px 4px rgba(244, 63, 94, 0.75);
+  border: 1px solid rgba(244, 63, 94, 0.9);
   animation: resv-overdue 1s ease-in-out infinite;
+  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .resv-arriving { animation: none; }
-  .resv-overdue { animation: none; }
+  .resv-arriving, .resv-overdue { animation: none; }
+  .resv-arriving::after, .resv-overdue::after { animation: none; opacity: 1; }
 }
 
 /* ─── Form-field invalid shake (user request) ───

@@ -132,10 +132,12 @@ function fmtDuration(min: number): string {
   return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`
 }
 
-export function ReportsView() {
+export function ReportsView({ active = true }: { active?: boolean }) {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
-  const terminal = useTerminalData(pid)
+  // PERF: the terminal observer stops polling while the Reports page is
+  // hidden (PosModule keeps every page mounted) and refetches on activation
+  const terminal = useTerminalData(pid, active)
 
   // Overview Dashboard is the landing report (user request — richer POS
   // reports); its natural window is the last 7 days, so that's the default
@@ -443,11 +445,11 @@ export function ReportsView() {
       {/* ── content ── */}
       {typeId === 'daily' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <DailyPanel pid={pid} />
+          <DailyPanel pid={pid} active={active} />
         </div>
       ) : typeId === 'analyzer' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <AnalyzerPanel pid={pid} range={from === to ? 'today' : '7d'} rangeLabel={from === to ? 'today' : `last 7 days (${from} → ${to})`} />
+          <AnalyzerPanel pid={pid} range={from === to ? 'today' : '7d'} rangeLabel={from === to ? 'today' : `last 7 days (${from} → ${to})`} active={active} />
         </div>
       ) : typeId === 'overview' ? (
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
@@ -733,9 +735,9 @@ function LogWastageForm({
 
 // ─── Daily Summary (ported from SalesReportView) ──────────────────
 
-function DailyPanel({ pid }: { pid: string | undefined }) {
+function DailyPanel({ pid, active = true }: { pid: string | undefined; active?: boolean }) {
   const [date, setDate] = React.useState(todayStr())
-  const { data, isLoading, isError, error, refetch } = useDailySales(pid, date)
+  const { data, isLoading, isError, error, refetch } = useDailySales(pid, date, active)
 
   function exportReport() {
     if (!data) return
@@ -950,8 +952,8 @@ function DailyPanel({ pid }: { pid: string | undefined }) {
 
 // ─── Ticket Analyzer ──────────────────────────────────────────────
 
-function AnalyzerPanel({ pid, range, rangeLabel }: { pid: string | undefined; range: 'today' | '7d'; rangeLabel: string }) {
-  const { data, isLoading, isError, error, refetch } = useAnalyzerData(pid, range)
+function AnalyzerPanel({ pid, range, rangeLabel, active = true }: { pid: string | undefined; range: 'today' | '7d'; rangeLabel: string; active?: boolean }) {
+  const { data, isLoading, isError, error, refetch } = useAnalyzerData(pid, range, active)
 
   // ③ Error State — analyzer failed to load
   if (isError) {

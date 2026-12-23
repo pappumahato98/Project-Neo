@@ -201,7 +201,9 @@ export function usePosData(section: string = 'all') {
     // single-service deployments like Render) poll every 8s so the floor
     // plan / order panel / kitchen display stay near-live.
     refetchInterval: realtimeAvailable ? 30000 : 8000,
-    refetchOnWindowFocus: true,
+    // PERF: no window-focus refetch override — realtime pushes + the poll
+    // keep the data fresh; the old override stacked fetches on every
+    // window switch
     enabled: !!pid,
   })
 }

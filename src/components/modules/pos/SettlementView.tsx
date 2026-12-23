@@ -55,17 +55,19 @@ function isToday(iso: string | null | undefined): boolean {
 
 type InnerTab = 'pending' | 'bills'
 
-export function SettlementView({ serverName }: { serverName?: string }) {
+export function SettlementView({ serverName, active = true }: { serverName?: string; active?: boolean }) {
   const { activeProperty } = usePropertyStore()
   const { navigateTo } = useNavigationStore()
   const pid = activeProperty?.id
   const action = usePosAction(pid)
 
-  const terminal = useTerminalData(pid)
-  const todayBillsQ = useBillsData(pid, 'today', '')
+  // PERF: all three polls stop while the Settlement page is hidden
+  // (PosModule keeps every page mounted); the active flip refetches
+  const terminal = useTerminalData(pid, active)
+  const todayBillsQ = useBillsData(pid, 'today', '', active)
   const kpiPaymentsQ = usePaymentsData(pid, {
     range: 'today', method: 'all', outletId: 'all', status: 'all', q: '',
-  })
+  }, active)
 
   const [innerTab, setInnerTab] = React.useState<InnerTab>('pending')
 
@@ -77,7 +79,7 @@ export function SettlementView({ serverName }: { serverName?: string }) {
     const t = window.setTimeout(() => setBillsQ(qInput), 350)
     return () => window.clearTimeout(t)
   }, [qInput])
-  const billsQry = useBillsData(pid, billsRange, billsQ)
+  const billsQry = useBillsData(pid, billsRange, billsQ, active)
 
   // ── dialogs ──
   const [payOrder, setPayOrder] = React.useState<PosOrder | null>(null)

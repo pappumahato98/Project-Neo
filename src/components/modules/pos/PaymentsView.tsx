@@ -56,7 +56,7 @@ const RANGES: { id: PaymentFilters['range']; label: string }[] = [
   { id: 'all', label: 'All' },
 ]
 
-export function PaymentsView() {
+export function PaymentsView({ active = true }: { active?: boolean }) {
   const { activeProperty } = usePropertyStore()
   const pid = activeProperty?.id
   const action = usePosAction(pid)
@@ -73,7 +73,9 @@ export function PaymentsView() {
     return () => window.clearTimeout(t)
   }, [qInput])
 
-  const { data, isLoading } = usePaymentsData(pid, filters)
+  // PERF: the poll stops while the Payments page is hidden; the active
+  // flip refetches so the first look after a tab hop is fresh
+  const { data, isLoading } = usePaymentsData(pid, filters, active)
   const payments = data?.payments ?? []
   const outlets = data?.outlets ?? []
   const totals = data?.totals
