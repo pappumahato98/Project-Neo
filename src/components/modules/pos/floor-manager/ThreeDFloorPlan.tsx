@@ -244,6 +244,51 @@ export function ThreeDFloorPlan({
     el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2)
   }, [floorId, dz, w, h])
 
+  // ── drag-to-pan (user request: "mouse drag moving are not working in
+  //    floor plan map") — a mouse drag on the 3D scroller pans the map:
+  //    pointerdown arms the pan, the first 4px of movement captures the
+  //    pointer and the scroller follows the cursor. Edit-mode tables claim
+  //    the pointer themselves (stopPropagation in beginDrag), so their
+  //    drag-to-move stays intact; live-mode table taps still click because
+  //    capture is only taken for real drags. Touch keeps native scrolling. ──
+  const panRef = React.useRef<{
+    id: number; startX: number; startY: number; scrollLeft: number; scrollTop: number; captured: boolean
+  } | null>(null)
+  const [panning, setPanning] = React.useState(false)
+  function onScrollerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return
+    if (e.target instanceof Element && e.target.closest('[data-table-node]') && editing) return
+    const sc = e.currentTarget
+    if (sc.scrollWidth - sc.clientWidth < 2 && sc.scrollHeight - sc.clientHeight < 2) return
+    panRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: sc.scrollLeft,
+      scrollTop: sc.scrollTop,
+      captured: false,
+    }
+  }
+  function onScrollerPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const pan = panRef.current
+    if (!pan || pan.id !== e.pointerId) return
+    if (!pan.captured) {
+      if (Math.abs(e.clientX - pan.startX) + Math.abs(e.clientY - pan.startY) < 4) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      pan.captured = true
+      setPanning(true)
+    }
+    const sc = e.currentTarget
+    sc.scrollLeft = pan.scrollLeft - (e.clientX - pan.startX)
+    sc.scrollTop = pan.scrollTop - (e.clientY - pan.startY)
+  }
+  function endPan(e: React.PointerEvent) {
+    const pan = panRef.current
+    if (!pan || pan.id !== e.pointerId) return
+    panRef.current = null
+    if (pan.captured) setPanning(false)
+  }
+
   // ── edit mode + selection ──
   const [editing, setEditing] = React.useState(false)
   const [editSelId, setEditSelId] = React.useState<string | null>(null)
@@ -629,8 +674,16 @@ export function ThreeDFloorPlan({
           w×h×zoom box would clip the front of the room. */}
       <div
         ref={scrollerRef}
-        className="min-h-0 w-full flex-1 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border"
+        className={cn(
+          'min-h-0 w-full flex-1 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border',
+          // drag-to-pan affordance — the map reads as draggable
+          panning ? 'cursor-grabbing' : !editing && 'cursor-grab',
+        )}
         style={{ display: 'grid', placeContent: 'safe center' }}
+        onPointerDown={onScrollerPointerDown}
+        onPointerMove={onScrollerPointerMove}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
       >
         <div
           className="relative"

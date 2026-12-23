@@ -1257,21 +1257,15 @@ export function TerminalView({
     lastSignal.current = newTicketSignal
     resetTicket()
     toast.success('New ticket started')
-    // a fresh take-away OR room-service ticket opens the pre-order setup
-    // popup FIRST (user request) — take-away → delivery person + customer
-    // details; room service → room/guest + assigned waiter (same one-popup
-    // logic as take-away) — before the items go in
-    const t = usePosTerminalStore.getState().orderType
-    if (t === 'take_away' || t === 'room_service') {
-      setPreSetup(t)
-    } else if (t === 'dine_in' && tableColHidden) {
-      // collapsed left column (user request): the header New Ticket opens
-      // the WIDE pick-a-table popup so ordering space stays maximised
-      setTablePickerQuery('')
-      setTablePickerOpen(true)
-    }
+    // the WIDE pick-a-table popup opens for EVERY order type (user
+    // request): dine-in picks a table, room service picks a room (or
+    // opens its running bill), take-away picks a running ticket or
+    // starts a fresh counter number. The type's follow-up (pre-order
+    // setup popup) opens behind the pick.
+    setTablePickerQuery('')
+    setTablePickerOpen(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [newTicketSignal, tableColHidden])
+  }, [newTicketSignal])
 
   // reset when data reloads and the active order closed
   React.useEffect(() => {
@@ -1691,6 +1685,31 @@ export function TerminalView({
     // pre-order setup popup) runs and the picker closes behind it
     setTablePickerOpen(false)
     selectTable(t.number)
+  }
+
+  /** Wide popup room pick (user request: the wide pop-up serves room
+   *  service too) — a room with a running room-service ticket opens THAT
+   *  bill; a free room starts the new ticket with the guest's details
+   *  auto-filled (the pre-order setup popup follows for the waiter). */
+  function pickRoomFromPicker(g: InHouseGuest) {
+    const existing = roomServiceByReservation.get(g.reservationId)
+    if (existing) {
+      loadTicket(existing)
+      setTablePickerOpen(false)
+      toast.info(`Room ${g.roomNumber} — opened existing ticket`)
+      return
+    }
+    setTablePickerOpen(false)
+    selectGuestForRoomService(g)
+  }
+
+  /** Wide popup take-away pick — a running ticket opens its bill; the
+   *  "new take-away ticket" card hands off to the pre-order setup popup
+   *  (delivery person + customer details). */
+  function pickTakeawayFromPicker(o: PosOrder) {
+    loadTicket(o)
+    setTablePickerOpen(false)
+    toast.info(`Take-away ${o.billNo ?? o.guestName ?? ''} — opened ticket`)
   }
 
   /** Room/guest pick core — shared by the Customer Info tab's Room/Guest
@@ -4885,10 +4904,18 @@ export function TerminalView({
         )}
 
         {/* ── CENTER COLUMN · MENU LIST (the order-line tabs live in the
-            toolbar row below the app header now) ── */}
+            toolbar row below the app header now) ──
+            max-h below lg (user request: "always visible 'all item or menu
+            category' when content scroll of menu list column"): the card is
+            capped at ~3/4 of the viewport so the ITEM GRID scrolls
+            INTERNALLY — the search row + the All-Items / category chips
+            stay pinned at the card top while the content scrolls under
+            them. At lg+ the three-column workspace already fixes the card
+            to the row height, so the cap only applies to the stacked
+            (mobile / tablet) layout. ── */}
         <section
           aria-label="Menu list"
-          className="flex min-h-0 flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:flex-1"
+          className="flex min-h-0 max-h-[75dvh] flex-col overflow-hidden rounded-2xl bg-card shadow-sm lg:flex-1 lg:max-h-none"
         >
             <div className="flex items-center gap-2 px-4 py-3">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">Menu List</h3>
@@ -5661,64 +5688,66 @@ export function TerminalView({
                       </span>
                     </div>
                   )}
-                  {/* Discount — ONE row (user request): the "discount by Rs"
-                      and "discount by percent" boxes sit IN FRONT of the
-                      ✕-Discount label on the SAME line, with the value on
-                      the right (the row wraps gracefully on narrow
-                      screens). The red-circle ✕ before the label clears a
-                      staged or saved discount; there is NO Apply button —
-                      the amount lands on the ticket with Punch Order /
-                      Update Order. Editing either box derives the other
-                      from the live subtotal. */}
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-0.5">
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="flex min-w-0 items-center gap-1" title="Discount by amount (Rs)">
-                        <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
-                        <input
-                          type="number"
-                          min={0}
-                          inputMode="decimal"
-                          value={discountAmt || ''}
-                          onChange={(e) => changeDiscountAmt(Number(e.target.value) || 0)}
-                          placeholder="0"
-                          aria-label="Discount amount"
-                          aria-invalid={discountAmtError ? true : undefined}
-                          aria-describedby={discountAmtError ? 'pos-discount-amt-error' : undefined}
-                          className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
-                        />
-                      </span>
-                      <span className="flex min-w-0 items-center gap-1" title="Discount by percent">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          inputMode="decimal"
-                          value={discountPct || ''}
-                          onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
-                          placeholder="0"
-                          aria-label="Discount percent"
-                          aria-invalid={discountPctError ? true : undefined}
-                          aria-describedby={discountPctError ? 'pos-discount-pct-error' : undefined}
-                          className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
-                        />
-                        <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
-                      </span>
-                      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                        <button
-                          type="button"
-                          onClick={clearDiscount}
-                          disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
-                          aria-label="Clear discount"
-                          title="Clear discount"
-                          className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 transition-colors hover:bg-red-200 disabled:opacity-40 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-900/50"
-                        >
-                          <X className="size-3" strokeWidth={2.5} />
-                        </button>
-                        <span className="truncate">Discount</span>
-                      </span>
+                  {/* Discount — ONE row (user request, re-confirmed): the
+                      "Discount by amount (Rs)" box FIRST, the "Discount by
+                      percent (%)" box SECOND, and the "✕ Discount" element
+                      AFTER BOTH — the clear-✕ + label + applied value read
+                      as one cluster trailing the two inputs. There is NO
+                      Apply button — the amount lands on the ticket with
+                      Punch Order / Update Order. Editing either box derives
+                      the other from the live subtotal. */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-0.5">
+                    <span className="flex min-w-0 items-center gap-1" title="Discount by amount (Rs)">
+                      <span className="text-[10px] font-bold uppercase text-muted-foreground">Rs</span>
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="decimal"
+                        value={discountAmt || ''}
+                        onChange={(e) => changeDiscountAmt(Number(e.target.value) || 0)}
+                        placeholder="0"
+                        aria-label="Discount amount"
+                        aria-invalid={discountAmtError ? true : undefined}
+                        aria-describedby={discountAmtError ? 'pos-discount-amt-error' : undefined}
+                        className="w-14 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20 sm:w-16"
+                      />
                     </span>
-                    <span className={cn('shrink-0 font-semibold', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
-                      {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
+                    <span className="flex min-w-0 items-center gap-1" title="Discount by percent">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        inputMode="decimal"
+                        value={discountPct || ''}
+                        onChange={(e) => changeDiscountPct(Number(e.target.value) || 0)}
+                        placeholder="0"
+                        aria-label="Discount percent"
+                        aria-invalid={discountPctError ? true : undefined}
+                        aria-describedby={discountPctError ? 'pos-discount-pct-error' : undefined}
+                        className="w-11 min-w-0 rounded-md border border-border bg-card px-1 py-0.5 text-center text-[11px] font-semibold tabular-nums text-foreground focus-visible:border-blue-500/40 focus-visible:ring-blue-500/20"
+                      />
+                      <span className="text-[10px] font-bold uppercase text-muted-foreground">%</span>
+                    </span>
+                    {/* the "✕ Discount" element — AFTER the two boxes: the
+                        clear-✕ removes a staged or saved discount, the
+                        label names the row, the value rides INLINE (not
+                        pushed to the far edge) so the cluster reads as one
+                        applied-discount chip trailing the inputs */}
+                    <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                      <button
+                        type="button"
+                        onClick={clearDiscount}
+                        disabled={busy || (discountAmt <= 0 && (activeOrder?.discountAmount ?? 0) <= 0)}
+                        aria-label="Clear discount"
+                        title="Clear discount"
+                        className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 transition-colors hover:bg-red-200 disabled:opacity-40 dark:bg-red-950/50 dark:text-red-400 dark:hover:bg-red-900/50"
+                      >
+                        <X className="size-3" strokeWidth={2.5} />
+                      </button>
+                      <span className="shrink-0">Discount</span>
+                      <span className={cn('shrink-0 font-semibold tabular-nums', shownDiscount > 0 ? 'text-rose-600' : 'text-foreground')}>
+                        {shownDiscount > 0 ? `−${fmt(shownDiscount)}` : fmt(0)}
+                      </span>
                     </span>
                     {pendingDiscount && (
                       <span className="w-full shrink-0 text-[9.5px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-400" title="The discount lands on the ticket with the next send">
@@ -5976,21 +6005,35 @@ export function TerminalView({
         </DialogContent>
       </Dialog>
 
-      {/* ── WIDE pick-a-table popup (user request) — the collapsed left
-          column's table picker. Opens from the header "New ticket" (dine-in,
-          column collapsed), the right column's table chip and this ⋯ menu's
-          "Pick a table". Occupied tables load their ticket, a free table
-          transfers the loaded ticket or starts a new one. ── */}
+      {/* ── WIDE pick-a-table popup (user request) — the terminal's big
+          pick surface, opened by the header "New ticket" for EVERY order
+          type (user request: dine-in, room service AND take-away): dine-in
+          picks a table (occupied → open its bill, free → new ticket /
+          transfer the loaded one), room service picks a ROOM from the
+          in-house guests (running room-service bill → open it, free room
+          → new ticket with the guest's details), take-away lists the
+          running tickets plus a "new take-away ticket" card. The outlet
+          chips + search work for every type. ── */}
       <Dialog open={tablePickerOpen} onOpenChange={(v) => { setTablePickerOpen(v); if (!v) setTablePickerQuery('') }}>
         <DialogContent className="sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Armchair className="size-4 text-orange-500" /> Pick a table — {outlet?.name ?? 'Outlet'}
+              {orderType === 'room_service' ? (
+                <><BedDouble className="size-4 text-violet-500" /> Pick a room — Room Service</>
+              ) : orderType === 'take_away' ? (
+                <><ShoppingBag className="size-4 text-amber-500" /> Take-away tickets</>
+              ) : (
+                <><Armchair className="size-4 text-orange-500" /> Pick a table — {outlet?.name ?? 'Outlet'}</>
+              )}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {activeOrder
-                ? `Tap an occupied table to open its ticket, or a free one to move the loaded ticket (${ticketTitle(activeOrder)}) there.`
-                : 'Tap a free table to start the new ticket, or an occupied one to open its running bill.'}
+              {orderType === 'room_service'
+                ? 'Tap a room to start the room-service ticket with its in-house guest, or open that room\'s running bill.'
+                : orderType === 'take_away'
+                  ? 'Tap a running take-away ticket to open its bill, or start a new one (delivery person + customer details follow).'
+                  : activeOrder
+                    ? `Tap an occupied table to open its ticket, or a free one to move the loaded ticket (${ticketTitle(activeOrder)}) there.`
+                    : 'Tap a free table to start the new ticket, or an occupied one to open its running bill.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -6036,13 +6079,138 @@ export function TerminalView({
             <Input
               value={tablePickerQuery}
               onChange={(e) => setTablePickerQuery(e.target.value)}
-              placeholder="Find a table… (e.g. 12)"
-              aria-label="Find a table"
+              placeholder={
+                orderType === 'room_service'
+                  ? 'Find a room or guest… (e.g. 101)'
+                  : orderType === 'take_away'
+                    ? 'Find a take-away ticket…'
+                    : 'Find a table… (e.g. 12)'
+              }
+              aria-label={
+                orderType === 'room_service' ? 'Find a room or guest'
+                  : orderType === 'take_away' ? 'Find a take-away ticket'
+                    : 'Find a table'
+              }
               className="h-9 rounded-full border-transparent bg-muted/70 pl-9 text-[13px]"
             />
           </div>
-          {(() => {
-            const q = tablePickerQuery.trim()
+
+          {/* ROOM SERVICE — the in-house rooms grid: running room-service
+              bills read as occupied (violet) cards, free rooms start the
+              ticket with the guest's details auto-filled. */}
+          {orderType === 'room_service' ? (
+            (() => {
+              const q = tablePickerQuery.trim().toLowerCase()
+              const rooms = q
+                ? inHouseGuests.filter((g) =>
+                    g.roomNumber.toLowerCase().includes(q) ||
+                    g.guestName.toLowerCase().includes(q))
+                : inHouseGuests
+              if (rooms.length === 0) {
+                return (
+                  <p className="py-10 text-center text-sm text-muted-foreground">
+                    {inHouseGuests.length === 0
+                      ? 'No in-house guests right now — room service needs a checked-in room.'
+                      : 'No rooms match that search.'}
+                  </p>
+                )
+              }
+              return (
+                <div className="grid max-h-[56dvh] grid-cols-2 gap-2 overflow-y-auto p-1 sm:grid-cols-3 md:grid-cols-4">
+                  {rooms.map((g) => {
+                    const running = roomServiceByReservation.get(g.reservationId)
+                    const isCurrent = activeOrder?.reservationId === g.reservationId
+                    return (
+                      <button
+                        key={g.reservationId}
+                        type="button"
+                        onClick={() => pickRoomFromPicker(g)}
+                        aria-label={`Room ${g.roomNumber}, ${g.guestName}${running ? `, running bill ${fmt(running.totalAmount)}` : ', free'}`}
+                        className={cn(
+                          'flex min-h-[86px] flex-col rounded-xl border p-2.5 text-left transition-all hover:-translate-y-px hover:shadow-md',
+                          isCurrent && 'ring-2 ring-violet-500/60',
+                          running
+                            ? 'border-violet-300 bg-violet-50/60 hover:border-violet-400 dark:border-violet-800 dark:bg-violet-950/30'
+                            : 'border-border bg-card hover:border-violet-300 hover:bg-muted/40',
+                        )}
+                      >
+                        <span className="flex items-center justify-between gap-1">
+                          <span className="text-[13px] font-bold text-foreground">Room {g.roomNumber}</span>
+                          <span
+                            className={cn(
+                              'whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-tight',
+                              running
+                                ? 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300'
+                                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+                            )}
+                          >
+                            {running ? 'running' : 'free'}
+                          </span>
+                        </span>
+                        <span className="mt-1 flex min-w-0 items-center gap-1 text-[11px] font-semibold text-foreground">
+                          <BedDouble className="size-3 shrink-0 text-violet-600" />
+                          <span className="truncate" title={g.guestName}>{g.guestName}</span>
+                        </span>
+                        {running ? (
+                          <span className="flex items-center gap-1 text-[10px] tabular-nums text-muted-foreground">
+                            <Timer className="size-3 shrink-0" />
+                            {elapsedMinutes(running.createdAt)}m · {fmt(running.totalAmount)}
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                            <Users className="size-3 shrink-0" /> start room-service ticket
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })()
+          ) : orderType === 'take_away' ? (
+            (() => {
+              // TAKE-AWAY — the fresh-ticket card always leads, then the
+              // running take-away tickets (chronological TA numbering)
+              const q = tablePickerQuery.trim().toLowerCase()
+              const taRunning = runningTypeOrders.filter((o) =>
+                !q ||
+                (o.guestName ?? '').toLowerCase().includes(q) ||
+                (o.billNo ?? '').toLowerCase().includes(q))
+              return (
+                <div className="grid max-h-[56dvh] grid-cols-2 gap-2 overflow-y-auto p-1 sm:grid-cols-3 md:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => { setTablePickerOpen(false); setPreSetup('take_away') }}
+                    aria-label="Start a new take-away ticket"
+                    className="flex min-h-[86px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-400 bg-amber-50/40 p-2.5 text-center transition-all hover:-translate-y-px hover:border-amber-500 hover:shadow-md dark:border-amber-700 dark:bg-amber-950/20"
+                  >
+                    <span className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-amber-500 to-orange-500 text-white">
+                      <Plus className="size-4" />
+                    </span>
+                    <span className="text-[12px] font-bold text-amber-700 dark:text-amber-300">New take-away ticket</span>
+                    <span className="text-[10px] text-muted-foreground">delivery person + customer details</span>
+                  </button>
+                  {taRunning.map((o, i) => (
+                    <RunningTicketCard
+                      key={o.id}
+                      order={o}
+                      index={i + 1}
+                      className="w-auto"
+                      onPick={() => pickTakeawayFromPicker(o)}
+                    />
+                  ))}
+                  {taRunning.length === 0 && (
+                    <p className="col-span-2 py-6 text-center text-sm text-muted-foreground sm:col-span-3">
+                      No running take-away tickets — start a new one.
+                    </p>
+                  )}
+                </div>
+              )
+            })()
+          ) : (
+            (() => {
+              // DINE-IN — the tables grid
+              const q = tablePickerQuery.trim()
             const list = q
               ? liveTables.filter((t) => String(t.number).includes(q))
               : liveTables
@@ -6120,7 +6288,8 @@ export function TerminalView({
                 })}
               </div>
             )
-          })()}
+          })()
+          )}
           {displayFloorLegend && <StatusLegend className="pt-1" />}
         </DialogContent>
       </Dialog>

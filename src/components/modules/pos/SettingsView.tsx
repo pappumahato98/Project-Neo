@@ -3,10 +3,11 @@
 /**
  * SettingsView — POS configuration.
  *
- * Two-column layout — left rail lists the POS setting headings (the
- * rail's width hugs the headings); the right pane shows the active
- * section's detail. Both columns scroll independently. On mobile the
- * rail collapses into a horizontally scrollable chip row.
+ * Top tab row + detail pane (user request: "pos setting tab are
+ * rearrange in top in one row") — the section headings sit in ONE
+ * horizontal row above the content, scrollable sideways with chevron
+ * affordances when they overflow; the active section renders below in
+ * the full-width pane. On phone the same row simply scrolls.
  *
  *   • Billing & Receipts — bill/KOT prefixes, bill counter (reset),
  *     service charge, rounding, receipt header/footer
@@ -202,15 +203,15 @@ export function SettingsView() {
     )
   }
 
-  // ── two-column layout: which settings section is active — the relocated
-  // consoles lead the rail, so Floor Plan opens first ──
+  // ── top tab row: which settings section is active — the relocated
+  // consoles lead the row, so Floor Plan opens first ──
   const [section, setSection] = React.useState<SectionId>('floor-plan')
 
-  // ── rail scroll affordance (user report: below lg the horizontal chip
-  //    row looked cut off with no way to know more sections hide there).
-  //    A white gradient fade is invisible on the white page background —
-  //    explicit chevron pills at the cut edges instead, only while the
-  //    rail can scroll that way. ──
+  // ── tab-row scroll affordance (user report: a cut-off row looked like
+  //    the sections were missing). A white gradient fade is invisible on
+  //    the white page background — explicit chevron pills at the cut
+  //    edges instead, at EVERY size (the row is horizontal everywhere
+  //    now), only while the row can scroll that way. ──
   const railRef = React.useRef<HTMLElement | null>(null)
   const [railEdge, setRailEdge] = React.useState<'start' | 'middle' | 'end'>('start')
   const syncRailEdge = React.useCallback(() => {
@@ -798,16 +799,17 @@ export function SettingsView() {
 
   return (
     <>
-      <div className="flex min-h-0 flex-col gap-3 lg:h-full lg:flex-row">
-        {/* LEFT — heading rail: width hugs the headings, scrolls on its own.
-            Below lg it becomes a horizontal chip row with chevron pills at
-            the cut edges so the hidden sections are discoverable. */}
-        <div className="relative min-w-0 shrink-0 lg:w-auto">
+      <div className="flex min-h-0 flex-col gap-3 lg:h-full">
+        {/* TOP — the section tabs in ONE horizontal row (user request:
+            "pos setting tab are rearrange in top in one row"): every
+            heading chip sits inline, the row scrolls sideways when the
+            labels don't fit, and the chevron pills mark the cut edges. */}
+        <div className="relative min-w-0 shrink-0">
         <nav
           ref={railRef}
           role="tablist"
           aria-label="POS settings sections"
-          className="flex shrink-0 gap-1 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:w-fit lg:min-w-[200px] lg:max-w-[260px] lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0 lg:pr-1"
+          className="flex shrink-0 gap-1 overflow-x-auto scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {SECTION_ORDER.map((id) => {
             const s = sections[id]
@@ -837,13 +839,14 @@ export function SettingsView() {
           })}
         </nav>
           {/* scroll affordance — chevron pills at the cut edges while the
-              chip row can scroll that way (below lg only) */}
+              tab row can scroll that way (every size — the row is always
+              horizontal now) */}
           {railEdge !== 'start' && (
             <button
               type="button"
               aria-label="Scroll sections left"
               onClick={() => railRef.current?.scrollBy({ left: -260, behavior: 'smooth' })}
-              className="absolute left-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground lg:hidden"
+              className="absolute left-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground"
             >
               <ChevronLeft className="size-4" />
             </button>
@@ -853,14 +856,14 @@ export function SettingsView() {
               type="button"
               aria-label="Scroll sections right"
               onClick={() => railRef.current?.scrollBy({ left: 260, behavior: 'smooth' })}
-              className="absolute right-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground lg:hidden"
+              className="absolute right-0 top-1/2 z-10 flex size-7 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground"
             >
               <ChevronRight className="size-4" />
             </button>
           )}
         </div>
 
-        {/* RIGHT — active section detail, scrolls under the pinned header */}
+        {/* BELOW — active section detail, scrolls under the pinned header */}
         <div
           role="tabpanel"
           id="pos-settings-panel"

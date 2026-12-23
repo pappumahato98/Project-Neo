@@ -31,6 +31,17 @@
  * (15° snap), empty-space click clears selection, double-click opens the
  * edit dialog (`onTableDoubleClick`).
  *
+ * ── DRAG-TO-PAN (user request: "mouse drag moving are not working in
+ * floor plan map") — dragging the canvas with the MOUSE pans the map:
+ * pointerdown anywhere the gesture isn't claimed (a design-mode table
+ * claims it via stopPropagation) arms a pan; once the pointer moves past
+ * a 4px threshold the scroller captures the pointer and follows the
+ * cursor (scrollLeft/Top = start − delta). The threshold keeps a plain
+ * CLICK intact — capture is only taken for real drags, so table taps
+ * (live mode) and empty-space selection clears (design mode) still fire.
+ * Touch is left to the native overflow scrolling (touch-action stays
+ * auto), so only mouse pointers arm the pan.
+ *
  * `onTablePointerDown` is a notification hook fired before the internal
  * gesture starts — parents can use it for e.g. analytics or custom focus.
  *
@@ -159,6 +170,15 @@ export function FloorMap({
   const [gesture, setGesture] = React.useState<Gesture | null>(null)
   // 30s tick keeps occupied timers fresh without waiting for a data refetch
   const [, setTick] = React.useState(0)
+
+  // ── drag-to-pan state — see the header comment. `captured` flips once
+  // the 4px threshold passes; before that the gesture is "armed" and a
+  // release is a clean click (no pointer capture was taken, so the
+  // browser still fires the click on the original target). ──
+  const panRef = React.useRef<{
+    id: number; startX: number; startY: number; scrollLeft: number; scrollTop: number; captured: boolean
+  } | null>(null)
+  const [panning, setPanning] = React.useState(false)
 
   const visible = React.useMemo(() => tablesOfFloor(tables, floorId), [tables, floorId])
   const floor = floorId === null ? null : floors.find((f) => f.id === floorId) ?? null
@@ -306,6 +326,51 @@ export function FloorMap({
     if (gesture && e.pointerId === gesture.pointerId) setGesture(null)
   }
 
+  // ── drag-to-pan handlers (mouse only; see header) ──
+  function onScrollerPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    // design-mode tables/handles claim the pointer themselves (their own
+    // handlers stopPropagation) — this only fires on unclaimed ground:
+    // live-mode tables, empty canvas, walls. Pan from anywhere is the
+    // natural map behaviour; the threshold keeps clicks working.
+    if (e.pointerType !== 'mouse' || e.button !== 0) return
+    const sc = e.currentTarget
+    // nothing to pan when the canvas fits the viewport
+    if (sc.scrollWidth - sc.clientWidth < 2 && sc.scrollHeight - sc.clientHeight < 2) return
+    panRef.current = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: sc.scrollLeft,
+      scrollTop: sc.scrollTop,
+      captured: false,
+    }
+  }
+
+  function onScrollerPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const pan = panRef.current
+    if (!pan || pan.id !== e.pointerId) return
+    if (!pan.captured) {
+      // threshold gate — a click/ tap never becomes a pan
+      if (Math.abs(e.clientX - pan.startX) + Math.abs(e.clientY - pan.startY) < 4) return
+      // real drag: capture the pointer so the pan follows the cursor even
+      // outside the canvas, and (side effect) the trailing click lands on
+      // the scroller instead of a table — drag ≠ tap
+      e.currentTarget.setPointerCapture(e.pointerId)
+      pan.captured = true
+      setPanning(true)
+    }
+    const sc = e.currentTarget
+    sc.scrollLeft = pan.scrollLeft - (e.clientX - pan.startX)
+    sc.scrollTop = pan.scrollTop - (e.clientY - pan.startY)
+  }
+
+  function endPan(e: React.PointerEvent) {
+    const pan = panRef.current
+    if (!pan || pan.id !== e.pointerId) return
+    panRef.current = null
+    if (pan.captured) setPanning(false)
+  }
+
   // empty-space click clears the selection (design mode)
   function onCanvasPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (mode !== 'design') return
@@ -319,9 +384,15 @@ export function FloorMap({
         className={cn(
           'absolute inset-0 overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]',
           '[&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border',
+          // drag-to-pan affordance — the canvas reads as a draggable map
+          !panning && 'cursor-grab',
+          panning && 'cursor-grabbing',
         )}
         style={{ display: 'grid', placeContent: 'safe center' }}
-        onPointerDown={onCanvasPointerDown}
+        onPointerDown={(e) => { onScrollerPointerDown(e); onCanvasPointerDown(e) }}
+        onPointerMove={onScrollerPointerMove}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
       >
         <div className="relative" style={{ width: w * zoom, height: h * zoom }}>
           <div
