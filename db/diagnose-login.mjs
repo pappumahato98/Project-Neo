@@ -1,6 +1,10 @@
 /* Diagnostic: find admin users, verify candidate passwords, report last password change */
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl()
 
 const db = new PrismaClient()
 

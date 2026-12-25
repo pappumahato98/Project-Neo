@@ -11,6 +11,10 @@ import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import { isatty } from 'tty'
 import { createInterface } from 'readline'
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl()
 
 const db = new PrismaClient()
 

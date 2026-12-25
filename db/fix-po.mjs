@@ -1,5 +1,9 @@
 import { PrismaClient } from '@prisma/client';
 import fs from 'fs';
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js';
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl();
 
 const prisma = new PrismaClient();
 const data = JSON.parse(fs.readFileSync('/home/z/my-project/db/sqlite-dump.json', 'utf-8'));

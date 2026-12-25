@@ -6,6 +6,11 @@
  * Run: node db/fix-closed-unpaid.mjs
  */
 import { PrismaClient } from '@prisma/client'
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl()
+
 const db = new PrismaClient()
 
 const METHODS = ['paid_cash', 'paid_cash', 'paid_card', 'paid_wallet']

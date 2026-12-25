@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { normalizeProcessEnvDatabaseUrl } from './lib/db-url.js'
 
 // Minimal .env loader (bun loads .env automatically; node does not)
 function loadEnv() {
@@ -42,6 +43,9 @@ function loadEnv() {
   }
 }
 loadEnv()
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+normalizeProcessEnvDatabaseUrl()
 
 const ROOT = process.cwd()
 const BACKUP_DIR = path.join(ROOT, 'backups')

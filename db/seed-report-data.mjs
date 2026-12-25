@@ -7,6 +7,17 @@
  * Safe to re-run — skips sections that already have data.
  */
 import { PrismaClient } from '@prisma/client'
+import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js'
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js).
+// A bare PrismaClient uses the extended protocol and binds Float values as
+// binary float8; if a live column type has drifted from the Prisma schema
+// (e.g. legacy NUMERIC vs schema Float → the 22P03 "incorrect binary data
+// format in bind parameter N" failure on StockMovement.quantity), every
+// such INSERT dies. Simple protocol (pgbouncer=true) sends text literals
+// and is immune to column-type drift. Detect drift: scripts/audit-column-types.cjs
+normalizeProcessEnvDatabaseUrl()
+
 const db = new PrismaClient()
 
 const DAY = 24 * 60 * 60 * 1000

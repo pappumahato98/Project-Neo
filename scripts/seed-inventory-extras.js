@@ -1,6 +1,14 @@
 /* One-off seed: stock movements + requisitions + recipes for the Inventory
  * module (the base /api/seed covers items/vendors/POs only). Idempotent. */
 const { PrismaClient } = require('@prisma/client')
+
+// Pooler-safe DATABASE_URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js).
+// Bare clients bind Floats as binary float8; a drifted live column type
+// (e.g. legacy NUMERIC vs schema Float) turns every such INSERT into
+// 22P03 "incorrect binary data format in bind parameter N". This seeder
+// writes stock movements + recipe quantities — exactly the exposed class.
+require('../scripts/lib/db-url.js').normalizeProcessEnvDatabaseUrl()
+
 const db = new PrismaClient()
 
 const daysAgo = (n, h = 10) => {

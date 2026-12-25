@@ -1,9 +1,11 @@
 import { createClient } from '@supabase/supabase-js'
+import { normalizeRuntimeDbUrl } from '../scripts/lib/db-url.js'
 
 // ─── Configuration from Environment Variables ──────────────────────
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
 const SERVICE_ROLE = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-const DATABASE_URL = process.env.DATABASE_URL || ''
+// Pooler-safe URL (SQLSTATE 26000/22P03 defense — scripts/lib/db-url.js)
+const DATABASE_URL = normalizeRuntimeDbUrl(process.env.DATABASE_URL || '')
 
 if (!SUPABASE_URL || !SERVICE_ROLE) {
   console.error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY env vars')
