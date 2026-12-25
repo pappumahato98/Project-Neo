@@ -22,11 +22,14 @@ import { withModuleResilience } from '@/lib/resilience/guard'
  *              opening / purchased / consumed / returned / adjusted / closing
  *              stock, unit cost, consumption value, low-stock flags and the
  *              last movement date & time (AD + BS).
+ *   valuation — Stock Valuation (point-in-time snapshot): every item with
+ *              current stock, unit cost, line value and stock status —
+ *              totals for total stock value and low-stock exposure.
  */
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const
 
-const REPORT_TYPES = ['material']
+const REPORT_TYPES = ['material', 'valuation']
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -99,6 +102,10 @@ async function GETHandler(request: NextRequest) {
         }),
       ])
       const itemById = new Map(items.map((i) => [i.id, i]))
+      // Adjustment family — subtypes written by the Stock Adjustments view.
+      // All of them roll up into the "Adjusted" column; negative ones are
+      // consumption (they feed the "Consumed" column like negative sales).
+      const ADJ_FAMILY = ['adjustment', 'receive', 'issue', 'write-off', 'correction', 'transfer']
       const byItem = new Map<string, {
         net: number; purchased: number; consumed: number
         returned: number; adjusted: number; lastAt: Date | null
@@ -112,9 +119,9 @@ async function GETHandler(request: NextRequest) {
         e.net += m.quantity
         if (m.type === 'purchase') e.purchased += m.quantity
         // consumed = negative sales + negative adjustments (stock that went out)
-        if ((m.type === 'sale' || m.type === 'adjustment') && m.quantity < 0) e.consumed += Math.abs(m.quantity)
+        if ((m.type === 'sale' || ADJ_FAMILY.includes(m.type)) && m.quantity < 0) e.consumed += Math.abs(m.quantity)
         if (m.type === 'return') e.returned += m.quantity
-        if (m.type === 'adjustment') e.adjusted += m.quantity
+        if (ADJ_FAMILY.includes(m.type)) e.adjusted += m.quantity
         if (!e.lastAt || m.createdAt > e.lastAt) e.lastAt = m.createdAt
       }
       const rows: IVMaterialRow[] = Array.from(byItem.entries())
@@ -145,6 +152,47 @@ async function GETHandler(request: NextRequest) {
         items: rows.length,
         consumptionValue: round2(rows.reduce((s, r) => s + r.consumptionValue, 0)),
         lowStock: rows.filter((r) => r.lowStock).length,
+      }
+      return NextResponse.json({ type, meta, rows, totals }, { headers: NO_STORE })
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // VALUATION — point-in-time stock valuation snapshot
+    // ══════════════════════════════════════════════════════════════
+    if (type === 'valuation') {
+      const items = await db.inventoryItem.findMany({
+        where: { propertyId },
+        select: {
+          id: true, name: true, category: true, unit: true,
+          currentStock: true, unitCost: true, reorderPoint: true,
+          minStock: true, maxStock: true, supplier: true, location: true,
+        },
+        orderBy: [{ category: 'asc' }, { name: 'asc' }],
+        take: 500,
+      })
+      const rows = items.map((i) => {
+        const status =
+          i.currentStock <= i.reorderPoint ? 'low' : i.currentStock <= i.minStock * 1.5 ? 'warning' : 'good'
+        return {
+          id: i.id,
+          item: i.name,
+          category: i.category,
+          unit: i.unit,
+          closing: round2(i.currentStock),
+          reorderPoint: round2(i.reorderPoint),
+          unitCost: round2(i.unitCost),
+          stockValue: round2(i.currentStock * i.unitCost),
+          status,
+          supplier: i.supplier ?? '',
+          location: i.location ?? '',
+          lowStock: i.currentStock <= i.reorderPoint,
+        }
+      })
+      const totals = {
+        items: rows.length,
+        totalValue: round2(rows.reduce((s, r) => s + r.stockValue, 0)),
+        lowStock: rows.filter((r) => r.lowStock).length,
+        lowStockValue: round2(rows.filter((r) => r.lowStock).reduce((s, r) => s + r.stockValue, 0)),
       }
       return NextResponse.json({ type, meta, rows, totals }, { headers: NO_STORE })
     }

@@ -22,13 +22,18 @@ import { apiFetch } from '@/lib/api'
 
 // ─── Report catalog ────────────────────────────────────────────────
 
-export type IVReportType = 'material'
+export type IVReportType = 'material' | 'valuation'
 
 export const IV_REPORT_TYPES: { id: IVReportType; label: string; hint: string }[] = [
   {
     id: 'material',
     label: 'Material Report',
     hint: 'Inventory items with stock movement — opening / purchased / consumed / closing, consumption value and low-stock flags',
+  },
+  {
+    id: 'valuation',
+    label: 'Stock Valuation',
+    hint: 'Point-in-time stock value — every item with current stock, unit cost, line value and stock status',
   },
 ]
 
@@ -64,7 +69,7 @@ export interface IVMaterialRow {
 export interface IVReportResponse {
   type: IVReportType
   meta: IVReportMeta
-  rows: IVMaterialRow[]
+  rows: IVMaterialRow[] | IVValuationRow[]
   totals: Record<string, unknown>
 }
 
@@ -73,6 +78,29 @@ export interface IVMaterialTotals {
   items: number
   consumptionValue: number
   lowStock: number
+}
+
+/** Stock Valuation row — one per inventory item (point-in-time snapshot). */
+export interface IVValuationRow {
+  id: string
+  item: string
+  category: string
+  unit: string
+  closing: number
+  reorderPoint: number
+  unitCost: number
+  stockValue: number
+  status: 'low' | 'warning' | 'good'
+  supplier: string
+  location: string
+  lowStock: boolean
+}
+
+export interface IVValuationTotals {
+  items: number
+  totalValue: number
+  lowStock: number
+  lowStockValue: number
 }
 
 // ─── Formatting + CSV helper (module-local, mirrors fd/na helpers) ─

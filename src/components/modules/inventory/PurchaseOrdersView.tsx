@@ -28,12 +28,16 @@ import {
 import {
   FileText, Plus, Eye, Search, CheckCircle, XCircle, Truck,
   Clock, DollarSign, AlertCircle, Package, ThumbsUp, ThumbsDown,
-  MinusCircle, PlusCircle, CalendarDays, ClipboardCheck, Archive,
+  MinusCircle, PlusCircle, CalendarDays, ClipboardCheck, Archive, Trash2, X,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, NoResultsInline, SuccessDialog } from '@/components/shared/states'
+import {
+  SortProvider, SortHeader, useTableSort, sortRows,
+  usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
+} from './inventory-table'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -181,9 +185,13 @@ export function PurchaseOrdersView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const searchQuery = useDebounced(searchInput, 200)
   const [statusFilter, setStatusFilter] = useState('all')
   const [vendorFilter, setVendorFilter] = useState('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
+  const [poDeleteOpen, setPoDeleteOpen] = useState(false)
   const [activeTab, setActiveTab] = useState('orders')
 
   // Dialog states
@@ -342,14 +350,57 @@ export function PurchaseOrdersView() {
 
   // ── Filtering ────────────────────────────────────────────────
   const filteredPOs = useMemo(() => {
+    const fromTs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null
+    const toTs = dateTo ? new Date(`${dateTo}T23:59:59`).getTime() : null
+    const q = searchQuery.toLowerCase()
     return purchaseOrders.filter((po) => {
       if (statusFilter !== 'all' && po.status !== statusFilter) return false
       if (vendorFilter !== 'all' && po.vendorId !== vendorFilter && po.vendor !== vendorFilter) return false
-      if (!searchQuery) return true
-      const q = searchQuery.toLowerCase()
-      return po.poNumber.toLowerCase().includes(q) || po.vendor.toLowerCase().includes(q)
+      const ts = new Date(po.date).getTime()
+      if (fromTs != null && ts < fromTs) return false
+      if (toTs != null && ts > toTs) return false
+      if (!q) return true
+      return (
+        po.poNumber.toLowerCase().includes(q) ||
+        po.vendor.toLowerCase().includes(q) ||
+        po.items.some((i) => i.name.toLowerCase().includes(q))
+      )
     })
-  }, [purchaseOrders, searchQuery, statusFilter, vendorFilter])
+  }, [purchaseOrders, searchQuery, statusFilter, vendorFilter, dateFrom, dateTo])
+
+  // ── Sorting + pagination (connected: filter changes reset to page 1) ──
+  const poFilterKey = `${searchQuery}|${statusFilter}|${vendorFilter}|${dateFrom}|${dateTo}`
+  const sort = useTableSort('date', 'desc')
+  const sortedPOs = useMemo(
+    () => sortRows(filteredPOs, sort.sortKey, sort.sortDir, (po, k) => {
+      switch (k) {
+        case 'poNumber': return po.poNumber
+        case 'vendor': return po.vendor
+        case 'date': return new Date(po.date).getTime()
+        case 'items': return po.items.length
+        case 'totalAmount': return po.totalAmount
+        case 'priority': return po.priority
+        case 'status': return po.status
+        case 'expectedDelivery': return po.expectedDelivery ? new Date(po.expectedDelivery).getTime() : null
+        default: return (po as unknown as Record<string, unknown>)[k]
+      }
+    }),
+    [filteredPOs, sort.sortKey, sort.sortDir],
+  )
+  const pg = usePagination(sortedPOs.length, poFilterKey)
+
+  const poDeleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return apiFetch(`/api/inventory/purchase-orders?id=${id}`, { method: 'DELETE' })
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['purchase-orders', pid] })
+      toast.success('Purchase order deleted')
+      setPoDeleteOpen(false)
+      setSelectedPO(null)
+    },
+    onError: () => toast.error('Failed to delete purchase order'),
+  })
 
   // ── Summary stats ──────────────────────────────────────────
   const summaryStats = useMemo(() => {
@@ -491,7 +542,7 @@ export function PurchaseOrdersView() {
   return (
     <div className="space-y-2">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Purchase Orders</h1>
           <p className="text-xs text-muted-foreground">Manage purchase orders, receive goods, and track deliveries</p>
@@ -500,6 +551,21 @@ export function PurchaseOrdersView() {
           <Badge variant="outline" className="text-[11px]">
             {summaryStats.totalPOs} orders
           </Badge>
+          <ExportButton
+            filename="purchase-orders" label="Export"
+            headers={['PO #', 'Vendor', 'Date', 'Items', 'Total', 'Priority', 'Status', 'Expected Delivery', 'Notes']}
+            rows={sortedPOs.map((po) => [
+              po.poNumber,
+              po.vendor,
+              new Date(po.date).toLocaleDateString('en-GB'),
+              po.items.map((i) => `${i.name} x${i.quantity}`).join('; '),
+              po.totalAmount,
+              po.priority,
+              po.status,
+              po.expectedDelivery ? new Date(po.expectedDelivery).toLocaleDateString('en-GB') : '',
+              po.notes ?? '',
+            ])}
+          />
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Create New PO
@@ -567,16 +633,25 @@ export function PurchaseOrdersView() {
             </Card>
           </div>
 
-          {/* Filters */}
+          {/* Filters — search, status, vendor & date range are connected */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[200px] max-w-sm">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search by PO # or vendor..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-7 text-xs pl-9"
+                placeholder="Search by PO #, vendor or item..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className={cn('h-7 text-xs pl-9', searchInput && 'pr-7')}
               />
+              {searchInput && (
+                <button
+                  type="button" aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+                  onClick={() => setSearchInput('')}
+                >
+                  <X className="size-3" strokeWidth={2.5} />
+                </button>
+              )}
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-[130px] h-7 text-xs">
@@ -604,25 +679,54 @@ export function PurchaseOrdersView() {
                 ))}
               </SelectContent>
             </Select>
+            <Input
+              type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
+              aria-label="From date" className="h-7 w-[135px] text-xs"
+            />
+            <span className="text-xs text-muted-foreground">→</span>
+            <Input
+              type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
+              aria-label="To date" className="h-7 w-[135px] text-xs"
+            />
           </div>
+
+          {/* Active filter chips */}
+          {(searchQuery || statusFilter !== 'all' || vendorFilter !== 'all' || dateFrom || dateTo) ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {searchQuery && <FilterChip label={`Search: ${searchQuery}`} onClear={() => setSearchInput('')} />}
+              {statusFilter !== 'all' && <FilterChip label={`Status: ${statusFilter}`} onClear={() => setStatusFilter('all')} />}
+              {vendorFilter !== 'all' && (
+                <FilterChip label={`Vendor: ${vendors.find((v) => v.id === vendorFilter)?.name ?? vendorFilter}`} onClear={() => setVendorFilter('all')} />
+              )}
+              {(dateFrom || dateTo) && (
+                <FilterChip label={`${dateFrom || '…'} → ${dateTo || '…'}`} onClear={() => { setDateFrom(''); setDateTo('') }} />
+              )}
+              <ClearFiltersButton
+                count={(searchQuery ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (vendorFilter !== 'all' ? 1 : 0) + ((dateFrom || dateTo) ? 1 : 0)}
+                onClear={() => { setSearchInput(''); setStatusFilter('all'); setVendorFilter('all'); setDateFrom(''); setDateTo('') }}
+              />
+            </div>
+          ) : null}
 
           {/* PO Table */}
           <Card className="py-0">
             <CardContent className="p-0">
               <Table scrollClassName="max-h-[500px] overflow-y-auto">
-                  <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+              <SortProvider value={sort}>
+                  <TableHeader className="sticky top-0 z-10">
                     <TableRow>
-                      <TableHead>PO #</TableHead>
-                      <TableHead>Vendor</TableHead>
-                      <TableHead className="hidden md:table-cell">Date</TableHead>
-                      <TableHead className="text-center">Items</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="hidden sm:table-cell">Priority</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="hidden lg:table-cell">Expected Delivery</TableHead>
+                      <SortHeader k="poNumber">PO #</SortHeader>
+                      <SortHeader k="vendor">Vendor</SortHeader>
+                      <SortHeader k="date" className="hidden md:table-cell">Date</SortHeader>
+                      <SortHeader k="items" align="right">Items</SortHeader>
+                      <SortHeader k="totalAmount" align="right">Total</SortHeader>
+                      <SortHeader k="priority" className="hidden sm:table-cell">Priority</SortHeader>
+                      <SortHeader k="status">Status</SortHeader>
+                      <SortHeader k="expectedDelivery" className="hidden lg:table-cell">Expected Delivery</SortHeader>
                       <TableHead className="w-[160px]">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
+              </SortProvider>
                   <TableBody>
                     {filteredPOs.length === 0 ? (
                       (searchQuery || statusFilter !== 'all' || vendorFilter !== 'all') ? (
@@ -661,7 +765,7 @@ export function PurchaseOrdersView() {
                         </TableRow>
                       )
                     ) : (
-                      filteredPOs.map((po) => (
+                      pg.slice(sortedPOs).map((po) => (
                         <TableRow key={po.id}>
                           <TableCell className="font-mono text-xs font-medium">{po.poNumber}</TableCell>
                           <TableCell className="text-xs font-medium">{po.vendor}</TableCell>
@@ -734,6 +838,15 @@ export function PurchaseOrdersView() {
                                   </Button>
                                 ))
                               )}
+                              {['draft', 'cancelled'].includes(po.status) && (
+                                <Button
+                                  variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-600"
+                                  onClick={() => { setSelectedPO(po); setPoDeleteOpen(true) }}
+                                  title="Delete PO"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -741,6 +854,16 @@ export function PurchaseOrdersView() {
                     )}
                   </TableBody>
               </Table>
+              {sortedPOs.length > 0 && (
+                <PaginationBar
+                  page={pg.page}
+                  pageSize={pg.pageSize}
+                  total={sortedPOs.length}
+                  onPage={pg.onPage}
+                  onPageSize={pg.onPageSize}
+                  label="orders"
+                />
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -1382,6 +1505,29 @@ export function PurchaseOrdersView() {
         description={statusSuccess?.description}
         details={statusSuccess?.details}
       />
+
+      {/* ── Delete PO Confirmation (draft / cancelled only) ─────── */}
+      <AlertDialog open={poDeleteOpen} onOpenChange={setPoDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Purchase Order</AlertDialogTitle>
+            <AlertDialogDescription>
+              Permanently delete PO <span className="font-mono">{selectedPO?.poNumber}</span> from{' '}
+              {selectedPO?.vendor}? This cannot be undone. Only draft and cancelled orders can be deleted.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              disabled={poDeleteMutation.isPending}
+              onClick={() => selectedPO && poDeleteMutation.mutate(selectedPO.id)}
+            >
+              {poDeleteMutation.isPending ? 'Deleting...' : 'Delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

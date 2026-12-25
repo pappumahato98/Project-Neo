@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,10 +13,10 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Package, DollarSign, AlertTriangle, ClipboardList, FileText, Truck,
   Star, Plus, ArrowUpDown, TrendingUp, CalendarClock,
-  UtensilsCrossed, BedDouble, Sparkles, Wrench, ShoppingCart, CircleDot, PackageCheck,
+  UtensilsCrossed, BedDouble, Sparkles, Wrench, ShoppingCart, CircleDot, PackageCheck, History, ArrowRight,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
 
 // ── Types ────────────────────────────────────────────────────
@@ -47,6 +47,23 @@ interface RequisitionsResponse {
   requisitions: { id: string; status: string }[]
   total: number
   summary: { pending: number; approved: number; received: number }
+}
+
+interface PurchaseOrderLite {
+  id: string
+  poNumber: string
+  vendor: string
+  status: string
+  totalAmount: number
+  date: string
+}
+
+interface MovementLite {
+  id: string
+  type: string
+  quantity: number
+  createdAt: string
+  inventoryItem?: { name: string; unit: string }
 }
 
 // ── Category icons & colors ───────────────────────────────────
@@ -80,7 +97,8 @@ function fetchRequisitions() {
 export function InventoryDashboardView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
-  const [navigateToTab, setNavigateToTab] = useState<string | null>(null)
+  const navigateTo = useNavigationStore(s => s.navigateTo)
+  const go = (tab: string) => navigateTo('inventory', tab)
 
   // ── Queries ─────────────────────────────────────────────────
   const { data: inventoryData, isLoading: invLoading, isError: invIsError, error: invError, refetch: refetchInventory } = useQuery({
@@ -99,9 +117,23 @@ export function InventoryDashboardView() {
     queryFn: fetchRequisitions,
   })
 
+  // Purchase orders power the Open-POs / deliveries KPIs + pipeline card.
+  const { data: poData } = useQuery({
+    queryKey: ['purchase-orders', pid],
+    queryFn: () => apiFetch<{ purchaseOrders: PurchaseOrderLite[] }>('/api/inventory/purchase-orders'),
+  })
+
+  // Movements power the Recent Activity feed.
+  const { data: movementsData } = useQuery({
+    queryKey: ['stock-movements', pid],
+    queryFn: () => apiFetch<{ movements: MovementLite[] }>('/api/inventory/movements?pageSize=8'),
+  })
+
   const items: InventoryItem[] = useMemo(() => inventoryData?.items ?? [], [inventoryData])
   const vendors: Vendor[] = useMemo(() => vendorsData?.vendors ?? [], [vendorsData])
   const requisitions = useMemo(() => requisitionsData?.requisitions ?? [], [requisitionsData])
+  const purchaseOrders = useMemo(() => poData?.purchaseOrders ?? [], [poData])
+  const recentMovements = useMemo(() => movementsData?.movements ?? [], [movementsData])
 
   // ── Derived KPIs ────────────────────────────────────────────
   const kpis = useMemo(() => {
@@ -109,13 +141,26 @@ export function InventoryDashboardView() {
     const totalValue = items.reduce((sum, item) => sum + item.currentStock * item.unitCost, 0)
     const lowStockItems = items.filter((i) => i.currentStock <= i.reorderPoint)
 
-    // Real counts derived from requisitions data
+    // Requisition + purchase-order counts from their own APIs
     const pendingRequisitions = requisitions.filter((r) => r.status === 'pending').length
-    const openPOs = requisitions.filter((r) => r.status === 'ordered').length
-    const pendingDeliveries = requisitions.filter((r) => r.status === 'approved').length
+    // Open POs = everything not yet delivered/cancelled
+    const openPOs = purchaseOrders.filter((po) =>
+      ['draft', 'pending', 'approved', 'ordered', 'partial'].includes(po.status)).length
+    // Pending deliveries = approved/ordered/partial POs still awaiting full receipt
+    const pendingDeliveries = purchaseOrders.filter((po) =>
+      ['approved', 'ordered', 'partial'].includes(po.status)).length
 
     return { totalItems, totalValue, lowStockAlerts: lowStockItems.length, pendingRequisitions, openPOs, pendingDeliveries }
-  }, [items, requisitions])
+  }, [items, requisitions, purchaseOrders])
+
+  // ── PO pipeline breakdown (replaces the static "Expiring Soon" card) ──
+  const poPipeline = useMemo(() => {
+    const stages = ['draft', 'pending', 'approved', 'ordered', 'partial', 'delivered', 'cancelled'] as const
+    return stages.map((s) => ({
+      stage: s,
+      count: purchaseOrders.filter((po) => po.status === s).length,
+    }))
+  }, [purchaseOrders])
 
   // ── Category distribution ──────────────────────────────────
   const categoryDistribution = useMemo(() => {
@@ -252,16 +297,16 @@ export function InventoryDashboardView() {
       <Card className="p-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">Quick Actions:</span>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => setNavigateToTab('stock')}>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('stock')}>
             <Plus className="h-3.5 w-3.5" /> Add Item
           </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => setNavigateToTab('requisitions')}>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('requisitions')}>
             <ClipboardList className="h-3.5 w-3.5" /> New Requisition
           </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => setNavigateToTab('purchase-orders')}>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('purchase-orders')}>
             <FileText className="h-3.5 w-3.5" /> New PO
           </Button>
-          <Button variant="outline" size="sm" className="gap-1" onClick={() => setNavigateToTab('adjustments')}>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('adjustments')}>
             <ArrowUpDown className="h-3.5 w-3.5" /> Stock Adjustment
           </Button>
         </div>
@@ -283,7 +328,7 @@ export function InventoryDashboardView() {
                   title="No items in inventory yet"
                   description="Categories appear here once stock items are added."
                   action={
-                    <Button size="sm" variant="outline" className="gap-1" onClick={() => setNavigateToTab('stock')}>
+                    <Button size="sm" variant="outline" className="gap-1" onClick={() => go('stock')}>
                       <Plus className="h-3.5 w-3.5" />
                       Add Item
                     </Button>
@@ -368,19 +413,59 @@ export function InventoryDashboardView() {
 
       {/* ── Bottom Row: Recent Activity + Top Vendors + Expiring Soon ── */}
       <div className="grid gap-2 lg:grid-cols-3">
-        {/* Recent Activity Feed */}
+        {/* Recent Activity — live feed from the stock movement ledger */}
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">Recent Activity</CardTitle>
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <History className="h-4 w-4 text-cyan-600" />
+              Recent Activity
+            </CardTitle>
           </CardHeader>
           <CardContent className="p-2 pt-0">
             <ScrollArea className="max-h-[300px]">
-              <EmptyState
-                size="sm"
-                icon={PackageCheck}
-                title="No recent inventory activity"
-                description="Activity will appear here as stock is received, adjusted, or transferred."
-              />
+              {recentMovements.length === 0 ? (
+                <EmptyState
+                  size="sm"
+                  icon={PackageCheck}
+                  title="No recent inventory activity"
+                  description="Activity will appear here as stock is received, adjusted, or transferred."
+                />
+              ) : (
+                <div className="space-y-1.5">
+                  {recentMovements.map((m) => {
+                    const inMotion = m.quantity > 0
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => go('adjustments')}
+                        className="flex w-full items-center gap-2 rounded-lg border p-2 text-left transition-colors hover:bg-muted/50"
+                        title="Open Stock Adjustments"
+                      >
+                        <span className={cn(
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-md',
+                          inMotion
+                            ? 'bg-green-100 dark:bg-green-950'
+                            : 'bg-red-100 dark:bg-red-950',
+                        )}>
+                          <ArrowRight className={cn('size-3.5', inMotion ? 'rotate-[-90deg] text-green-600' : 'rotate-90 text-red-600')} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium">{m.inventoryItem?.name ?? 'Unknown item'}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            <span className="capitalize">{m.type.replace('-', ' ')}</span> ·{' '}
+                            {new Date(m.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}{' '}
+                            {new Date(m.createdAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                        </div>
+                        <span className={cn('shrink-0 text-xs font-bold', inMotion ? 'text-green-600' : 'text-red-600')}>
+                          {inMotion ? '+' : ''}{m.quantity}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </ScrollArea>
           </CardContent>
         </Card>
@@ -422,7 +507,7 @@ export function InventoryDashboardView() {
                           title="No active vendors yet"
                           description="Add vendors to see your top suppliers here."
                           action={
-                            <Button size="sm" variant="outline" onClick={() => setNavigateToTab('vendors')}>
+                            <Button size="sm" variant="outline" onClick={() => go('vendors')}>
                               Add Vendor
                             </Button>
                           }
@@ -453,22 +538,63 @@ export function InventoryDashboardView() {
           </CardContent>
         </Card>
 
-        {/* Expiring Soon */}
+        {/* PO Pipeline — live purchase-order status breakdown (replaces the
+            static "Expiring Soon" placeholder; expiry tracking has no schema
+            field yet — see Recipes/BOM for batch-level work) */}
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-amber-500" />
-              Expiring Soon
+              <FileText className="h-4 w-4 text-purple-500" />
+              PO Pipeline
             </CardTitle>
           </CardHeader>
           <CardContent className="p-2 pt-0">
             <ScrollArea className="max-h-[300px]">
-              <EmptyState
-                size="sm"
-                icon={CalendarClock}
-                title="No expiring items"
-                description="Items nearing their expiry date will appear here."
-              />
+              {purchaseOrders.length === 0 ? (
+                <EmptyState
+                  size="sm"
+                  icon={FileText}
+                  title="No purchase orders yet"
+                  description="Raise a PO from a vendor or generate one from an approved requisition."
+                  action={
+                    <Button size="sm" variant="outline" className="gap-1" onClick={() => go('purchase-orders')}>
+                      <Plus className="h-3.5 w-3.5" />
+                      New PO
+                    </Button>
+                  }
+                />
+              ) : (
+                <div className="space-y-2">
+                  {poPipeline.map((p) => {
+                    const total = purchaseOrders.length
+                    const pct = total > 0 ? Math.round((p.count / total) * 100) : 0
+                    const stageMeta: Record<string, string> = {
+                      draft: 'text-gray-600',
+                      pending: 'text-amber-600',
+                      approved: 'text-green-600',
+                      ordered: 'text-purple-600',
+                      partial: 'text-cyan-600',
+                      delivered: 'text-teal-600',
+                      cancelled: 'text-red-600',
+                    }
+                    return (
+                      <button
+                        key={p.stage}
+                        type="button"
+                        onClick={() => go('purchase-orders')}
+                        className="flex w-full items-center gap-2 text-left"
+                        title="Open Purchase Orders"
+                      >
+                        <span className={cn('w-[76px] shrink-0 text-xs font-medium capitalize', stageMeta[p.stage])}>
+                          {p.stage}
+                        </span>
+                        <Progress value={pct} className="h-1.5 flex-1" />
+                        <span className="w-[30px] shrink-0 text-right text-xs font-bold">{p.count}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </ScrollArea>
           </CardContent>
         </Card>

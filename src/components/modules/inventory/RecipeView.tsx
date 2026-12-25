@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
@@ -29,6 +29,9 @@ import {
   Calculator, X, UtensilsCrossed, GlassWater, Sparkles,
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
+import {
+  FilterChip, ClearFiltersButton, ExportButton, useDebounced,
+} from './inventory-table'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 
@@ -159,10 +162,13 @@ export function RecipeView() {
 
   const queryClient = useQueryClient()
 
-  // Filters
-  const [search, setSearch] = useState('')
+  // Filters (search is debounced — no query per keystroke)
+  const [searchInput, setSearchInput] = useState('')
+  const search = useDebounced(searchInput, 300)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [outletFilter, setOutletFilter] = useState('')
+  const [activeFilter, setActiveFilter] = useState('')
+  const [sortMode, setSortMode] = useState('name')
 
   // Dialog state
   const [createOpen, setCreateOpen] = useState(false)
@@ -187,9 +193,10 @@ export function RecipeView() {
   if (search) queryParams.set('search', search)
   if (categoryFilter) queryParams.set('category', categoryFilter)
   if (outletFilter) queryParams.set('outletId', outletFilter)
+  if (activeFilter) queryParams.set('isActive', activeFilter === 'active')
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['recipes', pid, search, categoryFilter, outletFilter],
+    queryKey: ['recipes', pid, search, categoryFilter, outletFilter, activeFilter],
     queryFn: () => apiFetch<{ recipes: RecipeData[]; outlets: OutletBrief[] }>(`/api/inventory/recipes?${queryParams.toString()}`),
   })
 
@@ -210,9 +217,23 @@ export function RecipeView() {
   })
   const menuItems = menuData?.items ?? []
 
-  const inventoryItems = inventoryData ?? []
-  const recipes = data?.recipes ?? []
-  const outlets = data?.outlets ?? []
+  const inventoryItems = useMemo(() => inventoryData ?? [], [inventoryData])
+  const recipes = useMemo(() => data?.recipes ?? [], [data])
+  const outlets = useMemo(() => data?.outlets ?? [], [data])
+
+  // Card-grid sorting (server always returns name asc — the sort select is
+  // the user's override: cost per serving, portions makeable, ingredients)
+  const sortedRecipes = useMemo(() => {
+    const arr = [...recipes]
+    switch (sortMode) {
+      case 'cost-desc': return arr.sort((a, b) => b.costPerServing - a.costPerServing)
+      case 'cost-asc': return arr.sort((a, b) => a.costPerServing - b.costPerServing)
+      case 'total-desc': return arr.sort((a, b) => b.totalCost - a.totalCost)
+      case 'servings-desc': return arr.sort((a, b) => b.servings - a.servings)
+      case 'ingredients-desc': return arr.sort((a, b) => b.ingredients.length - a.ingredients.length)
+      default: return arr // name asc (server default)
+    }
+  }, [recipes, sortMode])
 
   // ⑨ computed form errors (live inline validation)
   const recipeNameError = !formName.trim() ? 'Recipe name is required' : undefined
@@ -415,13 +436,13 @@ export function RecipeView() {
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
               <Input
                 placeholder="Search recipes..."
-                value={search}
-                onChange={e => setSearch(e.target.value)}
+                value={searchInput}
+                onChange={e => setSearchInput(e.target.value)}
                 className="pl-8 text-xs h-8"
               />
             </div>
@@ -439,6 +460,58 @@ export function RecipeView() {
                 {outlets.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
               </SelectContent>
             </Select>
+            <Select value={activeFilter || 'all-active'} onValueChange={(v) => setActiveFilter(v === 'all-active' ? '' : v)}>
+              <SelectTrigger className="text-xs h-8"><SelectValue placeholder="Active" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all-active">Active &amp; Inactive</SelectItem>
+                <SelectItem value="active">Active Only</SelectItem>
+                <SelectItem value="inactive">Inactive Only</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={sortMode} onValueChange={setSortMode}>
+              <SelectTrigger className="text-xs h-8"><SelectValue placeholder="Sort" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="name">Sort: Name (A–Z)</SelectItem>
+                <SelectItem value="cost-desc">Sort: Cost/Serving ↓</SelectItem>
+                <SelectItem value="cost-asc">Sort: Cost/Serving ↑</SelectItem>
+                <SelectItem value="total-desc">Sort: Total Cost ↓</SelectItem>
+                <SelectItem value="servings-desc">Sort: Servings ↓</SelectItem>
+                <SelectItem value="ingredients-desc">Sort: Ingredients ↓</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(search || categoryFilter || outletFilter || activeFilter) ? (
+                <>
+                  {search && <FilterChip label={`Search: ${search}`} onClear={() => setSearchInput('')} />}
+                  {categoryFilter && <FilterChip label={`Category: ${CATEGORIES.find(c => c.value === categoryFilter)?.label ?? categoryFilter}`} onClear={() => setCategoryFilter('')} />}
+                  {outletFilter && <FilterChip label={`Outlet: ${outlets.find(o => o.id === outletFilter)?.name ?? outletFilter}`} onClear={() => setOutletFilter('')} />}
+                  {activeFilter && <FilterChip label={activeFilter === 'active' ? 'Active only' : 'Inactive only'} onClear={() => setActiveFilter('')} />}
+                  <ClearFiltersButton
+                    count={(search ? 1 : 0) + (categoryFilter ? 1 : 0) + (outletFilter ? 1 : 0) + (activeFilter ? 1 : 0)}
+                    onClear={() => { setSearchInput(''); setCategoryFilter(''); setOutletFilter(''); setActiveFilter('') }}
+                  />
+                </>
+              ) : (
+                <span className="text-xs text-muted-foreground">{recipes.length} recipes</span>
+              )}
+            </div>
+            <ExportButton
+              filename="recipes-bom" label="Export"
+              headers={['Recipe', 'Category', 'Outlet', 'Servings', 'Ingredients', 'Ingredient Detail', 'Total Cost', 'Cost/Serving', 'Status']}
+              rows={sortedRecipes.map((r) => [
+                r.name,
+                r.category ?? '',
+                r.outlet?.name ?? '',
+                r.servings,
+                r.ingredients.length,
+                r.ingredients.map((i) => `${i.inventoryItem?.name ?? i.name} (${i.quantity}${i.unit ? ` ${i.unit}` : ''})`).join('; '),
+                r.totalCost.toFixed(2),
+                r.costPerServing.toFixed(2),
+                r.isActive ? 'Active' : 'Inactive',
+              ])}
+            />
           </div>
         </CardContent>
       </Card>
@@ -493,7 +566,7 @@ export function RecipeView() {
         )
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {recipes.map(recipe => {
+          {sortedRecipes.map(recipe => {
             const catConfig = CATEGORIES.find(c => c.value === recipe.category)
             const CatIcon = catConfig?.icon ?? ChefHat
             // Per-serving ingredient need vs stock on hand → portions makeable

@@ -68,12 +68,33 @@ async function PATCHHandler(
     if (body.barcode !== undefined) data.barcode = body.barcode || null
     if (body.active !== undefined) data.active = body.active
 
+    // Ledger integrity: when currentStock is edited directly on the item we
+    // still record a StockMovement (type "adjustment") so the movement feed
+    // and the material report opening/closing math never silently drift.
+    const stockDelta =
+      body.currentStock !== undefined
+        ? Number(body.currentStock) - existing.currentStock
+        : 0
+
     const item = await withRetry(() =>
       db.inventoryItem.update({
         where: { id },
         data,
       }),
     )
+
+    if (stockDelta !== 0) {
+      await db.stockMovement.create({
+        data: {
+          propertyId,
+          inventoryItemId: id,
+          type: 'adjustment',
+          quantity: stockDelta,
+          reference: id,
+          notes: `Stock corrected from item edit (${existing.currentStock} → ${Number(body.currentStock)})`,
+        },
+      })
+    }
 
     afterMutation('inventory')
     broadcastEvent('inventory:updated', item)

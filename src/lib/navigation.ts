@@ -238,6 +238,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Package,
     color: 'text-cyan-700',
     children: [
+      { id: 'dashboard', label: 'Dashboard' },
       { id: 'stock', label: 'Stock Levels' },
       { id: 'vendors', label: 'Vendors' },
       { id: 'requisitions', label: 'Requisitions' },

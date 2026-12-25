@@ -1,7 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -27,6 +27,10 @@ import { Search, AlertTriangle, Package, DollarSign, Plus, Pencil, Trash2, X, Hi
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
+import {
+  SortProvider, SortHeader, useTableSort, sortRows,
+  usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
+} from './inventory-table'
 
 // ── Types ────────────────────────────────────────────────────
 interface InventoryItem {
@@ -81,12 +85,12 @@ const EMPTY_FORM = {
 type ItemForm = typeof EMPTY_FORM
 
 // ── API helpers ──────────────────────────────────────────────
-function fetchInventory(category?: string) {
-
-  const params = new URLSearchParams()
-  if (category) params.set('category', category)
-  return apiFetch(`/api/inventory?${params.toString()}`)
+function fetchInventory() {
+  return apiFetch('/api/inventory')
 }
+
+const stockStatusOf = (item: InventoryItem): 'low' | 'warning' | 'good' =>
+  item.currentStock <= item.reorderPoint ? 'low' : item.currentStock <= item.minStock * 1.5 ? 'warning' : 'good'
 
 // ── Component ────────────────────────────────────────────────
 export function StockView() {
@@ -94,7 +98,10 @@ export function StockView() {
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const [filterCategory, setFilterCategory] = useState('')
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const searchQuery = useDebounced(searchInput, 200)
+  const [filterStatus, setFilterStatus] = useState('')
+  const [filterActive, setFilterActive] = useState('')
   const [barcodeScan, setBarcodeScan] = useState('')
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null)
 
@@ -112,15 +119,52 @@ export function StockView() {
 
   // ── Queries ─────────────────────────────────────────────────
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['inventory', pid, filterCategory],
-    queryFn: () => fetchInventory(filterCategory || undefined),
+    queryKey: ['inventory', pid],
+    queryFn: () => fetchInventory(),
   })
 
-  const filteredItems = (data as any)?.items?.filter((item: InventoryItem) => {
-    if (!searchQuery) return true
-    const q = searchQuery.toLowerCase()
-    return item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q) || item.supplier?.toLowerCase().includes(q)
-  })
+  const allItems: InventoryItem[] = useMemo(() => (data as any)?.items ?? [], [data])
+
+  // ── Filter → sort → paginate (all filters are connected: search,
+  // category, status, active — any change resets to page 1) ──
+  const filterKey = `${searchQuery}|${filterCategory}|${filterStatus}|${filterActive}`
+  const filteredItems = useMemo(() =>
+    allItems.filter((item) => {
+      if (filterStatus && stockStatusOf(item) !== filterStatus) return false
+      if (filterActive === 'active' && !item.active) return false
+      if (filterActive === 'inactive' && item.active) return false
+      if (!filterCategory || item.category === filterCategory) {
+        if (!searchQuery) return true
+        const q = searchQuery.toLowerCase()
+        return (
+          item.name.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          (item.supplier ?? '').toLowerCase().includes(q) ||
+          (item.location ?? '').toLowerCase().includes(q)
+        )
+      }
+      return false
+    }), [allItems, searchQuery, filterCategory, filterStatus, filterActive])
+
+  const sort = useTableSort('name')
+  const sortedItems = useMemo(
+    () => sortRows(filteredItems, sort.sortKey, sort.sortDir, (item, k) => {
+      switch (k) {
+        case 'name': return item.name
+        case 'category': return item.category
+        case 'currentStock': return item.currentStock
+        case 'reorderPoint': return item.reorderPoint
+        case 'unitCost': return item.unitCost
+        case 'status': return stockStatusOf(item)
+        case 'supplier': return item.supplier ?? ''
+        case 'location': return item.location ?? ''
+        case 'barcode': return item.barcode ?? ''
+        default: return (item as unknown as Record<string, unknown>)[k]
+      }
+    }),
+    [filteredItems, sort.sortKey, sort.sortDir],
+  )
+  const pg = usePagination(sortedItems.length, filterKey)
 
   // ── Mutations ───────────────────────────────────────────────
   const createMutation = useMutation({
@@ -229,15 +273,25 @@ export function StockView() {
   return (
     <div className="space-y-2">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Stock Levels</h1>
           <p className="text-xs text-muted-foreground">Current inventory status and stock levels</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="outline" className="text-[11px]">
-            {(data as any)?.total ?? 0} items
+            {sortedItems.length}/{(data as any)?.total ?? 0} items
           </Badge>
+          <ExportButton
+            filename="stock-levels" label="Export"
+            headers={['Item', 'Category', 'Barcode', 'Current Stock', 'Unit', 'Reorder Point', 'Min Stock', 'Unit Cost', 'Stock Value', 'Supplier', 'Location', 'Status', 'Active']}
+            rows={sortedItems.map((item) => [
+              item.name, item.category, item.barcode ?? '', item.currentStock, item.unit,
+              item.reorderPoint, item.minStock, item.unitCost,
+              (item.currentStock * item.unitCost).toFixed(2), item.supplier ?? '', item.location ?? '',
+              stockStatusOf(item), item.active ? 'Yes' : 'No',
+            ])}
+          />
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Add Item
@@ -317,7 +371,8 @@ export function StockView() {
         </Card>
       )}
 
-      {/* Filters */}
+      {/* Filters — search, category, stock status & active state are all
+          connected: every change re-filters, re-sorts and resets to page 1 */}
       <div className="flex flex-wrap items-center gap-2">
         {/* Barcode Scan Input */}
         <div className="relative min-w-[200px] max-w-xs">
@@ -352,67 +407,93 @@ export function StockView() {
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search items..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={cn('h-7 text-xs pl-9', searchQuery && 'pr-7')}
+            placeholder="Search items, supplier, location..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className={cn('h-7 text-xs pl-9', searchInput && 'pr-7')}
           />
-          {searchQuery && (
+          {searchInput && (
             <button
               type="button"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-              onClick={() => setSearchQuery('')}
+              onClick={() => setSearchInput('')}
             >
               <X className="size-3" strokeWidth={2.5} />
             </button>
           )}
         </div>
-        <div className="relative">
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            className={cn('h-7 rounded-md border border-input bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
-          >
-            <option value="">All Categories</option>
+        <Select value={filterCategory || 'all-cats'} onValueChange={(v) => setFilterCategory(v === 'all-cats' ? '' : v)}>
+          <SelectTrigger size="sm" className="h-7 w-[150px] text-xs" aria-label="Filter by category">
+            <SelectValue placeholder="All Categories" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-cats" className="text-xs">All Categories</SelectItem>
             {(data as any)?.categories?.map((cat: string) => (
-              <option key={cat} value={cat}>{cat}</option>
+              <SelectItem key={cat} value={cat} className="text-xs">{cat}</SelectItem>
             ))}
-          </select>
-          {filterCategory && (
-            <button
-              type="button"
-              className="absolute right-1 top-1/2 -translate-y-1/2 size-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors z-10"
-              onClick={() => setFilterCategory('')}
-            >
-              <X className="size-3" strokeWidth={2.5} />
-            </button>
-          )}
-        </div>
-        {(searchQuery || filterCategory) && (
-          <button
-            type="button"
-            onClick={() => { setSearchQuery(''); setFilterCategory('') }}
-            className="inline-flex items-center justify-center size-7 rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors shrink-0"
-            title="Clear all filters"
-          >
-            <X className="size-3.5" strokeWidth={2.5} />
-          </button>
-        )}
+          </SelectContent>
+        </Select>
+        <Select value={filterStatus || 'all-status'} onValueChange={(v) => setFilterStatus(v === 'all-status' ? '' : v)}>
+          <SelectTrigger size="sm" className="h-7 w-[115px] text-xs" aria-label="Filter by stock status">
+            <SelectValue placeholder="All Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-status" className="text-xs">All Status</SelectItem>
+            <SelectItem value="good" className="text-xs">Good</SelectItem>
+            <SelectItem value="warning" className="text-xs">Warning</SelectItem>
+            <SelectItem value="low" className="text-xs">Low Stock</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={filterActive || 'all-active'} onValueChange={(v) => setFilterActive(v === 'all-active' ? '' : v)}>
+          <SelectTrigger size="sm" className="h-7 w-[110px] text-xs" aria-label="Filter by active state">
+            <SelectValue placeholder="Active" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-active" className="text-xs">All Items</SelectItem>
+            <SelectItem value="active" className="text-xs">Active</SelectItem>
+            <SelectItem value="inactive" className="text-xs">Inactive</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
+
+      {/* Active filter chips */}
+      {(searchQuery || filterCategory || filterStatus || filterActive) ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {searchQuery && <FilterChip label={`Search: ${searchQuery}`} onClear={() => setSearchInput('')} />}
+          {filterCategory && <FilterChip label={`Category: ${filterCategory}`} onClear={() => setFilterCategory('')} />}
+          {filterStatus && (
+            <FilterChip
+              label={`Status: ${filterStatus === 'low' ? 'Low Stock' : filterStatus === 'warning' ? 'Warning' : 'Good'}`}
+              onClear={() => setFilterStatus('')}
+            />
+          )}
+          {filterActive && (
+            <FilterChip label={filterActive === 'active' ? 'Active items only' : 'Inactive items only'} onClear={() => setFilterActive('')} />
+          )}
+          <ClearFiltersButton
+            count={(searchQuery ? 1 : 0) + (filterCategory ? 1 : 0) + (filterStatus ? 1 : 0) + (filterActive ? 1 : 0)}
+            onClear={() => { setSearchInput(''); setFilterCategory(''); setFilterStatus(''); setFilterActive('') }}
+          />
+        </div>
+      ) : null}
 
       {/* Stock Table — empty / no-results states render OUTSIDE the
           horizontally scrollable table: inside a TableCell the message
           stretched to the 8-column table width and was clipped at the
           screen edge on phones. */}
-      {!isLoading && !isError && filteredItems && filteredItems.length === 0 ? (
+      {!isLoading && !isError && sortedItems.length === 0 ? (
         <Card className="py-0">
           <CardContent className="p-6">
-            {(searchQuery || filterCategory) ? (
+            {(searchQuery || filterCategory || filterStatus || filterActive) ? (
               <NoResultsState
                 query={searchQuery || undefined}
                 searchLabel="items"
-                filterNote={filterCategory ? `Category: ${filterCategory}` : undefined}
-                onClear={() => { setSearchQuery(''); setFilterCategory('') }}
+                filterNote={[
+                  filterCategory && `Category: ${filterCategory}`,
+                  filterStatus && `Status: ${filterStatus}`,
+                  filterActive && `Active: ${filterActive}`,
+                ].filter(Boolean).join(' · ') || undefined}
+                onClear={() => { setSearchInput(''); setFilterCategory(''); setFilterStatus(''); setFilterActive('') }}
               />
             ) : (
               <EmptyState
@@ -433,19 +514,21 @@ export function StockView() {
       <Card className="py-0">
         <CardContent className="p-0">
           <Table scrollClassName="max-h-[500px] overflow-y-auto">
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+              <SortProvider value={sort}>
+              <TableHeader className="sticky top-0 z-10">
                 <TableRow>
-                  <TableHead>Item</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead className="hidden lg:table-cell">Barcode</TableHead>
-                  <TableHead className="text-center">Current Stock</TableHead>
-                  <TableHead className="hidden md:table-cell">Reorder Point</TableHead>
-                  <TableHead className="text-right hidden lg:table-cell">Unit Cost</TableHead>
+                  <SortHeader k="name">Item</SortHeader>
+                  <SortHeader k="category">Category</SortHeader>
+                  <SortHeader k="barcode" className="hidden lg:table-cell">Barcode</SortHeader>
+                  <SortHeader k="currentStock" align="right">Current Stock</SortHeader>
+                  <SortHeader k="reorderPoint" align="right" className="hidden md:table-cell">Reorder Point</SortHeader>
+                  <SortHeader k="unitCost" align="right" className="hidden lg:table-cell">Unit Cost</SortHeader>
                   <TableHead className="hidden md:table-cell">Stock Level</TableHead>
-                  <TableHead>Status</TableHead>
+                  <SortHeader k="status">Status</SortHeader>
                   <TableHead className="w-[80px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
+              </SortProvider>
               <TableBody>
                 {isError ? (
                   // ③ Error State — inventory query failed
@@ -465,7 +548,7 @@ export function StockView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredItems?.map((item: InventoryItem) => (
+                  pg.slice(sortedItems).map((item: InventoryItem) => (
                     <TableRow key={item.id} className={cn(
                       item.currentStock <= item.reorderPoint && 'bg-red-50/50 dark:bg-red-950/20',
                       highlightedItemId === item.id && 'ring-2 ring-emerald-400 ring-inset bg-emerald-50/50 dark:bg-emerald-950/20'
@@ -530,6 +613,16 @@ export function StockView() {
                 )}
               </TableBody>
           </Table>
+          {!isLoading && !isError && sortedItems.length > 0 && (
+            <PaginationBar
+              page={pg.page}
+              pageSize={pg.pageSize}
+              total={sortedItems.length}
+              onPage={pg.onPage}
+              onPageSize={pg.onPageSize}
+              label="items"
+            />
+          )}
         </CardContent>
       </Card>
       )}

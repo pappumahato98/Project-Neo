@@ -1,7 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -23,8 +23,12 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Search, Star, Truck, Plus, Pencil, Trash2, X } from 'lucide-react'
+import { Search, Star, Truck, Plus, Pencil, Trash2, X, Power } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
+import {
+  SortProvider, SortHeader, useTableSort, sortRows,
+  usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
+} from './inventory-table'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -106,8 +110,10 @@ export function VendorsView() {
   const activeProperty = usePropertyStore(s => s.activeProperty)
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
-  const [searchQuery, setSearchQuery] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const searchQuery = useDebounced(searchInput, 200)
   const [filterCategory, setFilterCategory] = useState('')
+  const [filterStatus, setFilterStatus] = useState('')
 
   // Dialog states
   const [createOpen, setCreateOpen] = useState(false)
@@ -124,12 +130,48 @@ export function VendorsView() {
     queryFn: fetchVendors,
   })
 
-  const filteredVendors = data?.vendors?.filter((v: Vendor) => {
-    if (filterCategory && v.category !== filterCategory) return false
-    if (!searchQuery) return true
+  const filteredVendors = useMemo(() => {
     const q = searchQuery.toLowerCase()
-    return v.name.toLowerCase().includes(q) || v.category.toLowerCase().includes(q) || v.contact?.toLowerCase().includes(q)
-  })
+    return (data?.vendors ?? []).filter((v: Vendor) => {
+      if (filterCategory && v.category !== filterCategory) return false
+      if (filterStatus && v.status !== filterStatus) return false
+      if (!q) return true
+      return (
+        v.name.toLowerCase().includes(q) ||
+        v.category.toLowerCase().includes(q) ||
+        (v.contact ?? '').toLowerCase().includes(q) ||
+        (v.phone ?? '').toLowerCase().includes(q) ||
+        (v.email ?? '').toLowerCase().includes(q)
+      )
+    })
+  }, [data, searchQuery, filterCategory, filterStatus])
+
+  // Live category list — the constant base set UNIONED with categories that
+  // actually exist in the data (never drifts from what the API returns).
+  const allCategories = useMemo(() => {
+    const live = new Set<string>(VENDOR_CATEGORIES)
+    for (const v of data?.vendors ?? []) if (v.category) live.add(v.category)
+    return [...live].sort()
+  }, [data])
+
+  const filterKey = `${searchQuery}|${filterCategory}|${filterStatus}`
+  const sort = useTableSort('name')
+  const sortedVendors = useMemo(
+    () => sortRows(filteredVendors, sort.sortKey, sort.sortDir, (v, k) => {
+      switch (k) {
+        case 'name': return v.name
+        case 'contact': return v.contact
+        case 'category': return v.category
+        case 'rating': return v.rating
+        case 'lastOrderDate': return v.lastOrderDate ? new Date(v.lastOrderDate).getTime() : null
+        case 'totalOrders': return v.totalOrders
+        case 'status': return v.status
+        default: return (v as unknown as Record<string, unknown>)[k]
+      }
+    }),
+    [filteredVendors, sort.sortKey, sort.sortDir],
+  )
+  const pg = usePagination(sortedVendors.length, filterKey)
 
   // ⑨ computed field error for the vendor form
   const vendorNameError = !form.name.trim() ? 'Vendor name is required' : undefined
@@ -172,20 +214,20 @@ export function VendorsView() {
   })
 
   const deactivateMutation = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async ({ id, status }: { id: string; status: 'active' | 'inactive' }) => {
       return apiFetch('/api/vendors', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status: 'inactive' }),
+        body: JSON.stringify({ id, status }),
       })
     },
-    onSuccess: () => {
+    onSuccess: (_d, { status }) => {
       queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
-      toast.success('Vendor deactivated successfully')
+      toast.success(status === 'inactive' ? 'Vendor deactivated' : 'Vendor re-activated')
       setDeleteOpen(false)
       setSelectedVendor(null)
     },
-    onError: () => toast.error('Failed to deactivate vendor'),
+    onError: () => toast.error('Failed to update vendor status'),
   })
 
   // ── Helpers ─────────────────────────────────────────────────
@@ -219,7 +261,7 @@ export function VendorsView() {
   return (
     <div className="space-y-2">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Vendor Directory</h1>
           <p className="text-xs text-muted-foreground">Suppliers and vendor management</p>
@@ -228,6 +270,16 @@ export function VendorsView() {
           <Badge variant="outline" className="text-[11px]">
             {data?.active ?? 0} active
           </Badge>
+          <ExportButton
+            filename="vendors" label="Export"
+            headers={['Vendor', 'Phone', 'Contact', 'Email', 'Category', 'Rating', 'Status', 'Last Order', 'Total Orders', 'Address']}
+            rows={sortedVendors.map((v: Vendor) => [
+              v.name, v.phone ?? '', v.contact ?? '', v.email ?? '', v.category,
+              v.rating, v.status,
+              v.lastOrderDate ? new Date(v.lastOrderDate).toLocaleDateString('en-GB') : '',
+              v.totalOrders, v.address ?? '',
+            ])}
+          />
           <Button className="gap-1" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Add Vendor
@@ -272,75 +324,80 @@ export function VendorsView() {
         </Card>
       </div>
 
-      {/* Filters */}
+      {/* Filters — search, category & status are connected (reset to page 1) */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search vendors..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={cn('h-7 text-xs pl-9', searchQuery && 'pr-7')}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className={cn('h-7 text-xs pl-9', searchInput && 'pr-7')}
           />
-          {searchQuery && (
+          {searchInput && (
             <button
               type="button"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
-              onClick={() => setSearchQuery('')}
+              onClick={() => setSearchInput('')}
             >
               <X className="size-3" strokeWidth={2.5} />
             </button>
           )}
         </div>
-        <div className="relative">
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            className={cn('h-7 rounded-md border border-input bg-background px-3 text-xs appearance-none', filterCategory && 'pr-8')}
-          >
-            <option value="">All Categories</option>
-            {VENDOR_CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>{cat}</option>
+        <Select value={filterCategory || 'all-cats'} onValueChange={(v) => setFilterCategory(v === 'all-cats' ? '' : v)}>
+          <SelectTrigger size="sm" className="h-7 w-[150px] text-xs" aria-label="Filter by category">
+            <SelectValue placeholder="All Categories" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-cats" className="text-xs">All Categories</SelectItem>
+            {allCategories.map((cat) => (
+              <SelectItem key={cat} value={cat} className="text-xs">{cat}</SelectItem>
             ))}
-          </select>
-          {filterCategory && (
-            <button
-              type="button"
-              className="absolute right-1 top-1/2 -translate-y-1/2 size-5 inline-flex items-center justify-center rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors z-10"
-              onClick={() => setFilterCategory('')}
-            >
-              <X className="size-3" strokeWidth={2.5} />
-            </button>
-          )}
-        </div>
-        {(searchQuery || filterCategory) && (
-          <button
-            type="button"
-            onClick={() => { setSearchQuery(''); setFilterCategory('') }}
-            className="inline-flex items-center justify-center size-7 rounded-full bg-red-100 dark:bg-red-950/50 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors shrink-0"
-            title="Clear all filters"
-          >
-            <X className="size-3.5" strokeWidth={2.5} />
-          </button>
-        )}
+          </SelectContent>
+        </Select>
+        <Select value={filterStatus || 'all-status'} onValueChange={(v) => setFilterStatus(v === 'all-status' ? '' : v)}>
+          <SelectTrigger size="sm" className="h-7 w-[110px] text-xs" aria-label="Filter by status">
+            <SelectValue placeholder="All Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all-status" className="text-xs">All Status</SelectItem>
+            <SelectItem value="active" className="text-xs">Active</SelectItem>
+            <SelectItem value="inactive" className="text-xs">Inactive</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
+
+      {/* Active filter chips */}
+      {(searchQuery || filterCategory || filterStatus) ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {searchQuery && <FilterChip label={`Search: ${searchQuery}`} onClear={() => setSearchInput('')} />}
+          {filterCategory && <FilterChip label={`Category: ${filterCategory}`} onClear={() => setFilterCategory('')} />}
+          {filterStatus && <FilterChip label={`Status: ${filterStatus}`} onClear={() => setFilterStatus('')} />}
+          <ClearFiltersButton
+            count={(searchQuery ? 1 : 0) + (filterCategory ? 1 : 0) + (filterStatus ? 1 : 0)}
+            onClear={() => { setSearchInput(''); setFilterCategory(''); setFilterStatus('') }}
+          />
+        </div>
+      ) : null}
 
       {/* Vendor Table */}
       <Card className="py-0">
         <CardContent className="p-0">
           <Table scrollClassName="max-h-[500px] overflow-y-auto">
-              <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_2px_0_rgb(0_0_0/0.05)] dark:shadow-[0_1px_2px_0_rgb(0_0_0/0.3)]">
+              <SortProvider value={sort}>
+              <TableHeader className="sticky top-0 z-10">
                 <TableRow>
-                  <TableHead>Vendor</TableHead>
-                  <TableHead>Contact</TableHead>
-                  <TableHead className="hidden md:table-cell">Category</TableHead>
-                  <TableHead className="hidden md:table-cell">Rating</TableHead>
-                  <TableHead className="hidden lg:table-cell">Last Order</TableHead>
-                  <TableHead className="text-center">Orders</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[80px]">Actions</TableHead>
+                  <SortHeader k="name">Vendor</SortHeader>
+                  <SortHeader k="contact">Contact</SortHeader>
+                  <SortHeader k="category" className="hidden md:table-cell">Category</SortHeader>
+                  <SortHeader k="rating" className="hidden md:table-cell">Rating</SortHeader>
+                  <SortHeader k="lastOrderDate" className="hidden lg:table-cell">Last Order</SortHeader>
+                  <SortHeader k="totalOrders" align="right">Orders</SortHeader>
+                  <SortHeader k="status">Status</SortHeader>
+                  <TableHead className="w-[90px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
+              </SortProvider>
               <TableBody>
                 {isError ? (
                   // ③ Error State — vendors query failed
@@ -359,7 +416,7 @@ export function VendorsView() {
                       <LoadingState variant="table" rows={8} columns={6} />
                     </TableCell>
                   </TableRow>
-                ) : filteredVendors?.length === 0 ? (
+                ) : filteredVendors.length === 0 ? (
                   (searchQuery || filterCategory) ? (
                     // ⑥ No Results — search/category filter matched nothing
                     <TableRow>
@@ -391,7 +448,7 @@ export function VendorsView() {
                     </TableRow>
                   )
                 ) : (
-                  filteredVendors?.map((vendor: Vendor) => (
+                  pg.slice(sortedVendors).map((vendor: Vendor) => (
                     <TableRow key={vendor.id}>
                       <TableCell>
                         <div>
@@ -421,12 +478,16 @@ export function VendorsView() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(vendor)}>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(vendor)} title="Edit vendor">
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
-                          {vendor.status === 'active' && (
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-600" onClick={() => openDelete(vendor)}>
+                          {vendor.status === 'active' ? (
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-600" onClick={() => openDelete(vendor)} title="Deactivate vendor">
                               <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          ) : (
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-green-600 hover:text-green-700" onClick={() => deactivateMutation.mutate({ id: vendor.id, status: 'active' })} title="Re-activate vendor">
+                              <Power className="h-3.5 w-3.5" />
                             </Button>
                           )}
                         </div>
@@ -436,6 +497,16 @@ export function VendorsView() {
                 )}
               </TableBody>
           </Table>
+          {!isLoading && !isError && sortedVendors.length > 0 && (
+            <PaginationBar
+              page={pg.page}
+              pageSize={pg.pageSize}
+              total={sortedVendors.length}
+              onPage={pg.onPage}
+              onPageSize={pg.onPageSize}
+              label="vendors"
+            />
+          )}
         </CardContent>
       </Card>
 
@@ -591,7 +662,7 @@ export function VendorsView() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-red-600 hover:bg-red-700"
-              onClick={() => selectedVendor && deactivateMutation.mutate(selectedVendor.id)}
+              onClick={() => selectedVendor && deactivateMutation.mutate({ id: selectedVendor.id, status: 'inactive' })}
               disabled={deactivateMutation.isPending}
             >
               {deactivateMutation.isPending ? 'Deactivating...' : 'Deactivate'}

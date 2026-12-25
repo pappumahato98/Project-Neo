@@ -155,7 +155,9 @@ async function POSTHandler(request: NextRequest) {
         },
       })
 
-      // Update inventory stock for each received line
+      // Update inventory stock + record a StockMovement ledger entry for
+      // every accepted line — the movement feed (item history, adjustments
+      // view, material report "Purchased" column) stays in sync with GRNs.
       for (const line of lines) {
         const acceptedQty = line.acceptedQty ?? line.receivedQty
         if (acceptedQty > 0) {
@@ -165,16 +167,32 @@ async function POSTHandler(request: NextRequest) {
               currentStock: { increment: acceptedQty },
             },
           })
+          await tx.stockMovement.create({
+            data: {
+              propertyId,
+              inventoryItemId: line.inventoryItemId,
+              type: 'purchase',
+              quantity: Number(acceptedQty),
+              reference: grnNumber,
+              notes: `Received via GRN ${grnNumber} (PO ${po.poNumber})`,
+            },
+          })
         }
       }
 
-      // Determine new PO status
+      // Determine new PO status — fulfillment is computed across ALL GRNs
+      // of this PO (not just the current one) so a second partial receipt can
+      // never wrongly mark the PO "delivered".
       const poItems: { name: string; quantity: number }[] = JSON.parse(po.items || '[]')
       const totalOrdered = poItems.reduce((sum: number, item: { quantity: number }) => sum + item.quantity, 0)
-      const totalReceived = lines.reduce((sum: number, line: { receivedQty: number }) => sum + line.receivedQty, 0)
+      const allGrnLines = await tx.goodsReceivedNoteLine.findMany({
+        where: { grn: { purchaseOrderId } },
+        select: { receivedQty: true },
+      })
+      const totalReceived = allGrnLines.reduce((sum, l) => sum + l.receivedQty, 0)
 
       let newPOStatus = po.status
-      if (totalReceived >= totalOrdered) {
+      if (totalOrdered > 0 && totalReceived >= totalOrdered) {
         newPOStatus = 'delivered'
       } else if (totalReceived > 0) {
         newPOStatus = 'partial'
@@ -184,6 +202,18 @@ async function POSTHandler(request: NextRequest) {
         where: { id: purchaseOrderId },
         data: { status: newPOStatus },
       })
+
+      // Keep vendor purchase stats live (feeds vendor "Last order" /
+      // "Orders" columns and spend analytics).
+      if (po.vendorId) {
+        await tx.vendor.update({
+          where: { id: po.vendorId },
+          data: {
+            lastOrderDate: new Date(),
+            totalOrders: { increment: 1 },
+          },
+        }).catch(() => { /* vendor may have been deleted — non-fatal */ })
+      }
 
       return created
     })

@@ -42,7 +42,7 @@ async function GETHandler(request: NextRequest) {
     const items = await db.inventoryItem.findMany({
       where,
       orderBy: [{ category: 'asc' }, { name: 'asc' }],
-      take: 100,
+      take: 500,
     })
 
     const total = await db.inventoryItem.count({ where })
