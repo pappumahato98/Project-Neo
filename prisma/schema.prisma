@@ -202,6 +202,8 @@ model Property {
   recipeIngredients      RecipeIngredient[]
   vendors                Vendor[]
   purchaseOrders         PurchaseOrder[]
+  purchaseBills          PurchaseBill[]
+  purchaseBillLines      PurchaseBillLine[]
   requisitions           Requisition[]
   assets                 Asset[]
   goodsReceivedNotes     GoodsReceivedNote[]
@@ -1685,6 +1687,9 @@ model Vendor {
   totalOrders   Int       @default(0)
   address       String?
   notes         String?
+  // CRM link — a vendor can be tied to a Guest/Company CRM profile
+  // (plain reference, no FK, so CRM rows can be managed independently)
+  crmGuestId    String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   propertyId    String    @default("prop-001")
@@ -1693,6 +1698,7 @@ model Vendor {
   @@index([propertyId])
   @@index([category])
   @@index([status])
+  @@index([crmGuestId])
 }
 
 // ─── PURCHASE ORDERS ────────────────────────────────────────
@@ -2998,6 +3004,55 @@ model GoodsReceivedNoteLine {
   unitPrice       Float
 
   @@index([grnId])
+  @@index([inventoryItemId])
+  @@index([propertyId])
+}
+
+// ─── PURCHASE BILLS (direct vendor purchase entry, no PO) ────
+model PurchaseBill {
+  id             String    @id @default(cuid())
+  billNumber     String
+  invoiceNumber  String?
+  vendorId       String
+  vendorName     String
+  billDate       DateTime  @default(now())
+  subtotal       Float     @default(0)
+  discountAmount Float     @default(0)
+  taxAmount      Float     @default(0)
+  totalAmount    Float     @default(0)
+  paymentStatus  String    @default("paid") // paid, unpaid, partial
+  paymentMethod  String?   // cash, credit, bank, esewa, khalti…
+  receivedBy     String?
+  notes          String?
+  status         String    @default("posted") // posted, cancelled
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  propertyId     String    @default("prop-001")
+  property       Property  @relation(fields: [propertyId], references: [id])
+
+  lines PurchaseBillLine[]
+
+  @@unique([billNumber, propertyId])
+  @@index([vendorId])
+  @@index([propertyId])
+  @@index([billDate])
+  @@index([status])
+}
+
+model PurchaseBillLine {
+  id              String       @id @default(cuid())
+  billId          String
+  propertyId      String       @default("prop-001")
+  property        Property     @relation(fields: [propertyId], references: [id])
+  bill            PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  inventoryItemId String?
+  itemName        String
+  quantity        Float
+  unit            String?
+  unitCost        Float
+  amount          Float
+
+  @@index([billId])
   @@index([inventoryItemId])
   @@index([propertyId])
 }

@@ -51,6 +51,8 @@ async function PATCHHandler(
     for (const field of allowedFields) {
       if (body[field] !== undefined) updateData[field] = body[field]
     }
+    // CRM profile link — null unlinks (only when the caller sends the key)
+    if ('crmGuestId' in body) updateData.crmGuestId = body.crmGuestId || null
     // Handle date field separately
     if (body.lastOrderDate !== undefined) {
       updateData.lastOrderDate = body.lastOrderDate ? new Date(body.lastOrderDate) : null

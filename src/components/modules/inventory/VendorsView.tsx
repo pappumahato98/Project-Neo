@@ -1,7 +1,7 @@
 'use client'
 
 import { toast } from 'sonner'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -23,12 +23,14 @@ import {
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Search, Star, Truck, Plus, Pencil, Trash2, X, Power } from 'lucide-react'
+import { Search, Star, Truck, Plus, Pencil, Trash2, X, Power, Link2, UserRound } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
   SortProvider, SortHeader, useTableSort, sortRows,
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
 } from './inventory-table'
+import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
+import { GuestProfileSheet, type Guest } from '../crm/GuestProfilesView'
 
 // ── Types ────────────────────────────────────────────────────
 interface Vendor {
@@ -44,6 +46,26 @@ interface Vendor {
   totalOrders: number
   address?: string
   notes?: string
+  crmGuestId?: string | null
+}
+
+// Minimal CRM guest shape used for linking + the profile sheet
+interface CrmGuestRef {
+  id: string
+  firstName: string
+  lastName: string
+  title?: string | null
+  category?: string | null
+  companyName?: string | null
+  phone?: string | null
+  email?: string | null
+  vatPanNumber?: string | null
+  vipLevel?: string
+  loyaltyPoints?: number
+  loyaltyTier?: string
+  totalStays?: number
+  totalRevenue?: number
+  createdAt: string
 }
 
 const VENDOR_CATEGORIES = [
@@ -124,11 +146,48 @@ export function VendorsView() {
   // ⑨ live form validation — vendor name is the only required field
   const [nameTouched, setNameTouched] = useState(false)
 
+  // CRM link state — link dialog, profile search, view-profile sheet
+  const [linkVendor, setLinkVendor] = useState<Vendor | null>(null)
+  const [linkOpen, setLinkOpen] = useState(false)
+  const [linkSearch, setLinkSearch] = useState('')
+  const [viewGuest, setViewGuest] = useState<Guest | null>(null)
+  const [profileFormOpen, setProfileFormOpen] = useState(false)
+  const [profileFormInitial, setProfileFormInitial] = useState<Guest | null>(null)
+
   // ── Query ──────────────────────────────────────────────────
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['vendors', pid],
     queryFn: fetchVendors,
   })
+
+  // CRM guest/company profiles — powers the vendor ↔ CRM link
+  const { data: guestsData } = useQuery({
+    queryKey: ['guests', pid, 'vendor-link'],
+    queryFn: () => apiFetch<{ guests: CrmGuestRef[] }>('/api/guests'),
+  })
+  const guests = useMemo(() => guestsData?.guests ?? [], [guestsData])
+  const guestById = useMemo(() => {
+    const m = new Map<string, CrmGuestRef>()
+    guests.forEach((g) => m.set(g.id, g))
+    return m
+  }, [guests])
+
+  const guestName = useCallback((id?: string | null) => {
+    if (!id) return null
+    const g = guestById.get(id)
+    return g ? `${g.firstName} ${g.lastName}`.trim() : null
+  }, [guestById])
+
+  // Profiles shown in the link dialog (searchable client-side)
+  const linkableGuests = useMemo(() => {
+    const q = linkSearch.trim().toLowerCase()
+    if (!q) return guests
+    return guests.filter((g) =>
+      `${g.firstName} ${g.lastName}`.toLowerCase().includes(q) ||
+      (g.companyName ?? '').toLowerCase().includes(q) ||
+      (g.phone ?? '').toLowerCase().includes(q) ||
+      (g.category ?? '').toLowerCase().includes(q))
+  }, [guests, linkSearch])
 
   const filteredVendors = useMemo(() => {
     const q = searchQuery.toLowerCase()
@@ -166,10 +225,11 @@ export function VendorsView() {
         case 'lastOrderDate': return v.lastOrderDate ? new Date(v.lastOrderDate).getTime() : null
         case 'totalOrders': return v.totalOrders
         case 'status': return v.status
+        case 'crm': return guestName(v.crmGuestId)
         default: return (v as unknown as Record<string, unknown>)[k]
       }
     }),
-    [filteredVendors, sort.sortKey, sort.sortDir],
+    [filteredVendors, sort.sortKey, sort.sortDir, guestName],
   )
   const pg = usePagination(sortedVendors.length, filterKey)
 
@@ -230,6 +290,23 @@ export function VendorsView() {
     onError: () => toast.error('Failed to update vendor status'),
   })
 
+  // Link / unlink a vendor to a CRM Guest/Company profile
+  const linkMutation = useMutation({
+    mutationFn: async ({ id, crmGuestId }: { id: string; crmGuestId: string | null }) => {
+      return apiFetch('/api/vendors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, crmGuestId }),
+      })
+    },
+    onSuccess: (_d, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
+      toast.success(vars.crmGuestId ? 'Vendor linked to CRM profile' : 'CRM profile unlinked')
+      if (!vars.crmGuestId) setLinkOpen(false)
+    },
+    onError: () => toast.error('Failed to update CRM link'),
+  })
+
   // ── Helpers ─────────────────────────────────────────────────
   const openCreate = () => {
     setForm(EMPTY_VENDOR_FORM)
@@ -256,6 +333,28 @@ export function VendorsView() {
   const openDelete = (vendor: Vendor) => {
     setSelectedVendor(vendor)
     setDeleteOpen(true)
+  }
+
+  // ── CRM link helpers ─────────────────────────────────
+  const openLink = (vendor: Vendor) => {
+    setLinkVendor(vendor)
+    setLinkSearch('')
+    setLinkOpen(true)
+  }
+
+  const openViewGuest = (vendor: Vendor) => {
+    const g = vendor.crmGuestId ? guestById.get(vendor.crmGuestId) : undefined
+    if (!g) {
+      toast.error('Linked profile not found — it may have been deleted')
+      return
+    }
+    setViewGuest(g as unknown as Guest)
+  }
+
+  const editLinkedGuest = (guest: Guest) => {
+    setViewGuest(null)
+    setProfileFormInitial(guest)
+    setProfileFormOpen(true)
   }
 
   return (
@@ -393,8 +492,9 @@ export function VendorsView() {
                   <SortHeader k="rating" className="hidden md:table-cell">Rating</SortHeader>
                   <SortHeader k="lastOrderDate" className="hidden lg:table-cell">Last Order</SortHeader>
                   <SortHeader k="totalOrders" align="right">Orders</SortHeader>
+                  <SortHeader k="crm" className="hidden xl:table-cell">CRM Profile</SortHeader>
                   <SortHeader k="status">Status</SortHeader>
-                  <TableHead className="w-[90px]">Actions</TableHead>
+                  <TableHead className="w-[112px]">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               </SortProvider>
@@ -402,7 +502,7 @@ export function VendorsView() {
                 {isError ? (
                   // ③ Error State — vendors query failed
                   <TableRow>
-                    <TableCell colSpan={8}>
+                    <TableCell colSpan={9}>
                       <ErrorState
                         message={(error as Error)?.message}
                         onRetry={() => void refetch()}
@@ -412,7 +512,7 @@ export function VendorsView() {
                   </TableRow>
                 ) : isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="py-4">
+                    <TableCell colSpan={9} className="py-4">
                       <LoadingState variant="table" rows={8} columns={6} />
                     </TableCell>
                   </TableRow>
@@ -420,7 +520,7 @@ export function VendorsView() {
                   (searchQuery || filterCategory) ? (
                     // ⑥ No Results — search/category filter matched nothing
                     <TableRow>
-                      <TableCell colSpan={8}>
+                      <TableCell colSpan={9}>
                         <NoResultsState
                           query={searchQuery || undefined}
                           searchLabel="vendors"
@@ -432,7 +532,7 @@ export function VendorsView() {
                   ) : (
                     // ① Empty — no vendors at all
                     <TableRow>
-                      <TableCell colSpan={8}>
+                      <TableCell colSpan={9}>
                         <EmptyState
                           icon={Truck}
                           title="No vendors yet"
@@ -467,6 +567,28 @@ export function VendorsView() {
                           : '—'}
                       </TableCell>
                       <TableCell className="text-center font-medium">{vendor.totalOrders}</TableCell>
+                      <TableCell className="hidden xl:table-cell">
+                        {guestName(vendor.crmGuestId) ? (
+                          <button
+                            type="button"
+                            onClick={() => openLink(vendor)}
+                            title="Manage CRM profile link"
+                            className="inline-flex max-w-[140px] items-center gap-1 rounded-full border border-cyan-300 bg-cyan-50 px-2 py-0.5 text-[11px] font-medium text-cyan-800 transition-colors hover:bg-cyan-100 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300 dark:hover:bg-cyan-900/60"
+                          >
+                            <UserRound className="size-3 shrink-0" />
+                            <span className="truncate">{guestName(vendor.crmGuestId)}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openLink(vendor)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-cyan-700 dark:hover:text-cyan-400"
+                            title="Link a CRM profile"
+                          >
+                            <Link2 className="size-3" /> Link
+                          </button>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge variant="outline" className={
                           vendor.status === 'active'
@@ -478,6 +600,14 @@ export function VendorsView() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost" size="icon" className="h-7 w-7 text-cyan-700 hover:text-cyan-800 dark:text-cyan-400"
+                            onClick={() => openLink(vendor)}
+                            title="CRM profile link"
+                            aria-label={`CRM profile link for ${vendor.name}`}
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                          </Button>
                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(vendor)} title="Edit vendor">
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
@@ -670,6 +800,133 @@ export function VendorsView() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── CRM Profile Link Dialog ─────────────────────────────── */}
+      <Dialog open={linkOpen} onOpenChange={setLinkOpen}>
+        <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Link2 className="size-4 text-cyan-600" /> CRM Profile Link
+            </DialogTitle>
+            <DialogDescription>
+              Link &ldquo;{linkVendor?.name}&rdquo; to a Guest/Company profile — purchase bills can then
+              carry the profile&rsquo;s company details and VAT/PAN.
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Currently linked profile */}
+          {linkVendor?.crmGuestId && guestById.get(linkVendor.crmGuestId) && (() => {
+            const g = guestById.get(linkVendor.crmGuestId)!
+            return (
+              <div className="rounded-lg border border-cyan-200 bg-cyan-50/60 p-3 dark:border-cyan-900 dark:bg-cyan-950/40">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-cyan-700 dark:text-cyan-400">Currently linked</p>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{`${g.firstName} ${g.lastName}`.trim()}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[g.companyName, g.category, g.phone].filter(Boolean).join(' · ') || 'No extra details'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="outline" size="sm" className="h-7 gap-1 text-xs"
+                      onClick={() => { const v = linkVendor; setLinkOpen(false); if (v) openViewGuest(v) }}
+                    >
+                      <UserRound className="size-3.5" /> View
+                    </Button>
+                    <Button
+                      variant="outline" size="sm" className="h-7 gap-1 text-xs text-red-600 hover:text-red-700"
+                      disabled={linkMutation.isPending}
+                      onClick={() => linkVendor && linkMutation.mutate({ id: linkVendor.id, crmGuestId: null })}
+                    >
+                      <X className="size-3.5" /> Unlink
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )
+          })()}
+
+          {/* Search + pick a profile */}
+          <div className="space-y-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search profiles by name, company, phone…"
+                className="h-8 pl-9 text-xs"
+                value={linkSearch}
+                onChange={(e) => setLinkSearch(e.target.value)}
+              />
+            </div>
+            <div className="max-h-64 overflow-y-auto rounded-lg border border-border divide-y divide-border">
+              {linkableGuests.length === 0 ? (
+                <p className="p-3 text-xs text-muted-foreground">No profiles match — create a new one below.</p>
+              ) : linkableGuests.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  disabled={linkMutation.isPending}
+                  onClick={() => linkVendor && linkMutation.mutate({ id: linkVendor.id, crmGuestId: g.id })}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 p-2.5 text-left transition-colors hover:bg-cyan-50/60 dark:hover:bg-cyan-950/30',
+                    linkVendor?.crmGuestId === g.id && 'bg-cyan-50 dark:bg-cyan-950/40',
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium">{`${g.firstName} ${g.lastName}`.trim()}</p>
+                    <p className="truncate text-[10px] text-muted-foreground">
+                      {[g.companyName || g.category, g.phone].filter(Boolean).join(' · ') || '—'}
+                    </p>
+                  </div>
+                  {linkVendor?.crmGuestId === g.id ? (
+                    <Badge className="shrink-0 bg-cyan-600 text-[10px]">Linked</Badge>
+                  ) : (
+                    <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <DialogFooter className="sm:justify-between">
+            <Button
+              variant="outline" size="sm" className="gap-1 text-xs"
+              onClick={() => { setProfileFormInitial(null); setProfileFormOpen(true) }}
+            >
+              <Plus className="size-3.5" /> Create New Profile
+            </Button>
+            <Button variant="outline" onClick={() => setLinkOpen(false)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Linked CRM profile sheet (full profile view) ───────── */}
+      <GuestProfileSheet
+        guest={viewGuest}
+        open={!!viewGuest}
+        onOpenChange={(o) => !o && setViewGuest(null)}
+        onEdit={editLinkedGuest}
+        linkedVendors={viewGuest && linkVendor
+          ? (data?.vendors ?? []).filter((v: Vendor) => v.crmGuestId === viewGuest.id)
+          : []}
+      />
+
+      {/* ── Create / edit CRM profile from the vendor link ────── */}
+      <GuestProfileFormDialog
+        open={profileFormOpen}
+        onOpenChange={setProfileFormOpen}
+        initial={profileFormInitial ?? undefined}
+        presetName={profileFormInitial ? undefined : linkVendor?.name}
+        presetCategory={profileFormInitial ? undefined : 'Company'}
+        onSaved={(profile) => {
+          void queryClient.invalidateQueries({ queryKey: ['guests', pid] })
+          // creating a fresh profile from the vendor link → auto-link it
+          if (!profileFormInitial && linkVendor && profile?.id) {
+            linkMutation.mutate({ id: linkVendor.id, crmGuestId: profile.id })
+          }
+          setProfileFormInitial(null)
+        }}
+      />
     </div>
   )
 }

@@ -61,6 +61,7 @@ async function POSTHandler(request: NextRequest) {
         totalOrders: body.totalOrders || 0,
         address: body.address || null,
         notes: body.notes || null,
+        crmGuestId: body.crmGuestId || null,
       },
     })
 
@@ -102,6 +103,8 @@ async function PATCHHandler(request: NextRequest) {
         totalOrders: data.totalOrders ?? undefined,
         address: data.address ?? undefined,
         notes: data.notes ?? undefined,
+        // CRM profile link — null unlinks, string links a Guest/Company profile
+        crmGuestId: 'crmGuestId' in data ? (data.crmGuestId || null) : undefined,
       },
     })
 

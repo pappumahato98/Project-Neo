@@ -28,11 +28,12 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { cn } from '@/lib/utils'
 import { formatNPR } from '@/lib/nepal-standards'
 import { format, isValid } from 'date-fns'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useNavigationStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import {
   GuestProfileFormDialog, type GuestProfileInput,
 } from '@/components/shared/guest-profile-form'
+import { Truck } from 'lucide-react'
 
 // ── Types ────────────────────────────────────────────────────
 interface Reservation {
@@ -43,7 +44,7 @@ interface Reservation {
   checkOut: string
 }
 
-interface Guest extends GuestProfileInput {
+export interface Guest extends GuestProfileInput {
   nationality: string | null
   vipLevel: string
   loyaltyPoints: number
@@ -111,17 +112,20 @@ function CategoryBadge({ category }: { category?: string | null }) {
 }
 
 // ── Guest Profile Sheet ─────────────────────────────────────
-function GuestProfileSheet({
+export function GuestProfileSheet({
   guest,
   open,
   onOpenChange,
   onEdit,
+  linkedVendors,
 }: {
   guest: Guest | null
   open: boolean
   onOpenChange: (open: boolean) => void
   onEdit: (guest: Guest) => void
+  linkedVendors?: { id: string; name: string; category: string; phone: string | null; status: string }[]
 }) {
+  const navigateTo = useNavigationStore((s) => s.navigateTo)
   if (!guest) return null
 
   const fullName = `${guest.title ? guest.title + ' ' : ''}${guest.firstName} ${guest.lastName}`
@@ -187,6 +191,40 @@ function GuestProfileSheet({
               <Pencil className="size-3.5" /> Edit profile
             </Button>
           </section>
+
+          {/* Linked Vendor Accounts (Inventory ↔ CRM link) */}
+          {linkedVendors && linkedVendors.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Truck className="h-4 w-4" />
+                Linked Vendor Accounts
+              </h3>
+              <div className="rounded-lg divide-y divide-border overflow-hidden">
+                {linkedVendors.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => navigateTo('inventory', 'vendors')}
+                    className="flex w-full items-center justify-between p-3 text-left transition-colors hover:bg-muted/50"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-medium">{v.name}</p>
+                      <p className="text-xs text-muted-foreground">{v.category}{v.phone ? ` · ${v.phone}` : ''}</p>
+                    </div>
+                    <Badge variant="outline" className="text-[10px] capitalize">{v.status}</Badge>
+                  </button>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 w-full gap-1.5 rounded-lg text-xs font-semibold"
+                onClick={() => navigateTo('inventory', 'vendors')}
+              >
+                <Truck className="size-3.5" /> Open Vendor Directory
+              </Button>
+            </section>
+          )}
 
           {/* Quick Stats */}
           <section className="space-y-2">
@@ -308,6 +346,13 @@ export function GuestProfilesView() {
       if (vipFilter !== 'all') params.set('vipLevel', vipFilter)
       return apiFetch(`/api/guests?${params}`)
     },
+  })
+
+  // Vendor directory — feeds the "Linked Vendor Accounts" section of the
+  // profile sheet (Inventory ↔ CRM link).
+  const { data: vendorsData } = useQuery({
+    queryKey: ['vendors', pid],
+    queryFn: () => apiFetch<{ vendors: { id: string; name: string; category: string; phone: string | null; status: string; crmGuestId?: string | null }[] }>('/api/vendors'),
   })
 
   const guests = data?.guests || []
@@ -522,6 +567,9 @@ export function GuestProfilesView() {
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         onEdit={(g) => { setSheetOpen(false); setEditingGuest(g); setFormOpen(true) }}
+        linkedVendors={selectedGuest
+          ? (vendorsData?.vendors ?? []).filter((v) => v.crmGuestId === selectedGuest.id)
+          : []}
       />
 
       {/* Create / edit profile — the shared popup form (user request) */}

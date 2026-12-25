@@ -14,6 +14,7 @@ import {
   Package, DollarSign, AlertTriangle, ClipboardList, FileText, Truck,
   Star, Plus, ArrowUpDown, TrendingUp, CalendarClock,
   UtensilsCrossed, BedDouble, Sparkles, Wrench, ShoppingCart, CircleDot, PackageCheck, History, ArrowRight,
+  ReceiptText, TrendingDown,
 } from 'lucide-react'
 import { cn, formatNPR } from '@/lib/utils'
 import { usePropertyStore, useNavigationStore } from '@/lib/store'
@@ -56,6 +57,21 @@ interface PurchaseOrderLite {
   status: string
   totalAmount: number
   date: string
+}
+
+interface PurchaseBillLite {
+  id: string
+  billNumber: string
+  billDate: string
+  totalAmount: number
+  paymentStatus: string
+}
+
+interface ConsumptionEntryLite {
+  reference: string
+  date: string
+  source: 'manual' | 'pos' | 'adjustment'
+  totalValue: number
 }
 
 interface MovementLite {
@@ -123,6 +139,18 @@ export function InventoryDashboardView() {
     queryFn: () => apiFetch<{ purchaseOrders: PurchaseOrderLite[] }>('/api/inventory/purchase-orders'),
   })
 
+  // Purchase bills (direct vendor purchases) power the month-purchase KPI card.
+  const { data: billsData } = useQuery({
+    queryKey: ['purchase-bills', pid],
+    queryFn: () => apiFetch<{ bills: PurchaseBillLite[] }>('/api/inventory/purchase-bills'),
+  })
+
+  // Consumption entries power the month-consumption KPI card.
+  const { data: consumptionData } = useQuery({
+    queryKey: ['consumption', pid],
+    queryFn: () => apiFetch<{ entries: ConsumptionEntryLite[] }>('/api/inventory/consumption?pageSize=200'),
+  })
+
   // Movements power the Recent Activity feed.
   const { data: movementsData } = useQuery({
     queryKey: ['stock-movements', pid],
@@ -134,6 +162,8 @@ export function InventoryDashboardView() {
   const requisitions = useMemo(() => requisitionsData?.requisitions ?? [], [requisitionsData])
   const purchaseOrders = useMemo(() => poData?.purchaseOrders ?? [], [poData])
   const recentMovements = useMemo(() => movementsData?.movements ?? [], [movementsData])
+  const purchaseBills = useMemo(() => billsData?.bills ?? [], [billsData])
+  const consumptionEntries = useMemo(() => consumptionData?.entries ?? [], [consumptionData])
 
   // ── Derived KPIs ────────────────────────────────────────────
   const kpis = useMemo(() => {
@@ -150,8 +180,18 @@ export function InventoryDashboardView() {
     const pendingDeliveries = purchaseOrders.filter((po) =>
       ['approved', 'ordered', 'partial'].includes(po.status)).length
 
-    return { totalItems, totalValue, lowStockAlerts: lowStockItems.length, pendingRequisitions, openPOs, pendingDeliveries }
-  }, [items, requisitions, purchaseOrders])
+    // Purchase-sheet & consumption monthly KPIs (connected tabs)
+    const now = new Date()
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+    const monthPurchaseValue = purchaseBills
+      .filter((b) => new Date(b.billDate).getTime() >= monthStart)
+      .reduce((s, b) => s + b.totalAmount, 0)
+    const monthConsumptionValue = consumptionEntries
+      .filter((e) => new Date(e.date).getTime() >= monthStart)
+      .reduce((s, e) => s + e.totalValue, 0)
+
+    return { totalItems, totalValue, lowStockAlerts: lowStockItems.length, pendingRequisitions, openPOs, pendingDeliveries, monthPurchaseValue, monthConsumptionValue }
+  }, [items, requisitions, purchaseOrders, purchaseBills, consumptionEntries])
 
   // ── PO pipeline breakdown (replaces the static "Expiring Soon" card) ──
   const poPipeline = useMemo(() => {
@@ -291,6 +331,40 @@ export function InventoryDashboardView() {
             </div>
           </div>
         </Card>
+        <Card
+          className="cursor-pointer p-2.5 transition-colors hover:border-cyan-400 dark:hover:border-cyan-700"
+          onClick={() => go('purchase-sheet')}
+          role="link"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && go('purchase-sheet')}
+        >
+          <div className="flex items-center gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-950">
+              <ReceiptText className="h-5 w-5 text-teal-600" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Purchases This Month</p>
+              <p className="truncate text-lg font-bold text-teal-600">{formatNPR(kpis.monthPurchaseValue)}</p>
+            </div>
+          </div>
+        </Card>
+        <Card
+          className="cursor-pointer p-2.5 transition-colors hover:border-orange-400 dark:hover:border-orange-700"
+          onClick={() => go('consumption')}
+          role="link"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && go('consumption')}
+        >
+          <div className="flex items-center gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100 dark:bg-orange-950">
+              <TrendingDown className="h-5 w-5 text-orange-600" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Consumption This Month</p>
+              <p className="truncate text-lg font-bold text-orange-600">{formatNPR(kpis.monthConsumptionValue)}</p>
+            </div>
+          </div>
+        </Card>
       </div>
 
       {/* ── Quick Actions ───────────────────────────────────── */}
@@ -305,6 +379,12 @@ export function InventoryDashboardView() {
           </Button>
           <Button variant="outline" size="sm" className="gap-1" onClick={() => go('purchase-orders')}>
             <FileText className="h-3.5 w-3.5" /> New PO
+          </Button>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('purchase-sheet')}>
+            <ReceiptText className="h-3.5 w-3.5" /> New Purchase
+          </Button>
+          <Button variant="outline" size="sm" className="gap-1" onClick={() => go('consumption')}>
+            <TrendingDown className="h-3.5 w-3.5" /> Add Consumption
           </Button>
           <Button variant="outline" size="sm" className="gap-1" onClick={() => go('adjustments')}>
             <ArrowUpDown className="h-3.5 w-3.5" /> Stock Adjustment

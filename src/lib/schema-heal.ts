@@ -72,6 +72,8 @@ export const UNIQUE_CONSTRAINTS: Record<string, [string, string[]][]> = {
   ShiftAssignment: [['ShiftAssignment_employeeId_date_key', ['employeeId', 'date']]],
   Department: [['Department_name_propertyId_key', ['name', 'propertyId']], ['Department_code_propertyId_key', ['code', 'propertyId']]],
   GoodsReceivedNote: [['GoodsReceivedNote_grnNumber_propertyId_key', ['grnNumber', 'propertyId']]],
+  // Purchase bills (direct vendor purchase without PO) — bill number unique per property
+  PurchaseBill: [['PurchaseBill_billNumber_propertyId_key', ['billNumber', 'propertyId']]],
   DepreciationEntry: [['DepreciationEntry_assetId_period_key', ['assetId', 'period']]],
   StaffPerformance: [['StaffPerformance_employeeId_period_key', ['employeeId', 'period']]],
   FeatureFlag: [['FeatureFlag_key_propertyId_key', ['key', 'propertyId']]],
