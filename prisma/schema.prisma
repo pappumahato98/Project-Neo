@@ -204,6 +204,7 @@ model Property {
   purchaseOrders         PurchaseOrder[]
   purchaseBills          PurchaseBill[]
   purchaseBillLines      PurchaseBillLine[]
+  stores                Store[]
   vendorContracts        VendorContract[]
   vendorContractLines    VendorContractLine[]
   paymentModes           PaymentMode[]
@@ -3019,9 +3020,13 @@ model PurchaseBill {
   vendorId       String
   vendorName     String
   billDate       DateTime  @default(now())
+  // Purchase vs billing dates — the billing date defaults to the purchase
+  // date on the entry form; both carry their own Bikram Sambat miti
+  purchaseDate   DateTime?
+  purchaseMitiBS String?
   // Nepali compliance fields
   fiscalYear     String?   // "2083/84" — Shrawan-to-Ashadh fiscal year
-  mitiBS         String?   // "2083-09-15" — Bikram Sambat bill date
+  mitiBS         String?   // "2083-09-15" — Bikram Sambat billing date
   subtotal       Float     @default(0) // sum of line nets (after line-level discounts)
   discountAmount Float     @default(0) // overall discount (absolute Rs.)
   discountType   String    @default("amount") // amount | percent
@@ -3057,6 +3062,29 @@ model PurchaseBill {
   @@index([propertyId])
   @@index([billDate])
   @@index([status])
+}
+
+// ─── STORES — physical stores / godowns that receive purchased goods ────
+// Managed from Inventory Settings and picked on the purchase entry form
+// ("Vendor Details" → Store). Historically stores were free-text item
+// locations; those legacy names still show alongside the managed list.
+model Store {
+  id         String   @id @default(cuid())
+  name       String
+  code       String?
+  location   String? // physical address / area of the store
+  manager    String? // store keeper / in-charge
+  phone      String?
+  active     Boolean  @default(true)
+  isDefault  Boolean  @default(false) // pre-selected on new purchases
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+
+  @@unique([name, propertyId])
+  @@index([propertyId])
+  @@index([active])
 }
 
 model PurchaseBillLine {

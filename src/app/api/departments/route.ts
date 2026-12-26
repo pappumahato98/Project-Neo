@@ -97,14 +97,14 @@ async function POSTHandler(request: NextRequest) {
       return cachedError('Missing required fields: name, code', 400)
     }
 
-    // Check for duplicate name
-    const existingName = await db.department.findUnique({ where: { name } })
+    // Check for duplicate name (name is unique per property)
+    const existingName = await db.department.findFirst({ where: { name, propertyId } })
     if (existingName) {
       return cachedError('Department name already exists', 400)
     }
 
-    // Check for duplicate code
-    const existingCode = await db.department.findUnique({ where: { code } })
+    // Check for duplicate code (code is unique per property)
+    const existingCode = await db.department.findFirst({ where: { code, propertyId } })
     if (existingCode) {
       return cachedError('Department code already exists', 400)
     }

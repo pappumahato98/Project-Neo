@@ -7,6 +7,7 @@ import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { adToBS } from '@/lib/nepali-calendar'
+import { getInventorySettings, consumePurchaseNumberOverride } from '@/lib/inventory-settings-server'
 
 // ── Purchase Sheet — direct vendor purchase bills (no PO) ─────
 //
@@ -71,24 +72,37 @@ function fyShort(fy: string): string {
 
 /**
  * Purchase bill number — "PU-{fiscal year}-{seq}", e.g. "PU-83/84-01".
- * The sequence continues within the fiscal year (01, 02, …) and is
- * scoped per property. All numbers matching the prefix are parsed so the
- * count stays correct even past 99 (pad grows to 3 digits naturally).
+ * The prefix, zero-padding, per-fiscal-year reset and an optional manual
+ * next-number override all come from Inventory Settings. When the sequence
+ * does NOT reset per fiscal year the year part is dropped ("PU-01").
+ * Numbers matching the prefix are parsed so the counter stays correct even
+ * past 99, and a manual override that collides with an existing bill is
+ * bumped forward instead of failing the save.
  */
 async function generateBillNumber(propertyId: string, fiscalYear?: string | null): Promise<string> {
+  const s = await getInventorySettings(propertyId)
   const fy = normalizeFiscalYear(fiscalYear)
-  const prefix = `PU-${fyShort(fy)}-`
+  const fyPart = s.purchaseNumberResetPerFY ? `${fyShort(fy)}-` : ''
+  const prefix = `${s.purchaseNumberPrefix}-${fyPart}`
   const existing = await db.purchaseBill.findMany({
     where: { propertyId, billNumber: { startsWith: prefix } },
     select: { billNumber: true },
-    take: 1000,
+    take: 3000,
   })
   let max = 0
+  const taken = new Set<string>()
   for (const b of existing) {
+    taken.add(b.billNumber)
     const m = b.billNumber.match(/-(\d+)$/)
     if (m) max = Math.max(max, parseInt(m[1], 10))
   }
-  return `${prefix}${String(max + 1).padStart(2, '0')}`
+  let seq = s.purchaseNumberNext > 0 ? s.purchaseNumberNext : max + 1
+  let candidate = `${prefix}${String(seq).padStart(s.purchaseNumberPad, '0')}`
+  while (taken.has(candidate)) {
+    seq += 1
+    candidate = `${prefix}${String(seq).padStart(s.purchaseNumberPad, '0')}`
+  }
+  return candidate
 }
 
 /** Vendor snapshot for a bill (name/contact/address + VAT/PAN pulled from
@@ -125,6 +139,7 @@ async function vendorSnapshots(propertyId: string, vendorIds: string[]) {
 type BillShapeCore = {
   id: string; billNumber: string; invoiceNumber: string | null
   vendorId: string; vendorName: string; billDate: Date
+  purchaseDate: Date | null; purchaseMitiBS: string | null
   fiscalYear: string | null; mitiBS: string | null
   subtotal: number; discountAmount: number; taxAmount: number; totalAmount: number
   discountType: string; discountValue: number
@@ -149,6 +164,8 @@ function shapeBill(bill: BillShapeCore, vendor?: Record<string, string | null> |
     vendorId: bill.vendorId,
     vendorName: bill.vendorName,
     billDate: bill.billDate.toISOString(),
+    purchaseDate: bill.purchaseDate ? bill.purchaseDate.toISOString() : bill.billDate.toISOString(),
+    purchaseMitiBS: bill.purchaseMitiBS,
     fiscalYear: bill.fiscalYear,
     mitiBS: bill.mitiBS,
     subtotal: bill.subtotal,
@@ -235,6 +252,7 @@ async function POSTHandler(request: NextRequest) {
     const body = await request.json()
     const {
       vendorId, invoiceNumber, billDate, mitiBS, fiscalYear, receivedBy,
+      purchaseDate, purchaseMitiBS,
       paymentStatus, paymentMethod, paymentMode,
       store, department,
       withContract, contractId,
@@ -243,6 +261,7 @@ async function POSTHandler(request: NextRequest) {
     } = body as {
       vendorId?: string; invoiceNumber?: string; billDate?: string
       mitiBS?: string; fiscalYear?: string; receivedBy?: string
+      purchaseDate?: string; purchaseMitiBS?: string
       paymentStatus?: string; paymentMethod?: string; paymentMode?: string
       store?: string; department?: string
       withContract?: boolean; contractId?: string | null
@@ -378,6 +397,13 @@ async function POSTHandler(request: NextRequest) {
           vendorId,
           vendorName: vendor.name,
           billDate: billDate ? new Date(billDate) : new Date(),
+          // purchase date (goods actually bought) — defaults to the bill date
+          purchaseDate: purchaseDate
+            ? new Date(purchaseDate)
+            : billDate
+              ? new Date(billDate)
+              : new Date(),
+          purchaseMitiBS: purchaseMitiBS?.trim() || mitiBS?.trim() || null,
           fiscalYear: normalizedFy,
           mitiBS: mitiBS?.trim() || null,
           subtotal,
@@ -465,6 +491,10 @@ async function POSTHandler(request: NextRequest) {
 
     afterMutation('inventory')
     broadcastEvent('purchase-bill:created', { id: bill.id, billNumber: bill.billNumber, totalAmount })
+
+    // a manual "next number" override (Inventory Settings) was used for this
+    // bill — consume it so the following bill does not reuse the number
+    await consumePurchaseNumberOverride(propertyId)
 
     // Auto-post to accounting (DR Inventory, CR Accounts Payable) — only
     // when a department / branch is filled, so the voucher is attributable

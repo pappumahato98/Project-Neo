@@ -101,7 +101,10 @@ export function SearchableSelect({
           aria-label={ariaLabel}
           disabled={disabled}
           className={cn(
-            'h-8 w-full justify-between gap-1 rounded-md border border-input bg-background px-2.5 text-xs font-normal shadow-xs transition-colors hover:bg-background',
+            // text-foreground MUST be explicit — the default button variant
+            // applies text-primary-foreground (near-white), which left the
+            // selected value invisible on the white field background
+            'h-8 w-full justify-between gap-1 rounded-md border border-input bg-background px-2.5 text-xs font-normal text-foreground shadow-xs transition-colors hover:bg-background',
             !display && 'text-muted-foreground',
             triggerClassName,
           )}

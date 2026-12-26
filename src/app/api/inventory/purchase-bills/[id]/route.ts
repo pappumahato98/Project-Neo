@@ -79,6 +79,8 @@ async function GETHandler(
         vendorId: bill.vendorId,
         vendorName: bill.vendorName,
         billDate: bill.billDate.toISOString(),
+        purchaseDate: bill.purchaseDate ? bill.purchaseDate.toISOString() : bill.billDate.toISOString(),
+        purchaseMitiBS: bill.purchaseMitiBS,
         fiscalYear: bill.fiscalYear,
         mitiBS: bill.mitiBS,
         subtotal: bill.subtotal,
@@ -160,6 +162,7 @@ async function PUTHandler(
     const body = await request.json()
     const {
       vendorId, invoiceNumber, billDate, mitiBS, fiscalYear,
+      purchaseDate, purchaseMitiBS,
       paymentStatus, paymentMethod, paymentMode,
       store, department,
       contractId,
@@ -168,6 +171,7 @@ async function PUTHandler(
     } = body as {
       vendorId?: string; invoiceNumber?: string; billDate?: string
       mitiBS?: string; fiscalYear?: string
+      purchaseDate?: string; purchaseMitiBS?: string
       paymentStatus?: string; paymentMethod?: string; paymentMode?: string
       store?: string; department?: string
       contractId?: string | null
@@ -348,6 +352,14 @@ async function PUTHandler(
           vendorId,
           vendorName: vendor.name,
           billDate: billDate ? new Date(billDate) : existing.billDate,
+          purchaseDate: purchaseDate
+            ? new Date(purchaseDate)
+            : billDate
+              ? new Date(billDate)
+              : existing.purchaseDate ?? existing.billDate,
+          purchaseMitiBS: purchaseMitiBS !== undefined
+            ? (purchaseMitiBS?.trim() || null)
+            : (existing.purchaseMitiBS ?? existing.mitiBS),
           fiscalYear: fiscalYear?.trim() || existing.fiscalYear,
           mitiBS: mitiBS?.trim() || null,
           subtotal,

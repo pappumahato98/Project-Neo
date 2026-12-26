@@ -118,6 +118,20 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
   posIntegration: false,
   crmIntegration: true,
 
+  // Inventory (Inventory Settings page — numbering, print layout, defaults)
+  purchaseNumberPrefix: 'PU',
+  purchaseNumberPad: 2,
+  purchaseNumberResetPerFY: true,
+  purchaseNumberNext: 0,
+  purchasePrintDefault: 'detailed',
+  purchasePrintPaper: 'a4',
+  purchaseAutoPrint: false,
+  purchasePrintAmountWords: true,
+  purchasePrintSignature: true,
+  purchasePrintVatBreakdown: true,
+  purchaseDefaultStore: '',
+  inventoryLowStockAlerts: true,
+
   // Security
   autoLogout: '30min',  // 15min, 30min, 1hr, 2hr, never
 
@@ -234,6 +248,20 @@ const KEY_CATEGORY_MAP: Record<string, string> = {
   webhookUrl: 'integrations',
   posIntegration: 'integrations',
   crmIntegration: 'integrations',
+
+  // Inventory
+  purchaseNumberPrefix: 'inventory',
+  purchaseNumberPad: 'inventory',
+  purchaseNumberResetPerFY: 'inventory',
+  purchaseNumberNext: 'inventory',
+  purchasePrintDefault: 'inventory',
+  purchasePrintPaper: 'inventory',
+  purchaseAutoPrint: 'inventory',
+  purchasePrintAmountWords: 'inventory',
+  purchasePrintSignature: 'inventory',
+  purchasePrintVatBreakdown: 'inventory',
+  purchaseDefaultStore: 'inventory',
+  inventoryLowStockAlerts: 'inventory',
 
   // Security
   autoLogout: 'security',

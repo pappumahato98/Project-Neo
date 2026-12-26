@@ -35,6 +35,16 @@ export interface PurchaseBillPrintLine {
   discountValue?: number
 }
 
+/** Print layout toggles — configured on the Inventory Settings page. */
+export interface PurchasePrintOptions {
+  /** amount-in-words block (default true) */
+  showAmountWords?: boolean
+  /** signature lines on the detailed print (default true) */
+  showSignature?: boolean
+  /** non-taxable / vatable split rows in the totals (default true) */
+  showVatBreakdown?: boolean
+}
+
 export interface PurchaseBillPrintData {
   hotelName: string
   hotelAddress?: string | null
@@ -47,6 +57,9 @@ export interface PurchaseBillPrintData {
   vendorEmail?: string | null
   vendorVatPan?: string | null
   billDate: string
+  /** when the goods were actually purchased (defaults to billDate) */
+  purchaseDate?: string
+  purchaseMitiBS?: string | null
   mitiBS?: string | null
   fiscalYear?: string | null
   receivedBy?: string | null
@@ -122,8 +135,15 @@ export function amountInWords(n: number): string {
 }
 
 // ── 1. Normal print — compact 80 mm slip ──────────────────────
-export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string {
+export function buildPurchaseBillNormalHtml(
+  data: PurchaseBillPrintData,
+  opts: PurchasePrintOptions = {},
+): string {
   const cur = data.currency ?? 'Rs.'
+  const showWords = opts.showAmountWords !== false
+  const showVat = opts.showVatBreakdown !== false
+  const purchaseDiffers = !!data.purchaseDate
+    && fmtDate(data.purchaseDate) !== fmtDate(data.billDate)
   const rows = data.lines
     .filter((l) => l.quantity > 0)
     .map((l) => `
@@ -169,7 +189,8 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
   <div class="row"><span>Bill No:</span><span>${esc(data.billNumber)}</span></div>
   ${data.invoiceNumber ? `<div class="row"><span>Invoice:</span><span>${esc(data.invoiceNumber)}</span></div>` : ''}
   ${data.fiscalYear ? `<div class="row"><span>Fiscal Year:</span><span>${esc(data.fiscalYear)}</span></div>` : ''}
-  <div class="row"><span>Date (AD):</span><span>${fmtDate(data.billDate)}</span></div>
+  ${purchaseDiffers ? `<div class="row"><span>Purchase Date:</span><span>${fmtDate(data.purchaseDate!)}</span></div>` : ''}
+  <div class="row"><span>Billing Date (AD):</span><span>${fmtDate(data.billDate)}</span></div>
   ${data.mitiBS ? `<div class="row"><span>Miti (BS):</span><span>${esc(data.mitiBS)}</span></div>` : ''}
   <div class="row"><span>Vendor:</span><span>${esc(data.vendorName)}</span></div>
   ${data.vendorPhone ? `<div class="row"><span>Phone:</span><span>${esc(data.vendorPhone)}</span></div>` : ''}
@@ -187,13 +208,13 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
       <tr><td colspan="4"></td></tr>
       <tr class="tot"><td colspan="3" class="r">Subtotal</td><td class="r">${fmtMoney(data.subtotal, cur).replace(`${cur} `, '')}</td></tr>
       ${data.discountAmount > 0 ? `<tr class="tot"><td colspan="3" class="r">Discount</td><td class="r">-${fmtMoney(data.discountAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
-      ${data.isVatBreakdown && (data.nonTaxableAmount ?? 0) > 0 ? `<tr class="tot"><td colspan="3" class="r">Non-taxable Amt</td><td class="r">${fmtMoney(data.nonTaxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
-      ${data.isVatBreakdown ? `<tr class="tot"><td colspan="3" class="r">Vatable Amt</td><td class="r">${fmtMoney(data.taxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+      ${showVat && data.isVatBreakdown && (data.nonTaxableAmount ?? 0) > 0 ? `<tr class="tot"><td colspan="3" class="r">Non-taxable Amt</td><td class="r">${fmtMoney(data.nonTaxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+      ${showVat && data.isVatBreakdown ? `<tr class="tot"><td colspan="3" class="r">Vatable Amt</td><td class="r">${fmtMoney(data.taxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
       ${data.taxAmount > 0 ? `<tr class="tot"><td colspan="3" class="r">VAT 13%</td><td class="r">${fmtMoney(data.taxAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
       <tr class="grand"><td colspan="3" class="r">TOTAL</td><td class="r">${fmtMoney(data.totalAmount, cur)}</td></tr>
     </tbody>
   </table>
-  <p class="notes" style="font-style:italic;">${esc(amountInWords(data.totalAmount))}</p>
+  ${showWords ? `<p class="notes" style="font-style:italic;">${esc(amountInWords(data.totalAmount))}</p>` : ''}
   ${data.notes ? `<div class="notes">Note: ${esc(data.notes)}</div>` : ''}
   <hr>
   <p class="foot">Received by: ${esc(data.receivedBy || '____________')}</p>
@@ -206,8 +227,14 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
 export function buildPurchaseBillDetailedHtml(
   data: PurchaseBillPrintData,
   paper: 'a4' | 'a5' = 'a4',
+  opts: PurchasePrintOptions = {},
 ): string {
   const cur = data.currency ?? 'Rs.'
+  const showWords = opts.showAmountWords !== false
+  const showSignature = opts.showSignature !== false
+  const showVat = opts.showVatBreakdown !== false
+  const purchaseDiffers = !!data.purchaseDate
+    && fmtDate(data.purchaseDate) !== fmtDate(data.billDate)
   const isA4 = paper === 'a4'
   const page = isA4
     ? 'size: A4 portrait; margin: 12mm 10mm;'
@@ -301,7 +328,8 @@ export function buildPurchaseBillDetailedHtml(
         <div><b>Bill No:</b> ${esc(data.billNumber)}</div>
         ${data.invoiceNumber ? `<div><b>Invoice:</b> ${esc(data.invoiceNumber)}</div>` : ''}
         ${data.fiscalYear ? `<div><b>Fiscal Year:</b> ${esc(data.fiscalYear)}</div>` : ''}
-        <div><b>Date (AD):</b> ${fmtDate(data.billDate)}</div>
+        ${purchaseDiffers ? `<div><b>Purchase Date:</b> ${fmtDate(data.purchaseDate!)}${data.purchaseMitiBS ? ` (${esc(data.purchaseMitiBS)} BS)` : ''}</div>` : ''}
+        <div><b>Billing Date (AD):</b> ${fmtDate(data.billDate)}</div>
         ${data.mitiBS ? `<div><b>Miti (BS):</b> ${esc(data.mitiBS)}</div>` : ''}
         ${data.store ? `<div><b>Store:</b> ${esc(data.store)}</div>` : ''}
         ${data.department ? `<div><b>Dept/Branch:</b> ${esc(data.department)}</div>` : ''}
@@ -347,15 +375,16 @@ export function buildPurchaseBillDetailedHtml(
 
   <div class="bottom">
     <div class="amount-words">
+      ${showWords ? `
       <h4>Amount in words</h4>
-      <p>${esc(amountInWords(data.totalAmount))}</p>
+      <p>${esc(amountInWords(data.totalAmount))}</p>` : ''}
       ${data.notes ? `<div class="notes"><h4>Notes</h4><p style="font-style:normal; font-weight:normal;">${esc(data.notes)}</p></div>` : ''}
     </div>
     <div class="totals">
       <table>
         <tr><td>Subtotal Amount</td><td class="r">${fmtMoney(data.subtotal, cur)}</td></tr>
         ${data.discountAmount > 0 ? `<tr><td>Discount Amount${data.discountType === 'percent' && data.discountValue ? ` (${data.discountValue}%)` : ''}</td><td class="r">-${fmtMoney(data.discountAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
-        ${data.isVatBreakdown ? `
+        ${showVat && data.isVatBreakdown ? `
         <tr><td>Non-taxable Amount</td><td class="r">${fmtMoney(data.nonTaxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>
         <tr><td>Vatable Amount</td><td class="r">${fmtMoney(data.taxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>
         <tr><td>VAT 13%</td><td class="r">${fmtMoney(data.taxAmount, cur).replace(`${cur} `, '')}</td></tr>` : (data.taxAmount > 0 ? `<tr><td>Tax</td><td class="r">${fmtMoney(data.taxAmount, cur)}</td></tr>` : '')}
@@ -364,11 +393,12 @@ export function buildPurchaseBillDetailedHtml(
     </div>
   </div>
 
+  ${showSignature ? `
   <div class="signs">
     <div class="sign"><div class="line">Prepared By</div></div>
     <div class="sign"><div class="line">Vendor Signature / Stamp</div></div>
     <div class="sign"><div class="line">Authorized By</div></div>
-  </div>
+  </div>` : ''}
 
   <div class="footer">
     This is a computer generated purchase bill &mdash; ${esc(data.hotelName)} Inventory System
@@ -522,7 +552,7 @@ export function buildPurchaseBillViewHtml(data: PurchaseBillPrintData): string {
     <div class="meta">
       <span class="badge">Purchase Bill Summary</span>
       <div><b>${esc(data.billNumber)}</b></div>
-      <div>${fmtDate(data.billDate)}${data.mitiBS ? ` &middot; ${esc(data.mitiBS)} BS` : ''}</div>
+      <div>${fmtDate(data.purchaseDate ?? data.billDate)}${data.purchaseMitiBS ? ` &middot; ${esc(data.purchaseMitiBS)} BS` : ` &middot; ${esc(data.mitiBS ?? '')} BS`}</div>
       ${data.fiscalYear ? `<div>FY ${esc(data.fiscalYear)}</div>` : ''}
     </div>
   </header>
@@ -544,12 +574,14 @@ export function buildPurchaseBillViewHtml(data: PurchaseBillPrintData): string {
   </section>
 
   <section class="card">
-    <h2>Bill Details</h2>
+    <h2>Bill Information</h2>
     <div class="grid2">
       <div class="kv">
         <div class="k">Fiscal Year</div><div class="v">${esc(data.fiscalYear || '—')}</div>
-        <div class="k">Bill Date (AD)</div><div class="v">${fmtDate(data.billDate)}</div>
-        ${data.mitiBS ? `<div class="k">Miti (BS)</div><div class="v">${esc(data.mitiBS)}</div>` : ''}
+        <div class="k">Purchase Date (AD)</div><div class="v">${fmtDate(data.purchaseDate ?? data.billDate)}</div>
+        ${data.purchaseMitiBS ? `<div class="k">Purchase Miti (BS)</div><div class="v">${esc(data.purchaseMitiBS)}</div>` : ''}
+        <div class="k">Billing Date (AD)</div><div class="v">${fmtDate(data.billDate)}</div>
+        ${data.mitiBS ? `<div class="k">Billing Miti (BS)</div><div class="v">${esc(data.mitiBS)}</div>` : ''}
         <div class="k">Payment Mode</div><div class="v">${esc(data.paymentMethod || '—')}</div>
       </div>
       <div class="kv">

@@ -8,32 +8,33 @@
  *    Attachment / Delete). Rows do NOT open on click — everything goes
  *    through the action menu.
  *  • "Add New Purchase" — a full-form page (module tabs hide while open),
- *    POS-terminal style, four rows:
- *      – ROW 1 LEFT — "Bill Details" (vertical stack): fiscal year (running
- *        year + finance-enabled years), store that received the goods,
- *        vendor (searchable, with a separate "+" add button AFTER the
- *        field), bill date (AD) with Miti (BS) bidirectional auto-sync,
- *        invoice no. / bill no., payment mode (searchable, starts blank —
- *        Credit, Cash, Bank, Wallet, ledgers) and Contract (MOU) — a direct
- *        blank field, not a toggle. Payment status has NO field: it is
- *        derived from the payment mode (credit → unpaid, else paid).
- *      – ROW 1 RIGHT — "Items Description": every added item with VAT +
- *        the overall discount box (Rs or %).
- *      – ROW 2 — "Purchase Items" — full width, AFTER the items
- *        description: sn, item (type to search), qty, auto unit, unit
- *        cost, VAT 13% toggle, discount (amount or %). Enter/Tab on a
- *        line opens the next line; empty open lines never block saving.
- *        Below the table: the Total Amount box, then the Department /
- *        Branch field right after it (optional — when filled the purchase
- *        auto-posts a voucher).
- *      – ROW 3 — LEFT: drag & drop attachment (≤ 1 MB) with the Note box
+ *    POS-terminal style. Field order mirrors the paper bill:
+ *      – ROW 1 — "Vendor Details" card (2-column grid):
+ *        fiscal year + store (always the same row) → purchase date
+ *        (AD & BS) → billing date (AD & BS — defaults to the purchase
+ *        date until edited) → vendor (searchable, separate "+" AFTER the
+ *        field) → invoice no. / bill no. → payment mode (searchable,
+ *        starts blank — Credit, Cash, Bank, Wallet, ledgers) →
+ *        contract (MOU) — a direct blank field. Payment status has NO
+ *        field: it is derived from the payment mode (credit → unpaid).
+ *      – ROW 2 — "Purchase Items" — full width: sn, item (type to
+ *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
+ *        (amount or %). Enter/Tab on a line opens the next line; empty
+ *        open lines never block saving. Below the table: the Total
+ *        Amount box, then the Department / Branch field (optional —
+ *        when filled the purchase auto-posts a voucher).
+ *      – ROW 3 — "Items Description": every added item with VAT + the
+ *        overall discount box (Rs or %).
+ *      – ROW 4 — LEFT: drag & drop attachment (≤ 1 MB) with the Note box
  *        BELOW it · RIGHT: "Billing Summary" totals + amount in words.
- *      – ROW 4 — Save actions bottom right: Hold / View Hold / Save /
+ *      – ROW 5 — Save actions bottom right: Hold / View Hold / Save /
  *        Save + New (with shortcut keys).
- *  • Bill numbers follow "PU-{fiscal year}-{seq}" (e.g. PU-83/84-01),
- *    continuing within the fiscal year.
- *  • After every successful save a print popup ALWAYS appears with two
- *    print options: Normal Print (80mm slip) and Detailed Print (A4/A5).
+ *  • Bill numbers follow the Inventory Settings rules (default
+ *    "PU-{fiscal year}-{seq}" e.g. PU-83/84-01) continuing within the
+ *    fiscal year; print layout defaults also come from there.
+ *  • After every successful save a print popup appears (or the print
+ *    dialog directly when auto-print is on) with Normal Print (80mm)
+ *    and Detailed Print (A4/A5).
  */
 
 import { toast } from 'sonner'
@@ -82,6 +83,7 @@ import {
 } from './purchase-print'
 import { usePropertyStore } from '@/lib/store'
 import { useInventoryUiStore } from './inventory-ui'
+import { mergeInventorySettings } from '@/lib/inventory-settings'
 
 // ── Types ────────────────────────────────────────────────────
 interface PurchaseBillLine {
@@ -112,6 +114,8 @@ interface PurchaseBill {
   vendorId: string
   vendorName: string
   billDate: string
+  purchaseDate?: string
+  purchaseMitiBS?: string | null
   fiscalYear?: string | null
   mitiBS?: string | null
   subtotal: number
@@ -252,8 +256,23 @@ interface FormAttachment {
   data: string // base64 data URL
 }
 
+interface StoreRef {
+  id: string
+  name: string
+  code: string | null
+  location: string | null
+  manager: string | null
+  phone: string | null
+  active: boolean
+  isDefault: boolean
+  itemCount?: number
+  billCount?: number
+}
+
 interface PurchaseFormState {
   fiscalYear: string
+  purchaseDate: string
+  purchaseMitiBS: string
   billDate: string
   mitiBS: string
   vendorId: string
@@ -283,7 +302,9 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
   const today = todayISO()
   return {
     fiscalYear: fiscalYearOf(new Date()),
-    billDate: today,
+    purchaseDate: today,
+    purchaseMitiBS: adToMitiString(today),
+    billDate: today, // billing date — defaults to the purchase date
     mitiBS: adToMitiString(today),
     vendorId: '',
     invoiceNumber: '',
@@ -336,6 +357,8 @@ function toPrintData(
     vendorEmail: bill.vendor?.email ?? null,
     vendorVatPan: bill.vendor?.vatPan ?? null,
     billDate: bill.billDate,
+    purchaseDate: bill.purchaseDate ?? bill.billDate,
+    purchaseMitiBS: bill.purchaseMitiBS ?? null,
     mitiBS: bill.mitiBS ?? null,
     fiscalYear: bill.fiscalYear ?? null,
     receivedBy: bill.receivedBy,
@@ -460,6 +483,8 @@ export function PurchaseSheetView() {
   const [holds, setHolds] = useState<PurchaseHold[]>([])
   const [dragOver, setDragOver] = useState(false)
   const saveActionRef = useRef<'save' | 'new'>('save')
+  // guards applying the configured default store to a fresh entry ONCE
+  const defaultStoreApplied = useRef(false)
 
   // Load held drafts from localStorage
   useEffect(() => {
@@ -502,6 +527,34 @@ export function PurchaseSheetView() {
     enabled: mode === 'form',
   })
 
+  // Managed stores (Inventory Settings) — offered alongside legacy item
+  // locations in the purchase form's store field
+  const { data: storesData } = useQuery({
+    queryKey: ['inventory-stores', pid],
+    queryFn: () => apiFetch<{ stores: StoreRef[] }>('/api/inventory/stores'),
+    enabled: mode === 'form',
+  })
+
+  // App settings — print layout defaults + default store for new purchases
+  const { data: settingsRaw } = useQuery({
+    queryKey: ['app-settings', pid],
+    queryFn: () => apiFetch<Record<string, unknown>>('/api/settings'),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const invSettings = useMemo(() => mergeInventorySettings(settingsRaw), [settingsRaw])
+
+  // Pre-select the configured default store on a fresh entry (once — a
+  // resumed hold, an edit, or a manually picked store is never overridden)
+  useEffect(() => {
+    if (mode !== 'form' || editId || defaultStoreApplied.current) return
+    const ds = invSettings.purchaseDefaultStore
+    if (ds && !form.store) {
+      defaultStoreApplied.current = true
+      setForm((f) => (f.store ? f : { ...f, store: ds }))
+    }
+  }, [mode, editId, invSettings, form.store])
+
   // Open accounting periods from the finance module — the fiscal years
   // enabled there are selectable on the bill (falls back to just the
   // running year when unavailable)
@@ -530,13 +583,16 @@ export function PurchaseSheetView() {
     [contractsData, form.vendorId],
   )
   const storeOptions = useMemo(() => {
-    const set = new Set<string>()
+    // managed stores first, then legacy free-text item locations not
+    // already covered by a managed store
+    const managed = (storesData?.stores ?? []).filter((s) => s.active).map((s) => s.name)
+    const set = new Set<string>(managed)
     for (const i of inventoryItems) {
       const loc = (i.location ?? '').trim()
       if (loc) set.add(loc)
     }
     return [...set].sort()
-  }, [inventoryItems])
+  }, [storesData, inventoryItems])
 
   const itemById = useMemo(() => {
     const m = new Map<string, InventoryItemRef>()
@@ -625,6 +681,8 @@ export function PurchaseSheetView() {
       const payload = {
         vendorId: body.vendorId,
         invoiceNumber: body.invoiceNumber,
+        purchaseDate: body.purchaseDate,
+        purchaseMitiBS: body.purchaseMitiBS,
         billDate: body.billDate,
         mitiBS: body.mitiBS,
         fiscalYear: body.fiscalYear,
@@ -666,6 +724,9 @@ export function PurchaseSheetView() {
       void queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       void queryClient.invalidateQueries({ queryKey: ['stock-movements', pid] })
       void queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
+      // a "next number" override may have been consumed on the server —
+      // refresh the settings so the Inventory Settings preview stays true
+      void queryClient.invalidateQueries({ queryKey: ['app-settings', pid] })
       const wasEdit = !!editId
       toast.success(wasEdit
         ? `Purchase ${bill.billNumber} updated — stock recalculated`
@@ -674,6 +735,7 @@ export function PurchaseSheetView() {
       setEditId(null)
       setEditNumber(null)
       setAttachmentTouched(false)
+      setBillingEdited(false)
       if (action === 'new') {
         // stay on the form, ready for the next bill (vendor / store kept)
         setForm(freshForm({ vendorId: form.vendorId, store: form.store, department: form.department }))
@@ -682,9 +744,15 @@ export function PurchaseSheetView() {
         setMode('list')
       }
       setFormTouched(false)
-      // ALWAYS show the print popup after a successful save
-      setPrintFromSave(true)
-      setPrintBill(bill)
+      if (invSettings.purchaseAutoPrint) {
+        // auto-print (Inventory Settings): print directly with the saved
+        // defaults instead of opening the choice popup
+        doPrint(bill, invSettings.purchasePrintDefault, invSettings.purchasePrintPaper)
+      } else {
+        // ALWAYS show the print popup after a successful save
+        setPrintFromSave(true)
+        setPrintBill(bill)
+      }
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to save purchase'),
   })
@@ -793,15 +861,45 @@ export function PurchaseSheetView() {
     }))
   }
 
-  // ── Form: AD ↔ BS bidirectional sync ──
-  const onBillDateChange = (adDate: string) =>
+  // ── Form: AD ↔ BS bidirectional sync (purchase & billing dates) ──
+  // The billing date follows the purchase date until the user edits it
+  // directly (billingEdited), then both stay independent.
+  const [billingEdited, setBillingEdited] = useState(false)
+
+  const onPurchaseDateChange = (adDate: string) =>
+    setForm((f) => {
+      const miti = adToMitiString(adDate)
+      return {
+        ...f,
+        purchaseDate: adDate,
+        purchaseMitiBS: miti,
+        ...(billingEdited ? {} : { billDate: adDate, mitiBS: miti }),
+      }
+    })
+
+  const onPurchaseMitiChange = (miti: string) => {
+    const ad = mitiToAdString(miti)
+    setForm((f) => ({
+      ...f,
+      purchaseMitiBS: miti,
+      ...(ad
+        ? { purchaseDate: ad, ...(billingEdited ? {} : { billDate: ad, mitiBS: adToMitiString(ad) }) }
+        : {}),
+    }))
+  }
+
+  const onBillDateChange = (adDate: string) => {
+    setBillingEdited(true)
     setForm((f) => ({ ...f, billDate: adDate, mitiBS: adToMitiString(adDate) }))
+  }
 
   const onMitiChange = (miti: string) => {
+    setBillingEdited(true)
     const ad = mitiToAdString(miti)
     setForm((f) => ({ ...f, mitiBS: miti, ...(ad ? { billDate: ad } : {}) }))
   }
 
+  const purchaseMitiInvalid = form.purchaseMitiBS.trim() !== '' && mitiToAdString(form.purchaseMitiBS) === null
   const mitiInvalid = form.mitiBS.trim() !== '' && mitiToAdString(form.mitiBS) === null
 
   // ── Form: VAT 13% billing math (mirrors the server) ──
@@ -831,8 +929,8 @@ export function PurchaseSheetView() {
   const formInvoiceMissing = !form.invoiceNumber.trim()
   const formModeMissing = !form.paymentMode
   const formFyMissing = !form.fiscalYear
-  const formDateMissing = !form.billDate
-  const formMitiInvalid = mitiInvalid
+  const formDateMissing = !form.billDate || !form.purchaseDate
+  const formMitiInvalid = mitiInvalid || purchaseMitiInvalid
   const formLinesInvalid = filledLines.length === 0 || filledLines.some((l) =>
     (Number(l.quantity) || 0) <= 0 || (Number(l.unitCost) || 0) < 0)
   const formValid = !formVendorMissing && !formInvoiceMissing && !formModeMissing
@@ -844,6 +942,8 @@ export function PurchaseSheetView() {
     setEditId(null)
     setEditNumber(null)
     setAttachmentTouched(false)
+    setBillingEdited(false)
+    defaultStoreApplied.current = false // allow the default store to apply
     setMode('form')
   }
 
@@ -853,6 +953,8 @@ export function PurchaseSheetView() {
       const { bill } = await apiFetch<{ bill: EditableBill }>(`/api/inventory/purchase-bills/${id}`)
       setForm({
         fiscalYear: bill.fiscalYear || fiscalYearOf(new Date()),
+        purchaseDate: (bill.purchaseDate ?? bill.billDate).slice(0, 10),
+        purchaseMitiBS: bill.purchaseMitiBS ?? bill.mitiBS ?? '',
         billDate: bill.billDate.slice(0, 10),
         mitiBS: bill.mitiBS ?? '',
         vendorId: bill.vendorId,
@@ -888,6 +990,7 @@ export function PurchaseSheetView() {
       setEditNumber(bill.billNumber)
       setAttachmentTouched(false)
       setFormTouched(false)
+      setBillingEdited(true) // an existing bill's dates are explicit
       setMode('form')
     } catch (err) {
       toast.error((err as Error).message || 'Could not load the purchase bill for editing')
@@ -935,6 +1038,7 @@ export function PurchaseSheetView() {
     persistHolds([hold, ...holds].slice(0, 10))
     setForm(freshForm())
     setFormTouched(false)
+    setBillingEdited(false)
     toast.success('Purchase held — resume it any time from "View Hold"')
   }, [form, holds, vendors, editId])
 
@@ -942,6 +1046,7 @@ export function PurchaseSheetView() {
     // merge over a fresh form so older holds (missing newer fields) work
     setForm({ ...freshForm(), ...hold.form })
     setFormTouched(false)
+    setBillingEdited(true) // resumed dates are explicit
     setMode('form')
     setHoldsOpen(false)
     toast.success('Held purchase resumed')
@@ -1056,9 +1161,15 @@ export function PurchaseSheetView() {
       address: [activeProperty?.address, activeProperty?.city].filter(Boolean).join(', ') || null,
       phone: activeProperty?.phone ?? null,
     })
+    // print layout toggles come from Inventory Settings
+    const opts = {
+      showAmountWords: invSettings.purchasePrintAmountWords,
+      showSignature: invSettings.purchasePrintSignature,
+      showVatBreakdown: invSettings.purchasePrintVatBreakdown,
+    }
     const html = kind === 'normal'
-      ? buildPurchaseBillNormalHtml(data)
-      : buildPurchaseBillDetailedHtml(data, paper)
+      ? buildPurchaseBillNormalHtml(data, opts)
+      : buildPurchaseBillDetailedHtml(data, paper, opts)
     const ok = printHtml(html)
     if (!ok) toast.error('Could not open the print dialog')
   }
@@ -1127,253 +1238,175 @@ export function PurchaseSheetView() {
             <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setMode('list')}>
               <ArrowLeft className="size-3.5" /> Purchase Sheet
             </Button>
-            <div>
-              <h1 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
-                {editId ? 'Edit Purchase' : 'Add New Purchase'}
-                {editNumber && <Badge variant="outline" className="font-mono text-[11px]">{editNumber}</Badge>}
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                {editId
-                  ? 'Update the bill — stock and ledger movements are recalculated'
-                  : 'Record goods received directly from a vendor — stock is added instantly, no purchase order needed'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Badge variant="outline" className="text-[11px]">Direct Entry · No PO</Badge>
-            <Badge variant="secondary" className="hidden text-[10px] md:inline-flex">
-              <span className="mr-1 font-mono">Ctrl+S</span> save ·
-              <span className="mx-1 font-mono">Ctrl+Shift+S</span> save+new ·
-              <span className="mx-1 font-mono">Alt+H</span> hold ·
-              <span className="ml-1 font-mono">Alt+V</span> holds
-            </Badge>
+            <h1 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+              {editId ? 'Edit Purchase' : 'Add New Purchase'}
+              {editNumber && <Badge variant="outline" className="font-mono text-[11px]">{editNumber}</Badge>}
+            </h1>
           </div>
         </div>
 
-        {/* ── Row 1 — Bill Details (left) · Items Description (right) ── */}
-        <div className="grid gap-2 lg:grid-cols-3">
-          {/* ── LEFT — Bill Details (vertical stack, POS-terminal style):
-                fiscal year → store → vendor → bill date AD/BS → invoice →
-                payment mode → contract (MOU). Payment status is derived from
-                the payment mode (credit → unpaid), no field for it. ── */}
-          <Card className="p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bill Details</h3>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Fiscal Year <span className="text-[10px] font-normal text-muted-foreground">(running / finance-enabled) *</span></Label>
-                <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
-                  <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
-                    <SelectValue placeholder="Select fiscal year" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {fyOptions.map((fy) => (
-                      <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Store <span className="text-[10px] font-normal text-muted-foreground">(which store received the goods)</span></Label>
-                <SearchableSelect
-                  options={storeOptionList}
-                  value={form.store}
-                  onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
-                  placeholder="Type or pick a store…"
-                  searchPlaceholder="Search store…"
-                  emptyText="No stores yet — type a name and press Use"
-                  allowFreeText
-                  allowClear
-                  aria-label="Store that received the items"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Vendor / Suppliers *</Label>
-                <div className="flex items-center gap-1.5">
-                  <SearchableSelect
-                    className="flex-1"
-                    triggerClassName="flex-1"
-                    options={vendorOptions}
-                    value={form.vendorId}
-                    onValueChange={onVendorChange}
-                    placeholder="Type to find a vendor…"
-                    searchPlaceholder="Search vendor by name / category…"
-                    emptyText="No active vendors — add one with +"
-                    aria-label="Select vendor"
-                  />
-                  <Button
-                    type="button" variant="outline" size="icon" className="size-8 shrink-0"
-                    onClick={() => setVendorOpen(true)}
-                    aria-label="Add new vendor"
-                    title="Add new vendor"
-                  >
-                    <Plus className="size-4" />
-                  </Button>
-                </div>
-                {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1.5">
-                  <Label>Bill Date (AD) <span className="text-[10px] font-normal text-muted-foreground">*</span></Label>
-                  <Input
-                    type="date"
-                    className="h-8 text-xs"
-                    value={form.billDate}
-                    onChange={(e) => onBillDateChange(e.target.value)}
-                  />
-                  {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Miti (BS)</Label>
-                  <Input
-                    placeholder="2083-09-15"
-                    className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
-                    value={form.mitiBS}
-                    onChange={(e) => onMitiChange(e.target.value)}
-                    aria-label="Miti in Bikram Sambat"
-                  />
-                  {mitiInvalid && <FieldError>Valid BS date</FieldError>}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Invoice No. / Bill No. *</Label>
-                <Input
-                  placeholder="e.g., INV-2045"
-                  className="h-8 text-xs"
-                  value={form.invoiceNumber}
-                  onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
-                />
-                {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Payment Mode *</Label>
-                <SearchableSelect
-                  options={payModeOptions}
-                  value={form.paymentMode}
-                  onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
-                  placeholder="Select mode — Credit, Cash, Bank…"
-                  searchPlaceholder="Search payment mode…"
-                  emptyText="No payment modes found"
-                  aria-label="Payment mode"
-                />
-                {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Contract (MOU) <span className="text-[10px] font-normal text-muted-foreground">(fixed rates)</span></Label>
-                <SearchableSelect
-                  options={contractOptions}
-                  value={form.contractId}
-                  onValueChange={onContractChange}
-                  placeholder={form.vendorId
-                    ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates · pick to auto-fill')
-                    : 'Select a vendor first'}
-                  searchPlaceholder="Search contract…"
-                  emptyText="No active contracts for this vendor"
-                  allowClear
-                  disabled={!form.vendorId}
-                  aria-label="Contract (MOU) for fixed rates"
-                />
-                <p className="text-[10px] text-muted-foreground">
-                  Leave blank for manual rates — selecting a contract auto-fills item rates from it.
-                </p>
-              </div>
+        {/* ── Row 1 — Vendor Details — full width, fields in a 2-column grid.
+              Order: (fiscal year + store — always the same row) → purchase
+              date (AD & BS) → billing date (AD & BS, defaults to the purchase
+              date) → vendor → invoice → payment mode → contract (MOU).
+              Payment status is derived from the payment mode (credit →
+              unpaid), no field for it. ── */}
+        <Card className="p-3">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+          <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Fiscal year + store — always in the same row */}
+            <div className="space-y-1.5">
+              <Label>Fiscal Year *</Label>
+              <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
+                <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
+                  <SelectValue placeholder="Select fiscal year" />
+                </SelectTrigger>
+                <SelectContent>
+                  {fyOptions.map((fy) => (
+                    <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
             </div>
-          </Card>
 
-          {/* ── RIGHT — Items Description (the Purchase Items table follows
-              full width BELOW this card) ── */}
-          <div className="lg:col-span-2">
-            <Card className="p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
-                <Badge variant="secondary" className="text-[11px]">{filledLines.length} item{filledLines.length !== 1 ? 's' : ''}</Badge>
-              </div>
-              {filledLines.length === 0 ? (
-                <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-                  Items you add in the Purchase Items table below appear here with VAT applied
-                </p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {lineComputeds.filter((c) => c.line.inventoryItemId).map((c, i) => {
-                    const item = itemById.get(c.line.inventoryItemId)
-                    const vatAmt = c.line.vatEnabled ? c.net * VAT_RATE : 0
-                    const mouRate = contractRates.get(c.line.inventoryItemId)
-                    return (
-                      <li key={c.line.inventoryItemId + i} className="py-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-medium">
-                              <span className="mr-1 text-muted-foreground">{i + 1}.</span>
-                              {item?.name ?? '—'}
-                            </p>
-                            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                              {c.line.quantity} {item?.unit ?? ''} × {formatNPR(c.line.unitCost)}
-                              {c.discount > 0 && <span className="text-red-600">−{formatNPR(c.discount)}</span>}
-                              {c.line.vatEnabled ? (
-                                <span className="rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">VAT 13%</span>
-                              ) : (
-                                <span className="text-muted-foreground">(non-taxable)</span>
-                              )}
-                              {mouRate != null && c.line.unitCost === mouRate && (
-                                <span className="inline-flex items-center gap-0.5 rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                                  <FileSignature className="size-2.5" /> MOU
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                          <p className="shrink-0 text-right text-xs">
-                            <span className="font-semibold">{formatNPR(c.net)}</span>
-                            {c.line.vatEnabled && (
-                              <span className="block text-[10px] text-muted-foreground">+{formatNPR(vatAmt)} VAT</span>
-                            )}
-                          </p>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
+            <div className="space-y-1.5">
+              <Label>Store</Label>
+              <SearchableSelect
+                options={storeOptionList}
+                value={form.store}
+                onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+                placeholder="Type or pick a store…"
+                searchPlaceholder="Search store…"
+                emptyText="No stores yet — type a name and press Use"
+                allowFreeText
+                allowClear
+                aria-label="Store that received the items"
+              />
+            </div>
 
-              {/* Overall discount (amount or percent) */}
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                <Label className="text-xs">Overall Discount</Label>
-                <ToggleGroup
-                  type="single" value={form.overallDiscountType}
-                  onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
-                  className="gap-1 rounded-lg border border-border p-0.5"
-                  aria-label="Overall discount type"
+            {/* Purchase date — AD & BS */}
+            <div className="space-y-1.5">
+              <Label>Purchase Date (AD) *</Label>
+              <Input
+                type="date"
+                className="h-8 text-xs"
+                value={form.purchaseDate}
+                onChange={(e) => onPurchaseDateChange(e.target.value)}
+              />
+              {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Purchase Date (BS)</Label>
+              <Input
+                placeholder="2083-09-15"
+                className={cn('h-8 text-xs', purchaseMitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
+                value={form.purchaseMitiBS}
+                onChange={(e) => onPurchaseMitiChange(e.target.value)}
+                aria-label="Purchase miti in Bikram Sambat"
+              />
+              {purchaseMitiInvalid && <FieldError>Valid BS date</FieldError>}
+            </div>
+
+            {/* Billing date — defaults to the purchase date until edited */}
+            <div className="space-y-1.5">
+              <Label>Billing Date (AD) *</Label>
+              <Input
+                type="date"
+                className="h-8 text-xs"
+                value={form.billDate}
+                onChange={(e) => onBillDateChange(e.target.value)}
+              />
+              {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
+            </div>
+            <div className="space-y-1.5">
+              <Label>Billing Date (BS)</Label>
+              <Input
+                placeholder="2083-09-15"
+                className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
+                value={form.mitiBS}
+                onChange={(e) => onMitiChange(e.target.value)}
+                aria-label="Billing miti in Bikram Sambat"
+              />
+              {mitiInvalid && <FieldError>Valid BS date</FieldError>}
+            </div>
+
+            {/* Vendor — searchable, "+" add button AFTER the field */}
+            <div className="space-y-1.5">
+              <Label>Vendor / Suppliers *</Label>
+              <div className="flex items-center gap-1.5">
+                <SearchableSelect
+                  className="flex-1"
+                  triggerClassName="flex-1"
+                  options={vendorOptions}
+                  value={form.vendorId}
+                  onValueChange={onVendorChange}
+                  placeholder="Type to find a vendor…"
+                  searchPlaceholder="Search vendor by name / category…"
+                  emptyText="No active vendors — add one with +"
+                  aria-label="Select vendor"
+                />
+                <Button
+                  type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                  onClick={() => setVendorOpen(true)}
+                  aria-label="Add new vendor"
+                  title="Add new vendor"
                 >
-                  <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                    Rs
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                    %
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                <Input
-                  type="number" min={0} step={0.01}
-                  className="h-7 w-24 text-xs"
-                  value={form.overallDiscountValue || ''}
-                  onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
-                  aria-label="Overall discount value"
-                />
-                {overallDiscount > 0 && (
-                  <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
-                )}
+                  <Plus className="size-4" />
+                </Button>
               </div>
-            </Card>
-          </div>
-        </div>
+              {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
+            </div>
 
-        {/* ── Row 2 — Purchase Items — full width, AFTER the items
-            description card, with the Total Amount box and the Department /
-            Branch field right after it ── */}
+            <div className="space-y-1.5">
+              <Label>Invoice No. / Bill No. *</Label>
+              <Input
+                placeholder="e.g., INV-2045"
+                className="h-8 text-xs"
+                value={form.invoiceNumber}
+                onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
+              />
+              {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
+            </div>
+
+            {/* Payment mode — always blank, picked manually (Credit first) */}
+            <div className="space-y-1.5">
+              <Label>Payment Mode *</Label>
+              <SearchableSelect
+                options={payModeOptions}
+                value={form.paymentMode}
+                onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
+                placeholder="Select mode — Credit, Cash, Bank…"
+                searchPlaceholder="Search payment mode…"
+                emptyText="No payment modes found"
+                aria-label="Payment mode"
+              />
+              {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
+            </div>
+
+            {/* Contract (MOU) — direct blank field */}
+            <div className="space-y-1.5">
+              <Label>Contract (MOU)</Label>
+              <SearchableSelect
+                options={contractOptions}
+                value={form.contractId}
+                onValueChange={onContractChange}
+                placeholder={form.vendorId
+                  ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
+                  : 'Select a vendor first'}
+                searchPlaceholder="Search contract…"
+                emptyText="No active contracts for this vendor"
+                allowClear
+                disabled={!form.vendorId}
+                aria-label="Contract (MOU) for fixed rates"
+              />
+            </div>
+          </div>
+        </Card>
+
+        {/* ── Row 2 — Purchase Items — full width, right after the Vendor
+            Details card, with the Total Amount box and the Department /
+            Branch field below the table ── */}
         <Card className="p-3">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
@@ -1510,9 +1543,6 @@ export function PurchaseSheetView() {
                 </TableBody>
               </Table>
             </div>
-            <p className="mt-1.5 text-[10px] text-muted-foreground">
-              Press <span className="font-mono">Enter</span> or <span className="font-mono">Tab</span> on the discount field to open the next item line — empty open lines never block saving.
-            </p>
           </div>
 
           {/* Mobile cards */}
@@ -1611,25 +1641,21 @@ export function PurchaseSheetView() {
             <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
           )}
 
-          {/* Total Amount box, then the Department / Branch field right
-              after it (optional — when filled the purchase auto-posts a
-              voucher for this department) */}
-          <div className="mt-3 space-y-3 border-t border-border pt-3">
+          {/* Total Amount box (after all line discounts), then the
+              Department / Branch field right after it — when filled the
+              purchase auto-posts a voucher for this department */}
+          <div className="mt-3 space-y-2.5 border-t border-border pt-3">
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="text-[10px] text-muted-foreground">items total before overall discount &amp; VAT</span>
               <div className="flex items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
                 <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(subtotal)}</span>
               </div>
             </div>
-            <div className="grid gap-2 sm:grid-cols-[1fr_17rem] sm:items-center">
-              <div className="space-y-1">
-                <Label>Department / Branch <span className="text-[10px] font-normal text-muted-foreground">(optional)</span></Label>
-                <p className="text-[10px] text-muted-foreground">
-                  If filled, the purchase item movement auto-generates a voucher posting (DR Inventory / CR AP) for this department.
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Label className="shrink-0 text-xs">Department / Branch</Label>
               <SearchableSelect
+                className="min-w-0 flex-1 sm:max-w-xs"
+                triggerClassName="h-8"
                 options={departmentOptions}
                 value={form.department}
                 onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
@@ -1643,7 +1669,89 @@ export function PurchaseSheetView() {
           </div>
         </Card>
 
-        {/* ── Row 3 — Attachment (note box BELOW it) on the left ·
+        {/* ── Row 3 — Items Description (full width, after the Purchase
+            Items table) with the overall discount ── */}
+        <Card className="p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
+            <Badge variant="secondary" className="text-[11px]">{filledLines.length} item{filledLines.length !== 1 ? 's' : ''}</Badge>
+          </div>
+          {filledLines.length === 0 ? (
+            <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
+              Items added in the Purchase Items table appear here
+            </p>
+          ) : (
+            <ul className="grid gap-x-6 gap-y-2.5 lg:grid-cols-2 lg:divide-y-0 divide-y divide-border">
+              {lineComputeds.filter((c) => c.line.inventoryItemId).map((c, i) => {
+                const item = itemById.get(c.line.inventoryItemId)
+                const vatAmt = c.line.vatEnabled ? c.net * VAT_RATE : 0
+                const mouRate = contractRates.get(c.line.inventoryItemId)
+                return (
+                  <li key={c.line.inventoryItemId + i} className="py-1 lg:py-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium">
+                          <span className="mr-1 text-muted-foreground">{i + 1}.</span>
+                          {item?.name ?? '—'}
+                        </p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                          {c.line.quantity} {item?.unit ?? ''} × {formatNPR(c.line.unitCost)}
+                          {c.discount > 0 && <span className="text-red-600">−{formatNPR(c.discount)}</span>}
+                          {c.line.vatEnabled ? (
+                            <span className="rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">VAT 13%</span>
+                          ) : (
+                            <span className="text-muted-foreground">(non-taxable)</span>
+                          )}
+                          {mouRate != null && c.line.unitCost === mouRate && (
+                            <span className="inline-flex items-center gap-0.5 rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                              <FileSignature className="size-2.5" /> MOU
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <p className="shrink-0 text-right text-xs">
+                        <span className="font-semibold">{formatNPR(c.net)}</span>
+                        {c.line.vatEnabled && (
+                          <span className="block text-[10px] text-muted-foreground">+{formatNPR(vatAmt)} VAT</span>
+                        )}
+                      </p>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {/* Overall discount (amount or percent) */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+            <Label className="text-xs">Overall Discount</Label>
+            <ToggleGroup
+              type="single" value={form.overallDiscountType}
+              onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
+              className="gap-1 rounded-lg border border-border p-0.5"
+              aria-label="Overall discount type"
+            >
+              <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                Rs
+              </ToggleGroupItem>
+              <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                %
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <Input
+              type="number" min={0} step={0.01}
+              className="h-7 w-24 text-xs"
+              value={form.overallDiscountValue || ''}
+              onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
+              aria-label="Overall discount value"
+            />
+            {overallDiscount > 0 && (
+              <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
+            )}
+          </div>
+        </Card>
+
+        {/* ── Row 4 — Attachment (note box BELOW it) on the left ·
             Billing Summary on the right ── */}
         <div className="grid gap-2 lg:grid-cols-2">
           <div className="space-y-2">
@@ -1755,19 +1863,14 @@ export function PurchaseSheetView() {
               </div>
 
               <div className="rounded-md bg-muted/50 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in words (printed on hardcopy)</p>
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in Words</p>
                 <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
               </div>
-
-              <p className="rounded-md bg-cyan-50 p-2 text-[11px] leading-snug text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
-                On save, stock for each item is increased and a purchase movement is posted to the
-                ledger{form.department ? ', plus a voucher for the selected department' : ''} — then the print popup opens.
-              </p>
             </div>
           </Card>
         </div>
 
-        {/* ── Row 4 — Save actions (bottom right, with shortcuts) ── */}
+        {/* ── Row 5 — Save actions (bottom right, with shortcuts) ── */}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2.5">
           <Button
             type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
@@ -1775,15 +1878,15 @@ export function PurchaseSheetView() {
             title="Hold this draft (Alt+H)"
           >
             <PauseCircle className="size-4 shrink-0" /> Hold
-            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+H</kbd>
+            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Alt+H</kbd>
           </Button>
           <Button
             type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
             onClick={() => setHoldsOpen(true)}
             title="View held drafts (Alt+V)"
           >
-            <FolderOpen className="size-4 shrink-0" /> Hold{holds.length > 0 ? ` (${holds.length})` : ''}
-            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+V</kbd>
+            <FolderOpen className="size-4 shrink-0" /> View Hold{holds.length > 0 ? ` (${holds.length})` : ''}
+            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Alt+V</kbd>
           </Button>
           <Button
             className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
@@ -1791,7 +1894,7 @@ export function PurchaseSheetView() {
             title="Save purchase (Ctrl+S)"
           >
             <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : editId ? 'Update' : 'Save'}
-            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+S</kbd>
+            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Ctrl+S</kbd>
           </Button>
           <Button
             className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
@@ -1799,7 +1902,7 @@ export function PurchaseSheetView() {
             title="Save and start a new purchase (Ctrl+Shift+S)"
           >
             <FilePlus2 className="size-4 shrink-0" /> Save + New
-            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+⇧S</kbd>
+            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Ctrl+⇧S</kbd>
           </Button>
         </div>
 
@@ -1907,6 +2010,8 @@ export function PurchaseSheetView() {
           bill={printBill}
           open={!!printBill}
           fromSave={printFromSave}
+          defaultKind={invSettings.purchasePrintDefault}
+          defaultPaper={invSettings.purchasePrintPaper}
           onOpenChange={(o) => { if (!o) { setPrintBill(null); setPrintFromSave(false) } }}
           onPrint={doPrint}
         />
@@ -2217,6 +2322,8 @@ export function PurchaseSheetView() {
         bill={printBill}
         open={!!printBill}
         fromSave={printFromSave}
+        defaultKind={invSettings.purchasePrintDefault}
+        defaultPaper={invSettings.purchasePrintPaper}
         onOpenChange={(o) => { if (!o) { setPrintBill(null); setPrintFromSave(false) } }}
         onPrint={doPrint}
       />
@@ -2249,18 +2356,24 @@ export function PurchaseSheetView() {
 }
 
 // ═════════════════════════════════════════════════════════════
-// Print popup — Normal Print + A4/A5 Detailed Print
+// Print popup — Normal Print + A4/A5 Detailed Print.
+// The default format + paper size come from Inventory Settings.
 // ═════════════════════════════════════════════════════════════
 function PrintPopup({
-  bill, open, fromSave, onOpenChange, onPrint,
+  bill, open, fromSave, defaultKind = 'detailed', defaultPaper = 'a4', onOpenChange, onPrint,
 }: {
   bill: PurchaseBill | null
   open: boolean
   fromSave: boolean
+  defaultKind?: 'normal' | 'detailed'
+  defaultPaper?: 'a4' | 'a5'
   onOpenChange: (open: boolean) => void
   onPrint: (bill: PurchaseBill, kind: 'normal' | 'detailed', paper: 'a4' | 'a5') => void
 }) {
-  const [paper, setPaper] = useState<'a4' | 'a5'>('a4')
+  const [paper, setPaper] = useState<'a4' | 'a5'>(defaultPaper)
+
+  // follow the configured default paper (Inventory Settings) for each bill
+  useEffect(() => { setPaper(defaultPaper) }, [defaultPaper, bill?.id])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -2295,20 +2408,33 @@ function PrintPopup({
             <button
               type="button"
               onClick={() => onPrint(bill, 'normal', 'a4')}
-              className="flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-50/50 dark:hover:bg-cyan-950/20"
+              className={cn(
+                'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-50/50 dark:hover:bg-cyan-950/20',
+                defaultKind === 'normal' ? 'border-cyan-400 ring-1 ring-cyan-300 dark:border-cyan-700' : 'border-border',
+              )}
             >
               <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-cyan-100 dark:bg-cyan-950">
                 <ReceiptText className="size-4.5 text-cyan-700 dark:text-cyan-400" />
               </div>
               <div className="flex-1">
-                <p className="text-sm font-semibold">Normal Print</p>
+                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                  Normal Print
+                  {defaultKind === 'normal' && (
+                    <span className="rounded-full border border-cyan-300 bg-cyan-50 px-1.5 text-[9px] font-semibold uppercase tracking-wide text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300">Default</span>
+                  )}
+                </p>
                 <p className="text-xs text-muted-foreground">Compact 80&nbsp;mm thermal slip — quick counter copy</p>
               </div>
               <Printer className="size-4 text-muted-foreground" />
             </button>
 
             {/* Option 2 — Detailed A4/A5 print */}
-            <div className="rounded-lg border border-border p-3">
+            <div
+              className={cn(
+                'rounded-lg border p-3',
+                defaultKind === 'detailed' ? 'border-cyan-400 ring-1 ring-cyan-300 dark:border-cyan-700' : 'border-border',
+              )}
+            >
               <button
                 type="button"
                 onClick={() => onPrint(bill, 'detailed', paper)}
@@ -2318,7 +2444,12 @@ function PrintPopup({
                   <Wallet className="size-4.5 text-purple-700 dark:text-purple-400" />
                 </div>
                 <div className="flex-1">
-                  <p className="text-sm font-semibold">Detailed Print</p>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    Detailed Print
+                    {defaultKind === 'detailed' && (
+                      <span className="rounded-full border border-cyan-300 bg-cyan-50 px-1.5 text-[9px] font-semibold uppercase tracking-wide text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300">Default</span>
+                    )}
+                  </p>
                   <p className="text-xs text-muted-foreground">Full-page bill — vendor block, amount in words, signatures</p>
                 </div>
                 <Printer className="size-4 text-muted-foreground" />

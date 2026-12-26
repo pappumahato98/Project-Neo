@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard, ChefHat, FileBarChart, ReceiptText, TrendingDown, FileSignature } from 'lucide-react'
+import { PackageSearch, Truck, ClipboardList, ArrowUpDown, FileText, LayoutDashboard, ChefHat, FileBarChart, ReceiptText, TrendingDown, FileSignature, Settings2 } from 'lucide-react'
 import { useNavigationStore } from '@/lib/store'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { StockView } from './StockView'
@@ -15,6 +15,7 @@ import { InventoryDashboardView } from './InventoryDashboardView'
 import { RecipeView } from './RecipeView'
 import { ContractsView } from './ContractsView'
 import { InventoryReportsView } from './ReportsView'
+import { InventorySettingsView } from './InventorySettingsView'
 import { useInventoryUiStore } from './inventory-ui'
 
 const SUB_TABS = [
@@ -29,6 +30,7 @@ const SUB_TABS = [
   { id: 'purchase-orders', label: 'Purchase Orders', icon: FileText },
   { id: 'recipes', label: 'Recipes / BOM', icon: ChefHat },
   { id: 'reports', label: 'Reports', icon: FileBarChart },
+  { id: 'inventory-settings', label: 'Inventory Settings', icon: Settings2 },
 ] as const
 
 export default function InventoryModule() {
@@ -65,6 +67,7 @@ export default function InventoryModule() {
           {currentTab === 'purchase-orders' && <PurchaseOrdersView />}
           {currentTab === 'recipes' && <RecipeView />}
           {currentTab === 'reports' && <InventoryReportsView />}
+          {currentTab === 'inventory-settings' && <InventorySettingsView />}
         </div>
       </Tabs>
     </div>
