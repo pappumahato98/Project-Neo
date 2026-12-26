@@ -204,6 +204,9 @@ model Property {
   purchaseOrders         PurchaseOrder[]
   purchaseBills          PurchaseBill[]
   purchaseBillLines      PurchaseBillLine[]
+  vendorContracts        VendorContract[]
+  vendorContractLines    VendorContractLine[]
+  paymentModes           PaymentMode[]
   requisitions           Requisition[]
   assets                 Asset[]
   goodsReceivedNotes     GoodsReceivedNote[]
@@ -3016,15 +3019,30 @@ model PurchaseBill {
   vendorId       String
   vendorName     String
   billDate       DateTime  @default(now())
-  subtotal       Float     @default(0)
-  discountAmount Float     @default(0)
-  taxAmount      Float     @default(0)
+  // Nepali compliance fields
+  fiscalYear     String?   // "2083/84" — Shrawan-to-Ashadh fiscal year
+  mitiBS         String?   // "2083-09-15" — Bikram Sambat bill date
+  subtotal       Float     @default(0) // sum of line nets (after line-level discounts)
+  discountAmount Float     @default(0) // overall discount (absolute Rs.)
+  discountType   String    @default("amount") // amount | percent
+  discountValue  Float     @default(0) // overall discount as entered (Rs. or %)
+  nonTaxableAmount Float   @default(0)
+  taxableAmount  Float     @default(0) // vatable base (13% VAT applies)
+  taxAmount      Float     @default(0) // VAT 13% of taxableAmount
   totalAmount    Float     @default(0)
   paymentStatus  String    @default("paid") // paid, unpaid, partial
-  paymentMethod  String?   // cash, credit, bank, esewa, khalti…
+  paymentMethod  String?   // Cash, Credit, Bank, Wallet, dedicated ledger…
   receivedBy     String?
   notes          String?
   status         String    @default("posted") // posted, cancelled
+  // Contract (MOU) linkage — fixed rates from the vendor's contract
+  withContract   Boolean   @default(false)
+  contractId     String?
+  // Attachment (bill scan/photo, ≤ 1 MB, stored as base64 data URL)
+  attachmentName String?
+  attachmentType String?
+  attachmentSize Int?
+  attachmentData String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   propertyId     String    @default("prop-001")
@@ -3050,10 +3068,66 @@ model PurchaseBillLine {
   quantity        Float
   unit            String?
   unitCost        Float
-  amount          Float
+  amount          Float // net line amount (qty × cost − line discount)
+  // Line-level VAT / discount details
+  vatEnabled      Boolean      @default(false) // VAT 13% applies to this line
+  discountType    String       @default("amount") // amount | percent
+  discountValue   Float       @default(0) // as entered (Rs. or %)
 
   @@index([billId])
   @@index([inventoryItemId])
+  @@index([propertyId])
+}
+
+// ─── VENDOR CONTRACTS (MOU) — fixed supply rates per item ─────
+model VendorContract {
+  id          String   @id @default(cuid())
+  title       String
+  vendorId    String
+  vendorName  String
+  startDate   DateTime?
+  endDate     DateTime?
+  status      String   @default("active") // active, expired, cancelled
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  propertyId  String   @default("prop-001")
+  property    Property @relation(fields: [propertyId], references: [id])
+  lines       VendorContractLine[]
+
+  @@index([vendorId])
+  @@index([propertyId])
+  @@index([status])
+}
+
+model VendorContractLine {
+  id              String         @id @default(cuid())
+  contractId      String
+  propertyId      String         @default("prop-001")
+  property        Property       @relation(fields: [propertyId], references: [id])
+  contract        VendorContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  inventoryItemId String
+  itemName        String
+  unit            String?
+  rate            Float
+
+  @@unique([contractId, inventoryItemId])
+  @@index([contractId])
+  @@index([inventoryItemId])
+  @@index([propertyId])
+}
+
+// ─── PAYMENT MODES — Cash / Credit / Bank / Wallet + custom ledgers ──
+model PaymentMode {
+  id         String   @id @default(cuid())
+  name       String   // "Cash", "Credit", "Bank", "Wallet", or a dedicated ledger name
+  kind       String   @default("custom") // cash, credit, bank, wallet, ledger
+  isSystem   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  propertyId String   @default("prop-001")
+  property   Property @relation(fields: [propertyId], references: [id])
+
+  @@unique([name, propertyId])
   @@index([propertyId])
 }
 

@@ -57,8 +57,14 @@ async function GETHandler(
         vendorId: bill.vendorId,
         vendorName: bill.vendorName,
         billDate: bill.billDate.toISOString(),
+        fiscalYear: bill.fiscalYear,
+        mitiBS: bill.mitiBS,
         subtotal: bill.subtotal,
         discountAmount: bill.discountAmount,
+        discountType: bill.discountType,
+        discountValue: bill.discountValue,
+        nonTaxableAmount: bill.nonTaxableAmount,
+        taxableAmount: bill.taxableAmount,
         taxAmount: bill.taxAmount,
         totalAmount: bill.totalAmount,
         paymentStatus: bill.paymentStatus,
@@ -66,6 +72,17 @@ async function GETHandler(
         receivedBy: bill.receivedBy,
         notes: bill.notes,
         status: bill.status,
+        withContract: bill.withContract,
+        contractId: bill.contractId,
+        attachment: bill.attachmentName
+          ? {
+              name: bill.attachmentName,
+              type: bill.attachmentType,
+              size: bill.attachmentSize,
+              // data URL included here so the View dialog can preview it
+              data: bill.attachmentData ?? undefined,
+            }
+          : null,
         createdAt: bill.createdAt.toISOString(),
         lines: bill.lines.map((l) => ({
           id: l.id,
@@ -75,6 +92,9 @@ async function GETHandler(
           unit: l.unit,
           unitCost: l.unitCost,
           amount: l.amount,
+          vatEnabled: l.vatEnabled,
+          discountType: l.discountType,
+          discountValue: l.discountValue,
         })),
         ...(vendor ? { vendor } : {}),
       },

@@ -37,6 +37,8 @@ export interface PurchaseBillPrintData {
   vendorEmail?: string | null
   vendorVatPan?: string | null
   billDate: string
+  mitiBS?: string | null
+  fiscalYear?: string | null
   receivedBy?: string | null
   paymentStatus: string
   paymentMethod?: string | null
@@ -47,6 +49,12 @@ export interface PurchaseBillPrintData {
   discountAmount: number
   taxAmount: number
   totalAmount: number
+  // Nepal VAT 13% breakdown (optional for backwards compatibility)
+  discountType?: 'amount' | 'percent'
+  discountValue?: number
+  nonTaxableAmount?: number
+  taxableAmount?: number
+  isVatBreakdown?: boolean
 }
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -146,7 +154,9 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
   <hr>
   <div class="row"><span>Bill No:</span><span>${esc(data.billNumber)}</span></div>
   ${data.invoiceNumber ? `<div class="row"><span>Invoice:</span><span>${esc(data.invoiceNumber)}</span></div>` : ''}
-  <div class="row"><span>Date:</span><span>${fmtDate(data.billDate)}</span></div>
+  ${data.fiscalYear ? `<div class="row"><span>Fiscal Year:</span><span>${esc(data.fiscalYear)}</span></div>` : ''}
+  <div class="row"><span>Date (AD):</span><span>${fmtDate(data.billDate)}</span></div>
+  ${data.mitiBS ? `<div class="row"><span>Miti (BS):</span><span>${esc(data.mitiBS)}</span></div>` : ''}
   <div class="row"><span>Vendor:</span><span>${esc(data.vendorName)}</span></div>
   ${data.vendorPhone ? `<div class="row"><span>Phone:</span><span>${esc(data.vendorPhone)}</span></div>` : ''}
   ${data.receivedBy ? `<div class="row"><span>Received By:</span><span>${esc(data.receivedBy)}</span></div>` : ''}
@@ -161,10 +171,13 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
       <tr><td colspan="4"></td></tr>
       <tr class="tot"><td colspan="3" class="r">Subtotal</td><td class="r">${fmtMoney(data.subtotal, cur).replace(`${cur} `, '')}</td></tr>
       ${data.discountAmount > 0 ? `<tr class="tot"><td colspan="3" class="r">Discount</td><td class="r">-${fmtMoney(data.discountAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
-      ${data.taxAmount > 0 ? `<tr class="tot"><td colspan="3" class="r">Tax</td><td class="r">${fmtMoney(data.taxAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+      ${data.isVatBreakdown && (data.nonTaxableAmount ?? 0) > 0 ? `<tr class="tot"><td colspan="3" class="r">Non-taxable Amt</td><td class="r">${fmtMoney(data.nonTaxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+      ${data.isVatBreakdown ? `<tr class="tot"><td colspan="3" class="r">Vatable Amt</td><td class="r">${fmtMoney(data.taxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+      ${data.taxAmount > 0 ? `<tr class="tot"><td colspan="3" class="r">VAT 13%</td><td class="r">${fmtMoney(data.taxAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
       <tr class="grand"><td colspan="3" class="r">TOTAL</td><td class="r">${fmtMoney(data.totalAmount, cur)}</td></tr>
     </tbody>
   </table>
+  <p class="notes" style="font-style:italic;">${esc(amountInWords(data.totalAmount))}</p>
   ${data.notes ? `<div class="notes">Note: ${esc(data.notes)}</div>` : ''}
   <hr>
   <p class="foot">Received by: ${esc(data.receivedBy || '____________')}</p>
@@ -271,7 +284,9 @@ export function buildPurchaseBillDetailedHtml(
       <div class="meta">
         <div><b>Bill No:</b> ${esc(data.billNumber)}</div>
         ${data.invoiceNumber ? `<div><b>Invoice:</b> ${esc(data.invoiceNumber)}</div>` : ''}
-        <div><b>Date:</b> ${fmtDate(data.billDate)}</div>
+        ${data.fiscalYear ? `<div><b>Fiscal Year:</b> ${esc(data.fiscalYear)}</div>` : ''}
+        <div><b>Date (AD):</b> ${fmtDate(data.billDate)}</div>
+        ${data.mitiBS ? `<div><b>Miti (BS):</b> ${esc(data.mitiBS)}</div>` : ''}
         <div><b>Payment:</b> ${esc(data.paymentStatus.toUpperCase())}${data.paymentMethod ? ` (${esc(data.paymentMethod)})` : ''}</div>
       </div>
     </div>
@@ -319,9 +334,12 @@ export function buildPurchaseBillDetailedHtml(
     </div>
     <div class="totals">
       <table>
-        <tr><td>Subtotal</td><td class="r">${fmtMoney(data.subtotal, cur)}</td></tr>
-        ${data.discountAmount > 0 ? `<tr><td>Discount</td><td class="r">-${fmtMoney(data.discountAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
-        ${data.taxAmount > 0 ? `<tr><td>Tax</td><td class="r">${fmtMoney(data.taxAmount, cur)}</td></tr>` : ''}
+        <tr><td>Subtotal Amount</td><td class="r">${fmtMoney(data.subtotal, cur)}</td></tr>
+        ${data.discountAmount > 0 ? `<tr><td>Discount Amount${data.discountType === 'percent' && data.discountValue ? ` (${data.discountValue}%)` : ''}</td><td class="r">-${fmtMoney(data.discountAmount, cur).replace(`${cur} `, '')}</td></tr>` : ''}
+        ${data.isVatBreakdown ? `
+        <tr><td>Non-taxable Amount</td><td class="r">${fmtMoney(data.nonTaxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>
+        <tr><td>Vatable Amount</td><td class="r">${fmtMoney(data.taxableAmount ?? 0, cur).replace(`${cur} `, '')}</td></tr>
+        <tr><td>VAT 13%</td><td class="r">${fmtMoney(data.taxAmount, cur).replace(`${cur} `, '')}</td></tr>` : (data.taxAmount > 0 ? `<tr><td>Tax</td><td class="r">${fmtMoney(data.taxAmount, cur)}</td></tr>` : '')}
         <tr class="grand"><td>Grand Total</td><td class="r">${fmtMoney(data.totalAmount, cur)}</td></tr>
       </table>
     </div>
